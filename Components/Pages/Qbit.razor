@@ -9,7 +9,8 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">qBittorrent</MudText>
 
-<MudToolBar Class="mb-4">
+<MudToolBar Class="mb-4 gap-4">
+    <MudTextField @bind-Value="_searchQuery" Label="Search Torrents" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadTorrents" Disabled="@_isLoading">
         @if (_isLoading)
@@ -40,6 +41,10 @@ else
             <MudTabPanel Text="@instance.Name">
                 @{
                     var torrents = _torrentsByInstance.ContainsKey(instance.Id) ? _torrentsByInstance[instance.Id] : new List<Statsarr.Data.TorrentRecord>();
+                    if (!string.IsNullOrEmpty(_searchQuery))
+                    {
+                        torrents = torrents.Where(t => t.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+                    }
                 }
                 
                 @if (torrents.Any())
@@ -127,6 +132,7 @@ else
     private List<Statsarr.Data.QbittorrentInstance> _instances = new();
     private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
     private bool _isLoading;
+    private string _searchQuery = "";
 
     private HashSet<string> _expandedTorrents = new();
     private Dictionary<string, List<Statsarr.Models.QbitFile>> _torrentFiles = new();

@@ -2,6 +2,7 @@
 @inject Statsarr.Data.AppDbContext DbContext
 @inject Statsarr.Services.IPlexClient PlexService
 @using Statsarr.Models
+@using Statsarr.Data
 @inject Statsarr.Services.IQbittorrentClient QbittorrentClient
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -143,9 +144,9 @@
 </MudGrid>
 
 @code {
-    private Statsarr.Data.AppConfig _config = new();
-    private List<Statsarr.Data.QbittorrentInstance> _qbitInstances = new();
-    private Statsarr.Data.QbittorrentInstance _newQbit = new();
+    private AppConfig _config = new();
+    private List<QbittorrentInstance> _qbitInstances = new();
+    private QbittorrentInstance _newQbit = new();
 
     private bool _isEditingQbit = false;
     private int _editingQbitId = 0;
@@ -159,9 +160,10 @@
     private string _plexErrorMessage = string.Empty;
     private CancellationTokenSource? _plexCts;
 
-    protected override void OnInitialized()
+
+    protected override async Task OnInitializedAsync()
     {
-        _config = DbContext.AppConfigs.FirstOrDefault() ?? new Statsarr.Data.AppConfig();
+        _config = DbContext.AppConfigs.FirstOrDefault() ?? new AppConfig();
         _qbitInstances = DbContext.QbittorrentInstances.ToList();
     }
 
@@ -227,11 +229,11 @@
         }
     }
 
-    private void EditQbitInstance(Statsarr.Data.QbittorrentInstance instance)
+    private void EditQbitInstance(QbittorrentInstance instance)
     {
         _isEditingQbit = true;
         _editingQbitId = instance.Id;
-        _newQbit = new Statsarr.Data.QbittorrentInstance
+        _newQbit = new QbittorrentInstance
         {
             Name = instance.Name,
             Url = instance.Url,
@@ -278,12 +280,13 @@
         }
     }
 
-    private async Task RemoveQbitInstance(Statsarr.Data.QbittorrentInstance instance)
+    private async Task RemoveQbitInstance(QbittorrentInstance instance)
     {
         DbContext.QbittorrentInstances.Remove(instance);
         await DbContext.SaveChangesAsync();
         _qbitInstances.Remove(instance);
     }
+
 
     private async Task LoginWithPlex()
     {

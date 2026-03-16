@@ -177,14 +177,16 @@ public class PlexService : IPlexService
     public async Task<List<EnrichedPlexMovie>> GetEnrichedMoviesAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        var movies = await db.PlexMovieRecords.AsNoTracking().ToListAsync(ct);
-        var scans = await db.ScanResults.AsNoTracking().ToListAsync(ct);
+        var movies   = await db.PlexMovieRecords.AsNoTracking().ToListAsync(ct);
+        var scans    = await db.ScanResults.AsNoTracking().ToListAsync(ct);
         var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
+        var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
+
+        var qbitFileNames = BuildQbitFileNameSet(torrents, files);
 
         return movies.Select(m => {
             var scanMatch = scans.FirstOrDefault(s => s.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase));
-            var inQbit = torrents.Any(t => m.FilePath.Contains(t.SavePath, StringComparison.OrdinalIgnoreCase) || 
-                                          (t.SavePath.Length > 0 && m.FilePath.StartsWith(t.SavePath, StringComparison.OrdinalIgnoreCase)));
+            var inQbit = qbitFileNames.Contains(Path.GetFileName(m.FilePath));
 
             return new EnrichedPlexMovie
             {
@@ -216,14 +218,16 @@ public class PlexService : IPlexService
             .OrderBy(e => e.SeasonNumber)
             .ThenBy(e => e.EpisodeNumber)
             .ToListAsync(ct);
-            
-        var scans = await db.ScanResults.AsNoTracking().ToListAsync(ct);
+
+        var scans    = await db.ScanResults.AsNoTracking().ToListAsync(ct);
         var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
+        var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
+
+        var qbitFileNames = BuildQbitFileNameSet(torrents, files);
 
         return episodes.Select(e => {
             var scanMatch = scans.FirstOrDefault(s => s.FilePath.Equals(e.FilePath, StringComparison.OrdinalIgnoreCase));
-            var inQbit = torrents.Any(t => e.FilePath.Contains(t.SavePath, StringComparison.OrdinalIgnoreCase) || 
-                                          (t.SavePath.Length > 0 && e.FilePath.StartsWith(t.SavePath, StringComparison.OrdinalIgnoreCase)));
+            var inQbit = qbitFileNames.Contains(Path.GetFileName(e.FilePath));
 
             return new EnrichedPlexEpisode
             {
@@ -246,5 +250,38 @@ public class PlexService : IPlexService
                 InQbit = inQbit
             };
         }).ToList();
+    }
+
+    // ──────────────────────────────────────────────────────────────
+    // Path matching helpers
+    // ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Builds a HashSet of all qBit file names ignoring folder paths.
+    /// </summary>
+    private static HashSet<string> BuildQbitFileNameSet(
+        IEnumerable<TorrentRecord> torrents,
+        IEnumerable<TorrentFileRecord> files)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in files)
+        {
+            result.Add(Path.GetFileName(file.Name));
+        }
+
+        foreach (var torrent in torrents)
+        {
+            if (!string.IsNullOrEmpty(torrent.ContentPath))
+            {
+                result.Add(Path.GetFileName(torrent.ContentPath));
+            }
+            else if (!string.IsNullOrEmpty(torrent.Name))
+            {
+                result.Add(torrent.Name);
+            }
+        }
+
+        return result;
     }
 }
