@@ -1,0 +1,232 @@
+@page "/qbit"
+@inject IDbContextFactory<Statsarr.Data.AppDbContext> DbContextFactory
+@inject Statsarr.Services.IQbittorrentService QbitService
+@inject ILogger<Qbit> Logger
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Logging
+@rendermode InteractiveServer
+
+<PageTitle>qBittorrent</PageTitle>
+
+<MudText Typo="Typo.h3" Class="mb-4">qBittorrent</MudText>
+
+<MudToolBar Class="mb-4">
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadTorrents" Disabled="@_isLoading">
+        @if (_isLoading)
+        {
+            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+            <MudText Class="ms-2">Loading...</MudText>
+        }
+        else
+        {
+            <MudText>Refresh Torrents</MudText>
+        }
+    </MudButton>
+</MudToolBar>
+
+@if (_isLoading && !_instances.Any())
+{
+    <MudText><em>Loading instances...</em></MudText>
+}
+else if (!_instances.Any())
+{
+    <MudAlert Severity="Severity.Info">No qBittorrent instances configured. Add them in Settings.</MudAlert>
+}
+else
+{
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6">
+        @foreach (var instance in _instances)
+        {
+            <MudTabPanel Text="@instance.Name">
+                @{
+                    var torrents = _torrentsByInstance.ContainsKey(instance.Id) ? _torrentsByInstance[instance.Id] : new List<Statsarr.Data.TorrentRecord>();
+                }
+                
+                @if (torrents.Any())
+                {
+                    <MudTable Items="@torrents" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Name</MudTh>
+                            <MudTh Style="text-align:center">State</MudTh>
+                            <MudTh>Size</MudTh>
+                            <MudTh>Save Path</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Name"><strong>@context.Name</strong></MudTd>
+                            <MudTd DataLabel="State" Style="text-align:center">
+                                <MudChip T="string" Size="Size.Small" Color="@GetStateColor(context.State)">@context.State</MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
+                            <MudTd DataLabel="Save Path" Class="text-break">@context.SavePath</MudTd>
+                        </RowTemplate>
+                        <PagerContent>
+                            <MudTablePager />
+                        </PagerContent>
+                    </MudTable>
+                }
+                else
+                {
+                    <MudText Class="mt-4">No torrents found in this instance or it could not be reached.</MudText>
+                }
+            </MudTabPanel>
+        }
+    </MudTabs>
+}
+
+@implements IDisposable
+
+@code {
+    private List<Statsarr.Data.QbittorrentInstance> _instances = new();
+    private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
+    private bool _isLoading;
+    private bool _isDisposed;
+    private CancellationTokenSource _cts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCachedTorrents();
+        // Don't auto-refresh on init as per user request ("no need for automatic sync for now, only on button refresh")
+    }
+
+    private async Task LoadCachedTorrents()
+    {
+        try
+        {
+            using var db = DbContextFactory.CreateDbContext();
+            _instances = await db.QbittorrentInstances.AsNoTracking().ToListAsync();
+            var allCached = await db.TorrentRecords.AsNoTracking().ToListAsync();
+            
+            _torrentsByInstance = allCached
+                .GroupBy(t => t.QbittorrentInstanceId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+                
+            SafeStateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading cached torrents");
+        }
+    }
+
+    private async Task LoadTorrents()
+    {
+        if (_isLoading || _isDisposed) return;
+        
+        _isLoading = true;
+        SafeStateHasChanged();
+        
+        // Allow the UI to render the loading state
+        await Task.Yield();
+
+        try
+        {
+            Logger.LogInformation("Starting LoadTorrents (Manual Refresh)...");
+            using var db = DbContextFactory.CreateDbContext();
+            _instances = await db.QbittorrentInstances.ToListAsync(_cts.Token);
+
+            foreach (var instance in _instances)
+            {
+                if (_isDisposed) break;
+
+                try 
+                {
+                    Logger.LogInformation("Processing instance: {Name} at {Url}", instance.Name, instance.Url);
+                    var cookie = await QbitService.LoginAsync(instance.Url, instance.Username, instance.Password, _cts.Token);
+                    
+                    if (!string.IsNullOrEmpty(cookie))
+                    {
+                        var torrentItems = await QbitService.GetTorrentsAsync(instance.Url, cookie, _cts.Token);
+                        
+                        // Sync with DB
+                        var now = DateTime.UtcNow;
+                        var records = torrentItems.Select(t => new Statsarr.Data.TorrentRecord
+                        {
+                            Hash = t.Hash,
+                            Name = t.Name,
+                            SavePath = t.SavePath,
+                            State = t.State,
+                            Size = t.Size,
+                            QbittorrentInstanceId = instance.Id,
+                            LastUpdated = now
+                        }).ToList();
+
+                        // Update DB: Remove old specialized records and add new ones
+                        var oldRecords = await db.TorrentRecords
+                            .Where(t => t.QbittorrentInstanceId == instance.Id)
+                            .ToListAsync(_cts.Token);
+                            
+                        db.TorrentRecords.RemoveRange(oldRecords);
+                        db.TorrentRecords.AddRange(records);
+                        await db.SaveChangesAsync(_cts.Token);
+
+                        _torrentsByInstance[instance.Id] = records;
+                        Logger.LogInformation("Updated DB and UI with {Count} torrents for {Name}.", records.Count, instance.Name);
+                    }
+                    else
+                    {
+                        Logger.LogWarning("Failed to login to {Name} during refresh.", instance.Name);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Logger.LogError(ex, "Error refreshing torrents for instance {Name}", instance.Name);
+                }
+                SafeStateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Logger.LogInformation("Refresh cancelled via disposal.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Global error in manual refresh");
+        }
+        finally
+        {
+            _isLoading = false;
+            Logger.LogInformation("Manual refresh complete.");
+            SafeStateHasChanged();
+        }
+    }
+
+    private void SafeStateHasChanged()
+    {
+        if (!_isDisposed)
+        {
+            try 
+            {
+                StateHasChanged();
+            }
+            catch (ObjectDisposedException) 
+            {
+                _isDisposed = true;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+
+    private MudBlazor.Color GetStateColor(string state)
+    {
+        return state.ToLower() switch
+        {
+            "downloading" => MudBlazor.Color.Info,
+            "stalleddl" => MudBlazor.Color.Warning,
+            "uploading" => MudBlazor.Color.Success,
+            "stalledup" => MudBlazor.Color.Primary,
+            "pausedup" => MudBlazor.Color.Default,
+            "pauseddl" => MudBlazor.Color.Default,
+            "checkingup" => MudBlazor.Color.Secondary,
+            "checkingdl" => MudBlazor.Color.Secondary,
+            "error" => MudBlazor.Color.Error,
+            _ => MudBlazor.Color.Default
+        };
+    }
+}

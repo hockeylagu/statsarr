@@ -1,0 +1,173 @@
+@page "/"
+@inject Statsarr.Data.AppDbContext DbContext
+@inject Statsarr.Services.IFileScannerService Scanner
+@inject Statsarr.Services.IPlexService PlexService
+@inject Statsarr.Services.IQbittorrentService QbitService
+@rendermode InteractiveServer
+
+<PageTitle>Dashboard</PageTitle>
+
+<MudText Typo="Typo.h3" Class="mb-4">Root Folder Scan</MudText>
+
+<MudToolBar Class="mb-4">
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SyncIntegrations" Disabled="@_isSyncing" Class="mr-2">
+        @if (_isSyncing)
+        {
+            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+            <MudText Class="ms-2">Syncing...</MudText>
+        }
+        else
+        {
+            <MudText>Sync with Plex/qBit</MudText>
+        }
+    </MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RunScan" Disabled="@_isScanning">
+        @if (_isScanning)
+        {
+            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+            <MudText Class="ms-2">Scanning...</MudText>
+        }
+        else
+        {
+            <MudText>Run Scan</MudText>
+        }
+    </MudButton>
+</MudToolBar>
+
+@if (_scanResults == null)
+{
+    <MudText><em>Loading...</em></MudText>
+}
+else if (!_scanResults.Any())
+{
+    <MudAlert Severity="Severity.Info">No files scanned yet. Please check your settings and run a scan.</MudAlert>
+}
+else
+{
+    <MudTable Items="@_scanResults" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Path</MudTh>
+            <MudTh>Size</MudTh>
+            <MudTh Style="text-align:center">Hardlinks</MudTh>
+            <MudTh Style="text-align:center">In Plex</MudTh>
+            <MudTh Style="text-align:center">In qBit</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Path" Class="text-break" Style="max-width: 400px; word-break: break-all;">@context.FilePath</MudTd>
+            <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
+            <MudTd DataLabel="Hardlinks" Style="text-align:center">
+                @if (context.HardlinkCount > 1)
+                {
+                    <MudChip T="string" Color="Color.Success" Size="Size.Small">@context.HardlinkCount</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Color="Color.Default" Size="Size.Small">1</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="In Plex" Style="text-align:center">
+                @if (context.InPlex)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" />
+                }
+                else
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" />
+                }
+            </MudTd>
+            <MudTd DataLabel="In qBit" Style="text-align:center">
+                @if (context.InQbit)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" />
+                }
+                else
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <PagerContent>
+            <MudTablePager />
+        </PagerContent>
+    </MudTable>
+}
+
+@code {
+    private List<Statsarr.Data.ScanResult>? _scanResults;
+    private bool _isScanning;
+    private bool _isSyncing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        _scanResults = DbContext.ScanResults.ToList();
+    }
+
+    private async Task RunScan()
+    {
+        _isScanning = true;
+        
+        var config = DbContext.AppConfigs.FirstOrDefault();
+        if (config != null && !string.IsNullOrEmpty(config.RootScanFolder))
+        {
+            await Scanner.ScanDirectoryAsync(config.RootScanFolder);
+            await LoadData();
+        }
+
+        _isScanning = false;
+    }
+
+    private async Task SyncIntegrations()
+    {
+        _isSyncing = true;
+        
+        try
+        {
+            var config = DbContext.AppConfigs.FirstOrDefault();
+            var qbitInstances = DbContext.QbittorrentInstances.ToList();
+            var scanResults = DbContext.ScanResults.ToList();
+
+            var plexPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (config != null && !string.IsNullOrEmpty(config.PlexUrl) && !string.IsNullOrEmpty(config.PlexToken))
+            {
+                var libraries = await PlexService.GetLibrariesAsync(config.PlexUrl, config.PlexToken);
+                foreach (var lib in libraries)
+                {
+                    var items = await PlexService.GetLibraryItemsAsync(config.PlexUrl, config.PlexToken, lib.Id);
+                    foreach(var item in items) { plexPaths.Add(item.FilePath); }
+                }
+            }
+
+            var qbitPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var instance in qbitInstances)
+            {
+                var cookie = await QbitService.LoginAsync(instance.Url, instance.Username, instance.Password);
+                if (!string.IsNullOrEmpty(cookie))
+                {
+                    var torrents = await QbitService.GetTorrentsAsync(instance.Url, cookie);
+                    foreach (var t in torrents) { qbitPaths.Add(t.SavePath); }
+                }
+            }
+
+            foreach (var result in scanResults)
+            {
+                result.InPlex = plexPaths.Contains(result.FilePath);
+                result.InQbit = qbitPaths.Any(p => result.FilePath.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+            }
+
+            await DbContext.SaveChangesAsync();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error syncing integrations: {ex.Message}");
+        }
+
+        _isSyncing = false;
+    }
+}

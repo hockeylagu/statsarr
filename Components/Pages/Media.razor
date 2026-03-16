@@ -1,0 +1,127 @@
+@page "/media"
+@inject Statsarr.Data.AppDbContext DbContext
+@inject Statsarr.Services.IPlexService PlexService
+@inject Statsarr.Services.IQbittorrentService QbitService
+@rendermode InteractiveServer
+
+<PageTitle>Plex Media</PageTitle>
+
+<MudText Typo="Typo.h3" Class="mb-4">Plex Media</MudText>
+
+<MudToolBar Class="mb-4">
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadPlexMedia" Disabled="@_isLoading">
+        @if (_isLoading)
+        {
+            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+            <MudText Class="ms-2">Loading...</MudText>
+        }
+        else
+        {
+            <MudText>Refresh Media</MudText>
+        }
+    </MudButton>
+</MudToolBar>
+
+@if (_mediaItems == null)
+{
+    <MudText><em>Click refresh to load media from Plex...</em></MudText>
+}
+else if (!_mediaItems.Any())
+{
+    <MudAlert Severity="Severity.Info">No media found or Plex is not configured.</MudAlert>
+}
+else
+{
+    <MudTable Items="@_mediaItems" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Title</MudTh>
+            <MudTh>Path</MudTh>
+            <MudTh>Size</MudTh>
+            <MudTh Style="text-align:center">Hardlinked</MudTh>
+            <MudTh Style="text-align:center">In qBit</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
+            <MudTd DataLabel="Path" Class="text-break" Style="max-width: 400px; word-break: break-all;"><MudText Typo="Typo.body2">@context.FilePath</MudText></MudTd>
+            <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
+            <MudTd DataLabel="Hardlinked" Style="text-align:center">
+                @if (context.IsHardlinked)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                }
+                else
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                }
+            </MudTd>
+            <MudTd DataLabel="In qBit" Style="text-align:center">
+                @if (context.InQbit)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                }
+                else
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <PagerContent>
+            <MudTablePager />
+        </PagerContent>
+    </MudTable>
+}
+
+@code {
+    private List<MediaDisplayItem>? _mediaItems;
+    private bool _isLoading;
+
+    private class MediaDisplayItem
+    {
+        public string Title { get; set; } = string.Empty;
+        public string FilePath { get; set; } = string.Empty;
+        public long Size { get; set; }
+        public bool IsHardlinked { get; set; }
+        public bool InQbit { get; set; }
+    }
+
+    private async Task LoadPlexMedia()
+    {
+        _isLoading = true;
+        _mediaItems = new List<MediaDisplayItem>();
+
+        try
+        {
+            var config = DbContext.AppConfigs.FirstOrDefault();
+            if (config != null && !string.IsNullOrEmpty(config.PlexUrl) && !string.IsNullOrEmpty(config.PlexToken))
+            {
+                var libraries = await PlexService.GetLibrariesAsync(config.PlexUrl, config.PlexToken);
+                var scanResults = DbContext.ScanResults.ToList();
+
+                foreach (var lib in libraries)
+                {
+                    var items = await PlexService.GetLibraryItemsAsync(config.PlexUrl, config.PlexToken, lib.Id);
+                    foreach (var item in items)
+                    {
+                        var match = scanResults.FirstOrDefault(s => s.FilePath.Equals(item.FilePath, StringComparison.OrdinalIgnoreCase));
+                        
+                        _mediaItems.Add(new MediaDisplayItem
+                        {
+                            Title = item.Title,
+                            FilePath = item.FilePath,
+                            Size = item.Size,
+                            IsHardlinked = match?.HardlinkCount > 1,
+                            InQbit = match?.InQbit ?? false
+                        });
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading Plex media: {ex.Message}");
+        }
+
+        _isLoading = false;
+    }
+}

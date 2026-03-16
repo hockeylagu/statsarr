@@ -1,0 +1,122 @@
+@page "/logs"
+@inject Statsarr.Services.MemorySink LogStore
+@implements IDisposable
+@rendermode InteractiveServer
+
+<PageTitle>Live Logs</PageTitle>
+
+<MudText Typo="Typo.h3" Class="mb-4">Live Application Logs</MudText>
+
+<MudToolBar Class="mb-4">
+    <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Filter Level" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mr-4" Style="max-width: 250px;">
+        <MudSelectItem T="string" Value="@null">All Levels</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Information")">Information</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Warning")">Warning</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Error")">Error</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Fatal")">Fatal</MudSelectItem>
+    </MudSelect>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ClearLogs">Clear Logs</MudButton>
+</MudToolBar>
+
+<MudPaper Class="pa-4" Style="height: calc(100vh - 250px); overflow-y: auto;">
+    <MudTable Items="@FilteredLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0">
+        <HeaderContent>
+            <MudTh>Time</MudTh>
+            <MudTh>Level</MudTh>
+            <MudTh>Category</MudTh>
+            <MudTh>Message</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Time" Style="white-space:nowrap;">@context.Timestamp.ToString("HH:mm:ss.fff")</MudTd>
+            <MudTd DataLabel="Level">
+                <MudChip T="string" Size="Size.Small" Color="@GetLevelColor(context.LogLevel)">
+                    @context.LogLevel.ToString()
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Category" Style="font-size: 0.8rem; color: gray;">
+                @GetShortCategory(context.Category)
+            </MudTd>
+            <MudTd DataLabel="Message" Class="text-break">
+                <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@context.Message</MudText>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private IEnumerable<Statsarr.Services.LogEntry> _logs = Array.Empty<Statsarr.Services.LogEntry>();
+    private string _selectedLevel = null;
+
+    private IEnumerable<Statsarr.Services.LogEntry> FilteredLogs => 
+        string.IsNullOrEmpty(_selectedLevel) 
+            ? _logs 
+            : _logs.Where(l => GetLevelWeight(l.LogLevel) >= GetLevelWeight(_selectedLevel));
+
+    private void OnLevelChanged(string newLevel)
+    {
+        _selectedLevel = newLevel;
+        StateHasChanged();
+    }
+
+    protected override void OnInitialized()
+    {
+        LogStore.OnLogAdded += HandleLogAdded;
+        RefreshLogs();
+    }
+
+    private void HandleLogAdded()
+    {
+        InvokeAsync(() =>
+        {
+            RefreshLogs();
+            StateHasChanged();
+        });
+    }
+
+    private void RefreshLogs()
+    {
+        _logs = LogStore.GetLogs();
+    }
+
+    private void ClearLogs()
+    {
+        LogStore.Clear();
+    }
+
+    private int GetLevelWeight(string level) => level switch
+    {
+        "Verbose" => 0,
+        "Debug" => 1,
+        "Information" => 2,
+        "Warning" => 3,
+        "Error" => 4,
+        "Fatal" => 5,
+        _ => 0
+    };
+
+    private MudBlazor.Color GetLevelColor(string level)
+    {
+        return level switch
+        {
+            "Verbose" => MudBlazor.Color.Default,
+            "Debug" => MudBlazor.Color.Default,
+            "Information" => MudBlazor.Color.Info,
+            "Warning" => MudBlazor.Color.Warning,
+            "Error" => MudBlazor.Color.Error,
+            "Fatal" => MudBlazor.Color.Error,
+            _ => MudBlazor.Color.Default
+        };
+    }
+
+    private string GetShortCategory(string category)
+    {
+        var parts = category.Split('.');
+        return parts.Length > 0 ? parts[^1] : category;
+    }
+
+    public void Dispose()
+    {
+        LogStore.OnLogAdded -= HandleLogAdded;
+    }
+}
