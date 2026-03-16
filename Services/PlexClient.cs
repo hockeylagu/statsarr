@@ -187,21 +187,27 @@ public class PlexClient : IPlexClient
                         AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
                     };
 
-                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array && mediaArray.GetArrayLength() > 0)
+                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array)
                     {
-                        var media = mediaArray[0];
-                        movie.Duration = media.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0;
-                        movie.Bitrate = media.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0;
-                        movie.VideoCodec = media.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "";
-                        movie.AudioCodec = media.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "";
-                        movie.Container = media.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "";
-                        movie.Resolution = media.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : "";
-
-                        if (media.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                        foreach (var mediaEl in mediaArray.EnumerateArray())
                         {
-                            var part = partArray[0];
-                            movie.FilePath = part.GetProperty("file").GetString() ?? "";
-                            movie.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                            var media = new PlexMedia
+                            {
+                                Duration = mediaEl.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0,
+                                Bitrate = mediaEl.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0,
+                                VideoCodec = mediaEl.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "",
+                                AudioCodec = mediaEl.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "",
+                                Container = mediaEl.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "",
+                                Resolution = mediaEl.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : ""
+                            };
+
+                            if (mediaEl.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                            {
+                                var part = partArray[0];
+                                media.FilePath = part.GetProperty("file").GetString() ?? "";
+                                media.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                            }
+                            movie.Media.Add(media);
                         }
                     }
                     result.Add(movie);
@@ -303,21 +309,27 @@ public class PlexClient : IPlexClient
                         AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
                     };
 
-                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array && mediaArray.GetArrayLength() > 0)
+                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array)
                     {
-                        var media = mediaArray[0];
-                        episode.Duration = media.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0;
-                        episode.Bitrate = media.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0;
-                        episode.VideoCodec = media.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "";
-                        episode.AudioCodec = media.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "";
-                        episode.Container = media.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "";
-                        episode.Resolution = media.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : "";
-
-                        if (media.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                        foreach (var mediaEl in mediaArray.EnumerateArray())
                         {
-                            var part = partArray[0];
-                            episode.FilePath = part.GetProperty("file").GetString() ?? "";
-                            episode.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                            var media = new PlexMedia
+                            {
+                                Duration = mediaEl.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0,
+                                Bitrate = mediaEl.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0,
+                                VideoCodec = mediaEl.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "",
+                                AudioCodec = mediaEl.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "",
+                                Container = mediaEl.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "",
+                                Resolution = mediaEl.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : ""
+                            };
+
+                            if (mediaEl.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                            {
+                                var part = partArray[0];
+                                media.FilePath = part.GetProperty("file").GetString() ?? "";
+                                media.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                            }
+                            episode.Media.Add(media);
                         }
                     }
                     result.Add(episode);

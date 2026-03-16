@@ -102,14 +102,11 @@ namespace Statsarr.Migrations
                     b.ToTable("FileRecords");
                 });
 
-            modelBuilder.Entity("Statsarr.Data.PlexEpisodeRecord", b =>
+            modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("AddedAt")
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("AudioCodec")
                         .IsRequired()
@@ -125,12 +122,42 @@ namespace Statsarr.Migrations
                     b.Property<long>("Duration")
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("EpisodeNumber")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("FilePath")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("PlexEpisodeRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Resolution")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VideoCodec")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlexEpisodeRecordId");
+
+                    b.ToTable("PlexEpisodeFileRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.PlexEpisodeRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EpisodeNumber")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
@@ -143,10 +170,6 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Resolution")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<int>("SeasonNumber")
                         .HasColumnType("INTEGER");
 
@@ -154,14 +177,7 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<long>("Size")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("VideoCodec")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -196,14 +212,11 @@ namespace Statsarr.Migrations
                     b.ToTable("PlexLibraryRecords");
                 });
 
-            modelBuilder.Entity("Statsarr.Data.PlexMovieRecord", b =>
+            modelBuilder.Entity("Statsarr.Data.PlexMovieFileRecord", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("AddedAt")
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("AudioCodec")
                         .IsRequired()
@@ -223,6 +236,36 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("PlexMovieRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Resolution")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VideoCodec")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlexMovieRecordId");
+
+                    b.ToTable("PlexMovieFileRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.PlexMovieRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
@@ -234,18 +277,7 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("Resolution")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("Size")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("VideoCodec")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -517,11 +549,43 @@ namespace Statsarr.Migrations
                     b.Navigation("Directory");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.PlexEpisodeRecord", "Episode")
+                        .WithMany("MediaFiles")
+                        .HasForeignKey("PlexEpisodeRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Episode");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.PlexMovieFileRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.PlexMovieRecord", "Movie")
+                        .WithMany("MediaFiles")
+                        .HasForeignKey("PlexMovieRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Movie");
+                });
+
             modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
                 {
                     b.Navigation("Files");
 
                     b.Navigation("SubDirectories");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.PlexEpisodeRecord", b =>
+                {
+                    b.Navigation("MediaFiles");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.PlexMovieRecord", b =>
+                {
+                    b.Navigation("MediaFiles");
                 });
 #pragma warning restore 612, 618
         }

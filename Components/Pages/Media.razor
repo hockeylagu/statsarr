@@ -47,16 +47,47 @@ else
         <MudTabPanel Text="Movies">
             <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
                 <Columns>
+                    <HierarchyColumn T="PlexMovieRecord" />
                     <PropertyColumn Property="x => x.Title" Title="Title">
                         <CellTemplate>
                             <strong>@context.Item.Title</strong>
                         </CellTemplate>
                     </PropertyColumn>
                     <PropertyColumn Property="x => x.Year" Title="Year" />
-                    <PropertyColumn Property="x => x.Resolution" Title="Resolution" />
-                    <PropertyColumn Property="x => x.Size" Title="Size">
+                    <PropertyColumn Property="x => x.MediaFiles.Count" Title="Versions">
                         <CellTemplate>
-                            @(context.Item.Size / 1024 / 1024) MB
+                            @if (context.Item.MediaFiles?.Count > 1)
+                            {
+                                <MudChip T="string" Color="Color.Info" Size="Size.Small">Multiple (@context.Item.MediaFiles.Count)</MudChip>
+                            }
+                            else
+                            {
+                                @(context.Item.MediaFiles?.Count ?? 0)
+                            }
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.Id" Title="Resolution">
+                        <CellTemplate>
+                            @if (context.Item.MediaFiles?.Count > 1)
+                            {
+                                <em>See versions</em>
+                            }
+                            else
+                            {
+                                @(context.Item.MediaFiles?.FirstOrDefault()?.Resolution ?? "Unknown")
+                            }
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.Id" Title="Size">
+                        <CellTemplate>
+                            @if (context.Item.MediaFiles?.Count > 1)
+                            {
+                                @((context.Item.MediaFiles.Sum(m => m.Size) / 1024 / 1024).ToString("N0") + " MB (Total)")
+                            }
+                            else
+                            {
+                                @((context.Item.MediaFiles?.FirstOrDefault()?.Size ?? 0) / 1024 / 1024) @(" MB")
+                            }
                         </CellTemplate>
                     </PropertyColumn>
                     <PropertyColumn Property="x => x.AddedAt" Title="Added">
@@ -65,6 +96,26 @@ else
                         </CellTemplate>
                     </PropertyColumn>
                 </Columns>
+                <ChildRowContent>
+                    <MudCard Elevation="0">
+                        <MudCardContent>
+                            <MudTable Items="@context.Item.MediaFiles" Context="media" Dense="true" Hover="true" Elevation="0">
+                                <HeaderContent>
+                                    <MudTh>Resolution</MudTh>
+                                    <MudTh>Size</MudTh>
+                                    <MudTh>Codec</MudTh>
+                                    <MudTh>File Path</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Resolution">@media.Resolution</MudTd>
+                                    <MudTd DataLabel="Size">@(media.Size / 1024 / 1024) MB</MudTd>
+                                    <MudTd DataLabel="Codec">@media.VideoCodec / @media.AudioCodec (@media.Container)</MudTd>
+                                    <MudTd DataLabel="File Path">@media.FilePath</MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        </MudCardContent>
+                    </MudCard>
+                </ChildRowContent>
                 <PagerContent>
                     <MudDataGridPager T="PlexMovieRecord" />
                 </PagerContent>
@@ -94,7 +145,7 @@ else
                             _ = LoadEpisodesForShow(showKey);
                         }
                     }
-                    <MudCard Elevation="0" Class="ma-4">
+                    <MudCard Elevation="0">
                         <MudCardContent>
                             @if (!_showEpisodes.ContainsKey(showKey))
                             {
@@ -127,11 +178,42 @@ else
                                                     <MudTh>Size</MudTh>
                                                 </HeaderContent>
                                                 <RowTemplate>
-                                                    <MudTd DataLabel="Episode">S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))</MudTd>
+                                                    <MudTd DataLabel="Episode">
+                                                        <div class="d-flex align-center">
+                                                            @if (episode.MediaFiles?.Count > 1)
+                                                            {
+                                                                <MudIconButton Icon="@(_expandedEpisodes.Contains(episode.PlexKey) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" 
+                                                                               Size="Size.Small" 
+                                                                               OnClick="@(() => ToggleEpisodeExpand(episode.PlexKey))" />
+                                                            }
+                                                            S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))
+                                                        </div>
+                                                    </MudTd>
                                                     <MudTd DataLabel="Title">@episode.Title</MudTd>
-                                                    <MudTd DataLabel="Resolution">@episode.Resolution</MudTd>
-                                                    <MudTd DataLabel="Size">@(episode.Size / 1024 / 1024) MB</MudTd>
+                                                    <MudTd DataLabel="Resolution">@(episode.MediaFiles?.FirstOrDefault()?.Resolution ?? "Unknown")</MudTd>
+                                                    <MudTd DataLabel="Size">@((episode.MediaFiles?.Sum(m => m.Size) ?? 0) / 1024 / 1024) MB</MudTd>
                                                 </RowTemplate>
+                                                <ChildRowContent>
+                                                    @if (_expandedEpisodes.Contains(episode.PlexKey))
+                                                    {
+                                                        <MudTd colspan="4">
+                                                            <MudTable Items="@episode.MediaFiles" Context="media" Dense="true" Hover="true" Elevation="0" Class="ml-8 mb-2">
+                                                                <HeaderContent>
+                                                                    <MudTh>Resolution</MudTh>
+                                                                    <MudTh>Size</MudTh>
+                                                                    <MudTh>Codec</MudTh>
+                                                                    <MudTh>File Path</MudTh>
+                                                                </HeaderContent>
+                                                                <RowTemplate>
+                                                                    <MudTd DataLabel="Resolution">@media.Resolution</MudTd>
+                                                                    <MudTd DataLabel="Size">@(media.Size / 1024 / 1024) MB</MudTd>
+                                                                    <MudTd DataLabel="Codec">@media.VideoCodec / @media.AudioCodec</MudTd>
+                                                                    <MudTd DataLabel="File Path">@media.FilePath</MudTd>
+                                                                </RowTemplate>
+                                                            </MudTable>
+                                                        </MudTd>
+                                                    }
+                                                </ChildRowContent>
                                             </MudTable>
                                         }
                                     </MudPaper>
@@ -155,6 +237,7 @@ else
     
     private HashSet<string> _expandedShows = new();
     private HashSet<string> _expandedSeasons = new();
+    private HashSet<string> _expandedEpisodes = new();
     private Dictionary<string, List<PlexEpisodeRecord>> _showEpisodes = new();
     
     private string _selectedLibraryKey = "";
@@ -251,6 +334,14 @@ else
             _expandedSeasons.Remove(seasonKey);
         else
             _expandedSeasons.Add(seasonKey);
+    }
+
+    private void ToggleEpisodeExpand(string episodeKey)
+    {
+        if (_expandedEpisodes.Contains(episodeKey))
+            _expandedEpisodes.Remove(episodeKey);
+        else
+            _expandedEpisodes.Add(episodeKey);
     }
 
 

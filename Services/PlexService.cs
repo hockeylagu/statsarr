@@ -66,17 +66,20 @@ public class PlexService : IPlexService
                         PlexKey = m.PlexKey,
                         Title = m.Title,
                         Year = m.Year,
-                        FilePath = m.FilePath,
-                        Size = m.Size,
                         AddedAt = m.AddedAt,
-                        Resolution = m.Resolution,
-                        Duration = m.Duration,
-                        Bitrate = m.Bitrate,
-                        VideoCodec = m.VideoCodec,
-                        AudioCodec = m.AudioCodec,
-                        Container = m.Container,
                         LibraryKey = lib.Id,
-                        LastUpdated = now
+                        LastUpdated = now,
+                        MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
+                        {
+                            FilePath = media.FilePath,
+                            Size = media.Size,
+                            Resolution = media.Resolution,
+                            Duration = media.Duration,
+                            Bitrate = media.Bitrate,
+                            VideoCodec = media.VideoCodec,
+                            AudioCodec = media.AudioCodec,
+                            Container = media.Container
+                        }).ToList()
                     }));
                 }
                 else if (lib.Type.Equals("show", StringComparison.OrdinalIgnoreCase))
@@ -100,17 +103,20 @@ public class PlexService : IPlexService
                         Title = e.Title,
                         SeasonNumber = e.SeasonNumber,
                         EpisodeNumber = e.EpisodeNumber,
-                        FilePath = e.FilePath,
-                        Size = e.Size,
                         AddedAt = e.AddedAt,
-                        Resolution = e.Resolution,
-                        Duration = e.Duration,
-                        Bitrate = e.Bitrate,
-                        VideoCodec = e.VideoCodec,
-                        AudioCodec = e.AudioCodec,
-                        Container = e.Container,
                         LibraryKey = lib.Id,
-                        LastUpdated = now
+                        LastUpdated = now,
+                        MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
+                        {
+                            FilePath = media.FilePath,
+                            Size = media.Size,
+                            Resolution = media.Resolution,
+                            Duration = media.Duration,
+                            Bitrate = media.Bitrate,
+                            VideoCodec = media.VideoCodec,
+                            AudioCodec = media.AudioCodec,
+                            Container = media.Container
+                        }).ToList()
                     }));
                 }
             }
@@ -120,8 +126,10 @@ public class PlexService : IPlexService
             {
                 // Clear existing records
                 await db.PlexLibraryRecords.ExecuteDeleteAsync(ct);
+                await db.PlexMovieFileRecords.ExecuteDeleteAsync(ct);
                 await db.PlexMovieRecords.ExecuteDeleteAsync(ct);
                 await db.PlexShowRecords.ExecuteDeleteAsync(ct);
+                await db.PlexEpisodeFileRecords.ExecuteDeleteAsync(ct);
                 await db.PlexEpisodeRecords.ExecuteDeleteAsync(ct);
 
                 // Add new records
@@ -159,7 +167,10 @@ public class PlexService : IPlexService
     public async Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        return await db.PlexMovieRecords.AsNoTracking().ToListAsync(ct);
+        return await db.PlexMovieRecords
+            .Include(m => m.MediaFiles)
+            .AsNoTracking()
+            .ToListAsync(ct);
     }
 
     public async Task<List<PlexShowRecord>> GetShowRecordsAsync(CancellationToken ct = default)
@@ -171,7 +182,9 @@ public class PlexService : IPlexService
     public async Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(string? showPlexKey = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        var query = db.PlexEpisodeRecords.AsNoTracking();
+        var query = db.PlexEpisodeRecords
+            .Include(e => e.MediaFiles)
+            .AsNoTracking();
         
         if (!string.IsNullOrEmpty(showPlexKey))
         {
@@ -182,6 +195,18 @@ public class PlexService : IPlexService
             .OrderBy(e => e.SeasonNumber)
             .ThenBy(e => e.EpisodeNumber)
             .ToListAsync(ct);
+    }
+
+    public async Task ClearAllPlexDataAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        await db.PlexLibraryRecords.ExecuteDeleteAsync(ct);
+        await db.PlexMovieFileRecords.ExecuteDeleteAsync(ct);
+        await db.PlexMovieRecords.ExecuteDeleteAsync(ct);
+        await db.PlexShowRecords.ExecuteDeleteAsync(ct);
+        await db.PlexEpisodeFileRecords.ExecuteDeleteAsync(ct);
+        await db.PlexEpisodeRecords.ExecuteDeleteAsync(ct);
+        _logger.LogInformation("All Plex data cleared from database.");
     }
 
 }

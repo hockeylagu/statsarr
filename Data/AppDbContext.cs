@@ -16,6 +16,8 @@ public class AppDbContext : DbContext
     public DbSet<PlexMovieRecord> PlexMovieRecords { get; set; }
     public DbSet<PlexShowRecord> PlexShowRecords { get; set; }
     public DbSet<PlexEpisodeRecord> PlexEpisodeRecords { get; set; }
+    public DbSet<PlexMovieFileRecord> PlexMovieFileRecords { get; set; }
+    public DbSet<PlexEpisodeFileRecord> PlexEpisodeFileRecords { get; set; }
     public DbSet<TorrentFileRecord> TorrentFileRecords { get; set; }
     public DbSet<DirectoryRecord> DirectoryRecords { get; set; }
     public DbSet<RadarrInstance> RadarrInstances { get; set; }

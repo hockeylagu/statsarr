@@ -6,6 +6,7 @@
 @inject Statsarr.Services.IFileScannerService FileScanner
 @inject Statsarr.Services.IQbittorrentClient QbittorrentClient
 @inject Statsarr.Services.IRadarrClient RadarrClient
+@inject Statsarr.Services.IPlexService PlexIntegrationService
 @inject Statsarr.Services.IRadarrService RadarrService
 
 @inject IJSRuntime JSRuntime
@@ -66,6 +67,7 @@
                 }
             </MudCardContent>
             <MudCardActions Class="justify-end">
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData" Class="mr-2">Clear Plex Data</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
             </MudCardActions>
         </MudCard>
@@ -283,6 +285,17 @@
         {
             await FileScanner.ClearScanDataAsync();
             _qbitSuccessMessage = "Scan data cleared successfully.";
+            StateHasChanged();
+        }
+    }
+
+    private async Task ClearPlexData()
+    {
+        bool? result = await JSRuntime.InvokeAsync<bool?>("confirm", "Are you sure you want to clear all Plex libraries, movies, shows, and episodes from the database? This cannot be undone.");
+        if (result == true)
+        {
+            await PlexIntegrationService.ClearAllPlexDataAsync();
+            _plexSuccessMessage = "Plex data cleared successfully.";
             StateHasChanged();
         }
     }
