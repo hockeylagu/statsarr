@@ -15,11 +15,15 @@ public class MovieMatchingService : IMovieMatchingService
         ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".mov", ".flv", ".webm"
     };
 
+    private readonly IRadarrService _radarrService;
+
     public MovieMatchingService(
         IDbContextFactory<AppDbContext> dbContextFactory,
+        IRadarrService radarrService,
         ILogger<MovieMatchingService> logger)
     {
         _dbContextFactory = dbContextFactory;
+        _radarrService = radarrService;
         _logger = logger;
     }
 
@@ -35,15 +39,10 @@ public class MovieMatchingService : IMovieMatchingService
             .AsNoTracking()
             .ToListAsync(ct);
 
-        // 2. Load Radarr history (downloadFolderImported events) and movies
-        var radarrHistory = await db.RadarrHistoryRecords
-            .AsNoTracking()
-            .Where(h => h.EventType == "downloadFolderImported" && h.ImportedPath != "")
-            .ToListAsync(ct);
-
-        var radarrMovies = await db.RadarrMovieRecords
-            .AsNoTracking()
-            .ToListAsync(ct);
+        // 2. Load Radarr movie lookup (using centralized service logic)
+        var radarrLookup = await _radarrService.GetMovieFileLookupAsync(ct);
+        var radarrByFile = radarrLookup.MovieByImportedFile;
+        var sourceToImportedMap = radarrLookup.SourceToImportedMap;
 
         // 3. Load qBit torrent files (video files only)
         var torrentFiles = await db.TorrentFileRecords
@@ -65,31 +64,10 @@ public class MovieMatchingService : IMovieMatchingService
                 var fileName = Path.GetFileName(file.FilePath);
                 if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
                 {
-                    plexByFile.TryAdd(fileName, (movie, file));
+                    // Bridge: if this Plex filename is still the "source" name, index it by the "imported" name
+                    var matchKey = sourceToImportedMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                    plexByFile.TryAdd(matchKey, (movie, file));
                 }
-            }
-        }
-
-        // Radarr: filename -> (movie, history)
-        // Group by (InstanceId, MovieId) to find the latest import for each movie
-        var radarrMovieLookup = radarrMovies
-            .ToDictionary(m => (m.RadarrMovieId, m.RadarrInstanceId));
-
-        var latestImportPerMovie = radarrHistory
-            .OrderByDescending(h => h.Date)
-            .GroupBy(h => (h.RadarrInstanceId, h.MovieId))
-            .Select(g => g.First())
-            .ToList();
-
-        var radarrByFile = new Dictionary<string, (RadarrMovieRecord? Movie, RadarrHistoryRecord History)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var h in latestImportPerMovie)
-        {
-            var fileName = Path.GetFileName(h.ImportedPath);
-            if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
-            {
-                radarrMovieLookup.TryGetValue((h.MovieId, h.RadarrInstanceId), out var movie);
-                // If multiple movies somehow share a filename, the latest imported one wins
-                radarrByFile[fileName] = (movie, h);
             }
         }
 
@@ -102,8 +80,11 @@ public class MovieMatchingService : IMovieMatchingService
             var fileName = Path.GetFileName(f.Name);
             if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
             {
+                // Bridge: if this qBit filename is a known "source" for an "imported" file in Radarr, map it to the imported name
+                var matchKey = sourceToImportedMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                
                 torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
-                qbitByFile.TryAdd(fileName, (torrent, f));
+                qbitByFile.TryAdd(matchKey, (torrent, f));
             }
         }
 

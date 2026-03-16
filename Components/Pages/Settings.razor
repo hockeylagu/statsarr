@@ -185,7 +185,9 @@
                 
                 <MudTextField @bind-Value="_newRadarr.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_newRadarr.Url" Label="URL" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="_newRadarr.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+                <MudTextField @bind-Value="_newRadarr.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newRadarr.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newRadarr.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
                 
                 <div class="d-flex gap-2 mb-2">
                     @if (_radarrTestLoading)
@@ -464,7 +466,9 @@
         {
             Name = instance.Name,
             Url = instance.Url,
-            ApiKey = instance.ApiKey
+            ApiKey = instance.ApiKey,
+            RemotePath = instance.RemotePath,
+            LocalPath = instance.LocalPath
         };
         _radarrSuccessMessage = string.Empty;
         _radarrErrorMessage = string.Empty;
@@ -489,6 +493,8 @@
                 existing.Name = _newRadarr.Name;
                 existing.Url = _newRadarr.Url;
                 existing.ApiKey = _newRadarr.ApiKey;
+                existing.RemotePath = _newRadarr.RemotePath;
+                existing.LocalPath = _newRadarr.LocalPath;
                 
                 DbContext.RadarrInstances.Update(existing);
                 await DbContext.SaveChangesAsync();

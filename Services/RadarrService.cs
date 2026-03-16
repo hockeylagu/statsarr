@@ -116,6 +116,22 @@ public class RadarrService : IRadarrService
         }
     }
 
+    private string ApplyPathMapping(string path, RadarrInstance? instance)
+    {
+        if (string.IsNullOrEmpty(path) || instance == null || string.IsNullOrEmpty(instance.RemotePath) || string.IsNullOrEmpty(instance.LocalPath))
+        {
+            return path;
+        }
+
+        if (path.StartsWith(instance.RemotePath, StringComparison.OrdinalIgnoreCase))
+        {
+            var relative = path.Substring(instance.RemotePath.Length).TrimStart('/', '\\');
+            return Path.Combine(instance.LocalPath, relative);
+        }
+
+        return path;
+    }
+
     public async Task<List<RadarrInstance>> GetInstancesAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
@@ -131,6 +147,8 @@ public class RadarrService : IRadarrService
     public async Task<List<RadarrHistoryRecord>> GetHistoryRecordsForMovieAsync(int instanceId, int movieId, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
+        var instanceRecord = await db.RadarrInstances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == instanceId, ct);
+        
         var records = await db.RadarrHistoryRecords
             .AsNoTracking()
             .Where(h => h.RadarrInstanceId == instanceId && h.MovieId == movieId)
@@ -139,16 +157,20 @@ public class RadarrService : IRadarrService
 
         if (records.Any())
         {
+            foreach (var record in records)
+            {
+                // Only map the source
+                record.SourcePath = ApplyPathMapping(record.SourcePath, instanceRecord);
+            }
             return records;
         }
 
         // Fetch from API if empty
-        var instance = await db.RadarrInstances.FindAsync(new object[] { instanceId }, ct);
-        if (instance == null) return new List<RadarrHistoryRecord>();
+        if (instanceRecord == null) return new List<RadarrHistoryRecord>();
 
         try
         {
-            var historyResources = await _client.GetMovieHistoryAsync(instance.Url, instance.ApiKey, movieId, ct);
+            var historyResources = await _client.GetMovieHistoryAsync(instanceRecord.Url, instanceRecord.ApiKey, movieId, ct);
             var now = DateTime.UtcNow;
 
             var newRecords = historyResources.Select(h => {
@@ -164,7 +186,7 @@ public class RadarrService : IRadarrService
                     SourcePath = sourcePath,
                     ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
                     Date = h.Date,
-                    RadarrInstanceId = instance.Id,
+                    RadarrInstanceId = instanceRecord.Id,
                     LastUpdated = now
                 };
             }).ToList();
@@ -173,6 +195,12 @@ public class RadarrService : IRadarrService
             {
                 db.RadarrHistoryRecords.AddRange(newRecords);
                 await db.SaveChangesAsync(ct);
+            }
+
+            foreach (var record in newRecords)
+            {
+                // Only map the source
+                record.SourcePath = ApplyPathMapping(record.SourcePath, instanceRecord);
             }
 
             return newRecords;
@@ -190,5 +218,50 @@ public class RadarrService : IRadarrService
         await db.RadarrMovieRecords.ExecuteDeleteAsync(ct);
         await db.RadarrHistoryRecords.ExecuteDeleteAsync(ct);
         _logger.LogInformation("Successfully cleared all Radarr movies and history from the database.");
+    }
+
+    public async Task<RadarrLookupResult> GetMovieFileLookupAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        var instances = await db.RadarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
+        var movies = await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
+        var history = await db.RadarrHistoryRecords.AsNoTracking()
+            .Where(h => h.EventType == "downloadFolderImported")
+            .OrderByDescending(h => h.Date)
+            .ToListAsync(ct);
+
+        var movieLookup = movies.ToDictionary(m => (m.RadarrMovieId, m.RadarrInstanceId));
+        
+        var latestImportPerMovie = history
+            .GroupBy(h => (h.RadarrInstanceId, h.MovieId))
+            .Select(g => g.First())
+            .ToList();
+
+        var result = new RadarrLookupResult();
+
+        foreach (var h in latestImportPerMovie)
+        {
+            instances.TryGetValue(h.RadarrInstanceId, out var instance);
+            var importedFileName = Path.GetFileName(h.ImportedPath);
+            var sourceFileName = Path.GetFileName(h.SourcePath);
+
+            if (!string.IsNullOrEmpty(importedFileName))
+            {
+                movieLookup.TryGetValue((h.MovieId, h.RadarrInstanceId), out var movie);
+                
+                // Only map the source in the history record
+                h.SourcePath = ApplyPathMapping(h.SourcePath, instance);
+
+                result.MovieByImportedFile[importedFileName] = (movie, h);
+
+                // Populate the bridge map if the filenames differ
+                if (!string.IsNullOrEmpty(sourceFileName) && !sourceFileName.Equals(importedFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.SourceToImportedMap[sourceFileName] = importedFileName;
+                }
+            }
+        }
+
+        return result;
     }
 }

@@ -15,4 +15,7 @@ public class RadarrInstance
 
     [Required]
     public string ApiKey { get; set; } = string.Empty;
+
+    public string RemotePath { get; set; } = string.Empty;
+    public string LocalPath { get; set; } = string.Empty;
 }

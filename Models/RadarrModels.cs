@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Statsarr.Data;
 
 namespace Statsarr.Models;
 
@@ -45,4 +46,10 @@ public class RadarrHistoryResponse
 {
     [JsonPropertyName("records")]
     public List<RadarrHistoryResource> Records { get; set; } = new();
+}
+
+public class RadarrLookupResult
+{
+    public Dictionary<string, (RadarrMovieRecord? Movie, RadarrHistoryRecord History)> MovieByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
