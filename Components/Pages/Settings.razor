@@ -5,6 +5,8 @@
 @using Statsarr.Data
 @inject Statsarr.Services.IFileScannerService FileScanner
 @inject Statsarr.Services.IQbittorrentClient QbittorrentClient
+@inject Statsarr.Services.IRadarrClient RadarrClient
+
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -142,6 +144,80 @@
                 }
             </MudCardContent>
         </MudCard>
+
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader Style="background-color: var(--mud-palette-secondary); color: var(--mud-palette-secondary-text);">
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Radarr Instances</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                @if (!_radarrInstances.Any())
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">No Radarr instances configured.</MudText>
+                }
+                else
+                {
+                    <MudList T="Statsarr.Data.RadarrInstance" Class="mb-4">
+                        @foreach (var instance in _radarrInstances)
+                        {
+                            <MudListItem>
+                                <div class="d-flex justify-space-between align-center w-100">
+                                    <div>
+                                        <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
+                                        <MudText Typo="Typo.body2" Color="Color.Secondary">@instance.Url</MudText>
+                                    </div>
+                                    <div>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditRadarrInstance(instance))" />
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveRadarrInstance(instance))" />
+                                    </div>
+                                </div>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+
+                <MudDivider Class="my-4" />
+                <MudText Typo="Typo.subtitle1" Class="mb-2">@(_isEditingRadarr ? "Edit Instance" : "Add New Instance")</MudText>
+                
+                <MudTextField @bind-Value="_newRadarr.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newRadarr.Url" Label="URL" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newRadarr.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+                
+                <div class="d-flex gap-2 mb-2">
+                    @if (_radarrTestLoading)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                            <MudText Class="ms-2">Testing...</MudText>
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestRadarrConnection" Class="flex-grow-1">Test Connection</MudButton>
+                    }
+                    @if (_isEditingRadarr)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateRadarrInstance" Class="flex-grow-1">Update Instance</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEditRadarr" Class="flex-grow-1">Cancel</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddRadarrInstance" Class="flex-grow-1">Add Instance</MudButton>
+                    }
+                </div>
+
+                @if (!string.IsNullOrEmpty(_radarrSuccessMessage))
+                {
+                    <MudAlert Severity="Severity.Success" Class="mt-2">@_radarrSuccessMessage</MudAlert>
+                }
+                @if (!string.IsNullOrEmpty(_radarrErrorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-2">@_radarrErrorMessage</MudAlert>
+                }
+            </MudCardContent>
+        </MudCard>
+
     </MudItem>
 </MudGrid>
 
@@ -149,6 +225,9 @@
     private AppConfig _config = new();
     private List<QbittorrentInstance> _qbitInstances = new();
     private QbittorrentInstance _newQbit = new();
+    private List<RadarrInstance> _radarrInstances = new();
+    private RadarrInstance _newRadarr = new();
+
 
     private bool _isEditingQbit = false;
     private int _editingQbitId = 0;
@@ -156,6 +235,13 @@
     private bool _qbitTestLoading = false;
     private string _qbitSuccessMessage = string.Empty;
     private string _qbitErrorMessage = string.Empty;
+
+    private bool _isEditingRadarr = false;
+    private int _editingRadarrId = 0;
+    private bool _radarrTestLoading = false;
+    private string _radarrSuccessMessage = string.Empty;
+    private string _radarrErrorMessage = string.Empty;
+
 
     private bool _pinLoading = false;
     private string _plexSuccessMessage = string.Empty;
@@ -167,7 +253,9 @@
     {
         _config = DbContext.AppConfigs.FirstOrDefault() ?? new AppConfig();
         _qbitInstances = DbContext.QbittorrentInstances.ToList();
+        _radarrInstances = DbContext.RadarrInstances.ToList();
     }
+
 
     private async Task SaveConfig()
     {
@@ -299,6 +387,112 @@
         await DbContext.SaveChangesAsync();
         _qbitInstances.Remove(instance);
     }
+
+    private async Task TestRadarrConnection()
+    {
+        _radarrTestLoading = true;
+        _radarrSuccessMessage = string.Empty;
+        _radarrErrorMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_newRadarr.Url))
+            {
+                _radarrErrorMessage = "URL is required.";
+                return;
+            }
+
+            var movies = await RadarrClient.GetMoviesAsync(_newRadarr.Url, _newRadarr.ApiKey);
+            if (movies != null)
+            {
+                _radarrSuccessMessage = $"Connection successful! Found {movies.Count} movies.";
+            }
+            else
+            {
+                _radarrErrorMessage = "Connection failed. Please check API Key or URL.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _radarrErrorMessage = $"Error testing connection: {ex.Message}";
+        }
+        finally
+        {
+            _radarrTestLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddRadarrInstance()
+    {
+        if (!string.IsNullOrEmpty(_newRadarr.Name) && !string.IsNullOrEmpty(_newRadarr.Url))
+        {
+            DbContext.RadarrInstances.Add(_newRadarr);
+            await DbContext.SaveChangesAsync();
+            
+            _radarrInstances.Add(_newRadarr);
+            _newRadarr = new Statsarr.Data.RadarrInstance();
+            _radarrSuccessMessage = "Instance added successfully.";
+        }
+    }
+
+    private void EditRadarrInstance(RadarrInstance instance)
+    {
+        _isEditingRadarr = true;
+        _editingRadarrId = instance.Id;
+        _newRadarr = new RadarrInstance
+        {
+            Name = instance.Name,
+            Url = instance.Url,
+            ApiKey = instance.ApiKey
+        };
+        _radarrSuccessMessage = string.Empty;
+        _radarrErrorMessage = string.Empty;
+    }
+
+    private void CancelEditRadarr()
+    {
+        _isEditingRadarr = false;
+        _editingRadarrId = 0;
+        _newRadarr = new Statsarr.Data.RadarrInstance();
+        _radarrSuccessMessage = string.Empty;
+        _radarrErrorMessage = string.Empty;
+    }
+
+    private async Task UpdateRadarrInstance()
+    {
+        if (!string.IsNullOrEmpty(_newRadarr.Name) && !string.IsNullOrEmpty(_newRadarr.Url))
+        {
+            var existing = await DbContext.RadarrInstances.FindAsync(_editingRadarrId);
+            if (existing != null)
+            {
+                existing.Name = _newRadarr.Name;
+                existing.Url = _newRadarr.Url;
+                existing.ApiKey = _newRadarr.ApiKey;
+                
+                DbContext.RadarrInstances.Update(existing);
+                await DbContext.SaveChangesAsync();
+                
+                var listIndex = _radarrInstances.FindIndex(r => r.Id == _editingRadarrId);
+                if (listIndex != -1)
+                {
+                    _radarrInstances[listIndex] = existing;
+                }
+                
+                CancelEditRadarr();
+                _radarrSuccessMessage = "Instance updated successfully.";
+            }
+        }
+    }
+
+    private async Task RemoveRadarrInstance(RadarrInstance instance)
+    {
+        DbContext.RadarrInstances.Remove(instance);
+        await DbContext.SaveChangesAsync();
+        _radarrInstances.Remove(instance);
+    }
+
 
 
     private async Task LoginWithPlex()

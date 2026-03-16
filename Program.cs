@@ -27,6 +27,8 @@ builder.Services.AddHttpClient<IPlexClient, PlexClient>();
 builder.Services.AddScoped<IPlexService, PlexService>();
 builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>();
 builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
+builder.Services.AddHttpClient<IRadarrClient, RadarrClient>();
+builder.Services.AddScoped<IRadarrService, RadarrService>();
 
 var memorySink = new MemorySink();
 builder.Services.AddSingleton(memorySink);

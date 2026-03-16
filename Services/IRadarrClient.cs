@@ -1,0 +1,9 @@
+using Statsarr.Models;
+
+namespace Statsarr.Services;
+
+public interface IRadarrClient
+{
+    Task<List<RadarrMovieResource>> GetMoviesAsync(string url, string apiKey, CancellationToken cancellationToken = default);
+    Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int pageSize = 100, CancellationToken cancellationToken = default);
+}

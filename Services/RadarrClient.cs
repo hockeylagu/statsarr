@@ -1,0 +1,64 @@
+using System.Net.Http.Json;
+using Microsoft.Extensions.Logging;
+using Statsarr.Models;
+
+namespace Statsarr.Services;
+
+public class RadarrClient : IRadarrClient
+{
+    private readonly HttpClient _httpClient;
+    private readonly ILogger<RadarrClient> _logger;
+
+    public RadarrClient(HttpClient httpClient, ILogger<RadarrClient> logger)
+    {
+        _httpClient = httpClient;
+        _logger = logger;
+    }
+
+    private string EnsureScheme(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url;
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && 
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return "http://" + url;
+        }
+        return url;
+    }
+
+    public async Task<List<RadarrMovieResource>> GetMoviesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/movie?apiKey={apiKey}";
+
+        try
+        {
+            _logger.LogInformation("Fetching movies from Radarr at {Url}", url);
+            var movies = await _httpClient.GetFromJsonAsync<List<RadarrMovieResource>>(requestUrl, cancellationToken);
+            return movies ?? new List<RadarrMovieResource>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching movies from Radarr at {Url}", url);
+            return new List<RadarrMovieResource>();
+        }
+    }
+
+    public async Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int pageSize = 100, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?apiKey={apiKey}&pageSize={pageSize}";
+
+        try
+        {
+            _logger.LogInformation("Fetching history from Radarr at {Url}", url);
+            var history = await _httpClient.GetFromJsonAsync<RadarrHistoryResponse>(requestUrl, cancellationToken);
+            return history ?? new RadarrHistoryResponse();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching history from Radarr at {Url}", url);
+            return new RadarrHistoryResponse();
+        }
+    }
+}

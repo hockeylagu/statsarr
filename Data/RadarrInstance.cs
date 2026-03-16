@@ -1,0 +1,18 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Statsarr.Data;
+
+public class RadarrInstance
+{
+    [Key]
+    public int Id { get; set; }
+
+    [Required]
+    public string Name { get; set; } = string.Empty;
+
+    [Required]
+    public string Url { get; set; } = string.Empty;
+
+    [Required]
+    public string ApiKey { get; set; } = string.Empty;
+}

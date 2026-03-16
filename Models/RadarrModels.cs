@@ -1,0 +1,48 @@
+using System.Text.Json.Serialization;
+
+namespace Statsarr.Models;
+
+public class RadarrMovieResource
+{
+    [JsonPropertyName("id")]
+    public int Id { get; set; }
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("year")]
+    public int Year { get; set; }
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = string.Empty;
+
+    [JsonPropertyName("tmdbId")]
+    public int TmdbId { get; set; }
+}
+
+public class RadarrHistoryResource
+{
+    [JsonPropertyName("id")]
+    public int Id { get; set; }
+
+    [JsonPropertyName("movieId")]
+    public int MovieId { get; set; }
+
+    [JsonPropertyName("sourceTitle")]
+    public string SourceTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("eventType")]
+    public string EventType { get; set; } = string.Empty;
+
+    [JsonPropertyName("data")]
+    public Dictionary<string, string> Data { get; set; } = new();
+
+    [JsonPropertyName("date")]
+    public DateTime Date { get; set; }
+}
+
+public class RadarrHistoryResponse
+{
+    [JsonPropertyName("records")]
+    public List<RadarrHistoryResource> Records { get; set; } = new();
+}
