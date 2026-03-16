@@ -1,8 +1,8 @@
 @page "/"
-@inject Statsarr.Data.AppDbContext DbContext
 @inject Statsarr.Services.IFileScannerService Scanner
 @using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
+@using System.IO
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard</PageTitle>
@@ -24,45 +24,57 @@
     </MudButton>
 </MudToolBar>
 
-@if (_scanResults == null)
+@if (_rootItems == null)
 {
     <MudText><em>Loading...</em></MudText>
 }
-else if (!_scanResults.Any())
+else if (!_rootItems.Any())
 {
     <MudAlert Severity="Severity.Info">No files scanned yet. Please check your settings and run a scan.</MudAlert>
 }
 else
 {
-    <MudTable Items="@_scanResults" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="1">
-        <HeaderContent>
-            <MudTh>Path</MudTh>
-            <MudTh>Size</MudTh>
-            <MudTh Style="text-align:center">Hardlinks</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="Path" Class="text-break" Style="max-width: 400px; word-break: break-all;">@context.FilePath</MudTd>
-            <MudTd DataLabel="Size">@FormatSize(context.Size)</MudTd>
-            <MudTd DataLabel="Hardlinks" Style="text-align:center">
-                @if (context.HardlinkCount > 1)
-                {
-                    <MudChip T="string" Color="Color.Success" Size="Size.Small">@context.HardlinkCount</MudChip>
-                }
-                else
-                {
-                    <MudChip T="string" Color="Color.Default" Size="Size.Small">1</MudChip>
-                }
-            </MudTd>
-        </RowTemplate>
-        <PagerContent>
-            <MudTablePager />
-        </PagerContent>
-    </MudTable>
+    <MudTreeView Items="@_rootItems" Hover="true" ExpandOnClick="true">
+        <ItemTemplate>
+            <MudTreeViewItem Value="@context.Value" 
+                            Items="@context.Children"
+                            Expanded="@context.Expanded"
+                            ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
+                            Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
+                <Content>
+                    <div class="d-flex align-center w-100 py-1">
+                        <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
+                        <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
+                                 Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" Class="mr-2" />
+                        <MudText>@context.Text</MudText>
+                        <MudSpacer />
+                        @if (context.Value?.IsDirectory == false)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mr-4">@FormatSize(context.Value.Size)</MudText>
+                            @if (context.Value.HardlinkCount > 1)
+                            {
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">@context.Value.HardlinkCount links</MudChip>
+                            }
+                        }
+                    </div>
+                </Content>
+            </MudTreeViewItem>
+        </ItemTemplate>
+    </MudTreeView>
 }
 
 @code {
-    private List<Statsarr.Data.FileRecord>? _scanResults;
+    private List<TreeItemData<FileNode>>? _rootItems;
     private bool _isScanning;
+
+    public class FileNode
+    {
+        public int Id { get; set; }
+        public bool IsDirectory { get; set; }
+        public long Size { get; set; }
+        public int HardlinkCount { get; set; }
+        public bool HasLoadedChildren { get; set; }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,20 +83,62 @@ else
 
     private async Task LoadData()
     {
-        _scanResults = DbContext.FileRecords.ToList();
+        var roots = await Scanner.GetRootDirectoriesAsync();
+        _rootItems = roots.Select(r => new TreeItemData<FileNode>
+        {
+            Value = new FileNode { Id = r.Id, IsDirectory = true },
+            Text = r.Name,
+            Expanded = false,
+            // Add a dummy child to directories so they are expandable in the UI
+            Children = new List<TreeItemData<FileNode>> { new TreeItemData<FileNode> { Text = "Loading..." } }
+        }).ToList();
+    }
+
+    private async Task OnItemExpanded(ITreeItemData<FileNode> item, bool expanded)
+    {
+        item.Expanded = expanded;
+        if (!expanded || item.Value == null || !item.Value.IsDirectory || item.Value.HasLoadedChildren)
+            return;
+
+        // Since Loading isn't on the interface, we'll just skip it or cast if needed.
+        // Let's try to cast to TreeItemData<FileNode> if we want Loading, but maybe it's cleaner to just load.
+        
+        try
+        {
+            var subDirs = await Scanner.GetSubdirectoriesAsync(item.Value.Id);
+            var files = await Scanner.GetFilesAsync(item.Value.Id);
+
+            item.Children = subDirs.Select(d => new TreeItemData<FileNode>
+            {
+                Value = new FileNode { Id = d.Id, IsDirectory = true },
+                Text = d.Name,
+                Expanded = false,
+                Children = new List<TreeItemData<FileNode>> { new TreeItemData<FileNode> { Text = "Loading..." } }
+            }).Concat(files.Select(f => new TreeItemData<FileNode>
+            {
+                Value = new FileNode 
+                { 
+                    Id = f.Id, 
+                    IsDirectory = false, 
+                    Size = f.Size, 
+                    HardlinkCount = f.HardlinkCount 
+                },
+                Text = Path.GetFileName(f.FilePath)
+            })).ToList();
+
+            item.Value.HasLoadedChildren = true;
+        }
+        finally
+        {
+            StateHasChanged();
+        }
     }
 
     private async Task RunScan()
     {
         _isScanning = true;
-        
-        var config = DbContext.AppConfigs.FirstOrDefault();
-        if (config != null && !string.IsNullOrEmpty(config.RootScanFolder))
-        {
-            await Scanner.ScanDirectoryAsync(config.RootScanFolder);
-            await LoadData();
-        }
-
+        await Scanner.ScanFromConfigAsync();
+        await LoadData();
         _isScanning = false;
     }
 
@@ -100,5 +154,4 @@ else
         }
         return $"{size:N2} {units[unitIndex]}";
     }
-
 }

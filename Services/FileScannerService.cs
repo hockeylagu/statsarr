@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Microsoft.EntityFrameworkCore;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,37 +51,160 @@ public class FileScannerService : IFileScannerService
             return;
         }
 
+        _logger.LogInformation("Starting scan of directory: {DirectoryPath}", directoryPath);
+
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
+        // Cache directory records by their full path to avoid excessive DB lookups
+        var dirCache = dbContext.DirectoryRecords.ToDictionary(d => d.FullPath, StringComparer.OrdinalIgnoreCase);
+
+        DirectoryRecord? GetOrCreateDirectoryRecord(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+
+            path = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (dirCache.TryGetValue(path, out var record))
+                return record;
+
+            var parentPath = Path.GetDirectoryName(path);
+            DirectoryRecord? parentRecord = null;
+
+            // prevent infinite loop on root, root's parent is null
+            if (!string.IsNullOrEmpty(parentPath) && !string.Equals(parentPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                parentRecord = GetOrCreateDirectoryRecord(parentPath);
+            }
+
+            var newRecord = new DirectoryRecord
+            {
+                Name = Path.GetFileName(path),
+                FullPath = path,
+                Parent = parentRecord
+            };
+
+            // If it's a root directory, name might be empty, so use full path
+            if (string.IsNullOrEmpty(newRecord.Name))
+            {
+                newRecord.Name = path;
+            }
+
+            _logger.LogDebug("Creating new directory record for {FullPath}", path);
+
+            dbContext.DirectoryRecords.Add(newRecord);
+            dirCache[path] = newRecord;
+            return newRecord;
+        }
+
         var files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories);
+        int fileCount = 0;
+
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var fileInfo = new FileInfo(file);
-            var linkCount = GetHardlinkCount(file);
+            // Hardlink scanning temporarily disabled, root folder is a network share from Windows.
+            // Code kept for later use.
+            var linkCount = 1; // GetHardlinkCount(file);
 
-            var existing = dbContext.ScanResults.FirstOrDefault(x => x.FilePath == file);
+            var dirPath = Path.GetDirectoryName(file);
+            var dirRecord = GetOrCreateDirectoryRecord(dirPath);
+
+            var existing = dbContext.FileRecords.FirstOrDefault(x => x.FilePath == file);
             if (existing != null)
             {
                 existing.Size = fileInfo.Length;
                 existing.HardlinkCount = linkCount;
                 existing.LastScanned = DateTime.UtcNow;
+                existing.Directory = dirRecord;
             }
             else
             {
-                dbContext.ScanResults.Add(new ScanResult
+                dbContext.FileRecords.Add(new FileRecord
                 {
                     FilePath = file,
                     Size = fileInfo.Length,
                     HardlinkCount = linkCount,
-                    LastScanned = DateTime.UtcNow
+                    LastScanned = DateTime.UtcNow,
+                    Directory = dirRecord
                 });
+            }
+
+            fileCount++;
+            if (fileCount % 1000 == 0)
+            {
+                _logger.LogInformation("Scanned {Count} files so far...", fileCount);
             }
         }
 
+        _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, dirCache.Count);
         await dbContext.SaveChangesAsync(cancellationToken);
+    _logger.LogInformation("Scan complete for directory: {DirectoryPath}", directoryPath);
+    }
+
+    public async Task ScanFromConfigAsync(CancellationToken cancellationToken = default)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var config = await dbContext.AppConfigs.FirstOrDefaultAsync(cancellationToken);
+        if (config == null || string.IsNullOrEmpty(config.RootScanFolder))
+        {
+            _logger.LogWarning("No root scan folder configured.");
+            return;
+        }
+
+        await ScanDirectoryAsync(config.RootScanFolder, cancellationToken);
+    }
+
+    public async Task ClearScanDataAsync()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        _logger.LogInformation("Clearing all scan data...");
+        
+        // EF Core Delete
+        await dbContext.FileRecords.ExecuteDeleteAsync();
+        await dbContext.DirectoryRecords.ExecuteDeleteAsync();
+        
+        await dbContext.SaveChangesAsync();
+        _logger.LogInformation("Scan data cleared.");
+    }
+
+    public async Task<List<DirectoryRecord>> GetRootDirectoriesAsync()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        return await dbContext.DirectoryRecords
+            .Where(d => d.ParentId == null)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+    }
+
+    public async Task<List<DirectoryRecord>> GetSubdirectoriesAsync(int parentId)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        return await dbContext.DirectoryRecords
+            .Where(d => d.ParentId == parentId)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+    }
+
+    public async Task<List<FileRecord>> GetFilesAsync(int directoryId)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        return await dbContext.FileRecords
+            .Where(f => f.DirectoryRecordId == directoryId)
+            .OrderBy(f => f.FilePath)
+            .ToListAsync();
     }
 
     // --- Windows P/Invoke ---

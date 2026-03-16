@@ -3,6 +3,7 @@
 @inject Statsarr.Services.IPlexClient PlexService
 @using Statsarr.Models
 @using Statsarr.Data
+@inject Statsarr.Services.IFileScannerService FileScanner
 @inject Statsarr.Services.IQbittorrentClient QbittorrentClient
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -23,6 +24,7 @@
                 <MudTextField @bind-Value="_config.RootScanFolder" Label="Root Scan Folder Path" Variant="Variant.Outlined" HelperText="The base directory to scan for files and hardlinks." Margin="Margin.Normal" autocomplete="off" />
             </MudCardContent>
             <MudCardActions Class="justify-end">
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearScanData" Class="mr-2">Clear Scan Data</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
             </MudCardActions>
         </MudCard>
@@ -178,6 +180,17 @@
             DbContext.AppConfigs.Update(_config);
         }
         await DbContext.SaveChangesAsync();
+    }
+
+    private async Task ClearScanData()
+    {
+        bool? result = await JSRuntime.InvokeAsync<bool?>("confirm", "Are you sure you want to clear all scanned file and directory data? This cannot be undone.");
+        if (result == true)
+        {
+            await FileScanner.ClearScanDataAsync();
+            _qbitSuccessMessage = "Scan data cleared successfully.";
+            StateHasChanged();
+        }
     }
 
     private async Task TestQbitConnection()
