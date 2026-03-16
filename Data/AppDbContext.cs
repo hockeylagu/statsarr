@@ -10,13 +10,14 @@ public class AppDbContext : DbContext
 
     public DbSet<AppConfig> AppConfigs { get; set; }
     public DbSet<QbittorrentInstance> QbittorrentInstances { get; set; }
-    public DbSet<ScanResult> ScanResults { get; set; }
+    public DbSet<FileRecord> FileRecords { get; set; }
     public DbSet<TorrentRecord> TorrentRecords { get; set; }
     public DbSet<PlexLibraryRecord> PlexLibraryRecords { get; set; }
     public DbSet<PlexMovieRecord> PlexMovieRecords { get; set; }
     public DbSet<PlexShowRecord> PlexShowRecords { get; set; }
     public DbSet<PlexEpisodeRecord> PlexEpisodeRecords { get; set; }
     public DbSet<TorrentFileRecord> TorrentFileRecords { get; set; }
+    public DbSet<DirectoryRecord> DirectoryRecords { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

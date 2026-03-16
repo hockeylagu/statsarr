@@ -1,8 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Statsarr.Data;
 
-public class ScanResult
+public class FileRecord
 {
     [Key]
     public int Id { get; set; }
@@ -12,7 +13,9 @@ public class ScanResult
 
     public long Size { get; set; }
     public int HardlinkCount { get; set; }
-    public bool InPlex { get; set; }
-    public bool InQbit { get; set; }
     public DateTime LastScanned { get; set; }
+
+    public int? DirectoryRecordId { get; set; }
+    [ForeignKey("DirectoryRecordId")]
+    public DirectoryRecord? Directory { get; set; }
 }

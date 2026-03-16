@@ -178,7 +178,7 @@ public class PlexService : IPlexService
     {
         using var db = _dbContextFactory.CreateDbContext();
         var movies   = await db.PlexMovieRecords.AsNoTracking().ToListAsync(ct);
-        var scans    = await db.ScanResults.AsNoTracking().ToListAsync(ct);
+        var scans    = await db.FileRecords.AsNoTracking().ToListAsync(ct);
         var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
         var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
 
@@ -219,7 +219,7 @@ public class PlexService : IPlexService
             .ThenBy(e => e.EpisodeNumber)
             .ToListAsync(ct);
 
-        var scans    = await db.ScanResults.AsNoTracking().ToListAsync(ct);
+        var scans    = await db.FileRecords.AsNoTracking().ToListAsync(ct);
         var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
         var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
 

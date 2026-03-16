@@ -49,6 +49,59 @@ namespace Statsarr.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FullPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId");
+
+                    b.ToTable("DirectoryRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.FileRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DirectoryRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HardlinkCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastScanned")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DirectoryRecordId");
+
+                    b.ToTable("FileRecords");
+                });
+
             modelBuilder.Entity("Statsarr.Data.PlexEpisodeRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -263,36 +316,6 @@ namespace Statsarr.Migrations
                     b.ToTable("QbittorrentInstances");
                 });
 
-            modelBuilder.Entity("Statsarr.Data.ScanResult", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("FilePath")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("HardlinkCount")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("InPlex")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("InQbit")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("LastScanned")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("Size")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("ScanResults");
-                });
-
             modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -379,6 +402,31 @@ namespace Statsarr.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("TorrentRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.DirectoryRecord", "Parent")
+                        .WithMany("SubDirectories")
+                        .HasForeignKey("ParentId");
+
+                    b.Navigation("Parent");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.FileRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.DirectoryRecord", "Directory")
+                        .WithMany("Files")
+                        .HasForeignKey("DirectoryRecordId");
+
+                    b.Navigation("Directory");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
+                {
+                    b.Navigation("Files");
+
+                    b.Navigation("SubDirectories");
                 });
 #pragma warning restore 612, 618
         }
