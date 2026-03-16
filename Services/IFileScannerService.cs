@@ -12,4 +12,5 @@ public interface IFileScannerService
     Task<List<DirectoryRecord>> GetRootDirectoriesAsync();
     Task<List<DirectoryRecord>> GetSubdirectoriesAsync(int parentId);
     Task<List<FileRecord>> GetFilesAsync(int directoryId);
+    Task<int> GetTotalFileCountAsync();
 }

@@ -115,4 +115,10 @@ public class RadarrService : IRadarrService
         using var db = _dbContextFactory.CreateDbContext();
         return await db.RadarrInstances.AsNoTracking().ToListAsync(ct);
     }
+
+    public async Task<List<RadarrMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        return await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
+    }
 }

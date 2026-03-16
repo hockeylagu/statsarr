@@ -207,6 +207,14 @@ public class FileScannerService : IFileScannerService
             .ToListAsync();
     }
 
+    public async Task<int> GetTotalFileCountAsync()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        return await dbContext.FileRecords.CountAsync();
+    }
+
     // --- Windows P/Invoke ---
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern SafeFileHandle CreateFile(
