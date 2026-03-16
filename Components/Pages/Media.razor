@@ -45,7 +45,7 @@ else
 {
     <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="Movies">
-            <MudDataGrid Items="@FilteredMovies" T="EnrichedPlexMovie" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
+            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
                 <Columns>
                     <PropertyColumn Property="x => x.Title" Title="Title">
                         <CellTemplate>
@@ -64,33 +64,9 @@ else
                             @context.Item.AddedAt.ToLocalTime().ToString("g")
                         </CellTemplate>
                     </PropertyColumn>
-                    <TemplateColumn Title="Hardlinked" CellStyle="text-align:center">
-                        <CellTemplate>
-                            @if (context.Item.IsHardlinked)
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                            }
-                            else
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="In qBit" CellStyle="text-align:center">
-                        <CellTemplate>
-                            @if (context.Item.InQbit)
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                            }
-                            else
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
                 </Columns>
                 <PagerContent>
-                    <MudDataGridPager T="EnrichedPlexMovie" />
+                    <MudDataGridPager T="PlexMovieRecord" />
                 </PagerContent>
             </MudDataGrid>
         </MudTabPanel>
@@ -109,30 +85,6 @@ else
                             @context.Item.AddedAt.ToLocalTime().ToString("g")
                         </CellTemplate>
                     </PropertyColumn>
-                    <TemplateColumn Title="Hardlinked" CellStyle="text-align:center">
-                        <CellTemplate>
-                            @if (_showEpisodes.TryGetValue(context.Item.PlexKey, out var showEps))
-                            {
-                                @StatusIcon(showEps.All(e => e.IsHardlinked), showEps.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
-                            }
-                            else
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
-                    <TemplateColumn Title="In qBit" CellStyle="text-align:center">
-                        <CellTemplate>
-                            @if (_showEpisodes.TryGetValue(context.Item.PlexKey, out var showEps2))
-                            {
-                                @StatusIcon(showEps2.All(e => e.InQbit), showEps2.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
-                            }
-                            else
-                            {
-                                <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
-                            }
-                        </CellTemplate>
-                    </TemplateColumn>
                 </Columns>
                 <ChildRowContent>
                     @{
@@ -164,8 +116,6 @@ else
                                             <MudText Typo="Typo.subtitle1"><strong>Season @season</strong></MudText>
                                             <MudText Typo="Typo.body2" Class="ml-2" Style="color:var(--mud-palette-text-secondary)">(@seasonEpisodes.Count episodes)</MudText>
                                             <MudSpacer />
-                                            @StatusIcon(seasonEpisodes.All(e => e.IsHardlinked), seasonEpisodes.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
-                                            @StatusIcon(seasonEpisodes.All(e => e.InQbit), seasonEpisodes.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
                                         </MudButton>
                                         @if (isSeasonExpanded)
                                         {
@@ -175,34 +125,12 @@ else
                                                     <MudTh>Title</MudTh>
                                                     <MudTh>Resolution</MudTh>
                                                     <MudTh>Size</MudTh>
-                                                    <MudTh Style="text-align:center">Hardlinked</MudTh>
-                                                    <MudTh Style="text-align:center">In qBit</MudTh>
                                                 </HeaderContent>
                                                 <RowTemplate>
                                                     <MudTd DataLabel="Episode">S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))</MudTd>
                                                     <MudTd DataLabel="Title">@episode.Title</MudTd>
                                                     <MudTd DataLabel="Resolution">@episode.Resolution</MudTd>
                                                     <MudTd DataLabel="Size">@(episode.Size / 1024 / 1024) MB</MudTd>
-                                                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                                                        @if (episode.IsHardlinked)
-                                                        {
-                                                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                                                        }
-                                                        else
-                                                        {
-                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                                                        }
-                                                    </MudTd>
-                                                    <MudTd DataLabel="In qBit" Style="text-align:center">
-                                                        @if (episode.InQbit)
-                                                        {
-                                                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                                                        }
-                                                        else
-                                                        {
-                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                                                        }
-                                                    </MudTd>
                                                 </RowTemplate>
                                             </MudTable>
                                         }
@@ -222,18 +150,18 @@ else
 
 @code {
     private List<PlexLibraryRecord> _libraries = new();
-    private List<EnrichedPlexMovie> _movies = new();
+    private List<PlexMovieRecord> _movies = new();
     private List<PlexShowRecord> _shows = new();
     
     private HashSet<string> _expandedShows = new();
     private HashSet<string> _expandedSeasons = new();
-    private Dictionary<string, List<EnrichedPlexEpisode>> _showEpisodes = new();
+    private Dictionary<string, List<PlexEpisodeRecord>> _showEpisodes = new();
     
     private string _selectedLibraryKey = "";
     private string _searchQuery = "";
     private bool _isLoading;
 
-    private IEnumerable<EnrichedPlexMovie> FilteredMovies => 
+    private IEnumerable<PlexMovieRecord> FilteredMovies => 
         _movies
             .Where(m => string.IsNullOrEmpty(_selectedLibraryKey) || m.LibraryKey == _selectedLibraryKey)
             .Where(m => string.IsNullOrEmpty(_searchQuery) || m.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
@@ -242,7 +170,7 @@ else
         _shows
             .Where(s => string.IsNullOrEmpty(_selectedLibraryKey) || s.LibraryKey == _selectedLibraryKey);
 
-    private Func<EnrichedPlexMovie, bool> QuickFilterMovies => x =>
+    private Func<PlexMovieRecord, bool> QuickFilterMovies => x =>
     {
         if (string.IsNullOrWhiteSpace(_searchQuery))
             return true;
@@ -280,7 +208,7 @@ else
         try
         {
             _libraries = await PlexService.GetLibraryRecordsAsync();
-            _movies = await PlexService.GetEnrichedMoviesAsync();
+            _movies = await PlexService.GetMovieRecordsAsync();
             _shows = await PlexService.GetShowRecordsAsync();
             
             StateHasChanged();
@@ -325,36 +253,12 @@ else
             _expandedSeasons.Add(seasonKey);
     }
 
-    private RenderFragment StatusIcon(bool allTrue, bool anyTrue, string icon) => __builder =>
-    {
-        if (allTrue)
-        {
-            __builder.OpenComponent<MudIcon>(0);
-            __builder.AddAttribute(1, "Icon", icon);
-            __builder.AddAttribute(2, "Color", Color.Success);
-            __builder.CloseComponent();
-        }
-        else if (anyTrue)
-        {
-            __builder.OpenComponent<MudIcon>(0);
-            __builder.AddAttribute(1, "Icon", Icons.Material.Filled.RemoveDone);
-            __builder.AddAttribute(2, "Color", Color.Warning);
-            __builder.CloseComponent();
-        }
-        else
-        {
-            __builder.OpenComponent<MudIcon>(0);
-            __builder.AddAttribute(1, "Icon", Icons.Material.Filled.Close);
-            __builder.AddAttribute(2, "Color", Color.Error);
-            __builder.CloseComponent();
-        }
-    };
 
     private async Task LoadEpisodesForShow(string showPlexKey)
     {
         try 
         {
-            var episodes = await PlexService.GetEnrichedEpisodesForShowAsync(showPlexKey);
+            var episodes = await PlexService.GetEpisodeRecordsAsync(showPlexKey);
             _showEpisodes[showPlexKey] = episodes;
             StateHasChanged();
         }

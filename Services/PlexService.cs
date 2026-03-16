@@ -168,120 +168,21 @@ public class PlexService : IPlexService
         return await db.PlexShowRecords.AsNoTracking().ToListAsync(ct);
     }
 
-    public async Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default)
+    public async Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(string? showPlexKey = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        return await db.PlexEpisodeRecords.AsNoTracking().ToListAsync(ct);
-    }
+        var query = db.PlexEpisodeRecords.AsNoTracking();
+        
+        if (!string.IsNullOrEmpty(showPlexKey))
+        {
+            query = query.Where(e => e.ShowPlexKey == showPlexKey);
+        }
 
-    public async Task<List<EnrichedPlexMovie>> GetEnrichedMoviesAsync(CancellationToken ct = default)
-    {
-        using var db = _dbContextFactory.CreateDbContext();
-        var movies   = await db.PlexMovieRecords.AsNoTracking().ToListAsync(ct);
-        var scans    = await db.FileRecords.AsNoTracking().ToListAsync(ct);
-        var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
-        var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
-
-        var qbitFileNames = BuildQbitFileNameSet(torrents, files);
-
-        return movies.Select(m => {
-            var scanMatch = scans.FirstOrDefault(s => s.FilePath.Equals(m.FilePath, StringComparison.OrdinalIgnoreCase));
-            var inQbit = qbitFileNames.Contains(Path.GetFileName(m.FilePath));
-
-            return new EnrichedPlexMovie
-            {
-                PlexKey = m.PlexKey,
-                Title = m.Title,
-                Year = m.Year,
-                FilePath = m.FilePath,
-                Size = m.Size,
-                AddedAt = m.AddedAt,
-                Resolution = m.Resolution,
-                Duration = m.Duration,
-                Bitrate = m.Bitrate,
-                VideoCodec = m.VideoCodec,
-                AudioCodec = m.AudioCodec,
-                Container = m.Container,
-                LibraryKey = m.LibraryKey,
-                IsHardlinked = scanMatch?.HardlinkCount > 1,
-                InQbit = inQbit
-            };
-        }).ToList();
-    }
-
-    public async Task<List<EnrichedPlexEpisode>> GetEnrichedEpisodesForShowAsync(string showPlexKey, CancellationToken ct = default)
-    {
-        using var db = _dbContextFactory.CreateDbContext();
-        var episodes = await db.PlexEpisodeRecords
-            .AsNoTracking()
-            .Where(e => e.ShowPlexKey == showPlexKey)
+        return await query
             .OrderBy(e => e.SeasonNumber)
             .ThenBy(e => e.EpisodeNumber)
             .ToListAsync(ct);
-
-        var scans    = await db.FileRecords.AsNoTracking().ToListAsync(ct);
-        var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
-        var files    = await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
-
-        var qbitFileNames = BuildQbitFileNameSet(torrents, files);
-
-        return episodes.Select(e => {
-            var scanMatch = scans.FirstOrDefault(s => s.FilePath.Equals(e.FilePath, StringComparison.OrdinalIgnoreCase));
-            var inQbit = qbitFileNames.Contains(Path.GetFileName(e.FilePath));
-
-            return new EnrichedPlexEpisode
-            {
-                PlexKey = e.PlexKey,
-                ShowPlexKey = e.ShowPlexKey,
-                Title = e.Title,
-                SeasonNumber = e.SeasonNumber,
-                EpisodeNumber = e.EpisodeNumber,
-                FilePath = e.FilePath,
-                Size = e.Size,
-                AddedAt = e.AddedAt,
-                Resolution = e.Resolution,
-                Duration = e.Duration,
-                Bitrate = e.Bitrate,
-                VideoCodec = e.VideoCodec,
-                AudioCodec = e.AudioCodec,
-                Container = e.Container,
-                LibraryKey = e.LibraryKey,
-                IsHardlinked = scanMatch?.HardlinkCount > 1,
-                InQbit = inQbit
-            };
-        }).ToList();
     }
 
-    // ──────────────────────────────────────────────────────────────
-    // Path matching helpers
-    // ──────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Builds a HashSet of all qBit file names ignoring folder paths.
-    /// </summary>
-    private static HashSet<string> BuildQbitFileNameSet(
-        IEnumerable<TorrentRecord> torrents,
-        IEnumerable<TorrentFileRecord> files)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var file in files)
-        {
-            result.Add(Path.GetFileName(file.Name));
-        }
-
-        foreach (var torrent in torrents)
-        {
-            if (!string.IsNullOrEmpty(torrent.ContentPath))
-            {
-                result.Add(Path.GetFileName(torrent.ContentPath));
-            }
-            else if (!string.IsNullOrEmpty(torrent.Name))
-            {
-                result.Add(torrent.Name);
-            }
-        }
-
-        return result;
-    }
 }
+

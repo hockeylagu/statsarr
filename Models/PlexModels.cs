@@ -49,16 +49,3 @@ public class PlexEpisode
     public string Container { get; set; } = string.Empty;
 }
 
-public class EnrichedPlexMovie : PlexMovie
-{
-    public string LibraryKey { get; set; } = string.Empty;
-    public bool IsHardlinked { get; set; }
-    public bool InQbit { get; set; }
-}
-
-public class EnrichedPlexEpisode : PlexEpisode
-{
-    public string LibraryKey { get; set; } = string.Empty;
-    public bool IsHardlinked { get; set; }
-    public bool InQbit { get; set; }
-}

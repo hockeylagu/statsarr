@@ -11,7 +11,5 @@ public interface IPlexService
     Task<List<PlexLibraryRecord>> GetLibraryRecordsAsync(CancellationToken ct = default);
     Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
     Task<List<PlexShowRecord>> GetShowRecordsAsync(CancellationToken ct = default);
-    Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default);
-    Task<List<EnrichedPlexMovie>> GetEnrichedMoviesAsync(CancellationToken ct = default);
-    Task<List<EnrichedPlexEpisode>> GetEnrichedEpisodesForShowAsync(string showPlexKey, CancellationToken ct = default);
+    Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(string? showPlexKey = null, CancellationToken ct = default);
 }
