@@ -42,7 +42,7 @@ else
                             ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
                             Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
                 <Content>
-                    <div class="d-flex align-center w-100 py-1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100 py-1">
                         <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
                         <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
                                  Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" Class="mr-2" />
@@ -56,7 +56,7 @@ else
                                 <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">@context.Value.HardlinkCount links</MudChip>
                             }
                         }
-                    </div>
+                    </MudStack>
                 </Content>
             </MudTreeViewItem>
         </ItemTemplate>
@@ -64,7 +64,8 @@ else
 }
 
 @code {
-    private List<TreeItemData<FileNode>>? _rootItems;
+    private List<TreeItemData<FileNode?>>? _rootItems;
+
     private bool _isScanning;
 
     public class FileNode
@@ -84,17 +85,20 @@ else
     private async Task LoadData()
     {
         var roots = await Scanner.GetRootDirectoriesAsync();
-        _rootItems = roots.Select(r => new TreeItemData<FileNode>
+        _rootItems = roots.Select(r => new TreeItemData<FileNode?>
+
         {
             Value = new FileNode { Id = r.Id, IsDirectory = true },
             Text = r.Name,
             Expanded = false,
             // Add a dummy child to directories so they are expandable in the UI
-            Children = new List<TreeItemData<FileNode>> { new TreeItemData<FileNode> { Text = "Loading..." } }
+            Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
+
         }).ToList();
     }
 
-    private async Task OnItemExpanded(ITreeItemData<FileNode> item, bool expanded)
+    private async Task OnItemExpanded(ITreeItemData<FileNode?> item, bool expanded)
+
     {
         item.Expanded = expanded;
         if (!expanded || item.Value == null || !item.Value.IsDirectory || item.Value.HasLoadedChildren)
@@ -108,15 +112,16 @@ else
             var subDirs = await Scanner.GetSubdirectoriesAsync(item.Value.Id);
             var files = await Scanner.GetFilesAsync(item.Value.Id);
 
-            item.Children = subDirs.Select(d => new TreeItemData<FileNode>
+            item.Children = subDirs.Select(d => new TreeItemData<FileNode?>
             {
                 Value = new FileNode { Id = d.Id, IsDirectory = true },
                 Text = d.Name,
                 Expanded = false,
-                Children = new List<TreeItemData<FileNode>> { new TreeItemData<FileNode> { Text = "Loading..." } }
-            }).Concat(files.Select(f => new TreeItemData<FileNode>
+                Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
+            }).Concat(files.Select(f => new TreeItemData<FileNode?>
             {
                 Value = new FileNode 
+
                 { 
                     Id = f.Id, 
                     IsDirectory = false, 

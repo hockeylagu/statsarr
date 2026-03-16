@@ -49,76 +49,89 @@ else
                 
                 @if (torrents.Any())
                 {
-                    <MudTable Items="@torrents" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
-                        <HeaderContent>
-                            <MudTh></MudTh>
-                            <MudTh>Name</MudTh>
-                            <MudTh Style="text-align:center">State</MudTh>
-                            <MudTh>Size</MudTh>
-                            <MudTh>Ratio</MudTh>
-                            <MudTh>Category</MudTh>
-                            <MudTh>Added On</MudTh>
-                            <MudTh>Completed On</MudTh>
-                            <MudTh>Tags</MudTh>
-                            <MudTh>Save Path</MudTh>
-                        </HeaderContent>
-                        <RowTemplate>
-                            <MudTd>
-                                <MudIconButton Icon="@(_expandedTorrents.Contains(context.Hash) ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)"
-                                               OnClick="@(() => ToggleTorrentExpand(context.QbittorrentInstanceId, context.Hash))" />
-                            </MudTd>
-                            <MudTd DataLabel="Name"><strong>@context.Name</strong></MudTd>
-                            <MudTd DataLabel="State" Style="text-align:center">
-                                <MudChip T="string" Size="Size.Small" Color="@GetStateColor(context.State)">@context.State</MudChip>
-                            </MudTd>
-                            <MudTd DataLabel="Size">@FormatSize(context.Size)</MudTd>
-                            <MudTd DataLabel="Ratio">@Math.Round(context.Ratio, 2)</MudTd>
-                            <MudTd DataLabel="Category">@context.Category</MudTd>
-                            <MudTd DataLabel="Added On">@FormatUnixTime(context.AddedOn)</MudTd>
-                            <MudTd DataLabel="Completed On">@FormatUnixTime(context.CompletionOn)</MudTd>
-                            <MudTd DataLabel="Tags">
-                                @foreach (var tag in context.Tags.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                                {
-                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@tag.Trim()</MudChip>
-                                }
-                            </MudTd>
-                            <MudTd DataLabel="Save Path" Class="text-break" Style="max-width: 250px; font-size: 0.8rem;">@context.SavePath</MudTd>
-                        </RowTemplate>
+                    <MudDataGrid Items="@torrents" T="Statsarr.Data.TorrentRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterTorrents" Filterable="true" SortMode="SortMode.Multiple">
+                        <Columns>
+                            <HierarchyColumn T="Statsarr.Data.TorrentRecord" EnableHeaderToggle="true" />
+                            <PropertyColumn Property="x => x.Name" Title="Name">
+                                <CellTemplate>
+                                    <strong>@context.Item.Name</strong>
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <PropertyColumn Property="x => x.State" Title="State" CellStyle="text-align:center">
+                                <CellTemplate>
+                                    <MudChip T="string" Size="Size.Small" Color="@GetStateColor(context.Item.State)">@context.Item.State</MudChip>
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <PropertyColumn Property="x => x.Size" Title="Size">
+                                <CellTemplate>
+                                    @FormatSize(context.Item.Size)
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <PropertyColumn Property="x => x.Ratio" Title="Ratio">
+                                <CellTemplate>
+                                    @Math.Round(context.Item.Ratio, 2)
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <PropertyColumn Property="x => x.Category" Title="Category" />
+                            <PropertyColumn Property="x => x.AddedOn" Title="Added On">
+                                <CellTemplate>
+                                    @FormatUnixTime(context.Item.AddedOn)
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <PropertyColumn Property="x => x.CompletionOn" Title="Completed On">
+                                <CellTemplate>
+                                    @FormatUnixTime(context.Item.CompletionOn)
+                                </CellTemplate>
+                            </PropertyColumn>
+                            <TemplateColumn Title="Tags">
+                                <CellTemplate>
+                                    @foreach (var tag in context.Item.Tags.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@tag.Trim()</MudChip>
+                                    }
+                                </CellTemplate>
+                            </TemplateColumn>
+                            <PropertyColumn Property="x => x.SavePath" Title="Save Path">
+                                <CellTemplate>
+                                    <div class="text-break" style="max-width: 250px; font-size: 0.8rem;">@context.Item.SavePath</div>
+                                </CellTemplate>
+                            </PropertyColumn>
+                        </Columns>
                         <ChildRowContent>
-                            @if (_expandedTorrents.Contains(context.Hash))
-                            {
-                                <MudTr>
-                                    <td colspan="10">
-                                        <MudCard Elevation="0" Class="ma-4">
-                                            <MudCardContent>
-                                                <MudText Typo="Typo.h6" Class="mb-4">Torrent Files</MudText>
-                                                @if (_torrentFiles.ContainsKey(context.Hash))
-                                                {
-                                                    <MudTable Items="@_torrentFiles[context.Hash]" Context="file" Dense="true" Hover="true" Elevation="0">
-                                                        <HeaderContent>
-                                                            <MudTh>File Name</MudTh>
-                                                            <MudTh>Size</MudTh>
-                                                        </HeaderContent>
-                                                        <RowTemplate>
-                                                            <MudTd DataLabel="File Name">@file.Name</MudTd>
-                                                            <MudTd DataLabel="Size">@FormatSize(file.Size)</MudTd>
-                                                        </RowTemplate>
-                                                    </MudTable>
-                                                }
-                                                else
-                                                {
-                                                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
-                                                }
-                                            </MudCardContent>
-                                        </MudCard>
-                                    </td>
-                                </MudTr>
+                            @{
+                                var hash = context.Item.Hash;
+                                if (!_torrentFiles.ContainsKey(hash))
+                                {
+                                    _ = LoadFilesForTorrent(context.Item.QbittorrentInstanceId, hash);
+                                }
                             }
+                            <MudCard Elevation="0" Class="ma-4">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-4">Torrent Files</MudText>
+                                    @if (_torrentFiles.ContainsKey(hash))
+                                    {
+                                        <MudTable Items="@_torrentFiles[hash]" Context="file" Dense="true" Hover="true" Elevation="0">
+                                            <HeaderContent>
+                                                <MudTh>File Name</MudTh>
+                                                <MudTh>Size</MudTh>
+                                            </HeaderContent>
+                                            <RowTemplate>
+                                                <MudTd DataLabel="File Name">@file.Name</MudTd>
+                                                <MudTd DataLabel="Size">@FormatSize(file.Size)</MudTd>
+                                            </RowTemplate>
+                                        </MudTable>
+                                    }
+                                    else
+                                    {
+                                        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+                                    }
+                                </MudCardContent>
+                            </MudCard>
                         </ChildRowContent>
                         <PagerContent>
-                            <MudTablePager />
+                            <MudDataGridPager T="Statsarr.Data.TorrentRecord" />
                         </PagerContent>
-                    </MudTable>
+                    </MudDataGrid>
                 }
                 else
                 {
@@ -136,6 +149,19 @@ else
 
     private HashSet<string> _expandedTorrents = new();
     private Dictionary<string, List<Statsarr.Models.QbitFile>> _torrentFiles = new();
+
+    private Func<Statsarr.Data.TorrentRecord, bool> QuickFilterTorrents => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+            return true;
+        if (x.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (x.Category.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (x.Tags.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    };
 
     protected override async Task OnInitializedAsync()
     {

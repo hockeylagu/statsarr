@@ -45,169 +45,177 @@ else
 {
     <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="Movies">
-            <MudTable Items="@FilteredMovies" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
-                <HeaderContent>
-                    <MudTh>Title</MudTh>
-                    <MudTh>Year</MudTh>
-                    <MudTh>Resolution</MudTh>
-                    <MudTh>Size</MudTh>
-                    <MudTh>Added</MudTh>
-                    <MudTh Style="text-align:center">Hardlinked</MudTh>
-                    <MudTh Style="text-align:center">In qBit</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
-                    <MudTd DataLabel="Year">@context.Year</MudTd>
-                    <MudTd DataLabel="Resolution">@context.Resolution</MudTd>
-                    <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
-                    <MudTd DataLabel="Added">@context.AddedAt.ToLocalTime().ToString("g")</MudTd>
-                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                        @if (context.IsHardlinked)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="In qBit" Style="text-align:center">
-                        @if (context.InQbit)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                        }
-                    </MudTd>
-                </RowTemplate>
+            <MudDataGrid Items="@FilteredMovies" T="EnrichedPlexMovie" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
+                <Columns>
+                    <PropertyColumn Property="x => x.Title" Title="Title">
+                        <CellTemplate>
+                            <strong>@context.Item.Title</strong>
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.Year" Title="Year" />
+                    <PropertyColumn Property="x => x.Resolution" Title="Resolution" />
+                    <PropertyColumn Property="x => x.Size" Title="Size">
+                        <CellTemplate>
+                            @(context.Item.Size / 1024 / 1024) MB
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.AddedAt" Title="Added">
+                        <CellTemplate>
+                            @context.Item.AddedAt.ToLocalTime().ToString("g")
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <TemplateColumn Title="Hardlinked" CellStyle="text-align:center">
+                        <CellTemplate>
+                            @if (context.Item.IsHardlinked)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="In qBit" CellStyle="text-align:center">
+                        <CellTemplate>
+                            @if (context.Item.InQbit)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
                 <PagerContent>
-                    <MudTablePager />
+                    <MudDataGridPager T="EnrichedPlexMovie" />
                 </PagerContent>
-            </MudTable>
+            </MudDataGrid>
         </MudTabPanel>
         <MudTabPanel Text="Shows">
-            <MudTable Items="@FilteredShows" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
-                <HeaderContent>
-                    <MudTh></MudTh>
-                    <MudTh>Title</MudTh>
-                    <MudTh>Year</MudTh>
-                    <MudTh>Added</MudTh>
-                    <MudTh Style="text-align:center">Hardlinked</MudTh>
-                    <MudTh Style="text-align:center">In qBit</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd>
-                        <MudIconButton Icon="@(_expandedShows.Contains(context.PlexKey) ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)" 
-                                       OnClick="@(() => ToggleShowExpand(context.PlexKey))" />
-                    </MudTd>
-                    <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
-                    <MudTd DataLabel="Year">@context.Year</MudTd>
-                    <MudTd DataLabel="Added">@context.AddedAt.ToLocalTime().ToString("g")</MudTd>
-                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                        @if (_showEpisodes.TryGetValue(context.PlexKey, out var showEps))
-                        {
-                            @StatusIcon(showEps.All(e => e.IsHardlinked), showEps.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="In qBit" Style="text-align:center">
-                        @if (_showEpisodes.TryGetValue(context.PlexKey, out var showEps2))
-                        {
-                            @StatusIcon(showEps2.All(e => e.InQbit), showEps2.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
-                        }
-                    </MudTd>
-                </RowTemplate>
+            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple">
+                <Columns>
+                    <HierarchyColumn T="PlexShowRecord" EnableHeaderToggle="true" />
+                    <PropertyColumn Property="x => x.Title" Title="Title">
+                        <CellTemplate>
+                            <strong>@context.Item.Title</strong>
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.Year" Title="Year" />
+                    <PropertyColumn Property="x => x.AddedAt" Title="Added">
+                        <CellTemplate>
+                            @context.Item.AddedAt.ToLocalTime().ToString("g")
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <TemplateColumn Title="Hardlinked" CellStyle="text-align:center">
+                        <CellTemplate>
+                            @if (_showEpisodes.TryGetValue(context.Item.PlexKey, out var showEps))
+                            {
+                                @StatusIcon(showEps.All(e => e.IsHardlinked), showEps.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                    <TemplateColumn Title="In qBit" CellStyle="text-align:center">
+                        <CellTemplate>
+                            @if (_showEpisodes.TryGetValue(context.Item.PlexKey, out var showEps2))
+                            {
+                                @StatusIcon(showEps2.All(e => e.InQbit), showEps2.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.HorizontalRule" Color="Color.Default" />
+                            }
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
                 <ChildRowContent>
-                    @if (_expandedShows.Contains(context.PlexKey))
-                    {
-                        <MudTr>
-                            <td colspan="6">
-                                <MudCard Elevation="0" Class="ma-4">
-                                    <MudCardContent>
-                                        @if (!_showEpisodes.ContainsKey(context.PlexKey))
-                                        {
-                                            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
-                                        }
-                                        else
-                                        {
-                                            @foreach (var season in _showEpisodes[context.PlexKey].Select(e => e.SeasonNumber).Distinct().OrderBy(s => s))
-                                            {
-                                                var seasonKey = $"{context.PlexKey}|S{season}";
-                                                var isSeasonExpanded = _expandedSeasons.Contains(seasonKey);
-                                                var seasonEpisodes = _showEpisodes[context.PlexKey].Where(e => e.SeasonNumber == season).OrderBy(e => e.EpisodeNumber).ToList();
-                                                <MudPaper Elevation="1" Class="mb-2">
-                                                    <MudButton FullWidth="true"
-                                                               OnClick="@(() => ToggleSeasonExpand(seasonKey))"
-                                                               Class="d-flex align-center justify-start px-4 py-2"
-                                                               Style="text-transform:none;"
-                                                               EndIcon="@(isSeasonExpanded ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)">
-                                                        <MudText Typo="Typo.subtitle1"><strong>Season @season</strong></MudText>
-                                                        <MudText Typo="Typo.body2" Class="ml-2" Style="color:var(--mud-palette-text-secondary)">(@seasonEpisodes.Count episodes)</MudText>
-                                                        <MudSpacer />
-                                                        @StatusIcon(seasonEpisodes.All(e => e.IsHardlinked), seasonEpisodes.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
-                                                        @StatusIcon(seasonEpisodes.All(e => e.InQbit), seasonEpisodes.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
-                                                    </MudButton>
-                                                    @if (isSeasonExpanded)
-                                                    {
-                                                        <MudTable Items="@seasonEpisodes" Context="episode" Dense="true" Hover="true" Elevation="0">
-                                                            <HeaderContent>
-                                                                <MudTh>Episode</MudTh>
-                                                                <MudTh>Title</MudTh>
-                                                                <MudTh>Resolution</MudTh>
-                                                                <MudTh>Size</MudTh>
-                                                                <MudTh Style="text-align:center">Hardlinked</MudTh>
-                                                                <MudTh Style="text-align:center">In qBit</MudTh>
-                                                            </HeaderContent>
-                                                            <RowTemplate>
-                                                                <MudTd DataLabel="Episode">S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))</MudTd>
-                                                                <MudTd DataLabel="Title">@episode.Title</MudTd>
-                                                                <MudTd DataLabel="Resolution">@episode.Resolution</MudTd>
-                                                                <MudTd DataLabel="Size">@(episode.Size / 1024 / 1024) MB</MudTd>
-                                                                <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                                                                    @if (episode.IsHardlinked)
-                                                                    {
-                                                                        <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                                                                    }
-                                                                </MudTd>
-                                                                <MudTd DataLabel="In qBit" Style="text-align:center">
-                                                                    @if (episode.InQbit)
-                                                                    {
-                                                                        <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                                                                    }
-                                                                </MudTd>
-                                                            </RowTemplate>
-                                                        </MudTable>
-                                                    }
-                                                </MudPaper>
-                                            }
-                                        }
-                                    </MudCardContent>
-                                </MudCard>
-                            </td>
-                        </MudTr>
+                    @{
+                        var showKey = context.Item.PlexKey;
+                        if (!_showEpisodes.ContainsKey(showKey))
+                        {
+                            _ = LoadEpisodesForShow(showKey);
+                        }
                     }
+                    <MudCard Elevation="0" Class="ma-4">
+                        <MudCardContent>
+                            @if (!_showEpisodes.ContainsKey(showKey))
+                            {
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+                            }
+                            else
+                            {
+                                @foreach (var season in _showEpisodes[showKey].Select(e => e.SeasonNumber).Distinct().OrderBy(s => s))
+                                {
+                                    var seasonKey = $"{showKey}|S{season}";
+                                    var isSeasonExpanded = _expandedSeasons.Contains(seasonKey);
+                                    var seasonEpisodes = _showEpisodes[showKey].Where(e => e.SeasonNumber == season).OrderBy(e => e.EpisodeNumber).ToList();
+                                    <MudPaper Elevation="1" Class="mb-2">
+                                        <MudButton FullWidth="true"
+                                                   OnClick="@(() => ToggleSeasonExpand(seasonKey))"
+                                                   Class="d-flex align-center justify-start px-4 py-2"
+                                                   Style="text-transform:none;"
+                                                   EndIcon="@(isSeasonExpanded ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)">
+                                            <MudText Typo="Typo.subtitle1"><strong>Season @season</strong></MudText>
+                                            <MudText Typo="Typo.body2" Class="ml-2" Style="color:var(--mud-palette-text-secondary)">(@seasonEpisodes.Count episodes)</MudText>
+                                            <MudSpacer />
+                                            @StatusIcon(seasonEpisodes.All(e => e.IsHardlinked), seasonEpisodes.Any(e => e.IsHardlinked), Icons.Material.Filled.Link)
+                                            @StatusIcon(seasonEpisodes.All(e => e.InQbit), seasonEpisodes.Any(e => e.InQbit), Icons.Material.Filled.CloudDone)
+                                        </MudButton>
+                                        @if (isSeasonExpanded)
+                                        {
+                                            <MudTable Items="@seasonEpisodes" Context="episode" Dense="true" Hover="true" Elevation="0">
+                                                <HeaderContent>
+                                                    <MudTh>Episode</MudTh>
+                                                    <MudTh>Title</MudTh>
+                                                    <MudTh>Resolution</MudTh>
+                                                    <MudTh>Size</MudTh>
+                                                    <MudTh Style="text-align:center">Hardlinked</MudTh>
+                                                    <MudTh Style="text-align:center">In qBit</MudTh>
+                                                </HeaderContent>
+                                                <RowTemplate>
+                                                    <MudTd DataLabel="Episode">S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))</MudTd>
+                                                    <MudTd DataLabel="Title">@episode.Title</MudTd>
+                                                    <MudTd DataLabel="Resolution">@episode.Resolution</MudTd>
+                                                    <MudTd DataLabel="Size">@(episode.Size / 1024 / 1024) MB</MudTd>
+                                                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
+                                                        @if (episode.IsHardlinked)
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                                                        }
+                                                    </MudTd>
+                                                    <MudTd DataLabel="In qBit" Style="text-align:center">
+                                                        @if (episode.InQbit)
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                                                        }
+                                                    </MudTd>
+                                                </RowTemplate>
+                                            </MudTable>
+                                        }
+                                    </MudPaper>
+                                }
+                            }
+                        </MudCardContent>
+                    </MudCard>
                 </ChildRowContent>
                 <PagerContent>
-                    <MudTablePager />
+                    <MudDataGridPager T="PlexShowRecord" />
                 </PagerContent>
-            </MudTable>
+            </MudDataGrid>
         </MudTabPanel>
     </MudTabs>
 }
@@ -232,8 +240,35 @@ else
 
     private IEnumerable<PlexShowRecord> FilteredShows => 
         _shows
-            .Where(s => string.IsNullOrEmpty(_selectedLibraryKey) || s.LibraryKey == _selectedLibraryKey)
-            .Where(s => string.IsNullOrEmpty(_searchQuery) || s.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
+            .Where(s => string.IsNullOrEmpty(_selectedLibraryKey) || s.LibraryKey == _selectedLibraryKey);
+
+    private Func<EnrichedPlexMovie, bool> QuickFilterMovies => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+            return true;
+        if (x == null)
+            return false;
+        if (x.Title != null && x.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (x.Year?.ToString().Contains(_searchQuery) == true)
+            return true;
+        return false;
+    };
+
+
+    private Func<PlexShowRecord, bool> QuickFilterShows => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+            return true;
+        if (x == null)
+            return false;
+        if (x.Title != null && x.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (x.Year?.ToString().Contains(_searchQuery) == true)
+            return true;
+        return false;
+    };
+
 
     protected override async Task OnInitializedAsync()
     {
