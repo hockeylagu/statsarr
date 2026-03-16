@@ -7,7 +7,9 @@ namespace Statsarr.Services;
 
 public class MovieMatchingService : IMovieMatchingService
 {
-    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly IPlexService _plexService;
+    private readonly IQbittorrentService _qbitService;
+    private readonly IRadarrService _radarrService;
     private readonly ILogger<MovieMatchingService> _logger;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -15,80 +17,37 @@ public class MovieMatchingService : IMovieMatchingService
         ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".mov", ".flv", ".webm"
     };
 
-    private readonly IRadarrService _radarrService;
-
     public MovieMatchingService(
-        IDbContextFactory<AppDbContext> dbContextFactory,
+        IPlexService plexService,
+        IQbittorrentService qbitService,
         IRadarrService radarrService,
         ILogger<MovieMatchingService> logger)
     {
-        _dbContextFactory = dbContextFactory;
+        _plexService = plexService;
+        _qbitService = qbitService;
         _radarrService = radarrService;
         _logger = logger;
     }
 
     public async Task<List<MatchedMovieEntry>> GetMatchedMoviesAsync(CancellationToken ct = default)
     {
-        using var db = _dbContextFactory.CreateDbContext();
-
         _logger.LogInformation("Starting movie matching across services...");
 
-        // 1. Load Plex movies with their files
-        var plexMovies = await db.PlexMovieRecords
-            .Include(m => m.MediaFiles)
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        // 2. Load Radarr movie lookup (using centralized service logic)
+        // 1. Get Radarr lookup data (includes bridge map)
         var radarrLookup = await _radarrService.GetMovieFileLookupAsync(ct);
         var radarrByFile = radarrLookup.MovieByImportedFile;
-        var sourceToImportedMap = radarrLookup.SourceToImportedMap;
+        var bridgeMap = radarrLookup.SourceToImportedMap;
 
-        // 3. Load qBit torrent files (video files only)
-        var torrentFiles = await db.TorrentFileRecords
-            .AsNoTracking()
-            .ToListAsync(ct);
+        // 2. Map Plex movies
+        var plexMovies = await _plexService.GetMovieRecordsAsync(ct);
+        var plexByFile = MapPlexMovies(plexMovies, bridgeMap);
 
-        var torrents = await db.TorrentRecords
-            .AsNoTracking()
-            .ToListAsync(ct);
+        // 3. Map qBit torrents
+        var torrents = await _qbitService.GetTorrentsAsync(ct);
+        var torrentFiles = await _qbitService.GetTorrentFileRecordsAsync(ct);
+        var qbitByFile = MapQbitTorrents(torrents, torrentFiles, bridgeMap);
 
-        // Build lookup dictionaries keyed by lowercase filename
-
-        // Plex: filename -> (movie, file)
-        var plexByFile = new Dictionary<string, (PlexMovieRecord Movie, PlexMovieFileRecord File)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var movie in plexMovies)
-        {
-            foreach (var file in movie.MediaFiles)
-            {
-                var fileName = Path.GetFileName(file.FilePath);
-                if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
-                {
-                    // Bridge: if this Plex filename is still the "source" name, index it by the "imported" name
-                    var matchKey = sourceToImportedMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
-                    plexByFile.TryAdd(matchKey, (movie, file));
-                }
-            }
-        }
-
-        // qBit: filename -> (torrent, file)
-        var torrentLookup = torrents.ToDictionary(t => t.Hash, StringComparer.OrdinalIgnoreCase);
-
-        var qbitByFile = new Dictionary<string, (TorrentRecord? Torrent, TorrentFileRecord File)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in torrentFiles)
-        {
-            var fileName = Path.GetFileName(f.Name);
-            if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
-            {
-                // Bridge: if this qBit filename is a known "source" for an "imported" file in Radarr, map it to the imported name
-                var matchKey = sourceToImportedMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
-                
-                torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
-                qbitByFile.TryAdd(matchKey, (torrent, f));
-            }
-        }
-
-        // Full outer join by filename
+        // 4. Full outer join by filename
         var allFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var k in plexByFile.Keys) allFileNames.Add(k);
         foreach (var k in radarrByFile.Keys) allFileNames.Add(k);
@@ -143,6 +102,50 @@ public class MovieMatchingService : IMovieMatchingService
             results.Count(r => r.Status == MatchStatus.QbitOnly));
 
         return results.OrderBy(r => r.FileName).ToList();
+    }
+
+    private Dictionary<string, (PlexMovieRecord Movie, PlexMovieFileRecord File)> MapPlexMovies(
+        IEnumerable<PlexMovieRecord> plexMovies, 
+        IReadOnlyDictionary<string, string> bridgeMap)
+    {
+        var plexByFile = new Dictionary<string, (PlexMovieRecord Movie, PlexMovieFileRecord File)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var movie in plexMovies)
+        {
+            foreach (var file in movie.MediaFiles)
+            {
+                var fileName = Path.GetFileName(file.FilePath);
+                if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
+                {
+                    // Bridge: if this Plex filename is still the "source" name, index it by the "imported" name
+                    var matchKey = bridgeMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                    plexByFile.TryAdd(matchKey, (movie, file));
+                }
+            }
+        }
+        return plexByFile;
+    }
+
+    private Dictionary<string, (TorrentRecord? Torrent, TorrentFileRecord File)> MapQbitTorrents(
+        IEnumerable<TorrentRecord> torrents, 
+        IEnumerable<TorrentFileRecord> torrentFiles, 
+        IReadOnlyDictionary<string, string> bridgeMap)
+    {
+        var torrentLookup = torrents.ToDictionary(t => t.Hash, StringComparer.OrdinalIgnoreCase);
+        var qbitByFile = new Dictionary<string, (TorrentRecord? Torrent, TorrentFileRecord File)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var f in torrentFiles)
+        {
+            var fileName = Path.GetFileName(f.Name);
+            if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
+            {
+                // Bridge: if this qBit filename is a known "source" for an "imported" file in Radarr, map it to the imported name
+                var matchKey = bridgeMap.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                
+                torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
+                qbitByFile.TryAdd(matchKey, (torrent, f));
+            }
+        }
+        return qbitByFile;
     }
 
     private static bool IsVideoFile(string fileName)

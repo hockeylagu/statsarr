@@ -11,4 +11,5 @@ public interface IQbittorrentService
     Task<List<Statsarr.Data.QbittorrentInstance>> GetInstancesAsync(CancellationToken ct = default);
     Task<List<Statsarr.Data.TorrentRecord>> GetTorrentsAsync(CancellationToken ct = default);
     Task<List<QbitFile>> GetTorrentFilesAsync(int instanceId, string hash, CancellationToken ct = default);
+    Task<List<Statsarr.Data.TorrentFileRecord>> GetTorrentFileRecordsAsync(CancellationToken ct = default);
 }

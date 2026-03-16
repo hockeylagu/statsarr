@@ -184,4 +184,10 @@ public class QbittorrentService : IQbittorrentService
 
         return files;
     }
+
+    public async Task<List<TorrentFileRecord>> GetTorrentFileRecordsAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        return await db.TorrentFileRecords.AsNoTracking().ToListAsync(ct);
+    }
 }
