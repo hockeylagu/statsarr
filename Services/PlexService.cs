@@ -207,10 +207,16 @@ public class PlexService : IPlexService
         }).ToList();
     }
 
-    public async Task<List<EnrichedPlexEpisode>> GetEnrichedEpisodesAsync(CancellationToken ct = default)
+    public async Task<List<EnrichedPlexEpisode>> GetEnrichedEpisodesForShowAsync(string showPlexKey, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        var episodes = await db.PlexEpisodeRecords.AsNoTracking().ToListAsync(ct);
+        var episodes = await db.PlexEpisodeRecords
+            .AsNoTracking()
+            .Where(e => e.ShowPlexKey == showPlexKey)
+            .OrderBy(e => e.SeasonNumber)
+            .ThenBy(e => e.EpisodeNumber)
+            .ToListAsync(ct);
+            
         var scans = await db.ScanResults.AsNoTracking().ToListAsync(ct);
         var torrents = await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
 

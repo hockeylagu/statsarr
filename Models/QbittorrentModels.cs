@@ -16,3 +16,9 @@ public class QbitTorrentItem
     public string Tags { get; set; } = string.Empty;
     public string ContentPath { get; set; } = string.Empty;
 }
+
+public class QbitFile
+{
+    public string Name { get; set; } = string.Empty;
+    public long Size { get; set; }
+}

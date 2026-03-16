@@ -70,6 +70,20 @@ public class QbittorrentService : IQbittorrentService
                 LastUpdated = now
             }).ToList();
 
+            // Also fetch and cache file lists for each torrent
+            var allFileRecords = new List<TorrentFileRecord>();
+            foreach (var torrent in torrentItems)
+            {
+                var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrent.Hash, ct);
+                allFileRecords.AddRange(files.Select(f => new TorrentFileRecord
+                {
+                    TorrentHash = torrent.Hash,
+                    Name = f.Name,
+                    Size = f.Size,
+                    LastUpdated = now
+                }));
+            }
+
             // Atomic update for this instance
             using var transaction = await db.Database.BeginTransactionAsync(ct);
             try
@@ -78,13 +92,20 @@ public class QbittorrentService : IQbittorrentService
                     .Where(t => t.QbittorrentInstanceId == instance.Id)
                     .ToListAsync(ct);
 
+                var oldHashes = oldRecords.Select(r => r.Hash).ToList();
+                var oldFileRecords = await db.TorrentFileRecords
+                    .Where(f => oldHashes.Contains(f.TorrentHash))
+                    .ToListAsync(ct);
+
+                db.TorrentFileRecords.RemoveRange(oldFileRecords);
                 db.TorrentRecords.RemoveRange(oldRecords);
                 db.TorrentRecords.AddRange(records);
+                db.TorrentFileRecords.AddRange(allFileRecords);
                 
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
                 
-                _logger.LogInformation("Successfully synced {Count} torrents for instance {Name}.", records.Count, instance.Name);
+                _logger.LogInformation("Successfully synced {Count} torrents (and {FileCount} files) for instance {Name}.", records.Count, allFileRecords.Count, instance.Name);
             }
             catch (Exception ex)
             {
@@ -110,5 +131,57 @@ public class QbittorrentService : IQbittorrentService
     {
         using var db = _dbContextFactory.CreateDbContext();
         return await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
+    }
+
+    public async Task<List<QbitFile>> GetTorrentFilesAsync(int instanceId, string hash, CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+
+        // Check DB cache first
+        var cached = await db.TorrentFileRecords
+            .AsNoTracking()
+            .Where(f => f.TorrentHash == hash)
+            .ToListAsync(ct);
+
+        if (cached.Any())
+        {
+            return cached.Select(f => new QbitFile { Name = f.Name, Size = f.Size }).ToList();
+        }
+
+        // Fall back to API if not cached
+        _logger.LogInformation("No cached files for hash {Hash}, fetching from API.", hash);
+        var instance = await db.QbittorrentInstances.FindAsync(new object[] { instanceId }, ct);
+
+        if (instance == null)
+        {
+            _logger.LogWarning("qBit instance with ID {InstanceId} not found in database.", instanceId);
+            return new List<QbitFile>();
+        }
+
+        var cookie = await _client.LoginAsync(instance.Url, instance.Username, instance.Password, ct);
+        if (string.IsNullOrEmpty(cookie))
+        {
+            _logger.LogWarning("Failed to login to qBit instance {Name} ({Url})", instance.Name, instance.Url);
+            return new List<QbitFile>();
+        }
+
+        var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, hash, ct);
+
+        if (files.Any())
+        {
+            var now = DateTime.UtcNow;
+            var records = files.Select(f => new TorrentFileRecord
+            {
+                TorrentHash = hash,
+                Name = f.Name,
+                Size = f.Size,
+                LastUpdated = now
+            });
+            db.TorrentFileRecords.AddRange(records);
+            await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Cached {Count} files for torrent {Hash} in DB.", files.Count, hash);
+        }
+
+        return files;
     }
 }

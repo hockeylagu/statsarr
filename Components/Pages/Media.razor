@@ -85,45 +85,80 @@ else
                 </PagerContent>
             </MudTable>
         </MudTabPanel>
-        <MudTabPanel Text="Shows & Episodes">
-            <MudTable Items="@FilteredEpisodes" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0" GroupBy="@_episodeGroupDefinition">
+        <MudTabPanel Text="Shows">
+            <MudTable Items="@FilteredShows" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
                 <HeaderContent>
-                    <MudTh>Episode</MudTh>
+                    <MudTh></MudTh>
                     <MudTh>Title</MudTh>
-                    <MudTh>Resolution</MudTh>
-                    <MudTh>Size</MudTh>
-                    <MudTh Style="text-align:center">Hardlinked</MudTh>
-                    <MudTh Style="text-align:center">In qBit</MudTh>
+                    <MudTh>Year</MudTh>
+                    <MudTh>Added</MudTh>
                 </HeaderContent>
-                <GroupHeaderTemplate>
-                    <MudTh Class="mud-theme-primary" colspan="6">@($"{context.Key} (Show ID: {context.Items.FirstOrDefault()?.ShowPlexKey})")</MudTh>
-                </GroupHeaderTemplate>
                 <RowTemplate>
-                    <MudTd DataLabel="Episode">S@(context.SeasonNumber.ToString("D2"))E@(context.EpisodeNumber.ToString("D2"))</MudTd>
-                    <MudTd DataLabel="Title">@context.Title</MudTd>
-                    <MudTd DataLabel="Resolution">@context.Resolution</MudTd>
-                    <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
-                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                        @if (context.IsHardlinked)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                        }
+                    <MudTd>
+                        <MudIconButton Icon="@(_expandedShows.Contains(context.PlexKey) ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)" 
+                                       OnClick="@(() => ToggleShowExpand(context.PlexKey))" />
                     </MudTd>
-                    <MudTd DataLabel="In qBit" Style="text-align:center">
-                        @if (context.InQbit)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                        }
-                    </MudTd>
+                    <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
+                    <MudTd DataLabel="Year">@context.Year</MudTd>
+                    <MudTd DataLabel="Added">@context.AddedAt.ToLocalTime().ToString("g")</MudTd>
                 </RowTemplate>
+                <ChildRowContent>
+                    @if (_expandedShows.Contains(context.PlexKey))
+                    {
+                        <MudTr>
+                            <td colspan="4">
+                                <MudCard Elevation="0" Class="ma-4">
+                                    <MudCardContent>
+                                        <MudText Typo="Typo.h6" Class="mb-4">Episodes</MudText>
+                                        @if (_showEpisodes.ContainsKey(context.PlexKey))
+                                        {
+                                            <MudTable Items="@_showEpisodes[context.PlexKey]" Context="episode" Dense="true" Hover="true" Elevation="0">
+                                                <HeaderContent>
+                                                    <MudTh>Episode</MudTh>
+                                                    <MudTh>Title</MudTh>
+                                                    <MudTh>Resolution</MudTh>
+                                                    <MudTh>Size</MudTh>
+                                                    <MudTh Style="text-align:center">Hardlinked</MudTh>
+                                                    <MudTh Style="text-align:center">In qBit</MudTh>
+                                                </HeaderContent>
+                                                <RowTemplate>
+                                                    <MudTd DataLabel="Episode">S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))</MudTd>
+                                                    <MudTd DataLabel="Title">@episode.Title</MudTd>
+                                                    <MudTd DataLabel="Resolution">@episode.Resolution</MudTd>
+                                                    <MudTd DataLabel="Size">@(episode.Size / 1024 / 1024) MB</MudTd>
+                                                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
+                                                        @if (episode.IsHardlinked)
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                                                        }
+                                                    </MudTd>
+                                                    <MudTd DataLabel="In qBit" Style="text-align:center">
+                                                        @if (episode.InQbit)
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                                                        }
+                                                        else
+                                                        {
+                                                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                                                        }
+                                                    </MudTd>
+                                                </RowTemplate>
+                                            </MudTable>
+                                        }
+                                        else
+                                        {
+                                            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+                                        }
+                                    </MudCardContent>
+                                </MudCard>
+                            </td>
+                        </MudTr>
+                    }
+                </ChildRowContent>
                 <PagerContent>
                     <MudTablePager />
                 </PagerContent>
@@ -135,35 +170,23 @@ else
 @code {
     private List<PlexLibraryRecord> _libraries = new();
     private List<EnrichedPlexMovie> _movies = new();
-    private List<EnrichedPlexEpisode> _episodes = new();
     private List<PlexShowRecord> _shows = new();
+    
+    private HashSet<string> _expandedShows = new();
+    private Dictionary<string, List<EnrichedPlexEpisode>> _showEpisodes = new();
     
     private string _selectedLibraryKey = "";
     private bool _isLoading;
-
-    private TableGroupDefinition<EnrichedPlexEpisode> _episodeGroupDefinition = new()
-    {
-        GroupName = "Show",
-        Indentation = false,
-        Expandable = true,
-        IsInitiallyExpanded = false,
-        Selector = (e) => {
-            // This is a bit naive since we only have ShowPlexKey, ideally we'd join with Show records for the title
-            // But for now, we'll just group by the ShowPlexKey or title if we can find it
-            // Actually, let's use the ShowPlexKey as a grouping key for now
-            return $"Show ID: {e.ShowPlexKey}";
-        }
-    };
 
     private IEnumerable<EnrichedPlexMovie> FilteredMovies => 
         string.IsNullOrEmpty(_selectedLibraryKey) 
             ? _movies 
             : _movies.Where(m => m.LibraryKey == _selectedLibraryKey);
 
-    private IEnumerable<EnrichedPlexEpisode> FilteredEpisodes => 
+    private IEnumerable<PlexShowRecord> FilteredShows => 
         string.IsNullOrEmpty(_selectedLibraryKey) 
-            ? _episodes 
-            : _episodes.Where(e => e.LibraryKey == _selectedLibraryKey);
+            ? _shows 
+            : _shows.Where(s => s.LibraryKey == _selectedLibraryKey);
 
     protected override async Task OnInitializedAsync()
     {
@@ -176,14 +199,9 @@ else
         {
             _libraries = await PlexService.GetLibraryRecordsAsync();
             _movies = await PlexService.GetEnrichedMoviesAsync();
-            _episodes = await PlexService.GetEnrichedEpisodesAsync();
             _shows = await PlexService.GetShowRecordsAsync();
             
-            // Refine the group selector if we have show titles
-            _episodeGroupDefinition.Selector = (e) => {
-                var show = _shows.FirstOrDefault(s => s.PlexKey == e.ShowPlexKey);
-                return show?.Title ?? $"Show {e.ShowPlexKey}";
-            };
+            StateHasChanged();
 
             StateHasChanged();
         }
@@ -196,7 +214,38 @@ else
     private void OnLibraryChanged(string key)
     {
         _selectedLibraryKey = key;
+        _expandedShows.Clear();
         StateHasChanged();
+    }
+
+    private async Task ToggleShowExpand(string showPlexKey)
+    {
+        if (_expandedShows.Contains(showPlexKey))
+        {
+            _expandedShows.Remove(showPlexKey);
+        }
+        else
+        {
+            _expandedShows.Add(showPlexKey);
+            if (!_showEpisodes.ContainsKey(showPlexKey))
+            {
+                await LoadEpisodesForShow(showPlexKey);
+            }
+        }
+    }
+
+    private async Task LoadEpisodesForShow(string showPlexKey)
+    {
+        try 
+        {
+            var episodes = await PlexService.GetEnrichedEpisodesForShowAsync(showPlexKey);
+            _showEpisodes[showPlexKey] = episodes;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading episodes for show {ShowKey}", showPlexKey);
+        }
     }
 
     private async Task RefreshMedia()

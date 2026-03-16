@@ -293,6 +293,31 @@ namespace Statsarr.Migrations
                     b.ToTable("ScanResults");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TorrentHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TorrentFileRecords");
+                });
+
             modelBuilder.Entity("Statsarr.Data.TorrentRecord", b =>
                 {
                     b.Property<int>("Id")

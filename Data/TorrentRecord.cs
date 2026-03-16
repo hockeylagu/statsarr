@@ -1,23 +1,40 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 
 namespace Statsarr.Data;
 
 public class TorrentRecord
 {
+    [Key]
     public int Id { get; set; }
+
+    [Required]
     public string Hash { get; set; } = string.Empty;
+
+    [Required]
     public string Name { get; set; } = string.Empty;
+
+    [Required]
     public string SavePath { get; set; } = string.Empty;
+
+    [Required]
     public string State { get; set; } = string.Empty;
+
     public long Size { get; set; }
     public double Ratio { get; set; }
     public long Downloaded { get; set; }
     public long Uploaded { get; set; }
     public long AddedOn { get; set; }
     public long CompletionOn { get; set; }
+
+    [Required]
     public string Category { get; set; } = string.Empty;
+
+    [Required]
     public string Tags { get; set; } = string.Empty;
+
+    [Required]
     public string ContentPath { get; set; } = string.Empty;
+
     public int QbittorrentInstanceId { get; set; }
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 }

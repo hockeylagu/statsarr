@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<PlexMovieRecord> PlexMovieRecords { get; set; }
     public DbSet<PlexShowRecord> PlexShowRecords { get; set; }
     public DbSet<PlexEpisodeRecord> PlexEpisodeRecords { get; set; }
+    public DbSet<TorrentFileRecord> TorrentFileRecords { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

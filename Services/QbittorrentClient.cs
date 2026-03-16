@@ -174,4 +174,54 @@ public class QbittorrentClient : IQbittorrentClient
             return new List<QbitTorrentItem>();
         }
     }
+
+    public async Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookieStr, string hash, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var baseUri = new Uri(url.TrimEnd('/') + "/");
+
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"api/v2/torrents/files?hash={hash}"));
+            request.Headers.Add("Referer", baseUri.ToString());
+            request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
+
+            if (!string.IsNullOrEmpty(cookieStr) && cookieStr != "anonymous_no_auth_required")
+            {
+                request.Headers.Add("Cookie", $"SID={cookieStr}");
+            }
+
+            _logger.LogInformation("Fetching files for torrent {Hash} from qBit at {Url}", hash, url);
+            var response = await _client.SendAsync(request, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Failed to fetch files for torrent {Hash} from {Url}. Status: {StatusCode}", hash, url, response.StatusCode);
+                return new List<QbitFile>();
+            }
+
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = new List<QbitFile>();
+            using var document = JsonDocument.Parse(content);
+
+            if (document.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in document.RootElement.EnumerateArray())
+                {
+                    result.Add(new QbitFile
+                    {
+                        Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+                        Size = item.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0,
+                    });
+                }
+                _logger.LogInformation("Successfully parsed {Count} files for torrent {Hash} from {Url}", result.Count, hash, url);
+            }
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Exception fetching files for torrent {Hash} from qBit at {Url}", hash, url);
+            return new List<QbitFile>();
+        }
+    }
 }
