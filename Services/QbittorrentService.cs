@@ -58,6 +58,14 @@ public class QbittorrentService : IQbittorrentService
                 SavePath = t.SavePath,
                 State = t.State,
                 Size = t.Size,
+                Ratio = t.Ratio,
+                Downloaded = t.Downloaded,
+                Uploaded = t.Uploaded,
+                AddedOn = t.AddedOn,
+                CompletionOn = t.CompletionOn,
+                Category = t.Category,
+                Tags = t.Tags,
+                ContentPath = t.ContentPath,
                 QbittorrentInstanceId = instance.Id,
                 LastUpdated = now
             }).ToList();

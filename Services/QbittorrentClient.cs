@@ -153,7 +153,15 @@ public class QbittorrentClient : IQbittorrentClient
                         Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
                         SavePath = item.TryGetProperty("save_path", out var s) ? s.GetString() ?? "" : "",
                         State = item.TryGetProperty("state", out var st) ? st.GetString() ?? "" : "",
-                        Size = item.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0
+                        Size = item.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0,
+                        Ratio = item.TryGetProperty("ratio", out var ra) ? ra.GetDouble() : 0,
+                        Downloaded = item.TryGetProperty("downloaded", out var dl) ? dl.GetInt64() : 0,
+                        Uploaded = item.TryGetProperty("uploaded", out var ul) ? ul.GetInt64() : 0,
+                        AddedOn = item.TryGetProperty("added_on", out var ao) ? ao.GetInt64() : 0,
+                        CompletionOn = item.TryGetProperty("completion_on", out var co) ? co.GetInt64() : 0,
+                        Category = item.TryGetProperty("category", out var cat) ? cat.GetString() ?? "" : "",
+                        Tags = item.TryGetProperty("tags", out var tg) ? tg.GetString() ?? "" : "",
+                        ContentPath = item.TryGetProperty("content_path", out var cp) ? cp.GetString() ?? "" : ""
                     });
                 }
                 _logger.LogInformation("Successfully parsed {Count} torrents from {Url}", result.Count, url);
