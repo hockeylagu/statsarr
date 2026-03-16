@@ -46,7 +46,7 @@
 
 @code {
     private IEnumerable<Statsarr.Services.LogEntry> _logs = Array.Empty<Statsarr.Services.LogEntry>();
-    private string _selectedLevel = null;
+    private string? _selectedLevel = null;
 
     private IEnumerable<Statsarr.Services.LogEntry> FilteredLogs => 
         string.IsNullOrEmpty(_selectedLevel) 

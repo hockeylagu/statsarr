@@ -1,8 +1,10 @@
 @page "/"
 @inject Statsarr.Data.AppDbContext DbContext
 @inject Statsarr.Services.IFileScannerService Scanner
-@inject Statsarr.Services.IPlexService PlexService
+@inject Statsarr.Services.IPlexClient PlexService
 @inject Statsarr.Services.IQbittorrentService QbitService
+@using Microsoft.EntityFrameworkCore
+@using Statsarr.Models
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard</PageTitle>
@@ -146,12 +148,21 @@ else
             var qbitPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var instance in qbitInstances)
             {
-                var cookie = await QbitService.LoginAsync(instance.Url, instance.Username, instance.Password);
-                if (!string.IsNullOrEmpty(cookie))
+                try
                 {
-                    var torrents = await QbitService.GetTorrentsAsync(instance.Url, cookie);
-                    foreach (var t in torrents) { qbitPaths.Add(t.SavePath); }
+                    await QbitService.SyncInstanceTorrentsAsync(instance.Id);
                 }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error syncing qBit instance {instance.Name}: {ex.Message}");
+                }
+            }
+
+            var allTorrents = DbContext.TorrentRecords.AsNoTracking().ToList();
+            foreach (var t in allTorrents) 
+            { 
+                if (!string.IsNullOrEmpty(t.SavePath))
+                    qbitPaths.Add(t.SavePath); 
             }
 
             foreach (var result in scanResults)

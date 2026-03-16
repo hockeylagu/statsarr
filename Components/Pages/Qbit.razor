@@ -1,5 +1,4 @@
 @page "/qbit"
-@inject IDbContextFactory<Statsarr.Data.AppDbContext> DbContextFactory
 @inject Statsarr.Services.IQbittorrentService QbitService
 @inject ILogger<Qbit> Logger
 @using Microsoft.EntityFrameworkCore
@@ -35,7 +34,7 @@ else if (!_instances.Any())
 }
 else
 {
-    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6">
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
         @foreach (var instance in _instances)
         {
             <MudTabPanel Text="@instance.Name">
@@ -73,15 +72,10 @@ else
         }
     </MudTabs>
 }
-
-@implements IDisposable
-
 @code {
     private List<Statsarr.Data.QbittorrentInstance> _instances = new();
     private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
     private bool _isLoading;
-    private bool _isDisposed;
-    private CancellationTokenSource _cts = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -93,15 +87,14 @@ else
     {
         try
         {
-            using var db = DbContextFactory.CreateDbContext();
-            _instances = await db.QbittorrentInstances.AsNoTracking().ToListAsync();
-            var allCached = await db.TorrentRecords.AsNoTracking().ToListAsync();
+            _instances = await QbitService.GetInstancesAsync();
+            var allCached = await QbitService.GetTorrentsAsync();
             
             _torrentsByInstance = allCached
                 .GroupBy(t => t.QbittorrentInstanceId)
                 .ToDictionary(g => g.Key, g => g.ToList());
                 
-            SafeStateHasChanged();
+            StateHasChanged();
         }
         catch (Exception ex)
         {
@@ -111,10 +104,10 @@ else
 
     private async Task LoadTorrents()
     {
-        if (_isLoading || _isDisposed) return;
+        if (_isLoading) return;
         
         _isLoading = true;
-        SafeStateHasChanged();
+        StateHasChanged();
         
         // Allow the UI to render the loading state
         await Task.Yield();
@@ -122,62 +115,23 @@ else
         try
         {
             Logger.LogInformation("Starting LoadTorrents (Manual Refresh)...");
-            using var db = DbContextFactory.CreateDbContext();
-            _instances = await db.QbittorrentInstances.ToListAsync(_cts.Token);
+            _instances = await QbitService.GetInstancesAsync();
 
             foreach (var instance in _instances)
             {
-                if (_isDisposed) break;
-
                 try 
                 {
-                    Logger.LogInformation("Processing instance: {Name} at {Url}", instance.Name, instance.Url);
-                    var cookie = await QbitService.LoginAsync(instance.Url, instance.Username, instance.Password, _cts.Token);
-                    
-                    if (!string.IsNullOrEmpty(cookie))
-                    {
-                        var torrentItems = await QbitService.GetTorrentsAsync(instance.Url, cookie, _cts.Token);
-                        
-                        // Sync with DB
-                        var now = DateTime.UtcNow;
-                        var records = torrentItems.Select(t => new Statsarr.Data.TorrentRecord
-                        {
-                            Hash = t.Hash,
-                            Name = t.Name,
-                            SavePath = t.SavePath,
-                            State = t.State,
-                            Size = t.Size,
-                            QbittorrentInstanceId = instance.Id,
-                            LastUpdated = now
-                        }).ToList();
-
-                        // Update DB: Remove old specialized records and add new ones
-                        var oldRecords = await db.TorrentRecords
-                            .Where(t => t.QbittorrentInstanceId == instance.Id)
-                            .ToListAsync(_cts.Token);
-                            
-                        db.TorrentRecords.RemoveRange(oldRecords);
-                        db.TorrentRecords.AddRange(records);
-                        await db.SaveChangesAsync(_cts.Token);
-
-                        _torrentsByInstance[instance.Id] = records;
-                        Logger.LogInformation("Updated DB and UI with {Count} torrents for {Name}.", records.Count, instance.Name);
-                    }
-                    else
-                    {
-                        Logger.LogWarning("Failed to login to {Name} during refresh.", instance.Name);
-                    }
+                    Logger.LogInformation("Triggering sync for instance: {Name}", instance.Name);
+                    await QbitService.SyncInstanceTorrentsAsync(instance.Id);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
                     Logger.LogError(ex, "Error refreshing torrents for instance {Name}", instance.Name);
                 }
-                SafeStateHasChanged();
+                
+                // Refresh local UI state from DB after each instance sync
+                await LoadCachedTorrents();
             }
-        }
-        catch (OperationCanceledException)
-        {
-            Logger.LogInformation("Refresh cancelled via disposal.");
         }
         catch (Exception ex)
         {
@@ -187,30 +141,8 @@ else
         {
             _isLoading = false;
             Logger.LogInformation("Manual refresh complete.");
-            SafeStateHasChanged();
+            StateHasChanged();
         }
-    }
-
-    private void SafeStateHasChanged()
-    {
-        if (!_isDisposed)
-        {
-            try 
-            {
-                StateHasChanged();
-            }
-            catch (ObjectDisposedException) 
-            {
-                _isDisposed = true;
-            }
-        }
-    }
-
-    public void Dispose()
-    {
-        _isDisposed = true;
-        _cts.Cancel();
-        _cts.Dispose();
     }
 
     private MudBlazor.Color GetStateColor(string state)

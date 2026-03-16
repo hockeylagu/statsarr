@@ -20,7 +20,8 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
 builder.Services.AddScoped<IFileScannerService, FileScannerService>();
-builder.Services.AddHttpClient<IPlexService, PlexService>();
+builder.Services.AddHttpClient<IPlexClient, PlexClient>();
+builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>();
 builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
 
 var memorySink = new MemorySink();

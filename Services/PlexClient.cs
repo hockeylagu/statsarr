@@ -8,17 +8,19 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public class PlexService : IPlexService
+public class PlexClient : IPlexClient
 {
-    private readonly ILogger<PlexService> _logger;
+    private readonly HttpClient _httpClient;
+    private readonly ILogger<PlexClient> _logger;
     private const string ClientId = "Statsarr"; 
     private const string ProductName = "Statsarr";
     private const string DeviceName = "Statsarr Web";
     
-    public PlexService(HttpClient httpClient, ILogger<PlexService> logger)
+    public PlexClient(HttpClient httpClient, ILogger<PlexClient> logger)
     {
         _httpClient = httpClient;
         _logger = logger;

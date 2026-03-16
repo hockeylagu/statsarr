@@ -1,6 +1,7 @@
 @page "/media"
 @inject Statsarr.Data.AppDbContext DbContext
-@inject Statsarr.Services.IPlexService PlexService
+@inject Statsarr.Services.IPlexClient PlexService
+@using Statsarr.Models
 @inject Statsarr.Services.IQbittorrentService QbitService
 @rendermode InteractiveServer
 

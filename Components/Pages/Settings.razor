@@ -1,7 +1,8 @@
 @page "/settings"
 @inject Statsarr.Data.AppDbContext DbContext
-@inject Statsarr.Services.IPlexService PlexService
-@inject Statsarr.Services.IQbittorrentService QbittorrentService
+@inject Statsarr.Services.IPlexClient PlexService
+@using Statsarr.Models
+@inject Statsarr.Services.IQbittorrentClient QbittorrentClient
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -192,7 +193,7 @@
                 return;
             }
 
-            var cookie = await QbittorrentService.LoginAsync(_newQbit.Url, _newQbit.Username, _newQbit.Password);
+            var cookie = await QbittorrentClient.LoginAsync(_newQbit.Url, _newQbit.Username, _newQbit.Password);
             if (!string.IsNullOrEmpty(cookie))
             {
                 _qbitSuccessMessage = "Connection successful!";
