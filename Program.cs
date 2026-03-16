@@ -21,6 +21,7 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
 
 builder.Services.AddScoped<IFileScannerService, FileScannerService>();
 builder.Services.AddHttpClient<IPlexClient, PlexClient>();
+builder.Services.AddScoped<IPlexService, PlexService>();
 builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>();
 builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
 

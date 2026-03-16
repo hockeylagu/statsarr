@@ -1,7 +1,7 @@
 @page "/"
 @inject Statsarr.Data.AppDbContext DbContext
 @inject Statsarr.Services.IFileScannerService Scanner
-@inject Statsarr.Services.IPlexClient PlexService
+@inject Statsarr.Services.IPlexService PlexService
 @inject Statsarr.Services.IQbittorrentService QbitService
 @using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
@@ -137,12 +137,11 @@ else
             var plexPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (config != null && !string.IsNullOrEmpty(config.PlexUrl) && !string.IsNullOrEmpty(config.PlexToken))
             {
-                var libraries = await PlexService.GetLibrariesAsync(config.PlexUrl, config.PlexToken);
-                foreach (var lib in libraries)
-                {
-                    var items = await PlexService.GetLibraryItemsAsync(config.PlexUrl, config.PlexToken, lib.Id);
-                    foreach(var item in items) { plexPaths.Add(item.FilePath); }
-                }
+                await PlexService.SyncPlexDataAsync();
+                var movies = await PlexService.GetMovieRecordsAsync();
+                var episodes = await PlexService.GetEpisodeRecordsAsync();
+                foreach (var m in movies) { plexPaths.Add(m.FilePath); }
+                foreach (var e in episodes) { plexPaths.Add(e.FilePath); }
             }
 
             var qbitPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

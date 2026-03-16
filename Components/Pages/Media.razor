@@ -1,17 +1,24 @@
 @page "/media"
-@inject Statsarr.Data.AppDbContext DbContext
-@inject Statsarr.Services.IPlexClient PlexService
+@inject Statsarr.Services.IPlexService PlexService
+@inject ILogger<Media> Logger
 @using Statsarr.Models
-@inject Statsarr.Services.IQbittorrentService QbitService
+@using Statsarr.Data
 @rendermode InteractiveServer
 
 <PageTitle>Plex Media</PageTitle>
 
 <MudText Typo="Typo.h3" Class="mb-4">Plex Media</MudText>
 
-<MudToolBar Class="mb-4">
+<MudToolBar Class="mb-4 gap-4">
+    <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged" AnchorOrigin="Origin.BottomCenter" Style="max-width: 300px;">
+        <MudSelectItem Value="@((string)"")">All Libraries</MudSelectItem>
+        @foreach (var lib in _libraries)
+        {
+            <MudSelectItem Value="@lib.LibraryKey">@lib.Title (@lib.Type)</MudSelectItem>
+        }
+    </MudSelect>
     <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadPlexMedia" Disabled="@_isLoading">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RefreshMedia" Disabled="@_isLoading">
         @if (_isLoading)
         {
             <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
@@ -24,105 +31,198 @@
     </MudButton>
 </MudToolBar>
 
-@if (_mediaItems == null)
+@if (_isLoading && !_libraries.Any())
 {
-    <MudText><em>Click refresh to load media from Plex...</em></MudText>
+    <MudText><em>Loading media...</em></MudText>
 }
-else if (!_mediaItems.Any())
+else if (!_libraries.Any())
 {
-    <MudAlert Severity="Severity.Info">No media found or Plex is not configured.</MudAlert>
+    <MudAlert Severity="Severity.Info">No media found or Plex is not configured. Click Refresh to sync.</MudAlert>
 }
 else
 {
-    <MudTable Items="@_mediaItems" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="1">
-        <HeaderContent>
-            <MudTh>Title</MudTh>
-            <MudTh>Path</MudTh>
-            <MudTh>Size</MudTh>
-            <MudTh Style="text-align:center">Hardlinked</MudTh>
-            <MudTh Style="text-align:center">In qBit</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
-            <MudTd DataLabel="Path" Class="text-break" Style="max-width: 400px; word-break: break-all;"><MudText Typo="Typo.body2">@context.FilePath</MudText></MudTd>
-            <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
-            <MudTd DataLabel="Hardlinked" Style="text-align:center">
-                @if (context.IsHardlinked)
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
-                }
-                else
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                }
-            </MudTd>
-            <MudTd DataLabel="In qBit" Style="text-align:center">
-                @if (context.InQbit)
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
-                }
-                else
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
-                }
-            </MudTd>
-        </RowTemplate>
-        <PagerContent>
-            <MudTablePager />
-        </PagerContent>
-    </MudTable>
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
+        <MudTabPanel Text="Movies">
+            <MudTable Items="@FilteredMovies" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Title</MudTh>
+                    <MudTh>Year</MudTh>
+                    <MudTh>Resolution</MudTh>
+                    <MudTh>Size</MudTh>
+                    <MudTh>Added</MudTh>
+                    <MudTh Style="text-align:center">Hardlinked</MudTh>
+                    <MudTh Style="text-align:center">In qBit</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Title"><strong>@context.Title</strong></MudTd>
+                    <MudTd DataLabel="Year">@context.Year</MudTd>
+                    <MudTd DataLabel="Resolution">@context.Resolution</MudTd>
+                    <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
+                    <MudTd DataLabel="Added">@context.AddedAt.ToLocalTime().ToString("g")</MudTd>
+                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
+                        @if (context.IsHardlinked)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="In qBit" Style="text-align:center">
+                        @if (context.InQbit)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <PagerContent>
+                    <MudTablePager />
+                </PagerContent>
+            </MudTable>
+        </MudTabPanel>
+        <MudTabPanel Text="Shows & Episodes">
+            <MudTable Items="@FilteredEpisodes" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Elevation="0" GroupBy="@_episodeGroupDefinition">
+                <HeaderContent>
+                    <MudTh>Episode</MudTh>
+                    <MudTh>Title</MudTh>
+                    <MudTh>Resolution</MudTh>
+                    <MudTh>Size</MudTh>
+                    <MudTh Style="text-align:center">Hardlinked</MudTh>
+                    <MudTh Style="text-align:center">In qBit</MudTh>
+                </HeaderContent>
+                <GroupHeaderTemplate>
+                    <MudTh Class="mud-theme-primary" colspan="6">@($"{context.Key} (Show ID: {context.Items.FirstOrDefault()?.ShowPlexKey})")</MudTh>
+                </GroupHeaderTemplate>
+                <RowTemplate>
+                    <MudTd DataLabel="Episode">S@(context.SeasonNumber.ToString("D2"))E@(context.EpisodeNumber.ToString("D2"))</MudTd>
+                    <MudTd DataLabel="Title">@context.Title</MudTd>
+                    <MudTd DataLabel="Resolution">@context.Resolution</MudTd>
+                    <MudTd DataLabel="Size">@(context.Size / 1024 / 1024) MB</MudTd>
+                    <MudTd DataLabel="Hardlinked" Style="text-align:center">
+                        @if (context.IsHardlinked)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Link" Color="Color.Success" />
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="In qBit" Style="text-align:center">
+                        @if (context.InQbit)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.CloudDone" Color="Color.Success" />
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Close" Color="Color.Error" />
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <PagerContent>
+                    <MudTablePager />
+                </PagerContent>
+            </MudTable>
+        </MudTabPanel>
+    </MudTabs>
 }
 
 @code {
-    private List<MediaDisplayItem>? _mediaItems;
+    private List<PlexLibraryRecord> _libraries = new();
+    private List<EnrichedPlexMovie> _movies = new();
+    private List<EnrichedPlexEpisode> _episodes = new();
+    private List<PlexShowRecord> _shows = new();
+    
+    private string _selectedLibraryKey = "";
     private bool _isLoading;
 
-    private class MediaDisplayItem
+    private TableGroupDefinition<EnrichedPlexEpisode> _episodeGroupDefinition = new()
     {
-        public string Title { get; set; } = string.Empty;
-        public string FilePath { get; set; } = string.Empty;
-        public long Size { get; set; }
-        public bool IsHardlinked { get; set; }
-        public bool InQbit { get; set; }
+        GroupName = "Show",
+        Indentation = false,
+        Expandable = true,
+        IsInitiallyExpanded = false,
+        Selector = (e) => {
+            // This is a bit naive since we only have ShowPlexKey, ideally we'd join with Show records for the title
+            // But for now, we'll just group by the ShowPlexKey or title if we can find it
+            // Actually, let's use the ShowPlexKey as a grouping key for now
+            return $"Show ID: {e.ShowPlexKey}";
+        }
+    };
+
+    private IEnumerable<EnrichedPlexMovie> FilteredMovies => 
+        string.IsNullOrEmpty(_selectedLibraryKey) 
+            ? _movies 
+            : _movies.Where(m => m.LibraryKey == _selectedLibraryKey);
+
+    private IEnumerable<EnrichedPlexEpisode> FilteredEpisodes => 
+        string.IsNullOrEmpty(_selectedLibraryKey) 
+            ? _episodes 
+            : _episodes.Where(e => e.LibraryKey == _selectedLibraryKey);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCachedMedia();
     }
 
-    private async Task LoadPlexMedia()
+    private async Task LoadCachedMedia()
     {
-        _isLoading = true;
-        _mediaItems = new List<MediaDisplayItem>();
-
         try
         {
-            var config = DbContext.AppConfigs.FirstOrDefault();
-            if (config != null && !string.IsNullOrEmpty(config.PlexUrl) && !string.IsNullOrEmpty(config.PlexToken))
-            {
-                var libraries = await PlexService.GetLibrariesAsync(config.PlexUrl, config.PlexToken);
-                var scanResults = DbContext.ScanResults.ToList();
+            _libraries = await PlexService.GetLibraryRecordsAsync();
+            _movies = await PlexService.GetEnrichedMoviesAsync();
+            _episodes = await PlexService.GetEnrichedEpisodesAsync();
+            _shows = await PlexService.GetShowRecordsAsync();
+            
+            // Refine the group selector if we have show titles
+            _episodeGroupDefinition.Selector = (e) => {
+                var show = _shows.FirstOrDefault(s => s.PlexKey == e.ShowPlexKey);
+                return show?.Title ?? $"Show {e.ShowPlexKey}";
+            };
 
-                foreach (var lib in libraries)
-                {
-                    var items = await PlexService.GetLibraryItemsAsync(config.PlexUrl, config.PlexToken, lib.Id);
-                    foreach (var item in items)
-                    {
-                        var match = scanResults.FirstOrDefault(s => s.FilePath.Equals(item.FilePath, StringComparison.OrdinalIgnoreCase));
-                        
-                        _mediaItems.Add(new MediaDisplayItem
-                        {
-                            Title = item.Title,
-                            FilePath = item.FilePath,
-                            Size = item.Size,
-                            IsHardlinked = match?.HardlinkCount > 1,
-                            InQbit = match?.InQbit ?? false
-                        });
-                    }
-                }
-            }
+            StateHasChanged();
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error loading Plex media: {ex.Message}");
+            Logger.LogError(ex, "Error loading cached media");
         }
+    }
 
-        _isLoading = false;
+    private void OnLibraryChanged(string key)
+    {
+        _selectedLibraryKey = key;
+        StateHasChanged();
+    }
+
+    private async Task RefreshMedia()
+    {
+        if (_isLoading) return;
+        
+        _isLoading = true;
+        StateHasChanged();
+        
+        await Task.Yield();
+
+        try
+        {
+            Logger.LogInformation("Starting Plex media refresh...");
+            await PlexService.SyncPlexDataAsync();
+            await LoadCachedMedia();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error refreshing Plex media");
+        }
+        finally
+        {
+            _isLoading = false;
+            Logger.LogInformation("Plex media refresh complete.");
+            StateHasChanged();
+        }
     }
 }

@@ -26,6 +26,17 @@ public class PlexClient : IPlexClient
         _logger = logger;
     }
 
+    private string EnsureScheme(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return url;
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && 
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return "http://" + url;
+        }
+        return url;
+    }
+
     public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Requesting new Plex OAuth PIN");
@@ -97,6 +108,7 @@ public class PlexClient : IPlexClient
 
     public async Task<List<PlexLibrary>> GetLibrariesAsync(string url, string token, CancellationToken cancellationToken = default)
     {
+        url = EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections";
         
@@ -140,12 +152,13 @@ public class PlexClient : IPlexClient
         }
     }
 
-    public async Task<List<PlexMediaItem>> GetLibraryItemsAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    public async Task<List<PlexMovie>> GetMoviesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
     {
+        url = EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
 
-        _logger.LogInformation("Fetching items for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+        _logger.LogInformation("Fetching movies for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
 
         try
         {
@@ -157,48 +170,166 @@ public class PlexClient : IPlexClient
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<PlexMediaItem>();
+            var result = new List<PlexMovie>();
 
             using var document = JsonDocument.Parse(content);
-            
             if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
                 container.TryGetProperty("Metadata", out var metadataArray) && 
                 metadataArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var metadata in metadataArray.EnumerateArray())
                 {
-                    var title = metadata.GetProperty("title").GetString() ?? "";
-
-                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array)
+                    var movie = new PlexMovie
                     {
-                        foreach (var media in mediaArray.EnumerateArray())
+                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
+                        Title = metadata.GetProperty("title").GetString() ?? "",
+                        Year = metadata.TryGetProperty("year", out var yearEl) ? yearEl.GetInt32() : null,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                    };
+
+                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array && mediaArray.GetArrayLength() > 0)
+                    {
+                        var media = mediaArray[0];
+                        movie.Duration = media.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0;
+                        movie.Bitrate = media.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0;
+                        movie.VideoCodec = media.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "";
+                        movie.AudioCodec = media.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "";
+                        movie.Container = media.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "";
+                        movie.Resolution = media.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : "";
+
+                        if (media.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
                         {
-                            if (media.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array)
-                            {
-                                foreach (var part in partArray.EnumerateArray())
-                                {
-                                    var file = part.GetProperty("file").GetString() ?? "";
-                                    var size = part.GetProperty("size").GetInt64();
-                                    
-                                    result.Add(new PlexMediaItem
-                                    {
-                                        Title = title,
-                                        FilePath = file,
-                                        Size = size
-                                    });
-                                }
-                            }
+                            var part = partArray[0];
+                            movie.FilePath = part.GetProperty("file").GetString() ?? "";
+                            movie.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
                         }
                     }
+                    result.Add(movie);
                 }
             }
 
-            _logger.LogInformation("Successfully retrieved {Count} items for library {LibraryId}", result.Count, libraryId);
+            _logger.LogInformation("Successfully retrieved {Count} movies for library {LibraryId}", result.Count, libraryId);
             return result;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to fetch items for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+            _logger.LogError(ex, "Failed to fetch movies for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+            throw;
+        }
+    }
+
+    public async Task<List<PlexShow>> GetShowsAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var baseUrl = url.TrimEnd('/');
+        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
+
+        _logger.LogInformation("Fetching shows for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Add("X-Plex-Token", token);
+
+            var response = await _httpClient.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = new List<PlexShow>();
+
+            using var document = JsonDocument.Parse(content);
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
+                container.TryGetProperty("Metadata", out var metadataArray) && 
+                metadataArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var metadata in metadataArray.EnumerateArray())
+                {
+                    result.Add(new PlexShow
+                    {
+                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
+                        Title = metadata.GetProperty("title").GetString() ?? "",
+                        Year = metadata.TryGetProperty("year", out var yearEl) ? yearEl.GetInt32() : null,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                    });
+                }
+            }
+
+            _logger.LogInformation("Successfully retrieved {Count} shows for library {LibraryId}", result.Count, libraryId);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to fetch shows for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+            throw;
+        }
+    }
+
+    public async Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var baseUrl = url.TrimEnd('/');
+        // type=4 is for episodes
+        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4";
+
+        _logger.LogInformation("Fetching episodes for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Add("X-Plex-Token", token);
+
+            var response = await _httpClient.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = new List<PlexEpisode>();
+
+            using var document = JsonDocument.Parse(content);
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
+                container.TryGetProperty("Metadata", out var metadataArray) && 
+                metadataArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var metadata in metadataArray.EnumerateArray())
+                {
+                    var episode = new PlexEpisode
+                    {
+                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
+                        ShowPlexKey = metadata.TryGetProperty("grandparentRatingKey", out var gprkEl) ? gprkEl.GetString() ?? "" : "",
+                        Title = metadata.GetProperty("title").GetString() ?? "",
+                        SeasonNumber = metadata.TryGetProperty("parentIndex", out var piEl) ? piEl.GetInt32() : 0,
+                        EpisodeNumber = metadata.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : 0,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                    };
+
+                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array && mediaArray.GetArrayLength() > 0)
+                    {
+                        var media = mediaArray[0];
+                        episode.Duration = media.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0;
+                        episode.Bitrate = media.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0;
+                        episode.VideoCodec = media.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "";
+                        episode.AudioCodec = media.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "";
+                        episode.Container = media.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "";
+                        episode.Resolution = media.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : "";
+
+                        if (media.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                        {
+                            var part = partArray[0];
+                            episode.FilePath = part.GetProperty("file").GetString() ?? "";
+                            episode.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                        }
+                    }
+                    result.Add(episode);
+                }
+            }
+
+            _logger.LogInformation("Successfully retrieved {Count} episodes for library {LibraryId}", result.Count, libraryId);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to fetch episodes for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
             throw;
         }
     }
