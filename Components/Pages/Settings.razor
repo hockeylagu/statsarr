@@ -6,6 +6,7 @@
 @inject Statsarr.Services.IFileScannerService FileScanner
 @inject Statsarr.Services.IQbittorrentClient QbittorrentClient
 @inject Statsarr.Services.IRadarrClient RadarrClient
+@inject Statsarr.Services.IRadarrService RadarrService
 
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -215,6 +216,11 @@
                 {
                     <MudAlert Severity="Severity.Error" Class="mt-2">@_radarrErrorMessage</MudAlert>
                 }
+
+                <MudDivider Class="my-4" />
+                <div class="d-flex justify-end">
+                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRadarrData">Clear All Radarr Data</MudButton>
+                </div>
             </MudCardContent>
         </MudCard>
 
@@ -491,6 +497,17 @@
         DbContext.RadarrInstances.Remove(instance);
         await DbContext.SaveChangesAsync();
         _radarrInstances.Remove(instance);
+    }
+
+    private async Task ClearRadarrData()
+    {
+        bool? result = await JSRuntime.InvokeAsync<bool?>("confirm", "Are you sure you want to clear all Radarr movies and history from the database? This cannot be undone.");
+        if (result == true)
+        {
+            await RadarrService.ClearAllMoviesAsync();
+            _radarrSuccessMessage = "Radarr data cleared successfully.";
+            StateHasChanged();
+        }
     }
 
 

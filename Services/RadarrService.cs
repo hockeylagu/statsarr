@@ -62,16 +62,22 @@ public class RadarrService : IRadarrService
                 LastUpdated = now
             }).ToList();
 
-            var historyRecords = historyResponse.Records.Select(h => new RadarrHistoryRecord
-            {
-                RadarrHistoryId = h.Id,
-                MovieId = h.MovieId,
-                EventType = h.EventType,
-                SourcePath = h.SourceTitle, // SourceTitle is often use as source path in history
-                ImportedPath = h.Data.TryGetValue("importedPath", out var path) ? path : string.Empty,
-                Date = h.Date,
-                RadarrInstanceId = instance.Id,
-                LastUpdated = now
+            var historyRecords = historyResponse.Records.Select(h => {
+                string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp) 
+                    ? dp 
+                    : (h.SourceTitle ?? string.Empty);
+
+                return new RadarrHistoryRecord
+                {
+                    RadarrHistoryId = h.Id,
+                    MovieId = h.MovieId,
+                    EventType = h.EventType,
+                    SourcePath = sourcePath,
+                    ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                    Date = h.Date,
+                    RadarrInstanceId = instance.Id,
+                    LastUpdated = now
+                };
             }).ToList();
 
             using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -120,5 +126,69 @@ public class RadarrService : IRadarrService
     {
         using var db = _dbContextFactory.CreateDbContext();
         return await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
+    }
+
+    public async Task<List<RadarrHistoryRecord>> GetHistoryRecordsForMovieAsync(int instanceId, int movieId, CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        var records = await db.RadarrHistoryRecords
+            .AsNoTracking()
+            .Where(h => h.RadarrInstanceId == instanceId && h.MovieId == movieId)
+            .OrderByDescending(h => h.Date)
+            .ToListAsync(ct);
+
+        if (records.Any())
+        {
+            return records;
+        }
+
+        // Fetch from API if empty
+        var instance = await db.RadarrInstances.FindAsync(new object[] { instanceId }, ct);
+        if (instance == null) return new List<RadarrHistoryRecord>();
+
+        try
+        {
+            var historyResources = await _client.GetMovieHistoryAsync(instance.Url, instance.ApiKey, movieId, ct);
+            var now = DateTime.UtcNow;
+
+            var newRecords = historyResources.Select(h => {
+                string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp) 
+                    ? dp 
+                    : (h.SourceTitle ?? string.Empty);
+
+                return new RadarrHistoryRecord
+                {
+                    RadarrHistoryId = h.Id,
+                    MovieId = h.MovieId,
+                    EventType = h.EventType,
+                    SourcePath = sourcePath,
+                    ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                    Date = h.Date,
+                    RadarrInstanceId = instance.Id,
+                    LastUpdated = now
+                };
+            }).ToList();
+
+            if (newRecords.Any())
+            {
+                db.RadarrHistoryRecords.AddRange(newRecords);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return newRecords;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching history for movie {MovieId} in Radarr instance {InstanceId}", movieId, instanceId);
+            return new List<RadarrHistoryRecord>();
+        }
+    }
+
+    public async Task ClearAllMoviesAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        await db.RadarrMovieRecords.ExecuteDeleteAsync(ct);
+        await db.RadarrHistoryRecords.ExecuteDeleteAsync(ct);
+        _logger.LogInformation("Successfully cleared all Radarr movies and history from the database.");
     }
 }

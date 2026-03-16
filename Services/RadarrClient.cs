@@ -61,4 +61,22 @@ public class RadarrClient : IRadarrClient
             return new RadarrHistoryResponse();
         }
     }
+
+    public async Task<List<RadarrHistoryResource>> GetMovieHistoryAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default)
+    {
+        url = EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/movie?apiKey={apiKey}&movieId={movieId}";
+
+        try
+        {
+            _logger.LogInformation("Fetching history for movie {MovieId} from Radarr at {Url}", movieId, url);
+            var history = await _httpClient.GetFromJsonAsync<List<RadarrHistoryResource>>(requestUrl, cancellationToken);
+            return history ?? new List<RadarrHistoryResource>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching history for movie {MovieId} from Radarr at {Url}", movieId, url);
+            return new List<RadarrHistoryResource>();
+        }
+    }
 }
