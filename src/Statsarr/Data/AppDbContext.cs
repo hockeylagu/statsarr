@@ -28,5 +28,10 @@ public class AppDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<AppConfig>().HasData(new AppConfig { Id = 1 });
+
+        modelBuilder.Entity<TorrentFileRecord>()
+            .HasOne(f => f.TorrentRecord)
+            .WithMany(t => t.Files)
+            .HasForeignKey(f => f.TorrentRecordId);
     }
 }

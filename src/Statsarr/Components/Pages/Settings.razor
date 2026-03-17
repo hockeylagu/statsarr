@@ -1,11 +1,11 @@
 @page "/settings"
 @inject Statsarr.Data.AppDbContext DbContext
-@inject Statsarr.Services.IPlexClient PlexService
+@inject Statsarr.Clients.IPlexClient PlexService
 @using Statsarr.Models
 @using Statsarr.Data
 @inject Statsarr.Services.IFileScannerService FileScanner
-@inject Statsarr.Services.IQbittorrentClient QbittorrentClient
-@inject Statsarr.Services.IRadarrClient RadarrClient
+@inject Statsarr.Clients.IQbittorrentClient QbittorrentClient
+@inject Statsarr.Clients.IRadarrClient RadarrClient
 @inject Statsarr.Services.IPlexService PlexIntegrationService
 @inject Statsarr.Services.IRadarrService RadarrService
 

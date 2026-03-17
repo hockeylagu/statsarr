@@ -1,6 +1,6 @@
 using Statsarr.Models;
 
-namespace Statsarr.Services;
+namespace Statsarr.Clients;
 
 public interface IRadarrClient
 {

@@ -3,6 +3,7 @@ using Statsarr.Components;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
 using Statsarr.Services;
+using Statsarr.Clients;
 using MudBlazor.Services;
 using Serilog;
 
@@ -17,7 +18,7 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddMudServices();
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") 
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(connectionString));
@@ -38,7 +39,7 @@ builder.Services.AddSerilog((services, lc) => lc
     .ReadFrom.Configuration(builder.Configuration)
     .Enrich.FromLogContext()
     .WriteTo.Console()
-    .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"), 
+    .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
         rollingInterval: RollingInterval.Day,
         shared: true,
         flushToDiskInterval: TimeSpan.FromSeconds(1))

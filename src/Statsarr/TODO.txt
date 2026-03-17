@@ -2,7 +2,6 @@ TODO
 
 Tester un integration avec un filesystem pour les hard links
 
-Ajouter radarr pour aider au matching entre qbit et plex ex: Turning red
 Ajouter sonarr meme chose pour les series
 
 Ajouter tutaulli pour le nombre de views

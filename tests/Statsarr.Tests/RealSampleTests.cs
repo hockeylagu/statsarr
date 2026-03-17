@@ -9,6 +9,7 @@ using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Clients;
 using Xunit;
 
 namespace Statsarr.Tests;

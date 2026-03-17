@@ -480,7 +480,12 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("TorrentRecordId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("TorrentRecordId");
 
                     b.ToTable("TorrentFileRecords");
                 });
@@ -616,6 +621,17 @@ namespace Statsarr.Migrations
                     b.Navigation("RadarrInstance");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.TorrentRecord", "TorrentRecord")
+                        .WithMany("Files")
+                        .HasForeignKey("TorrentRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TorrentRecord");
+                });
+
             modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
                 {
                     b.Navigation("Files");
@@ -643,6 +659,11 @@ namespace Statsarr.Migrations
             modelBuilder.Entity("Statsarr.Data.RadarrMovieRecord", b =>
                 {
                     b.Navigation("HistoryRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.TorrentRecord", b =>
+                {
+                    b.Navigation("Files");
                 });
 #pragma warning restore 612, 618
         }

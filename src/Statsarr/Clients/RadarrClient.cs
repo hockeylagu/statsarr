@@ -2,7 +2,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
 
-namespace Statsarr.Services;
+namespace Statsarr.Clients;
 
 public class RadarrClient : IRadarrClient
 {
@@ -18,7 +18,7 @@ public class RadarrClient : IRadarrClient
     private string EnsureScheme(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && 
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             return "http://" + url;

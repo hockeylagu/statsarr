@@ -10,16 +10,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Statsarr.Models;
 
-namespace Statsarr.Services;
+namespace Statsarr.Clients;
 
 public class PlexClient : IPlexClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<PlexClient> _logger;
-    private const string ClientId = "Statsarr"; 
+    private const string ClientId = "Statsarr";
     private const string ProductName = "Statsarr";
     private const string DeviceName = "Statsarr Web";
-    
+
     public PlexClient(HttpClient httpClient, ILogger<PlexClient> logger)
     {
         _httpClient = httpClient;
@@ -29,7 +29,7 @@ public class PlexClient : IPlexClient
     private string EnsureScheme(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && 
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             return "http://" + url;
@@ -55,7 +55,7 @@ public class PlexClient : IPlexClient
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
             using var document = JsonDocument.Parse(content);
-            
+
             var id = document.RootElement.GetProperty("id").TryGetInt64(out var idVal) ? idVal.ToString() : "";
             var code = document.RootElement.GetProperty("code").GetString() ?? "";
 
@@ -111,7 +111,7 @@ public class PlexClient : IPlexClient
         url = EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections";
-        
+
         _logger.LogInformation("Fetching Plex libraries from {Url}", baseUrl);
 
         try
@@ -127,8 +127,8 @@ public class PlexClient : IPlexClient
             var result = new List<PlexLibrary>();
 
             using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
-                container.TryGetProperty("Directory", out var directoryArray) && 
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
+                container.TryGetProperty("Directory", out var directoryArray) &&
                 directoryArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in directoryArray.EnumerateArray())
@@ -173,8 +173,8 @@ public class PlexClient : IPlexClient
             var result = new List<PlexMovie>();
 
             using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
-                container.TryGetProperty("Metadata", out var metadataArray) && 
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
+                container.TryGetProperty("Metadata", out var metadataArray) &&
                 metadataArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var metadata in metadataArray.EnumerateArray())
@@ -245,8 +245,8 @@ public class PlexClient : IPlexClient
             var result = new List<PlexShow>();
 
             using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
-                container.TryGetProperty("Metadata", out var metadataArray) && 
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
+                container.TryGetProperty("Metadata", out var metadataArray) &&
                 metadataArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var metadata in metadataArray.EnumerateArray())
@@ -293,8 +293,8 @@ public class PlexClient : IPlexClient
             var result = new List<PlexEpisode>();
 
             using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) && 
-                container.TryGetProperty("Metadata", out var metadataArray) && 
+            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
+                container.TryGetProperty("Metadata", out var metadataArray) &&
                 metadataArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var metadata in metadataArray.EnumerateArray())

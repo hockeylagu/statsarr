@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Clients;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -141,7 +142,7 @@ public class PlexService : IPlexService
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
 
-                _logger.LogInformation("Successfully synced {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows, and {EpisodeCount} episodes from Plex.", 
+                _logger.LogInformation("Successfully synced {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows, and {EpisodeCount} episodes from Plex.",
                     libraryRecords.Count, movieRecords.Count, showRecords.Count, episodeRecords.Count);
             }
             catch (Exception ex)
@@ -185,7 +186,7 @@ public class PlexService : IPlexService
         var query = db.PlexEpisodeRecords
             .Include(e => e.MediaFiles)
             .AsNoTracking();
-        
+
         if (!string.IsNullOrEmpty(showPlexKey))
         {
             query = query.Where(e => e.ShowPlexKey == showPlexKey);

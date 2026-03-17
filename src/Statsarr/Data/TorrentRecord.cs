@@ -37,4 +37,6 @@ public class TorrentRecord
 
     public int QbittorrentInstanceId { get; set; }
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
+
+    public List<TorrentFileRecord> Files { get; set; } = new();
 }

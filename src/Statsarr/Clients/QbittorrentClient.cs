@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Statsarr.Models;
 
-namespace Statsarr.Services;
+namespace Statsarr.Clients;
 
 public class QbittorrentClient : IQbittorrentClient
 {
@@ -24,7 +24,7 @@ public class QbittorrentClient : IQbittorrentClient
     private string EnsureScheme(string url)
     {
         if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && 
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
             !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             return "http://" + url;
@@ -69,7 +69,7 @@ public class QbittorrentClient : IQbittorrentClient
 
             _logger.LogInformation("Attempting login to qBit at {Url}", url);
             var response = await _client.SendAsync(loginRequest, cancellationToken);
-            
+
             if (response.IsSuccessStatusCode)
             {
                 var result = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -85,7 +85,7 @@ public class QbittorrentClient : IQbittorrentClient
                                 var sid = cookieHeader.Split(';')
                                     .FirstOrDefault(p => p.Trim().StartsWith("SID=", StringComparison.OrdinalIgnoreCase))
                                     ?.Split('=')[1];
-                                
+
                                 if (!string.IsNullOrEmpty(sid))
                                 {
                                     _logger.LogInformation("Login successful for qBit at {Url}", url);
@@ -124,7 +124,7 @@ public class QbittorrentClient : IQbittorrentClient
             var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/torrents/info"));
             request.Headers.Add("Referer", baseUri.ToString());
             request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
-            
+
             if (!string.IsNullOrEmpty(cookieStr) && cookieStr != "anonymous_no_auth_required")
             {
                 request.Headers.Add("Cookie", $"SID={cookieStr}");
@@ -132,7 +132,7 @@ public class QbittorrentClient : IQbittorrentClient
 
             _logger.LogInformation("Fetching torrents from qBit at {Url}", url);
             var response = await _client.SendAsync(request, cancellationToken);
-            
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to fetch torrents from {Url}. Status: {StatusCode}", url, response.StatusCode);
@@ -142,7 +142,7 @@ public class QbittorrentClient : IQbittorrentClient
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
             var result = new List<QbitTorrentItem>();
             using var document = JsonDocument.Parse(content);
-            
+
             if (document.RootElement.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in document.RootElement.EnumerateArray())

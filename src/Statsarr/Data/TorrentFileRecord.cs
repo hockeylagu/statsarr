@@ -15,5 +15,8 @@ public class TorrentFileRecord
 
     public long Size { get; set; }
 
+    public int TorrentRecordId { get; set; }
+    public TorrentRecord TorrentRecord { get; set; } = null!;
+
     public DateTime LastUpdated { get; set; }
 }
