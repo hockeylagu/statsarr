@@ -6,8 +6,10 @@
 @inject Statsarr.Services.IFileScannerService FileScanner
 @inject Statsarr.Clients.IQbittorrentClient QbittorrentClient
 @inject Statsarr.Clients.IRadarrClient RadarrClient
+@inject Statsarr.Clients.ISonarrClient SonarrClient
 @inject Statsarr.Services.IPlexService PlexIntegrationService
 @inject Statsarr.Services.IRadarrService RadarrService
+@inject Statsarr.Services.ISonarrService SonarrService
 
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -71,9 +73,7 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
             </MudCardActions>
         </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" md="6">
+        
         <MudCard Elevation="2" Class="mb-4">
             <MudCardHeader Style="background-color: var(--mud-palette-info); color: var(--mud-palette-info-text);">
                 <CardHeaderContent>
@@ -147,7 +147,9 @@
                 }
             </MudCardContent>
         </MudCard>
+    </MudItem>
 
+    <MudItem xs="12" md="6">
         <MudCard Elevation="2" Class="mb-4">
             <MudCardHeader Style="background-color: var(--mud-palette-secondary); color: var(--mud-palette-secondary-text);">
                 <CardHeaderContent>
@@ -228,6 +230,86 @@
             </MudCardContent>
         </MudCard>
 
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader Style="background-color: var(--mud-palette-primary); color: var(--mud-palette-primary-text);">
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Sonarr Instances</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                @if (!_sonarrInstances.Any())
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">No Sonarr instances configured.</MudText>
+                }
+                else
+                {
+                    <MudList T="Statsarr.Data.SonarrInstance" Class="mb-4">
+                        @foreach (var instance in _sonarrInstances)
+                        {
+                            <MudListItem>
+                                <div class="d-flex justify-space-between align-center w-100">
+                                    <div>
+                                        <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
+                                        <MudText Typo="Typo.body2" Color="Color.Secondary">@instance.Url</MudText>
+                                    </div>
+                                    <div>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditSonarrInstance(instance))" />
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveSonarrInstance(instance))" />
+                                    </div>
+                                </div>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+
+                <MudDivider Class="my-4" />
+                <MudText Typo="Typo.subtitle1" Class="mb-2">@(_isEditingSonarr ? "Edit Instance" : "Add New Instance")</MudText>
+                
+                <MudTextField @bind-Value="_newSonarr.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newSonarr.Url" Label="URL" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newSonarr.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newSonarr.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_newSonarr.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+                
+                <div class="d-flex gap-2 mb-2">
+                    @if (_sonarrTestLoading)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                            <MudText Class="ms-2">Testing...</MudText>
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestSonarrConnection" Class="flex-grow-1">Test Connection</MudButton>
+                    }
+                    @if (_isEditingSonarr)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateSonarrInstance" Class="flex-grow-1">Update Instance</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEditSonarr" Class="flex-grow-1">Cancel</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddSonarrInstance" Class="flex-grow-1">Add Instance</MudButton>
+                    }
+                </div>
+
+                @if (!string.IsNullOrEmpty(_sonarrSuccessMessage))
+                {
+                    <MudAlert Severity="Severity.Success" Class="mt-2">@_sonarrSuccessMessage</MudAlert>
+                }
+                @if (!string.IsNullOrEmpty(_sonarrErrorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-2">@_sonarrErrorMessage</MudAlert>
+                }
+
+                <MudDivider Class="my-4" />
+                <div class="d-flex justify-end">
+                    <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearSonarrData">Clear All Sonarr Data</MudButton>
+                </div>
+            </MudCardContent>
+        </MudCard>
+
     </MudItem>
 </MudGrid>
 
@@ -237,6 +319,8 @@
     private QbittorrentInstance _newQbit = new();
     private List<RadarrInstance> _radarrInstances = new();
     private RadarrInstance _newRadarr = new();
+    private List<SonarrInstance> _sonarrInstances = new();
+    private SonarrInstance _newSonarr = new();
 
 
     private bool _isEditingQbit = false;
@@ -252,6 +336,12 @@
     private string _radarrSuccessMessage = string.Empty;
     private string _radarrErrorMessage = string.Empty;
 
+    private bool _isEditingSonarr = false;
+    private int _editingSonarrId = 0;
+    private bool _sonarrTestLoading = false;
+    private string _sonarrSuccessMessage = string.Empty;
+    private string _sonarrErrorMessage = string.Empty;
+
 
     private bool _pinLoading = false;
     private string _plexSuccessMessage = string.Empty;
@@ -264,6 +354,7 @@
         _config = DbContext.AppConfigs.FirstOrDefault() ?? new AppConfig();
         _qbitInstances = DbContext.QbittorrentInstances.ToList();
         _radarrInstances = DbContext.RadarrInstances.ToList();
+        _sonarrInstances = DbContext.SonarrInstances.ToList();
     }
 
 
@@ -575,6 +666,126 @@
         finally
         {
             _pinLoading = false;
+        }
+    }
+
+    private async Task TestSonarrConnection()
+    {
+        _sonarrTestLoading = true;
+        _sonarrSuccessMessage = string.Empty;
+        _sonarrErrorMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_newSonarr.Url))
+            {
+                _sonarrErrorMessage = "URL is required.";
+                return;
+            }
+
+            var series = await SonarrClient.GetSeriesAsync(_newSonarr.Url, _newSonarr.ApiKey);
+            if (series != null)
+            {
+                _sonarrSuccessMessage = $"Connection successful! Found {series.Count} series.";
+            }
+            else
+            {
+                _sonarrErrorMessage = "Connection failed. Please check API Key or URL.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _sonarrErrorMessage = $"Error testing connection: {ex.Message}";
+        }
+        finally
+        {
+            _sonarrTestLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddSonarrInstance()
+    {
+        if (!string.IsNullOrEmpty(_newSonarr.Name) && !string.IsNullOrEmpty(_newSonarr.Url))
+        {
+            DbContext.SonarrInstances.Add(_newSonarr);
+            await DbContext.SaveChangesAsync();
+            
+            _sonarrInstances.Add(_newSonarr);
+            _newSonarr = new Statsarr.Data.SonarrInstance();
+            _sonarrSuccessMessage = "Instance added successfully.";
+        }
+    }
+
+    private void EditSonarrInstance(SonarrInstance instance)
+    {
+        _isEditingSonarr = true;
+        _editingSonarrId = instance.Id;
+        _newSonarr = new SonarrInstance
+        {
+            Name = instance.Name,
+            Url = instance.Url,
+            ApiKey = instance.ApiKey,
+            RemotePath = instance.RemotePath,
+            LocalPath = instance.LocalPath
+        };
+        _sonarrSuccessMessage = string.Empty;
+        _sonarrErrorMessage = string.Empty;
+    }
+
+    private void CancelEditSonarr()
+    {
+        _isEditingSonarr = false;
+        _editingSonarrId = 0;
+        _newSonarr = new Statsarr.Data.SonarrInstance();
+        _sonarrSuccessMessage = string.Empty;
+        _sonarrErrorMessage = string.Empty;
+    }
+
+    private async Task UpdateSonarrInstance()
+    {
+        if (!string.IsNullOrEmpty(_newSonarr.Name) && !string.IsNullOrEmpty(_newSonarr.Url))
+        {
+            var existing = await DbContext.SonarrInstances.FindAsync(_editingSonarrId);
+            if (existing != null)
+            {
+                existing.Name = _newSonarr.Name;
+                existing.Url = _newSonarr.Url;
+                existing.ApiKey = _newSonarr.ApiKey;
+                existing.RemotePath = _newSonarr.RemotePath;
+                existing.LocalPath = _newSonarr.LocalPath;
+                
+                DbContext.SonarrInstances.Update(existing);
+                await DbContext.SaveChangesAsync();
+                
+                var listIndex = _sonarrInstances.FindIndex(s => s.Id == _editingSonarrId);
+                if (listIndex != -1)
+                {
+                    _sonarrInstances[listIndex] = existing;
+                }
+                
+                CancelEditSonarr();
+                _sonarrSuccessMessage = "Instance updated successfully.";
+            }
+        }
+    }
+
+    private async Task RemoveSonarrInstance(SonarrInstance instance)
+    {
+        DbContext.SonarrInstances.Remove(instance);
+        await DbContext.SaveChangesAsync();
+        _sonarrInstances.Remove(instance);
+    }
+
+    private async Task ClearSonarrData()
+    {
+        bool? result = await JSRuntime.InvokeAsync<bool?>("confirm", "Are you sure you want to clear all Sonarr series, episodes, and history from the database? This cannot be undone.");
+        if (result == true)
+        {
+            await SonarrService.ClearAllSonarrDataAsync();
+            _sonarrSuccessMessage = "Sonarr data cleared successfully.";
+            StateHasChanged();
         }
     }
 

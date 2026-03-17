@@ -30,6 +30,8 @@ builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>();
 builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
 builder.Services.AddHttpClient<IRadarrClient, RadarrClient>();
 builder.Services.AddScoped<IRadarrService, RadarrService>();
+builder.Services.AddHttpClient<ISonarrClient, SonarrClient>();
+builder.Services.AddScoped<ISonarrService, SonarrService>();
 builder.Services.AddScoped<IMovieMatchingService, MovieMatchingService>();
 
 var memorySink = new MemorySink();

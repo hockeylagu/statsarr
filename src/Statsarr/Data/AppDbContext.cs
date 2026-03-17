@@ -23,6 +23,10 @@ public class AppDbContext : DbContext
     public DbSet<RadarrInstance> RadarrInstances { get; set; }
     public DbSet<RadarrMovieRecord> RadarrMovieRecords { get; set; }
     public DbSet<RadarrHistoryRecord> RadarrHistoryRecords { get; set; }
+    public DbSet<SonarrInstance> SonarrInstances { get; set; }
+    public DbSet<SonarrSeriesRecord> SonarrSeriesRecords { get; set; }
+    public DbSet<SonarrEpisodeRecord> SonarrEpisodeRecords { get; set; }
+    public DbSet<SonarrHistoryRecord> SonarrHistoryRecords { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,5 +37,15 @@ public class AppDbContext : DbContext
             .HasOne(f => f.TorrentRecord)
             .WithMany(t => t.Files)
             .HasForeignKey(f => f.TorrentRecordId);
+
+        modelBuilder.Entity<SonarrEpisodeRecord>()
+            .HasOne(e => e.Series)
+            .WithMany(s => s.EpisodeRecords)
+            .HasForeignKey(e => e.SonarrSeriesRecordId);
+
+        modelBuilder.Entity<SonarrHistoryRecord>()
+            .HasOne(h => h.EpisodeRecord)
+            .WithMany(e => e.HistoryRecords)
+            .HasForeignKey(h => h.SonarrEpisodeRecordId);
     }
 }

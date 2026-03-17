@@ -460,6 +460,153 @@ namespace Statsarr.Migrations
                     b.ToTable("RadarrMovieRecords");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.SonarrEpisodeRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EpisodeNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SonarrEpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SonarrSeriesRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SonarrSeriesRecordId");
+
+                    b.ToTable("SonarrEpisodeRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrHistoryRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImportedPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SonarrEpisodeRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SonarrHistoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SonarrInstanceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SonarrEpisodeRecordId");
+
+                    b.HasIndex("SonarrInstanceId");
+
+                    b.ToTable("SonarrHistoryRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrInstance", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ApiKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LocalPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RemotePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SonarrInstances");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrSeriesRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SonarrInstanceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SonarrSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TvdbId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SonarrInstanceId");
+
+                    b.ToTable("SonarrSeriesRecords");
+                });
+
             modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -621,6 +768,45 @@ namespace Statsarr.Migrations
                     b.Navigation("RadarrInstance");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.SonarrEpisodeRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.SonarrSeriesRecord", "Series")
+                        .WithMany("EpisodeRecords")
+                        .HasForeignKey("SonarrSeriesRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Series");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrHistoryRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.SonarrEpisodeRecord", "EpisodeRecord")
+                        .WithMany("HistoryRecords")
+                        .HasForeignKey("SonarrEpisodeRecordId");
+
+                    b.HasOne("Statsarr.Data.SonarrInstance", "SonarrInstance")
+                        .WithMany("HistoryRecords")
+                        .HasForeignKey("SonarrInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EpisodeRecord");
+
+                    b.Navigation("SonarrInstance");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrSeriesRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.SonarrInstance", "SonarrInstance")
+                        .WithMany("SeriesRecords")
+                        .HasForeignKey("SonarrInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SonarrInstance");
+                });
+
             modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
                 {
                     b.HasOne("Statsarr.Data.TorrentRecord", "TorrentRecord")
@@ -659,6 +845,23 @@ namespace Statsarr.Migrations
             modelBuilder.Entity("Statsarr.Data.RadarrMovieRecord", b =>
                 {
                     b.Navigation("HistoryRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrEpisodeRecord", b =>
+                {
+                    b.Navigation("HistoryRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrInstance", b =>
+                {
+                    b.Navigation("HistoryRecords");
+
+                    b.Navigation("SeriesRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.SonarrSeriesRecord", b =>
+                {
+                    b.Navigation("EpisodeRecords");
                 });
 
             modelBuilder.Entity("Statsarr.Data.TorrentRecord", b =>

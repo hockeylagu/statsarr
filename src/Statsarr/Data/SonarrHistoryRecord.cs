@@ -1,0 +1,35 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace Statsarr.Data;
+
+public class SonarrHistoryRecord
+{
+    [Key]
+    public int Id { get; set; }
+
+    public int SonarrHistoryId { get; set; }
+
+    public int EpisodeId { get; set; }
+
+    [Required]
+    public string EventType { get; set; } = string.Empty;
+
+    public string SourcePath { get; set; } = string.Empty;
+
+    public string ImportedPath { get; set; } = string.Empty;
+
+    public DateTime Date { get; set; }
+
+    public int SonarrInstanceId { get; set; }
+
+    [ForeignKey("SonarrInstanceId")]
+    public SonarrInstance? SonarrInstance { get; set; }
+
+    public int? SonarrEpisodeRecordId { get; set; }
+
+    [ForeignKey("SonarrEpisodeRecordId")]
+    public SonarrEpisodeRecord? EpisodeRecord { get; set; }
+
+    public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
+}

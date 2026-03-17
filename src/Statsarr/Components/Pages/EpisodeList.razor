@@ -1,0 +1,47 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@inject ISonarrService SonarrService
+
+@if (_episodes == null)
+{
+    <MudProgressLinear Color="Color.Info" Indeterminate="true" Class="my-7" />
+}
+else if (!_episodes.Any())
+{
+    <MudText Typo="Typo.body2">No episodes found. Try syncing.</MudText>
+}
+else
+{
+    <MudDataGrid Items="@_episodes" T="SonarrEpisodeRecord" Bordered="true" Dense="true" Hover="true">
+        <Columns>
+            <HierarchyColumn T="SonarrEpisodeRecord" />
+            <PropertyColumn Property="x => x.SeasonNumber" Title="Season" />
+            <PropertyColumn Property="x => x.EpisodeNumber" Title="Episode" />
+            <PropertyColumn Property="x => x.Title" Title="Title" />
+        </Columns>
+        <ChildRowContent>
+            <MudCard Elevation="0" Class="pa-4 ml-4">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.subtitle2">History</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <HistoryList EpisodeRecord="@context.Item" />
+                </MudCardContent>
+            </MudCard>
+        </ChildRowContent>
+    </MudDataGrid>
+}
+
+@code {
+    [Parameter]
+    public SonarrSeriesRecord SeriesRecord { get; set; } = null!;
+
+    private List<SonarrEpisodeRecord>? _episodes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _episodes = await SonarrService.GetEpisodeRecordsForSeriesAsync(SeriesRecord.SonarrInstanceId, SeriesRecord.SonarrSeriesId);
+    }
+}

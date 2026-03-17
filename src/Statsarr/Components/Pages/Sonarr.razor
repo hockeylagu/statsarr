@@ -1,0 +1,146 @@
+@page "/sonarr"
+@using Statsarr.Data
+@using Statsarr.Services
+@inject ISonarrService SonarrService
+@inject IJSRuntime JSRuntime
+@rendermode InteractiveServer
+
+<PageTitle>Sonarr Series</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Sonarr Series</MudText>
+
+@if (_seriesRecords == null)
+{
+    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+}
+else if (!_seriesRecords.Any())
+{
+    <div class="d-flex flex-column align-center justify-center mt-10">
+        <MudText Typo="Typo.h6" Color="Color.Secondary">No Sonarr series data found.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Class="mt-4" Disabled="_syncing">
+            @if (_syncing)
+            {
+                <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                <MudText Class="ms-2">Syncing...</MudText>
+            }
+            else
+            {
+                <MudText>Sync All Instances</MudText>
+            }
+        </MudButton>
+    </div>
+}
+else
+{
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="pa-6">
+        <MudTabPanel Text="All Series">
+            <div class="d-flex justify-end mb-4">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
+                    @(_syncing ? "Syncing..." : "Sync All")
+                </MudButton>
+            </div>
+            
+            <MudDataGrid Items="@_seriesRecords" T="SonarrSeriesRecord" Filterable="true" SortMode="SortMode.Multiple" Groupable="false" Bordered="true" Dense="true">
+                <Columns>
+                    <HierarchyColumn T="SonarrSeriesRecord" />
+                    <PropertyColumn Property="x => x.Title" Title="Title" />
+                    <PropertyColumn Property="x => x.Year" Title="Year" />
+                    <PropertyColumn Property="x => x.Path" Title="Path" />
+                    <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated" />
+                </Columns>
+                <ChildRowContent>
+                    <MudCard Elevation="0" Class="pa-4">
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Episodes</MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <EpisodeList SeriesRecord="@context.Item" />
+                        </MudCardContent>
+                    </MudCard>
+                </ChildRowContent>
+            </MudDataGrid>
+        </MudTabPanel>
+
+        @foreach (var instance in _instances)
+        {
+            <MudTabPanel Text="@instance.Name">
+                <div class="d-flex justify-end mb-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SyncInstance(instance.Id))" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
+                        @(_syncing ? "Syncing..." : "Sync Instance")
+                    </MudButton>
+                </div>
+
+                <MudDataGrid Items="@_seriesRecords.Where(s => s.SonarrInstanceId == instance.Id)" T="SonarrSeriesRecord" Filterable="true" SortMode="SortMode.Multiple" Bordered="true" Dense="true">
+                    <Columns>
+                        <HierarchyColumn T="SonarrSeriesRecord" />
+                        <PropertyColumn Property="x => x.Title" Title="Title" />
+                        <PropertyColumn Property="x => x.Year" Title="Year" />
+                        <PropertyColumn Property="x => x.Path" Title="Path" />
+                        <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated" />
+                    </Columns>
+                    <ChildRowContent>
+                        <MudCard Elevation="0" Class="pa-4">
+                            <MudCardHeader>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Episodes</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <EpisodeList SeriesRecord="@context.Item" />
+                            </MudCardContent>
+                        </MudCard>
+                    </ChildRowContent>
+                </MudDataGrid>
+            </MudTabPanel>
+        }
+    </MudTabs>
+}
+
+@code {
+    private List<SonarrSeriesRecord>? _seriesRecords;
+    private List<SonarrInstance> _instances = new();
+    private bool _syncing = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        _instances = await SonarrService.GetInstancesAsync();
+        _seriesRecords = await SonarrService.GetSeriesRecordsAsync();
+    }
+
+    private async Task SyncAll()
+    {
+        _syncing = true;
+        StateHasChanged();
+        try
+        {
+            await SonarrService.SyncAllInstancesAsync();
+            await LoadData();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private async Task SyncInstance(int id)
+    {
+        _syncing = true;
+        StateHasChanged();
+        try
+        {
+            await SonarrService.SyncInstanceAsync(id);
+            await LoadData();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+}

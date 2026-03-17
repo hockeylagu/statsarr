@@ -1,0 +1,45 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@inject ISonarrService SonarrService
+
+@if (_history == null)
+{
+    <MudProgressLinear Color="Color.Info" Indeterminate="true" Class="my-7" />
+}
+else if (!_history.Any())
+{
+    <MudText Typo="Typo.body2">No history records found for this episode.</MudText>
+}
+else
+{
+    <MudTable Items="@_history" Dense="true" Bordered="true" Striped="true">
+        <HeaderContent>
+            <MudTh>Date</MudTh>
+            <MudTh>Event</MudTh>
+            <MudTh>Source Path</MudTh>
+            <MudTh>Imported Path</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Date">@context.Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</MudTd>
+            <MudTd DataLabel="Event">@context.EventType</MudTd>
+            <MudTd DataLabel="Source Path">
+                <MudText Typo="Typo.body2" Style="word-break: break-all;">@context.SourcePath</MudText>
+            </MudTd>
+            <MudTd DataLabel="Imported Path">
+                <MudText Typo="Typo.body2" Style="word-break: break-all;">@context.ImportedPath</MudText>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    [Parameter]
+    public SonarrEpisodeRecord EpisodeRecord { get; set; } = null!;
+
+    private List<SonarrHistoryRecord>? _history;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _history = await SonarrService.GetHistoryRecordsForEpisodeAsync(EpisodeRecord.Series?.SonarrInstanceId ?? 0, EpisodeRecord.SonarrEpisodeId);
+    }
+}

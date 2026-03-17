@@ -2,8 +2,6 @@ TODO
 
 Tester un integration avec un filesystem pour les hard links
 
-Ajouter sonarr meme chose pour les series
-
 Ajouter tutaulli pour le nombre de views
 
 Ajouter seerr pour la request et le details
