@@ -377,11 +377,18 @@ namespace Statsarr.Migrations
                     b.Property<int>("RadarrInstanceId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("RadarrMovieRecordId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SourcePath")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RadarrInstanceId");
+
+                    b.HasIndex("RadarrMovieRecordId");
 
                     b.ToTable("RadarrHistoryRecords");
                 });
@@ -447,6 +454,8 @@ namespace Statsarr.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RadarrInstanceId");
 
                     b.ToTable("RadarrMovieRecords");
                 });
@@ -579,6 +588,34 @@ namespace Statsarr.Migrations
                     b.Navigation("Movie");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.RadarrHistoryRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.RadarrInstance", "RadarrInstance")
+                        .WithMany("HistoryRecords")
+                        .HasForeignKey("RadarrInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Statsarr.Data.RadarrMovieRecord", "RadarrMovieRecord")
+                        .WithMany("HistoryRecords")
+                        .HasForeignKey("RadarrMovieRecordId");
+
+                    b.Navigation("RadarrInstance");
+
+                    b.Navigation("RadarrMovieRecord");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.RadarrMovieRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.RadarrInstance", "RadarrInstance")
+                        .WithMany("MovieRecords")
+                        .HasForeignKey("RadarrInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RadarrInstance");
+                });
+
             modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
                 {
                     b.Navigation("Files");
@@ -594,6 +631,18 @@ namespace Statsarr.Migrations
             modelBuilder.Entity("Statsarr.Data.PlexMovieRecord", b =>
                 {
                     b.Navigation("MediaFiles");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.RadarrInstance", b =>
+                {
+                    b.Navigation("HistoryRecords");
+
+                    b.Navigation("MovieRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.RadarrMovieRecord", b =>
+                {
+                    b.Navigation("HistoryRecords");
                 });
 #pragma warning restore 612, 618
         }

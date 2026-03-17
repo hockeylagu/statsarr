@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Statsarr.Data;
 
@@ -24,5 +25,13 @@ public class RadarrHistoryRecord
 
     public int RadarrInstanceId { get; set; }
 
+    [ForeignKey("RadarrInstanceId")]
+    public RadarrInstance? RadarrInstance { get; set; }
+
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
+
+    public int? RadarrMovieRecordId { get; set; }
+
+    [ForeignKey("RadarrMovieRecordId")]
+    public RadarrMovieRecord? RadarrMovieRecord { get; set; }
 }

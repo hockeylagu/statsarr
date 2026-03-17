@@ -44,6 +44,15 @@ public class RadarrHistoryResource
 
 public class RadarrHistoryResponse
 {
+    [JsonPropertyName("page")]
+    public int Page { get; set; }
+
+    [JsonPropertyName("pageSize")]
+    public int PageSize { get; set; }
+
+    [JsonPropertyName("totalRecords")]
+    public int TotalRecords { get; set; }
+
     [JsonPropertyName("records")]
     public List<RadarrHistoryResource> Records { get; set; } = new();
 }

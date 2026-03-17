@@ -44,14 +44,14 @@ public class RadarrClient : IRadarrClient
         }
     }
 
-    public async Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int pageSize = 100, CancellationToken cancellationToken = default)
+    public async Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int page = 1, int pageSize = 100, CancellationToken cancellationToken = default)
     {
         url = EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?apiKey={apiKey}&pageSize={pageSize}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?apiKey={apiKey}&page={page}&pageSize={pageSize}";
 
         try
         {
-            _logger.LogInformation("Fetching history from Radarr at {Url}", url);
+            _logger.LogInformation("Fetching history from Radarr at {Url} (Page {Page}, PageSize {PageSize})", url, page, pageSize);
             var history = await _httpClient.GetFromJsonAsync<RadarrHistoryResponse>(requestUrl, cancellationToken);
             return history ?? new RadarrHistoryResponse();
         }
