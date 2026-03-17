@@ -91,12 +91,12 @@
         else
         {
             <MudDataGrid Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Striped="true" Elevation="0"
-                         QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true">
+                         QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="MatchedMediaEntry" />
                     <PropertyColumn Property="x => x.FileName" Title="File Name">
                         <CellTemplate>
-                            <div class="text-break" style="max-width: 300px; font-size: 0.8rem;">@context.Item.FileName</div>
+                            <div class="text-break" style="max-width: 330px; font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">@context.Item.FileName</div>
                         </CellTemplate>
                     </PropertyColumn>
                     <PropertyColumn Property="x => x.Status" Title="Status">
@@ -187,7 +187,7 @@
                                                     <td>@(context.Item.PlexMovie?.Title ?? context.Item.PlexEpisode?.Title ?? "Unknown")</td>
                                                     <td>
                                                         <div class="text-break" style="font-size: 0.75rem;">@(context.Item.PlexFile?.FilePath ??
-                                                                                                context.Item.PlexEpisodeFile?.FilePath)</div>
+                                                                                                                                                            context.Item.PlexEpisodeFile?.FilePath)</div>
                                                         </td>
                                                         <td>@FormatSize(context.Item.PlexFile?.Size ?? context.Item.PlexEpisodeFile?.Size ?? 0)</td>
                                                     </tr>

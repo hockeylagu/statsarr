@@ -171,10 +171,18 @@ public class RadarrService : IRadarrService
             return path;
         }
 
-        if (path.StartsWith(instance.RemotePath, StringComparison.OrdinalIgnoreCase))
+        // Normalize both to forward slashes for comparison
+        var normalizedPath = path.Replace('\\', '/');
+        var normalizedRemote = instance.RemotePath.Replace('\\', '/').TrimEnd('/');
+        
+        // Check if it starts with the remote path AND is followed by a directory separator or nothing
+        if (normalizedPath.StartsWith(normalizedRemote, StringComparison.OrdinalIgnoreCase))
         {
-            var relative = path.Substring(instance.RemotePath.Length).TrimStart('/', '\\');
-            return Path.Combine(instance.LocalPath, relative);
+            if (normalizedPath.Length == normalizedRemote.Length || normalizedPath[normalizedRemote.Length] == '/')
+            {
+                var relative = normalizedPath.Substring(normalizedRemote.Length).TrimStart('/');
+                return Path.Combine(instance.LocalPath, relative);
+            }
         }
 
         return path;
@@ -200,7 +208,14 @@ public class RadarrService : IRadarrService
         var movieRecord = await db.RadarrMovieRecords
             .AsNoTracking()
             .Include(m => m.HistoryRecords)
-            .FirstOrDefaultAsync(m => m.RadarrInstanceId == instanceId && m.RadarrMovieId == movieId, ct);
+            .FirstOrDefaultAsync(m => m.RadarrInstanceId == instanceId || (instanceId == 0 && m.RadarrMovieId == movieId), ct);
+
+        if (instanceId == 0 && movieRecord != null)
+        {
+            instanceId = movieRecord.RadarrInstanceId;
+        }
+
+        instanceRecord ??= await db.RadarrInstances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == instanceId, ct);
 
         var records = movieRecord?.HistoryRecords
             .OrderByDescending(h => h.Date)

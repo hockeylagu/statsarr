@@ -45,7 +45,7 @@ else
 {
     <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="Movies">
-            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
+            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="PlexMovieRecord" />
                     <PropertyColumn Property="x => x.Title" Title="Title">
@@ -122,7 +122,7 @@ else
             </MudDataGrid>
         </MudTabPanel>
         <MudTabPanel Text="Shows">
-            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple">
+            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="PlexShowRecord" EnableHeaderToggle="true" />
                     <PropertyColumn Property="x => x.Title" Title="Title">
@@ -180,12 +180,9 @@ else
                                                 <RowTemplate>
                                                     <MudTd DataLabel="Episode">
                                                         <div class="d-flex align-center">
-                                                            @if (episode.MediaFiles?.Count > 1)
-                                                            {
-                                                                <MudIconButton Icon="@(_expandedEpisodes.Contains(episode.PlexKey) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" 
-                                                                               Size="Size.Small" 
-                                                                               OnClick="@(() => ToggleEpisodeExpand(episode.PlexKey))" />
-                                                            }
+                                                            <MudIconButton Icon="@(_expandedEpisodes.Contains(episode.PlexKey) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" 
+                                                                           Size="Size.Small" 
+                                                                           OnClick="@(() => ToggleEpisodeExpand(episode.PlexKey))" />
                                                             S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))
                                                         </div>
                                                     </MudTd>

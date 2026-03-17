@@ -50,7 +50,7 @@ else
                 
                 @if (movies.Any())
                 {
-                    <MudDataGrid Items="@movies" T="RadarrMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple">
+                    <MudDataGrid Items="@movies" T="RadarrMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                         <Columns>
                             <HierarchyColumn T="RadarrMovieRecord" EnableHeaderToggle="true" />
                             <PropertyColumn Property="x => x.Title" Title="Title">

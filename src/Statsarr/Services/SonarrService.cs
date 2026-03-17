@@ -146,9 +146,21 @@ public class SonarrService : ISonarrService
 
                 foreach (var h in seriesHistory)
                 {
-                    string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
-                        ? dp
-                        : (h.SourceTitle ?? string.Empty);
+                    string sourcePath = string.Empty;
+                    string importedPath = string.Empty;
+
+                    if (h.EventType == "episodeFileRenamed")
+                    {
+                        sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                        importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                    }
+                    else
+                    {
+                        sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                            ? dp
+                            : (h.SourceTitle ?? string.Empty);
+                        importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                    }
 
                     episodeLookup.TryGetValue(h.EpisodeId, out var episodeRecord);
 
@@ -156,7 +168,7 @@ public class SonarrService : ISonarrService
                     {
                         existing.EventType = h.EventType;
                         existing.SourcePath = sourcePath;
-                        existing.ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                        existing.ImportedPath = importedPath;
                         existing.Date = h.Date;
                         existing.LastUpdated = now;
                         existing.SonarrEpisodeRecordId = episodeRecord?.Id;
@@ -169,7 +181,7 @@ public class SonarrService : ISonarrService
                             EpisodeId = h.EpisodeId,
                             EventType = h.EventType,
                             SourcePath = sourcePath,
-                            ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                            ImportedPath = importedPath,
                             Date = h.Date,
                             SonarrInstanceId = instance.Id,
                             LastUpdated = now,
@@ -197,10 +209,18 @@ public class SonarrService : ISonarrService
             return path;
         }
 
-        if (path.StartsWith(instance.RemotePath, StringComparison.OrdinalIgnoreCase))
+        // Normalize both to forward slashes for comparison
+        var normalizedPath = path.Replace('\\', '/');
+        var normalizedRemote = instance.RemotePath.Replace('\\', '/').TrimEnd('/');
+        
+        // Check if it starts with the remote path AND is followed by a directory separator or nothing
+        if (normalizedPath.StartsWith(normalizedRemote, StringComparison.OrdinalIgnoreCase))
         {
-            var relative = path.Substring(instance.RemotePath.Length).TrimStart('/', '\\');
-            return Path.Combine(instance.LocalPath, relative);
+            if (normalizedPath.Length == normalizedRemote.Length || normalizedPath[normalizedRemote.Length] == '/')
+            {
+                var relative = normalizedPath.Substring(normalizedRemote.Length).TrimStart('/');
+                return Path.Combine(instance.LocalPath, relative);
+            }
         }
 
         return path;
@@ -235,6 +255,7 @@ public class SonarrService : ISonarrService
 
         var existingEpisodes = await db.SonarrEpisodeRecords
             .AsNoTracking()
+            .Include(e => e.Series)
             .Where(e => e.SonarrSeriesRecordId == seriesRecord.Id)
             .ToListAsync(ct);
 
@@ -277,10 +298,25 @@ public class SonarrService : ISonarrService
         using var db = _dbContextFactory.CreateDbContext();
         var instanceRecord = await db.SonarrInstances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == instanceId, ct);
         
-        var episodeRecord = await db.SonarrEpisodeRecords
+        var query = db.SonarrEpisodeRecords
             .AsNoTracking()
             .Include(e => e.HistoryRecords)
-            .FirstOrDefaultAsync(e => e.SonarrEpisodeId == episodeId, ct);
+            .Include(e => e.Series)
+            .Where(e => e.SonarrEpisodeId == episodeId);
+
+        if (instanceId > 0)
+        {
+            query = query.Where(e => e.Series!.SonarrInstanceId == instanceId);
+        }
+
+        var episodeRecord = await query.FirstOrDefaultAsync(ct);
+
+        if (instanceId == 0 && episodeRecord?.Series != null)
+        {
+            instanceId = episodeRecord.Series.SonarrInstanceId;
+        }
+
+        instanceRecord ??= await db.SonarrInstances.AsNoTracking().FirstOrDefaultAsync(i => i.Id == instanceId, ct);
 
         var records = episodeRecord?.HistoryRecords
             .OrderByDescending(h => h.Date)
@@ -317,9 +353,21 @@ public class SonarrService : ISonarrService
             {
                 if (existingHistoryIds.Contains(h.Id)) continue;
 
-                string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
-                    ? dp
-                    : (h.SourceTitle ?? string.Empty);
+                string sourcePath = string.Empty;
+                string importedPath = string.Empty;
+
+                if (h.EventType == "episodeFileRenamed")
+                {
+                    sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                    importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                }
+                else
+                {
+                    sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                        ? dp
+                        : (h.SourceTitle ?? string.Empty);
+                    importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                }
 
                 var record = new SonarrHistoryRecord
                 {
@@ -327,7 +375,7 @@ public class SonarrService : ISonarrService
                     EpisodeId = h.EpisodeId,
                     EventType = h.EventType,
                     SourcePath = sourcePath,
-                    ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                    ImportedPath = importedPath,
                     Date = h.Date,
                     SonarrInstanceId = instanceId,
                     LastUpdated = now,
@@ -373,41 +421,87 @@ public class SonarrService : ISonarrService
         var history = await db.SonarrHistoryRecords.AsNoTracking()
             .Include(h => h.EpisodeRecord)
                 .ThenInclude(e => e!.Series)
-            .Where(h => h.EventType == "downloadFolderImported")
+            .Where(h => h.EventType == "downloadFolderImported" || h.EventType == "episodeFileRenamed")
             .OrderByDescending(h => h.Date)
             .ToListAsync(ct);
-
-        var latestImportPerEpisode = history
-            .GroupBy(h => (h.SonarrInstanceId, h.EpisodeId))
-            .Select(g => g.First())
-            .ToList();
 
         var result = new SonarrLookupResult
         {
             AllSeries = allSeries
         };
 
-        foreach (var h in latestImportPerEpisode)
-        {
-            instances.TryGetValue(h.SonarrInstanceId, out var instance);
-            var importedFileName = Path.GetFileName(h.ImportedPath);
-            var sourceFileName = Path.GetFileName(h.SourcePath);
+        // We process history in chronological order to build the path bridges
+        // but for the final lookup, we want the "latest" imported file.
+        // Actually, let's group by episode to find the final state.
+        
+        var historyByEpisode = history
+            .GroupBy(h => (h.SonarrInstanceId, h.EpisodeId))
+            .ToDictionary(g => g.Key, g => g.OrderBy(h => h.Date).ToList());
 
-            if (!string.IsNullOrEmpty(importedFileName))
+        foreach (var episodeGroup in historyByEpisode.Values)
+        {
+            var instanceId = episodeGroup.First().SonarrInstanceId;
+            instances.TryGetValue(instanceId, out var instance);
+            
+            string? currentOriginalFileName = null;
+            string? currentImportedFileName = null;
+            SonarrHistoryRecord? lastImportRecord = null;
+
+            foreach (var h in episodeGroup)
             {
-                var episode = h.EpisodeRecord;
+                var sourceFileName = Path.GetFileName(h.SourcePath);
+                var importedFileName = Path.GetFileName(h.ImportedPath);
+
+                if (h.EventType == "downloadFolderImported")
+                {
+                    currentOriginalFileName = sourceFileName;
+                    currentImportedFileName = importedFileName;
+                    lastImportRecord = h;
+                }
+                else if (h.EventType == "episodeFileRenamed")
+                {
+                    // If we have a rename, the "source" of this rename should match our current imported name
+                    // and the "imported" of this rename is the new name.
+                    currentImportedFileName = importedFileName;
+                    // We don't update lastImportRecord as we still want to link to the original download if possible
+                    // or maybe we should? The UI might want the latest history event.
+                    lastImportRecord = h; 
+                }
+
+                // Update bridge: map original to latest imported
+                if (!string.IsNullOrEmpty(currentOriginalFileName) && !string.IsNullOrEmpty(currentImportedFileName))
+                {
+                    if (!currentOriginalFileName.Equals(currentImportedFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.SourceToImportedMap[currentOriginalFileName] = currentImportedFileName;
+                    }
+                    else
+                    {
+                        result.SourceToImportedMap.Remove(currentOriginalFileName);
+                    }
+                }
+                
+                // If it was renamed from a previously imported name, bridge that too
+                if (!string.IsNullOrEmpty(sourceFileName) && !string.IsNullOrEmpty(currentImportedFileName))
+                {
+                    if (!sourceFileName.Equals(currentImportedFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.SourceToImportedMap[sourceFileName] = currentImportedFileName;
+                    }
+                    else
+                    {
+                        result.SourceToImportedMap.Remove(sourceFileName);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(currentImportedFileName) && lastImportRecord != null)
+            {
+                var episode = lastImportRecord.EpisodeRecord;
                 var series = episode?.Series;
 
-                // Only map the source in the history record
-                h.SourcePath = ApplyPathMapping(h.SourcePath, instance);
-
-                result.EpisodeByImportedFile[importedFileName] = (series, episode, h);
-
-                // Populate the bridge map if the filenames differ
-                if (!string.IsNullOrEmpty(sourceFileName) && !sourceFileName.Equals(importedFileName, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.SourceToImportedMap[sourceFileName] = importedFileName;
-                }
+                lastImportRecord.SourcePath = ApplyPathMapping(lastImportRecord.SourcePath, instance);
+                result.EpisodeByImportedFile[currentImportedFileName] = (series, episode, lastImportRecord);
             }
         }
 

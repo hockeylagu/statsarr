@@ -15,7 +15,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mkv", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".mov", ".flv", ".webm"
+        ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm"
     };
 
     public MediaMatchingService(
@@ -39,17 +39,17 @@ public class MediaMatchingService : IMediaMatchingService
         // 1. Get lookup data
         var radarrLookup = await _radarrService.GetMovieFileLookupAsync(ct);
         var sonarrLookup = await _sonarrService.GetEpisodeFileLookupAsync(ct);
-        
+
         var radarrByFile = radarrLookup.MovieByImportedFile;
         var sonarrByFile = sonarrLookup.EpisodeByImportedFile;
-        
+
         var radarrBridge = radarrLookup.SourceToImportedMap;
         var sonarrBridge = sonarrLookup.SourceToImportedMap;
 
         // 2. Map Plex (Movies and Episodes)
         var plexMovies = await _plexService.GetMovieRecordsAsync(ct);
         var plexEpisodes = await _plexService.GetEpisodeRecordsAsync(ct: ct);
-        
+
         var plexByFile = MapPlexMedia(plexMovies, plexEpisodes, radarrBridge, sonarrBridge);
 
         // 3. Map qBit torrents
@@ -149,7 +149,7 @@ public class MediaMatchingService : IMediaMatchingService
                 });
             }
         }
-        
+
         // 6. Add unmatched Sonarr series
         var allSeriesData = await _sonarrService.GetSeriesRecordsAsync(ct);
         foreach (var series in allSeriesData)
@@ -177,7 +177,7 @@ public class MediaMatchingService : IMediaMatchingService
         IReadOnlyDictionary<string, string> sonarrBridge)
     {
         var plexByFile = new Dictionary<string, (PlexMovieRecord? Movie, PlexMovieFileRecord? MovieFile, PlexEpisodeRecord? Episode, PlexEpisodeFileRecord? EpisodeFile)>(StringComparer.OrdinalIgnoreCase);
-        
+
         foreach (var movie in movies)
         {
             foreach (var file in movie.MediaFiles)
@@ -208,8 +208,8 @@ public class MediaMatchingService : IMediaMatchingService
     }
 
     private Dictionary<string, (TorrentRecord? Torrent, TorrentFileRecord File)> MapQbitTorrents(
-        IEnumerable<TorrentRecord> torrents, 
-        IEnumerable<TorrentFileRecord> torrentFiles, 
+        IEnumerable<TorrentRecord> torrents,
+        IEnumerable<TorrentFileRecord> torrentFiles,
         IReadOnlyDictionary<string, string> radarrBridge,
         IReadOnlyDictionary<string, string> sonarrBridge)
     {
@@ -222,10 +222,10 @@ public class MediaMatchingService : IMediaMatchingService
             if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
             {
                 // Try Radarr bridge first, then Sonarr bridge
-                var matchKey = radarrBridge.TryGetValue(fileName, out var radarrImported) 
-                    ? radarrImported 
+                var matchKey = radarrBridge.TryGetValue(fileName, out var radarrImported)
+                    ? radarrImported
                     : (sonarrBridge.TryGetValue(fileName, out var sonarrImported) ? sonarrImported : fileName);
-                
+
                 torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
                 qbitByFile.TryAdd(matchKey, (torrent, f));
             }

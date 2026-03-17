@@ -9,6 +9,14 @@
 
 <MudText Typo="Typo.h4" Class="mb-4">Sonarr Series</MudText>
 
+<MudToolBar Class="mb-4 gap-4">
+    <MudTextField @bind-Value="_searchQuery" Label="Search Series" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
+        @(_syncing ? "Syncing..." : "Sync All")
+    </MudButton>
+</MudToolBar>
+
 @if (_seriesRecords == null)
 {
     <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
@@ -17,30 +25,13 @@ else if (!_seriesRecords.Any())
 {
     <div class="d-flex flex-column align-center justify-center mt-10">
         <MudText Typo="Typo.h6" Color="Color.Secondary">No Sonarr series data found.</MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Class="mt-4" Disabled="_syncing">
-            @if (_syncing)
-            {
-                <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                <MudText Class="ms-2">Syncing...</MudText>
-            }
-            else
-            {
-                <MudText>Sync All Instances</MudText>
-            }
-        </MudButton>
     </div>
 }
 else
 {
     <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="pa-6">
         <MudTabPanel Text="All Series">
-            <div class="d-flex justify-end mb-4">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
-                    @(_syncing ? "Syncing..." : "Sync All")
-                </MudButton>
-            </div>
-            
-            <MudDataGrid Items="@_seriesRecords" T="SonarrSeriesRecord" Filterable="true" SortMode="SortMode.Multiple" Groupable="false" Bordered="true" Dense="true">
+            <MudDataGrid Items="@_seriesRecords" T="SonarrSeriesRecord" Filterable="true" QuickFilter="@QuickFilterSeries" SortMode="SortMode.Multiple" Groupable="false" Bordered="true" Dense="true" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="SonarrSeriesRecord" />
                     <PropertyColumn Property="x => x.Title" Title="Title" />
@@ -60,19 +51,16 @@ else
                         </MudCardContent>
                     </MudCard>
                 </ChildRowContent>
+                <PagerContent>
+                    <MudDataGridPager T="SonarrSeriesRecord" />
+                </PagerContent>
             </MudDataGrid>
         </MudTabPanel>
 
         @foreach (var instance in _instances)
         {
             <MudTabPanel Text="@instance.Name">
-                <div class="d-flex justify-end mb-4">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SyncInstance(instance.Id))" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
-                        @(_syncing ? "Syncing..." : "Sync Instance")
-                    </MudButton>
-                </div>
-
-                <MudDataGrid Items="@_seriesRecords.Where(s => s.SonarrInstanceId == instance.Id)" T="SonarrSeriesRecord" Filterable="true" SortMode="SortMode.Multiple" Bordered="true" Dense="true">
+                <MudDataGrid Items="@_seriesRecords.Where(s => s.SonarrInstanceId == instance.Id)" T="SonarrSeriesRecord" QuickFilter="@QuickFilterSeries" Filterable="true" SortMode="SortMode.Multiple" Bordered="true" Dense="true" RowsPerPage="25">
                     <Columns>
                         <HierarchyColumn T="SonarrSeriesRecord" />
                         <PropertyColumn Property="x => x.Title" Title="Title" />
@@ -92,6 +80,9 @@ else
                             </MudCardContent>
                         </MudCard>
                     </ChildRowContent>
+                    <PagerContent>
+                        <MudDataGridPager T="SonarrSeriesRecord" />
+                    </PagerContent>
                 </MudDataGrid>
             </MudTabPanel>
         }
@@ -102,6 +93,24 @@ else
     private List<SonarrSeriesRecord>? _seriesRecords;
     private List<SonarrInstance> _instances = new();
     private bool _syncing = false;
+    private string _searchQuery = "";
+
+    private Func<SonarrSeriesRecord, bool> QuickFilterSeries => x =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+            return true;
+        
+        if (x.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        
+        if (x.Path.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (x.Year.ToString().Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return false;
+    };
 
     protected override async Task OnInitializedAsync()
     {

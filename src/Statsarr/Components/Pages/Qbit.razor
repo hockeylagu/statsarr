@@ -49,7 +49,7 @@ else
                 
                 @if (torrents.Any())
                 {
-                    <MudDataGrid Items="@torrents" T="Statsarr.Data.TorrentRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterTorrents" Filterable="true" SortMode="SortMode.Multiple">
+                    <MudDataGrid Items="@torrents" T="Statsarr.Data.TorrentRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterTorrents" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                         <Columns>
                             <HierarchyColumn T="Statsarr.Data.TorrentRecord" EnableHeaderToggle="true" />
                             <PropertyColumn Property="x => x.Name" Title="Name">
