@@ -188,6 +188,48 @@ public class MediaMatchingServiceTests
         Assert.Equal(MatchStatus.RadarrOnly, match.Status);
     }
 
+    [Fact]
+    public async Task GetMatchedMediaAsync_AllEpisodesMatched_GroupsBySeason()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var seriesId = 1;
+        var seasonNum = 1;
+        
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
+        
+        // Add 2 episodes for this season
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
+
+        // Both are matched in Plex
+        var file1 = "Show.S01E01.mkv";
+        var file2 = "Show.S01E02.mkv";
+        
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
+
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { Title = "E1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { Title = "E2", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Should be grouped into ONE entry
+        var match = Assert.Single(results);
+        Assert.True(match.IsSeasonGroup);
+        Assert.Equal(seasonNum, match.SeasonNumber);
+        Assert.Equal(2, match.EpisodeCount);
+        Assert.Equal(MatchStatus.PlexAndSonarr, match.Status);
+        Assert.Equal(2, match.GroupedEntries.Count);
+        Assert.All(match.GroupedEntries, e => Assert.Equal(MatchStatus.PlexAndSonarr, e.Status));
+    }
+
     private MediaMatchingService CreateService()
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();

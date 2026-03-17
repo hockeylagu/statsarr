@@ -19,6 +19,11 @@ public class MatchedMediaEntry
     public TorrentRecord? Torrent { get; set; }
     public TorrentFileRecord? TorrentFile { get; set; }
     public MatchStatus Status { get; set; }
+
+    public bool IsSeasonGroup { get; set; }
+    public int? SeasonNumber { get; set; }
+    public int EpisodeCount { get; set; }
+    public List<MatchedMediaEntry> GroupedEntries { get; set; } = new();
 }
 
 public enum MatchStatus

@@ -165,9 +165,63 @@ public class MediaMatchingService : IMediaMatchingService
             }
         }
 
-        _logger.LogInformation("Media matching complete. {Total} unique files.", results.Count);
+        // 7. Group Sonarr episodes by season if all are matched
+        var allEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
+        results = GroupSonarrSeasons(results, allEpisodes);
+
+        _logger.LogInformation("Media matching complete. {Total} unique entries.", results.Count);
 
         return results.OrderBy(r => r.FileName).ToList();
+    }
+
+    private List<MatchedMediaEntry> GroupSonarrSeasons(List<MatchedMediaEntry> entries, List<SonarrEpisodeRecord> allEpisodes)
+    {
+        var sonarrGroups = entries
+            .Where(e => e.SonarrEpisode != null && e.SonarrSeries != null)
+            .GroupBy(e => (SeriesId: e.SonarrSeries!.Id, SeasonNumber: e.SonarrEpisode!.SeasonNumber))
+            .ToList();
+
+        var episodesBySeason = allEpisodes
+            .GroupBy(e => (SeriesId: e.SonarrSeriesRecordId, SeasonNumber: e.SeasonNumber))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var result = entries.ToList();
+        var toRemove = new List<MatchedMediaEntry>();
+
+        foreach (var group in sonarrGroups)
+        {
+            if (!episodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
+
+            // Check if all episodes in the season are in this group AND all are "matched"
+            // "Matched" means Status is AllThreeSonarr or PlexAndSonarr
+            // We only group if there's more than one episode to actually reduce rows
+            bool allMatched = totalInSeason > 1 &&
+                             group.Count() == totalInSeason &&
+                             group.All(e => e.Status == MatchStatus.AllThreeSonarr || e.Status == MatchStatus.PlexAndSonarr);
+
+            if (allMatched)
+            {
+                var first = group.First();
+                var seasonEntry = new MatchedMediaEntry
+                {
+                    FileName = $"{first.SonarrSeries!.Title} - Season {group.Key.SeasonNumber:D2}",
+                    SonarrSeries = first.SonarrSeries,
+                    Status = group.All(e => e.Status == MatchStatus.AllThreeSonarr) ? MatchStatus.AllThreeSonarr : MatchStatus.PlexAndSonarr,
+                    IsSeasonGroup = true,
+                    SeasonNumber = group.Key.SeasonNumber,
+                    EpisodeCount = totalInSeason,
+                    PlexEpisode = first.PlexEpisode, // Just for some context in the UI if needed
+                    GroupedEntries = group.ToList()
+                };
+
+                result.Add(seasonEntry);
+                toRemove.AddRange(group);
+            }
+        }
+
+        foreach (var item in toRemove) result.Remove(item);
+
+        return result;
     }
 
     private Dictionary<string, (PlexMovieRecord? Movie, PlexMovieFileRecord? MovieFile, PlexEpisodeRecord? Episode, PlexEpisodeFileRecord? EpisodeFile)> MapPlexMedia(
