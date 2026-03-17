@@ -1,8 +1,5 @@
 TODO
 
-make the seasons the default in the files list if all episode are matching
-qbit only should be by torrent not by files (use grouping?)
-
 Ajouter le matching du filesystem
 
 Ajouter le cross seed count

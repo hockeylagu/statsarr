@@ -169,6 +169,9 @@ public class MediaMatchingService : IMediaMatchingService
         var allEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
         results = GroupSonarrSeasons(results, allEpisodes);
 
+        // 8. Group qBit-only torrents by torrent hash
+        results = GroupQbitTorrents(results);
+
         _logger.LogInformation("Media matching complete. {Total} unique entries.", results.Count);
 
         return results.OrderBy(r => r.FileName).ToList();
@@ -217,6 +220,40 @@ public class MediaMatchingService : IMediaMatchingService
                 result.Add(seasonEntry);
                 toRemove.AddRange(group);
             }
+        }
+
+        foreach (var item in toRemove) result.Remove(item);
+
+        return result;
+    }
+
+    private List<MatchedMediaEntry> GroupQbitTorrents(List<MatchedMediaEntry> entries)
+    {
+        var qbitOnlyGroups = entries
+            .Where(e => e.Status == MatchStatus.QbitOnly && e.Torrent != null)
+            .GroupBy(e => e.Torrent!.Hash)
+            .ToList();
+
+        var result = entries.ToList();
+        var toRemove = new List<MatchedMediaEntry>();
+
+        foreach (var group in qbitOnlyGroups)
+        {
+            // Only group if there's more than one file in the torrent to reduce rows
+            if (group.Count() <= 1) continue;
+
+            var first = group.First();
+            var torrentEntry = new MatchedMediaEntry
+            {
+                FileName = first.Torrent!.Name,
+                Torrent = first.Torrent,
+                Status = MatchStatus.QbitOnly,
+                IsTorrentGroup = true,
+                GroupedEntries = group.ToList()
+            };
+
+            result.Add(torrentEntry);
+            toRemove.AddRange(group);
         }
 
         foreach (var item in toRemove) result.Remove(item);

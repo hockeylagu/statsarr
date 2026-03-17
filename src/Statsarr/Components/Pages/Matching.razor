@@ -97,7 +97,7 @@
                     <PropertyColumn Property="x => x.FileName" Title="File Name">
                         <CellTemplate>
                             <div class="text-break"
-                                 style="max-width: 330px; font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">
+                                 style="font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">
                                 @context.Item.FileName</div>
                             </CellTemplate>
                         </PropertyColumn>
@@ -158,7 +158,13 @@
                                     <CellTemplate>
                                         @if (context.Item.Torrent != null)
                                         {
-                                            <div class="text-break" style="max-width: 200px; font-size: 0.75rem;">@context.Item.Torrent.Name</div>
+                                            <div class="text-break" style="font-size: 0.75rem;">
+                                                @context.Item.Torrent.Name
+                                                @if (context.Item.IsTorrentGroup)
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">@context.Item.GroupedEntries.Count files</MudChip>
+                                                }
+                                            </div>
                                         }
                                         else
                                         {
@@ -181,7 +187,7 @@
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                            @if (context.Item.IsSeasonGroup)
+                                            @if (context.Item.IsSeasonGroup || context.Item.IsTorrentGroup)
                                             {
                                                 @foreach (var subEntry in context.Item.GroupedEntries)
                                                 {
@@ -194,9 +200,23 @@
                                                     {
                                                         <tr>
                                                             <td><MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Plex</MudChip></td>
-                                                            <td>@subEntry.PlexEpisode?.Title</td>
-                                                            <td><div class="text-break" style="font-size: 0.75rem;">@subEntry.PlexEpisodeFile?.FilePath</div></td>
-                                                            <td>@FormatSize(subEntry.PlexEpisodeFile?.Size ?? 0)</td>
+                                                            <td>@(subEntry.PlexMovie?.Title ?? subEntry.PlexEpisode?.Title ?? "Unknown")</td>
+                                                            <td><div class="text-break" style="font-size: 0.75rem;">@(subEntry.PlexFile?.FilePath ?? subEntry.PlexEpisodeFile?.FilePath)</div></td>
+                                                            <td>@FormatSize(subEntry.PlexFile?.Size ?? subEntry.PlexEpisodeFile?.Size ?? 0)</td>
+                                                        </tr>
+                                                    }
+                                                    @if (subEntry.RadarrHistory != null)
+                                                    {
+                                                        <tr>
+                                                            <td><MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">Radarr</MudChip></td>
+                                                            <td>@(subEntry.RadarrMovie?.Title ?? "Unknown")</td>
+                                                            <td>
+                                                                <div class="text-break" style="font-size: 0.75rem;">
+                                                                    Imported: @subEntry.RadarrHistory.ImportedPath<br />
+                                                                    Source: @subEntry.RadarrHistory.SourcePath
+                                                                </div>
+                                                            </td>
+                                                            <td>—</td>
                                                         </tr>
                                                     }
                                                     @if (subEntry.SonarrHistory != null)

@@ -230,6 +230,34 @@ public class MediaMatchingServiceTests
         Assert.All(match.GroupedEntries, e => Assert.Equal(MatchStatus.PlexAndSonarr, e.Status));
     }
 
+    [Fact]
+    public async Task GetMatchedMediaAsync_MultipleQbitOnlyFiles_GroupsByTorrent()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var torrentHash = "qbit-hash-1";
+        
+        db.TorrentRecords.Add(new TorrentRecord { Hash = torrentHash, Name = "Torrent Group", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "File1.mkv", Size = 1000 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "File2.mkv", Size = 2000 });
+        
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Should be grouped into ONE entry because they are both QbitOnly and from the same torrent
+        var match = Assert.Single(results, r => r.IsTorrentGroup);
+        Assert.True(match.IsTorrentGroup);
+        Assert.Equal("Torrent Group", match.FileName);
+        Assert.Equal(2, match.GroupedEntries.Count);
+        Assert.Equal(MatchStatus.QbitOnly, match.Status);
+        Assert.Contains(match.GroupedEntries, e => e.FileName == "File1.mkv");
+        Assert.Contains(match.GroupedEntries, e => e.FileName == "File2.mkv");
+    }
+
     private MediaMatchingService CreateService()
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
