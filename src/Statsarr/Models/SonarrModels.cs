@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Statsarr.Data;
 
 namespace Statsarr.Models;
 
@@ -75,4 +76,11 @@ public class SonarrHistoryResponse
 
     [JsonPropertyName("records")]
     public List<SonarrHistoryResource> Records { get; set; } = new();
+}
+
+public class SonarrLookupResult
+{
+    public Dictionary<string, (SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)> EpisodeByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<SonarrSeriesRecord> AllSeries { get; set; } = new();
 }

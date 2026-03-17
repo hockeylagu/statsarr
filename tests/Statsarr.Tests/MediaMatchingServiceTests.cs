@@ -1,0 +1,203 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Statsarr.Clients;
+using Xunit;
+
+namespace Statsarr.Tests;
+
+public class MediaMatchingServiceTests
+{
+    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly Mock<ILogger<PlexService>> _plexLogger = new();
+    private readonly Mock<ILogger<QbittorrentService>> _qbitLogger = new();
+    private readonly Mock<ILogger<RadarrService>> _radarrLogger = new();
+    private readonly Mock<ILogger<SonarrService>> _sonarrLogger = new();
+    private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
+    private readonly Mock<IPlexClient> _plexClient = new();
+    private readonly Mock<IQbittorrentClient> _qbitClient = new();
+    private readonly Mock<IRadarrClient> _radarrClient = new();
+    private readonly Mock<ISonarrClient> _sonarrClient = new();
+
+    public MediaMatchingServiceTests()
+    {
+        _options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .Options;
+    }
+
+    private AppDbContext CreateContext() => new AppDbContext(_options);
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_RadarrAllThreeMatch_ReturnsAllThreeRadarr()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Movie.2024.1080p.mkv";
+        
+        // 1. Radarr
+        var instance = new RadarrInstance { Id = 1, Name = "Radarr" };
+        db.RadarrInstances.Add(instance);
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie" };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
+        { 
+            RadarrMovieRecord = radarrMovie,
+            RadarrInstanceId = 1, 
+            MovieId = 1, 
+            EventType = "downloadFolderImported", 
+            ImportedPath = $"/movies/Movie (2024)/{fileName}",
+            SourcePath = fileName,
+            Date = DateTime.UtcNow
+        });
+
+        // 2. Plex
+        db.PlexMovieRecords.Add(new PlexMovieRecord 
+        { 
+            PlexKey = "key1", 
+            Title = "Movie", 
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = $"/data/movies/Movie (2024)/{fileName}" } } 
+        });
+
+        // 3. qBit
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash1", Name = "Movie.2024.1080p", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash1", Name = fileName });
+        
+        await db.SaveChangesAsync();
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results);
+        Assert.Equal(fileName, match.FileName);
+        Assert.Equal(MatchStatus.AllThreeRadarr, match.Status);
+        Assert.NotNull(match.PlexMovie);
+        Assert.NotNull(match.RadarrMovie);
+        Assert.NotNull(match.Torrent);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SonarrAllThreeMatch_ReturnsAllThreeSonarr()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Show.S01E01.mkv";
+        
+        // 1. Sonarr
+        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
+        db.SonarrInstances.Add(instance);
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
+        db.SonarrSeriesRecords.Add(series);
+        var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1001, SonarrSeriesRecordId = 1, Title = "Pilot" };
+        db.SonarrEpisodeRecords.Add(episode);
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord 
+        { 
+            SonarrHistoryId = 1,
+            SonarrInstanceId = 1, 
+            EpisodeId = 1001, 
+            EventType = "downloadFolderImported", 
+            ImportedPath = $"/tv/Show/Season 01/{fileName}",
+            SourcePath = fileName,
+            Date = DateTime.UtcNow,
+            SonarrEpisodeRecordId = 1
+        });
+
+        // 2. Plex
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
+        { 
+            PlexKey = "ep1", 
+            Title = "Pilot", 
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = $"/data/tv/Show/Season 01/{fileName}" } } 
+        });
+
+        // 3. qBit
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-show", Name = "Show.S01E01", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash-show", Name = fileName });
+        
+        await db.SaveChangesAsync();
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results);
+        Assert.Equal(fileName, match.FileName);
+        Assert.Equal(MatchStatus.AllThreeSonarr, match.Status);
+        Assert.NotNull(match.PlexEpisode);
+        Assert.NotNull(match.SonarrEpisode);
+        Assert.NotNull(match.Torrent);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_Conflict_PrioritizesRadarr()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Conflict.mkv";
+        
+        // Radarr match
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+        var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie R", Path = "/R/Movie" };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
+        { 
+            RadarrInstanceId = 1, 
+            MovieId = 1, 
+            EventType = "downloadFolderImported", 
+            ImportedPath = fileName, 
+            SourcePath = fileName,
+            RadarrMovieRecord = radarrMovie 
+        });
+
+        // Sonarr match
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Series S" };
+        db.SonarrSeriesRecords.Add(series);
+        var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, SonarrSeriesRecordId = 1, Title = "Episode S" };
+        db.SonarrEpisodeRecords.Add(episode);
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord 
+        { 
+            SonarrInstanceId = 1, 
+            EpisodeId = 1, 
+            EventType = "downloadFolderImported", 
+            ImportedPath = fileName, 
+            SourcePath = fileName, 
+            SonarrEpisodeRecordId = 1,
+            EpisodeRecord = episode
+        });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Now it should have exactly 1 match (the Radarr one) and 0 extra unmatched movies/series
+        var match = Assert.Single(results);
+        Assert.NotNull(match.RadarrMovie);
+        Assert.Null(match.SonarrEpisode); // Prioritized Radarr
+        Assert.Equal(MatchStatus.RadarrOnly, match.Status);
+    }
+
+    private MediaMatchingService CreateService()
+    {
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
+
+        var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
+        var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
+        var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
+        var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
+
+        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, _matchingLogger.Object);
+    }
+}

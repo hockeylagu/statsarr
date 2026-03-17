@@ -22,10 +22,12 @@ public class RealSampleTests
     private readonly Mock<ILogger<QbittorrentService>> _qbitLogger = new();
     private readonly Mock<IRadarrClient> _radarrClient = new();
     private readonly Mock<ILogger<RadarrService>> _radarrLogger = new();
-    private readonly Mock<ILogger<MovieMatchingService>> _matchingLogger = new();
+    private readonly Mock<ISonarrClient> _sonarrClient = new();
+    private readonly Mock<ILogger<SonarrService>> _sonarrLogger = new();
+    private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
 
 
-    private (MovieMatchingService Service, AppDbContext Db) CreateService()
+    private (MediaMatchingService Service, AppDbContext Db) CreateService()
     {
         string dbName = Guid.NewGuid().ToString();
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
@@ -41,12 +43,13 @@ public class RealSampleTests
         var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
         var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
         var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
+        var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
 
-        return (new MovieMatchingService(plexService, qbitService, radarrService, _matchingLogger.Object), db);
+        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, _matchingLogger.Object), db);
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_ZootopiaSample_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_ZootopiaSample_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -107,16 +110,16 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = result.FirstOrDefault(r => r.FileName.Contains("Zootopia", StringComparison.OrdinalIgnoreCase));
         Assert.NotNull(match);
-        Assert.Equal(MatchStatus.AllThree, match.Status);
+        Assert.Equal(MatchStatus.AllThreeRadarr, match.Status);
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_AlvinBridgeSample_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_AlvinBridgeSample_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -175,15 +178,66 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
-        Assert.Equal(MatchStatus.AllThree, match.Status);
+        Assert.Equal(MatchStatus.AllThreeRadarr, match.Status);
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_PlexAndRadarr_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_SonarrSample_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string fileName = "The.Mandalorian.S03E01.1080p.mkv";
+        string sourcePath = $"/data/torrents/{fileName}";
+        string importedPath = $"/data/media/tv/The Mandalorian/Season 03/{fileName}";
+
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "The Mandalorian" };
+        db.SonarrSeriesRecords.Add(series);
+        var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = 1, Title = "Chapter 17", SeasonNumber = 3, EpisodeNumber = 1 };
+        db.SonarrEpisodeRecords.Add(episode);
+
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrInstanceId = 1,
+            EpisodeId = 101,
+            EventType = "downloadFolderImported",
+            SourcePath = sourcePath,
+            ImportedPath = importedPath,
+            Date = DateTime.Now,
+            EpisodeRecord = episode
+        });
+
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            Title = "Chapter 17",
+            MediaFiles = new List<PlexEpisodeFileRecord>
+            {
+                new PlexEpisodeFileRecord { FilePath = importedPath }
+            }
+        });
+
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "mando_hash", Name = fileName, ContentPath = sourcePath });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "mando_hash", Name = fileName });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = result.FirstOrDefault(r => r.FileName == fileName);
+        Assert.NotNull(match);
+        Assert.Equal(MatchStatus.AllThreeSonarr, match.Status);
+        Assert.NotNull(match.PlexEpisode);
+        Assert.NotNull(match.SonarrEpisode);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_PlexAndRadarr_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -221,7 +275,7 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
@@ -229,7 +283,7 @@ public class RealSampleTests
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_PlexAndQbit_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_PlexAndQbit_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -261,7 +315,7 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
@@ -269,7 +323,7 @@ public class RealSampleTests
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_RadarrAndQbit_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_RadarrAndQbit_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -314,7 +368,7 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
@@ -323,32 +377,7 @@ public class RealSampleTests
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_PlexOnly_MatchesCorrectly()
-    {
-        // Arrange
-        var (service, db) = CreateService();
-
-        db.PlexMovieRecords.Add(new PlexMovieRecord
-        {
-            Title = "Citizen Kane",
-            MediaFiles = new List<PlexMovieFileRecord>
-            {
-                new PlexMovieFileRecord { FilePath = "/data/movies/Citizen Kane (1941)/Citizen.Kane.1941.mkv" }
-            }
-        });
-
-        await db.SaveChangesAsync();
-
-        // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
-
-        // Assert
-        var match = Assert.Single(result);
-        Assert.Equal(MatchStatus.PlexOnly, match.Status);
-    }
-
-    [Fact]
-    public async Task GetMatchedMoviesAsync_RadarrOnly_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_RadarrOnly_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -366,7 +395,7 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
@@ -375,7 +404,7 @@ public class RealSampleTests
     }
 
     [Fact]
-    public async Task GetMatchedMoviesAsync_QbitOnly_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_QbitOnly_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
@@ -395,10 +424,34 @@ public class RealSampleTests
         await db.SaveChangesAsync();
 
         // Act
-        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
 
         // Assert
         var match = Assert.Single(result);
         Assert.Equal(MatchStatus.QbitOnly, match.Status);
+    }
+    [Fact]
+    public async Task GetMatchedMediaAsync_PlexOnly_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            Title = "Citizen Kane",
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord { FilePath = "/data/movies/Citizen Kane (1941)/Citizen.Kane.1941.mkv" }
+            }
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.PlexOnly, match.Status);
     }
 }

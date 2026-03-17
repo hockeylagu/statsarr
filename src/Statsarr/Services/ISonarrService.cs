@@ -1,4 +1,5 @@
 using Statsarr.Data;
+using Statsarr.Models;
 
 namespace Statsarr.Services;
 
@@ -10,5 +11,6 @@ public interface ISonarrService
     Task<List<SonarrSeriesRecord>> GetSeriesRecordsAsync(CancellationToken ct = default);
     Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsForSeriesAsync(int instanceId, int seriesId, CancellationToken ct = default);
     Task<List<SonarrHistoryRecord>> GetHistoryRecordsForEpisodeAsync(int instanceId, int episodeId, CancellationToken ct = default);
+    Task<SonarrLookupResult> GetEpisodeFileLookupAsync(CancellationToken ct = default);
     Task ClearAllSonarrDataAsync(CancellationToken ct = default);
 }

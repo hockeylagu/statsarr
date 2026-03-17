@@ -358,4 +358,53 @@ public class SonarrService : ISonarrService
         await db.SonarrSeriesRecords.ExecuteDeleteAsync(ct);
         _logger.LogInformation("Successfully cleared all Sonarr series, episodes, and history from the database.");
     }
+
+    public async Task<SonarrLookupResult> GetEpisodeFileLookupAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        var instances = await db.SonarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
+        var allSeries = await db.SonarrSeriesRecords.AsNoTracking().ToListAsync(ct);
+        var history = await db.SonarrHistoryRecords.AsNoTracking()
+            .Include(h => h.EpisodeRecord)
+                .ThenInclude(e => e!.Series)
+            .Where(h => h.EventType == "downloadFolderImported")
+            .OrderByDescending(h => h.Date)
+            .ToListAsync(ct);
+
+        var latestImportPerEpisode = history
+            .GroupBy(h => (h.SonarrInstanceId, h.EpisodeId))
+            .Select(g => g.First())
+            .ToList();
+
+        var result = new SonarrLookupResult
+        {
+            AllSeries = allSeries
+        };
+
+        foreach (var h in latestImportPerEpisode)
+        {
+            instances.TryGetValue(h.SonarrInstanceId, out var instance);
+            var importedFileName = Path.GetFileName(h.ImportedPath);
+            var sourceFileName = Path.GetFileName(h.SourcePath);
+
+            if (!string.IsNullOrEmpty(importedFileName))
+            {
+                var episode = h.EpisodeRecord;
+                var series = episode?.Series;
+
+                // Only map the source in the history record
+                h.SourcePath = ApplyPathMapping(h.SourcePath, instance);
+
+                result.EpisodeByImportedFile[importedFileName] = (series, episode, h);
+
+                // Populate the bridge map if the filenames differ
+                if (!string.IsNullOrEmpty(sourceFileName) && !sourceFileName.Equals(importedFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.SourceToImportedMap[sourceFileName] = importedFileName;
+                }
+            }
+        }
+
+        return result;
+    }
 }
