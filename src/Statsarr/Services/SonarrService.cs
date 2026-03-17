@@ -218,6 +218,12 @@ public class SonarrService : ISonarrService
         return await db.SonarrSeriesRecords.AsNoTracking().ToListAsync(ct);
     }
 
+    public async Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        return await db.SonarrEpisodeRecords.AsNoTracking().ToListAsync(ct);
+    }
+
     public async Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsForSeriesAsync(int instanceId, int seriesId, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();

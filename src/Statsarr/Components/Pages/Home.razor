@@ -4,6 +4,7 @@
 @inject IPlexService PlexService
 @inject IQbittorrentService QbitService
 @inject IRadarrService RadarrService
+@inject ISonarrService SonarrService
 @inject IFileScannerService ScannerService
 @rendermode InteractiveServer
 
@@ -85,6 +86,29 @@
         <MudCard Elevation="4" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Tertiary" Variant="Variant.Filled">
+                        <MudIcon Icon="@Icons.Material.Filled.Tv" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Sonarr</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudText Typo="Typo.body1">Series: <b>@_sonarrSeriesCount</b></MudText>
+                <MudText Typo="Typo.body1">Episodes: <b>@_sonarrEpisodeCount</b></MudText>
+                <MudText Typo="Typo.body1">&nbsp;</MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/sonarr">View Sonarr</MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
                     <MudAvatar Color="Color.Surface" Variant="Variant.Filled">
                         <MudIcon Icon="@Icons.Material.Filled.FolderOpen" />
                     </MudAvatar>
@@ -112,6 +136,8 @@
     private int _torrentCount;
     private int _activeTorrentCount;
     private int _radarrMovieCount;
+    private int _sonarrSeriesCount;
+    private int _sonarrEpisodeCount;
     private int _scannedFileCount;
 
     protected override async Task OnInitializedAsync()
@@ -136,6 +162,12 @@
 
         var radarrMovies = await RadarrService.GetMovieRecordsAsync();
         _radarrMovieCount = radarrMovies.Count;
+
+        var sonarrSeries = await SonarrService.GetSeriesRecordsAsync();
+        _sonarrSeriesCount = sonarrSeries.Count;
+
+        var sonarrEpisodes = await SonarrService.GetEpisodeRecordsAsync();
+        _sonarrEpisodeCount = sonarrEpisodes.Count;
 
         _scannedFileCount = await ScannerService.GetTotalFileCountAsync();
     }

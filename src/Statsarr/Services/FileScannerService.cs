@@ -97,28 +97,42 @@ public class FileScannerService : IFileScannerService
             return newRecord;
         }
 
-        var files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories);
+        var files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories).ToList();
         int fileCount = 0;
+
+        // Get all existing files in this directory and its subdirectories to do a proper upsert/delete
+        var existingFiles = dbContext.FileRecords
+            .Where(f => f.FilePath.StartsWith(directoryPath))
+            .ToDictionary(f => f.FilePath, StringComparer.OrdinalIgnoreCase);
+
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var now = DateTime.UtcNow;
 
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var fileInfo = new FileInfo(file);
-            // Hardlink scanning temporarily disabled, root folder is a network share from Windows.
-            // Code kept for later use.
-            var linkCount = 1; // GetHardlinkCount(file);
+            // Hardlink scanning temporarily disabled
+            var linkCount = 1; 
 
             var dirPath = Path.GetDirectoryName(file);
             var dirRecord = GetOrCreateDirectoryRecord(dirPath);
 
-            var existing = dbContext.FileRecords.FirstOrDefault(x => x.FilePath == file);
-            if (existing != null)
+            if (existingFiles.TryGetValue(file, out var existing))
             {
-                existing.Size = fileInfo.Length;
-                existing.HardlinkCount = linkCount;
-                existing.LastScanned = DateTime.UtcNow;
-                existing.Directory = dirRecord;
+                if (existing.Size != fileInfo.Length || existing.HardlinkCount != linkCount || existing.DirectoryRecordId != dirRecord?.Id)
+                {
+                    existing.Size = fileInfo.Length;
+                    existing.HardlinkCount = linkCount;
+                    existing.Directory = dirRecord;
+                    existing.LastScanned = now;
+                }
+                else
+                {
+                    // Update timestamp even if no change? Maybe just to know it was seen.
+                    existing.LastScanned = now;
+                }
             }
             else
             {
@@ -127,11 +141,12 @@ public class FileScannerService : IFileScannerService
                     FilePath = file,
                     Size = fileInfo.Length,
                     HardlinkCount = linkCount,
-                    LastScanned = DateTime.UtcNow,
+                    LastScanned = now,
                     Directory = dirRecord
                 });
             }
 
+            seenFiles.Add(file);
             fileCount++;
             if (fileCount % 1000 == 0)
             {
@@ -139,9 +154,17 @@ public class FileScannerService : IFileScannerService
             }
         }
 
+        // Remove files that were in DB but not on disk anymore
+        var filesToRemove = existingFiles.Values.Where(f => !seenFiles.Contains(f.FilePath)).ToList();
+        if (filesToRemove.Any())
+        {
+            _logger.LogInformation("Removing {Count} files from database that are no longer on disk.", filesToRemove.Count);
+            dbContext.FileRecords.RemoveRange(filesToRemove);
+        }
+
         _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, dirCache.Count);
         await dbContext.SaveChangesAsync(cancellationToken);
-    _logger.LogInformation("Scan complete for directory: {DirectoryPath}", directoryPath);
+        _logger.LogInformation("Scan complete for directory: {DirectoryPath}", directoryPath);
     }
 
     public async Task ScanFromConfigAsync(CancellationToken cancellationToken = default)

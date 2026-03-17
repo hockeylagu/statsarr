@@ -454,4 +454,117 @@ public class RealSampleTests
         var match = Assert.Single(result);
         Assert.Equal(MatchStatus.PlexOnly, match.Status);
     }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_PlexAndSonarr_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string fileName = "Breaking.Bad.S01E01.1080p.mkv";
+        string filePath = $"/data/tv/Breaking Bad/Season 01/{fileName}";
+
+        var series = new SonarrSeriesRecord { Id = 2, SonarrSeriesId = 2, SonarrInstanceId = 1, Title = "Breaking Bad" };
+        db.SonarrSeriesRecords.Add(series);
+        var episode = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 201, SonarrSeriesRecordId = 2, Title = "Pilot", SeasonNumber = 1, EpisodeNumber = 1 };
+        db.SonarrEpisodeRecords.Add(episode);
+
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            Title = "Pilot",
+            MediaFiles = new List<PlexEpisodeFileRecord>
+            {
+                new PlexEpisodeFileRecord { FilePath = filePath }
+            }
+        });
+
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrInstanceId = 1,
+            EpisodeId = 201,
+            EventType = "downloadFolderImported",
+            ImportedPath = filePath,
+            Date = DateTime.Now,
+            EpisodeRecord = episode
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.PlexAndSonarr, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SonarrAndQbit_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string sourceFileName = "Succession.S04E10.1080p.mkv";
+        string importedFileName = "Succession - S04E10 - With Open Eyes.mkv";
+        string sourcePath = $"/data/torrents/{sourceFileName}";
+        string importedPath = $"/data/tv/Succession/Season 04/{importedFileName}";
+
+        var series = new SonarrSeriesRecord { Id = 3, SonarrSeriesId = 3, SonarrInstanceId = 1, Title = "Succession" };
+        db.SonarrSeriesRecords.Add(series);
+        var episode = new SonarrEpisodeRecord { Id = 3, SonarrEpisodeId = 310, SonarrSeriesRecordId = 3, Title = "With Open Eyes", SeasonNumber = 4, EpisodeNumber = 10 };
+        db.SonarrEpisodeRecords.Add(episode);
+
+        db.TorrentRecords.Add(new TorrentRecord
+        {
+            Hash = "succession_hash",
+            Name = sourceFileName,
+            ContentPath = sourcePath
+        });
+        db.TorrentFileRecords.Add(new TorrentFileRecord
+        {
+            TorrentHash = "succession_hash",
+            Name = sourceFileName
+        });
+
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrInstanceId = 1,
+            EpisodeId = 310,
+            EventType = "downloadFolderImported",
+            SourcePath = sourcePath,
+            ImportedPath = importedPath,
+            Date = DateTime.Now,
+            EpisodeRecord = episode
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.SonarrAndQbit, match.Status);
+        Assert.Equal(importedFileName, match.FileName);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SonarrOnly_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var series = new SonarrSeriesRecord { Id = 4, SonarrSeriesId = 4, SonarrInstanceId = 1, Title = "The Bear" };
+        db.SonarrSeriesRecords.Add(series);
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.SonarrOnly, match.Status);
+        Assert.Equal("The Bear", match.FileName);
+    }
 }

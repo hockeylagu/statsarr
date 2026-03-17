@@ -52,145 +52,112 @@ public class QbittorrentService : IQbittorrentService
             var torrentItems = await _client.GetTorrentsAsync(instance.Url, cookie, ct);
 
             var now = DateTime.UtcNow;
-            var records = torrentItems.Select(t => new TorrentRecord
-            {
-                Hash = t.Hash,
-                Name = t.Name,
-                SavePath = t.SavePath,
-                State = t.State,
-                Size = t.Size,
-                Ratio = t.Ratio,
-                Downloaded = t.Downloaded,
-                Uploaded = t.Uploaded,
-                AddedOn = t.AddedOn,
-                CompletionOn = t.CompletionOn,
-                Category = t.Category,
-                Tags = t.Tags,
-                ContentPath = t.ContentPath,
-                QbittorrentInstanceId = instance.Id,
-                LastUpdated = now
-            }).ToList();
 
-            // Also fetch and cache file lists for each torrent
-            var allFileRecords = new List<TorrentFileRecord>();
-            foreach (var torrent in torrentItems)
+            // 1. Get existing torrents for this instance
+            var existingTorrents = await db.TorrentRecords
+                .Where(t => t.QbittorrentInstanceId == instance.Id)
+                .ToDictionaryAsync(t => t.Hash, ct);
+
+            var seenHashes = new HashSet<string>();
+            var activeTorrentRecords = new List<TorrentRecord>();
+
+            // 2. Upsert Torrents
+            foreach (var t in torrentItems)
             {
-                var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrent.Hash, ct);
-                allFileRecords.AddRange(files.Select(f => new TorrentFileRecord
+                seenHashes.Add(t.Hash);
+                if (existingTorrents.TryGetValue(t.Hash, out var existing))
                 {
-                    TorrentHash = torrent.Hash,
-                    Name = f.Name,
-                    Size = f.Size,
-                    LastUpdated = now
-                }));
+                    existing.Name = t.Name;
+                    existing.SavePath = t.SavePath;
+                    existing.State = t.State;
+                    existing.Size = t.Size;
+                    existing.Ratio = t.Ratio;
+                    existing.Downloaded = t.Downloaded;
+                    existing.Uploaded = t.Uploaded;
+                    existing.AddedOn = t.AddedOn;
+                    existing.CompletionOn = t.CompletionOn;
+                    existing.Category = t.Category;
+                    existing.Tags = t.Tags;
+                    existing.ContentPath = t.ContentPath;
+                    existing.LastUpdated = now;
+                    activeTorrentRecords.Add(existing);
+                }
+                else
+                {
+                    var newTorrent = new TorrentRecord
+                    {
+                        Hash = t.Hash,
+                        Name = t.Name,
+                        SavePath = t.SavePath,
+                        State = t.State,
+                        Size = t.Size,
+                        Ratio = t.Ratio,
+                        Downloaded = t.Downloaded,
+                        Uploaded = t.Uploaded,
+                        AddedOn = t.AddedOn,
+                        CompletionOn = t.CompletionOn,
+                        Category = t.Category,
+                        Tags = t.Tags,
+                        ContentPath = t.ContentPath,
+                        QbittorrentInstanceId = instance.Id,
+                        LastUpdated = now
+                    };
+                    db.TorrentRecords.Add(newTorrent);
+                    activeTorrentRecords.Add(newTorrent);
+                }
             }
 
-            // Atomic update for this instance
-            using var transaction = await db.Database.BeginTransactionAsync(ct);
-            try
+            // 3. Remove stale torrents
+            var torrentsToRemove = existingTorrents.Values.Where(t => !seenHashes.Contains(t.Hash)).ToList();
+            if (torrentsToRemove.Any())
             {
-                var existingTorrents = await db.TorrentRecords
-                    .Where(t => t.QbittorrentInstanceId == instance.Id)
-                    .ToDictionaryAsync(t => t.Hash, ct);
+                db.TorrentRecords.RemoveRange(torrentsToRemove);
+            }
 
-                var torrentsToUpdate = new List<TorrentRecord>();
-                var torrentsToAdd = new List<TorrentRecord>();
+            // Save to ensure we have IDs for new torrents
+            await db.SaveChangesAsync(ct);
 
-                foreach (var torrent in records)
+            // 4. Sync Files for each active torrent
+            foreach (var torrentRecord in activeTorrentRecords)
+            {
+                var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrentRecord.Hash, ct);
+                
+                var existingFiles = await db.TorrentFileRecords
+                    .Where(f => f.TorrentRecordId == torrentRecord.Id)
+                    .ToDictionaryAsync(f => f.Name, ct);
+
+                var seenFileNames = new HashSet<string>();
+                foreach (var f in files)
                 {
-                    if (existingTorrents.TryGetValue(torrent.Hash, out var existing))
+                    seenFileNames.Add(f.Name);
+                    if (existingFiles.TryGetValue(f.Name, out var existingFile))
                     {
-                        // Update existing record
-                        existing.Name = torrent.Name;
-                        existing.SavePath = torrent.SavePath;
-                        existing.State = torrent.State;
-                        existing.Size = torrent.Size;
-                        existing.Ratio = torrent.Ratio;
-                        existing.Downloaded = torrent.Downloaded;
-                        existing.Uploaded = torrent.Uploaded;
-                        existing.AddedOn = torrent.AddedOn;
-                        existing.CompletionOn = torrent.CompletionOn;
-                        existing.Category = torrent.Category;
-                        existing.Tags = torrent.Tags;
-                        existing.ContentPath = torrent.ContentPath;
-                        existing.LastUpdated = torrent.LastUpdated;
-                        torrentsToUpdate.Add(existing);
+                        existingFile.Size = f.Size;
+                        existingFile.LastUpdated = now;
+                        existingFile.TorrentHash = torrentRecord.Hash;
                     }
                     else
                     {
-                        torrentsToAdd.Add(torrent);
-                    }
-                }
-
-                // Identify torrents to remove (no longer present in current list)
-                var currentHashes = records.Select(r => r.Hash).ToHashSet();
-                var torrentsToRemove = existingTorrents.Values.Where(t => !currentHashes.Contains(t.Hash)).ToList();
-
-                // Handle deletions
-                if (torrentsToRemove.Any())
-                {
-                    var hashesToRemove = torrentsToRemove.Select(t => t.Hash).ToList();
-                    var filesToRemove = await db.TorrentFileRecords
-                        .Where(f => hashesToRemove.Contains(f.TorrentHash))
-                        .ToListAsync(ct);
-                    db.TorrentFileRecords.RemoveRange(filesToRemove);
-                    db.TorrentRecords.RemoveRange(torrentsToRemove);
-                }
-
-                // Handle Upserts for TorrentRecords
-                db.TorrentRecords.AddRange(torrentsToAdd);
-
-                // We need to save changes to get IDs for new torrents before dealing with files
-                await db.SaveChangesAsync(ct);
-
-                // Re-fetch or use existing to get IDs
-                var allActiveTorrents = await db.TorrentRecords
-                    .Where(t => t.QbittorrentInstanceId == instance.Id)
-                    .ToDictionaryAsync(t => t.Hash, ct);
-
-                // Handle Files Upsert
-                foreach (var torrent in torrentItems)
-                {
-                    if (allActiveTorrents.TryGetValue(torrent.Hash, out var torrentRecord))
-                    {
-                        var incomingFiles = allFileRecords.Where(f => f.TorrentHash == torrent.Hash).ToList();
-                        var existingFiles = await db.TorrentFileRecords
-                            .Where(f => f.TorrentRecordId == torrentRecord.Id)
-                            .ToDictionaryAsync(f => f.Name, ct);
-
-                        foreach (var f in incomingFiles)
+                        db.TorrentFileRecords.Add(new TorrentFileRecord
                         {
-                            if (existingFiles.TryGetValue(f.Name, out var existingFile))
-                            {
-                                existingFile.Size = f.Size;
-                                existingFile.LastUpdated = f.LastUpdated;
-                                existingFile.TorrentHash = f.TorrentHash; // Keep in sync
-                            }
-                            else
-                            {
-                                f.TorrentRecordId = torrentRecord.Id;
-                                db.TorrentFileRecords.Add(f);
-                            }
-                        }
-
-                        // Remove files no longer in the torrent
-                        var incomingFileNames = incomingFiles.Select(f => f.Name).ToHashSet();
-                        var filesToDelete = existingFiles.Values.Where(f => !incomingFileNames.Contains(f.Name)).ToList();
-                        db.TorrentFileRecords.RemoveRange(filesToDelete);
+                            TorrentHash = torrentRecord.Hash,
+                            Name = f.Name,
+                            Size = f.Size,
+                            LastUpdated = now,
+                            TorrentRecordId = torrentRecord.Id
+                        });
                     }
                 }
 
-                await db.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
+                var filesToRemove = existingFiles.Values.Where(f => !seenFileNames.Contains(f.Name)).ToList();
+                if (filesToRemove.Any())
+                {
+                    db.TorrentFileRecords.RemoveRange(filesToRemove);
+                }
+            }
 
-                _logger.LogInformation("Successfully synced {Count} torrents (and {FileCount} files) for instance {Name}.", records.Count, allFileRecords.Count, instance.Name);
-            }
-            catch (Exception ex)
-            {
-                await transaction.RollbackAsync(ct);
-                _logger.LogError(ex, "Error updating database for qBit instance {Name}", instance.Name);
-                throw;
-            }
+            await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Successfully synced {Count} torrents for instance {Name}.", activeTorrentRecords.Count, instance.Name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

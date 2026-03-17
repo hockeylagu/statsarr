@@ -1,6 +1,13 @@
 TODO
 
-Tester un integration avec un filesystem pour les hard links
+make the seasons the default in the files list if all episode are matching
+qbit only should be by torrent not by files (use grouping?)
+
+Dans sonarr add the rename step to fix the matching
+
+Ajouter le matching du filesystem
+
+Ajouter le cross seed count
 
 Ajouter tutaulli pour le nombre de views
 
