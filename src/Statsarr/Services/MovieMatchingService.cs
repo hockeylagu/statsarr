@@ -54,6 +54,7 @@ public class MovieMatchingService : IMovieMatchingService
         foreach (var k in qbitByFile.Keys) allFileNames.Add(k);
 
         var results = new List<MatchedMovieEntry>(allFileNames.Count);
+        var matchedRadarrMovieIds = new HashSet<int>();
 
         foreach (var fileName in allFileNames)
         {
@@ -72,6 +73,10 @@ public class MovieMatchingService : IMovieMatchingService
             {
                 entry.RadarrMovie = radarrData.Movie;
                 entry.RadarrHistory = radarrData.History;
+                if (radarrData.Movie != null)
+                {
+                    matchedRadarrMovieIds.Add(radarrData.Movie.Id);
+                }
             }
             if (inQbit)
             {
@@ -92,6 +97,20 @@ public class MovieMatchingService : IMovieMatchingService
             };
 
             results.Add(entry);
+        }
+
+        // 5. Add unmatched Radarr movies (Wanted/Missing/Scanning)
+        foreach (var movie in radarrLookup.AllMovies)
+        {
+            if (!matchedRadarrMovieIds.Contains(movie.Id))
+            {
+                results.Add(new MatchedMovieEntry
+                {
+                    FileName = Path.GetFileName(movie.Path) ?? movie.Title,
+                    RadarrMovie = movie,
+                    Status = MatchStatus.RadarrOnly
+                });
+            }
         }
 
         _logger.LogInformation("Movie matching complete. {Total} unique files: AllThree={All3}, PlexOnly={PO}, RadarrOnly={RO}, QbitOnly={QO}",

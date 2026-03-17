@@ -38,9 +38,11 @@ public class MovieMatchingServiceTests
         // 1. Radarr
         var instance = new RadarrInstance { Id = 1, Name = "Radarr" };
         db.RadarrInstances.Add(instance);
-        db.RadarrMovieRecords.Add(new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie" });
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie" };
+        db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
         { 
+            RadarrMovieRecord = radarrMovie,
             RadarrInstanceId = 1, 
             MovieId = 1, 
             EventType = "downloadFolderImported", 
@@ -89,9 +91,11 @@ public class MovieMatchingServiceTests
         // Radarr instance with path mapping
         var instance = new RadarrInstance { Id = 1, Name = "Radarr", RemotePath = "/remote/downloads", LocalPath = "C:\\downloads" };
         db.RadarrInstances.Add(instance);
-        db.RadarrMovieRecords.Add(new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Mapped Movie" });
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Mapped Movie" };
+        db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
         { 
+            RadarrMovieRecord = radarrMovie,
             RadarrInstanceId = 1, 
             MovieId = 1, 
             EventType = "downloadFolderImported", 
@@ -155,9 +159,11 @@ public class MovieMatchingServiceTests
         if (inRadarr)
         {
             db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
-            db.RadarrMovieRecords.Add(new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1 });
+            var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1 };
+            db.RadarrMovieRecords.Add(radarrMovie);
             db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
             { 
+                RadarrMovieRecord = radarrMovie,
                 RadarrInstanceId = 1, 
                 MovieId = 1, 
                 EventType = "downloadFolderImported", 

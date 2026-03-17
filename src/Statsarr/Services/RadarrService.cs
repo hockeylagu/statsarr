@@ -283,6 +283,7 @@ public class RadarrService : IRadarrService
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instances = await db.RadarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
+        var allMovies = await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
         var history = await db.RadarrHistoryRecords.AsNoTracking()
             .Include(h => h.RadarrMovieRecord)
             .Where(h => h.EventType == "downloadFolderImported")
@@ -294,7 +295,10 @@ public class RadarrService : IRadarrService
             .Select(g => g.First())
             .ToList();
 
-        var result = new RadarrLookupResult();
+        var result = new RadarrLookupResult
+        {
+            AllMovies = allMovies
+        };
 
         foreach (var h in latestImportPerMovie)
         {

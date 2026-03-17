@@ -32,7 +32,7 @@ public class RealSampleTests
             .Options);
 
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
-        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => 
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() =>
             new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseInMemoryDatabase(databaseName: dbName)
                 .Options));
@@ -57,8 +57,8 @@ public class RealSampleTests
             Year = 2016,
             MediaFiles = new List<PlexMovieFileRecord>
             {
-                new PlexMovieFileRecord 
-                { 
+                new PlexMovieFileRecord
+                {
                     FilePath = "/data/movies/Zootopia (2016) {imdb-tt2948356}/Zootopia.2016.BluRay.1080p.DD.5.1.x264-BHDStudio.mp4",
                     Resolution = "1080p",
                     VideoCodec = "h264",
@@ -76,10 +76,10 @@ public class RealSampleTests
             ContentPath = "/data/torrents/Zootopia.2016.BluRay.1080p.DD.5.1.x264-BHDStudio.mp4"
         };
         db.TorrentRecords.Add(torrent);
-        db.TorrentFileRecords.Add(new TorrentFileRecord 
-        { 
-            TorrentHash = "zootopia_hash", 
-            Name = "Zootopia.2016.BluRay.1080p.DD.5.1.x264-BHDStudio.mp4" 
+        db.TorrentFileRecords.Add(new TorrentFileRecord
+        {
+            TorrentHash = "zootopia_hash",
+            Name = "Zootopia.2016.BluRay.1080p.DD.5.1.x264-BHDStudio.mp4"
         });
 
         var radarrMovie = new RadarrMovieRecord
@@ -94,6 +94,7 @@ public class RealSampleTests
 
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
         {
+            RadarrMovieRecord = radarrMovie,
             MovieId = 279,
             EventType = "downloadFolderImported",
             SourcePath = "/data/torrents/Zootopia.2016.BluRay.1080p.DD.5.1.x264-BHDStudio.mp4",
@@ -123,16 +124,18 @@ public class RealSampleTests
         string sourcePath = "/data/torrents_2/misc/Alvin et les Chipmunks Quadrologie [1080] MULTi VF2 BluRay x264-PopHD/Alvin et les Chipmunks 4 (2015) [1080p] MULTi BluRay x264-PopHD.mkv";
         string importedPath = "/data/media/movies-french/Alvin and the Chipmunks The Road Chip (2015) {imdb-tt2974918}/Alvin et les Chipmunks 4 (2015) [1080p] MULTi BluRay x264-PopHD.mkv";
 
-        db.RadarrMovieRecords.Add(new RadarrMovieRecord
+        var radarrMovie = new RadarrMovieRecord
         {
             RadarrMovieId = 275,
             Title = "Alvin and the Chipmunks: The Road Chip",
             Year = 2015,
             RadarrInstanceId = 3
-        });
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
 
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
         {
+            RadarrMovieRecord = radarrMovie,
             MovieId = 275,
             EventType = "downloadFolderImported",
             SourcePath = sourcePath,
@@ -144,15 +147,15 @@ public class RealSampleTests
         db.PlexMovieRecords.Add(new PlexMovieRecord
         {
             Title = "Alvin and the Chipmunks: The Road Chip",
-            MediaFiles = new List<PlexMovieFileRecord> 
-            { 
-                new PlexMovieFileRecord { 
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord {
                     FilePath = importedPath,
                     Resolution = "1080p",
                     VideoCodec = "h264",
                     AudioCodec = "ac3",
                     Container = "mkv"
-                } 
+                }
             }
         });
 
@@ -176,5 +179,225 @@ public class RealSampleTests
         // Assert
         var match = Assert.Single(result);
         Assert.Equal(MatchStatus.AllThree, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_PlexAndRadarr_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string filePath = "/data/movies/Interstellar (2014)/Interstellar.2014.1080p.BluRay.x264.mkv";
+
+        var radarrMovie = new RadarrMovieRecord
+        {
+            RadarrMovieId = 101,
+            Title = "Interstellar",
+            Year = 2014,
+            RadarrInstanceId = 1
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            Title = "Interstellar",
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord { FilePath = filePath }
+            }
+        });
+
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
+        {
+            RadarrMovieRecord = radarrMovie,
+            MovieId = 101,
+            EventType = "downloadFolderImported",
+            ImportedPath = filePath,
+            RadarrInstanceId = 1,
+            Date = DateTime.Now
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.PlexAndRadarr, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_PlexAndQbit_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string fileName = "The.Matrix.1999.1080p.BrRip.x264.mkv";
+        string filePath = $"/data/movies/The Matrix (1999)/{fileName}";
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            Title = "The Matrix",
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord { FilePath = filePath }
+            }
+        });
+
+        db.TorrentRecords.Add(new TorrentRecord
+        {
+            Hash = "matrix_hash",
+            Name = fileName,
+            ContentPath = $"/data/torrents/{fileName}"
+        });
+        db.TorrentFileRecords.Add(new TorrentFileRecord
+        {
+            TorrentHash = "matrix_hash",
+            Name = fileName
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.PlexAndQbit, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_RadarrAndQbit_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string sourceFileName = "Spider-Man.No.Way.Home.2021.1080p.BluRay.x264.mkv";
+        string importedFileName = "Spider-Man No Way Home (2021) [1080p].mkv";
+        string sourcePath = $"/data/torrents/{sourceFileName}";
+        string importedPath = $"/data/movies/Spider-Man No Way Home (2021)/{importedFileName}";
+
+        var radarrMovie = new RadarrMovieRecord
+        {
+            RadarrMovieId = 202,
+            Title = "Spider-Man: No Way Home",
+            Year = 2021,
+            RadarrInstanceId = 1
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
+
+        db.TorrentRecords.Add(new TorrentRecord
+        {
+            Hash = "spidey_hash",
+            Name = sourceFileName,
+            ContentPath = sourcePath
+        });
+        db.TorrentFileRecords.Add(new TorrentFileRecord
+        {
+            TorrentHash = "spidey_hash",
+            Name = sourceFileName
+        });
+
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
+        {
+            RadarrMovieRecord = radarrMovie,
+            MovieId = 202,
+            EventType = "downloadFolderImported",
+            SourcePath = sourcePath,
+            ImportedPath = importedPath,
+            RadarrInstanceId = 1,
+            Date = DateTime.Now
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.RadarrAndQbit, match.Status);
+        Assert.Equal(importedFileName, match.FileName);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_PlexOnly_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            Title = "Citizen Kane",
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord { FilePath = "/data/movies/Citizen Kane (1941)/Citizen.Kane.1941.mkv" }
+            }
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.PlexOnly, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_RadarrOnly_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var radarrMovie = new RadarrMovieRecord
+        {
+            RadarrMovieId = 303,
+            Title = "Oppenheimer",
+            Year = 2023,
+            Path = "/data/movies/Oppenheimer (2023)",
+            RadarrInstanceId = 1
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.RadarrOnly, match.Status);
+        Assert.Equal("Oppenheimer (2023)", match.FileName);
+    }
+
+    [Fact]
+    public async Task GetMatchedMoviesAsync_QbitOnly_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        db.TorrentRecords.Add(new TorrentRecord
+        {
+            Hash = "random_hash",
+            Name = "Random.Movie.2024.1080p.mkv",
+            ContentPath = "/data/torrents/Random.Movie.2024.1080p.mkv"
+        });
+        db.TorrentFileRecords.Add(new TorrentFileRecord
+        {
+            TorrentHash = "random_hash",
+            Name = "Random.Movie.2024.1080p.mkv"
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMoviesAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.Equal(MatchStatus.QbitOnly, match.Status);
     }
 }

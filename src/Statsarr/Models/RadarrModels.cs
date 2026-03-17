@@ -59,6 +59,7 @@ public class RadarrHistoryResponse
 
 public class RadarrLookupResult
 {
-    public Dictionary<string, (RadarrMovieRecord? Movie, RadarrHistoryRecord History)> MovieByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, (RadarrMovieRecord? Movie, RadarrHistoryRecord? History)> MovieByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<RadarrMovieRecord> AllMovies { get; set; } = new();
 }
