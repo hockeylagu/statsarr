@@ -1,93 +1,93 @@
 @using System.Reflection
 @using Statsarr.Models
 
-<MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px">
+<MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
+           Class="mud-drawer-fixed">
     <MudDrawerHeader>
         <MudText Typo="Typo.h6">@Title</MudText>
         <MudSpacer />
         <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
     </MudDrawerHeader>
     <MudDrawerContainer>
-        <div class="pa-4" style="height: calc(100vh - 64px); overflow-y: auto;">
-            @if (Entry != null)
-            {
-                <MudExpansionPanels MultiExpansion="true">
-                    @if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
-                    {
-                        <MudExpansionPanel Text="Plex Information" Expanded="true">
-                            @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">Record</MudText>
-                                <PropertyTable Object="@(Entry.PlexMovie ?? (object?)Entry.PlexEpisode)" />
-                            }
+        @if (Entry != null)
+        {
+            <MudExpansionPanels MultiExpansion="true">
+                @if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile
+                            != null)
+                {
+                    <MudExpansionPanel Text="Plex Information" Expanded="true">
+                        @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Record</MudText>
+                            <PropertyTable Object="@(Entry.PlexMovie ?? (object?)Entry.PlexEpisode)" />
+                        }
                             
-                            @if (Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Metadata</MudText>
-                                <PropertyTable Object="@(Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile)" />
-                            }
-                        </MudExpansionPanel>
-                    }
+                        @if (Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Metadata</MudText>
+                            <PropertyTable Object="@(Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile)" />
+                        }
+                    </MudExpansionPanel>
+                }
 
-                    @if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
-                    {
-                        <MudExpansionPanel Text="Radarr Information" Expanded="true">
-                            @if (Entry.RadarrMovie != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">Movie Record</MudText>
-                                <PropertyTable Object="@Entry.RadarrMovie" />
-                            }
-                            @if (Entry.RadarrHistory != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
-                                <PropertyTable Object="@Entry.RadarrHistory" />
-                            }
-                        </MudExpansionPanel>
-                    }
+                @if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
+                {
+                    <MudExpansionPanel Text="Radarr Information" Expanded="true">
+                        @if (Entry.RadarrMovie != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Movie Record</MudText>
+                            <PropertyTable Object="@Entry.RadarrMovie" />
+                        }
+                        @if (Entry.RadarrHistory != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
+                            <PropertyTable Object="@Entry.RadarrHistory" />
+                        }
+                    </MudExpansionPanel>
+                }
 
-                    @if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
-                    {
-                        <MudExpansionPanel Text="Sonarr Information" Expanded="true">
-                            @if (Entry.SonarrSeries != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">Series Record</MudText>
-                                <PropertyTable Object="@Entry.SonarrSeries" />
-                            }
-                            @if (Entry.SonarrEpisode != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Episode Record</MudText>
-                                <PropertyTable Object="@Entry.SonarrEpisode" />
-                            }
-                            @if (Entry.SonarrHistory != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
-                                <PropertyTable Object="@Entry.SonarrHistory" />
-                            }
-                        </MudExpansionPanel>
-                    }
+                @if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
+                {
+                    <MudExpansionPanel Text="Sonarr Information" Expanded="true">
+                        @if (Entry.SonarrSeries != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Series Record</MudText>
+                            <PropertyTable Object="@Entry.SonarrSeries" />
+                        }
+                        @if (Entry.SonarrEpisode != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Episode Record</MudText>
+                            <PropertyTable Object="@Entry.SonarrEpisode" />
+                        }
+                        @if (Entry.SonarrHistory != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
+                            <PropertyTable Object="@Entry.SonarrHistory" />
+                        }
+                    </MudExpansionPanel>
+                }
 
-                    @if (Entry.Torrent != null || Entry.TorrentFile != null)
-                    {
-                        <MudExpansionPanel Text="qBittorrent Information" Expanded="true">
-                            @if (Entry.Torrent != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">Torrent Client Record</MudText>
-                                <PropertyTable Object="@Entry.Torrent" />
-                            }
-                            @if (Entry.TorrentFile != null)
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Record</MudText>
-                                <PropertyTable Object="@Entry.TorrentFile" />
-                            }
-                        </MudExpansionPanel>
-                    }
-                </MudExpansionPanels>
-            }
-            else
-            {
-                <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
-            }
-        </div>
+                @if (Entry.Torrent != null || Entry.TorrentFile != null)
+                {
+                    <MudExpansionPanel Text="qBittorrent Information" Expanded="true">
+                        @if (Entry.Torrent != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Torrent Client Record</MudText>
+                            <PropertyTable Object="@Entry.Torrent" />
+                        }
+                        @if (Entry.TorrentFile != null)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Record</MudText>
+                            <PropertyTable Object="@Entry.TorrentFile" />
+                        }
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
+        }
     </MudDrawerContainer>
 </MudDrawer>
 
