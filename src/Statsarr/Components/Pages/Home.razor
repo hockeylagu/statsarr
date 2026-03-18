@@ -1,129 +1,243 @@
 @page "/"
 @using Statsarr.Services
 @using Statsarr.Data
+@using Statsarr.Models
 @inject IPlexService PlexService
 @inject IQbittorrentService QbitService
 @inject IRadarrService RadarrService
 @inject ISonarrService SonarrService
 @inject IFileScannerService ScannerService
+@inject IMediaMatchingService MatchingService
+@inject NavigationManager NavigationManager
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard</PageTitle>
 
 <MudText Typo="Typo.h3" Class="mb-6">Dashboard</MudText>
 
+@if (_isLoading)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
+}
+
+<MudText Typo="Typo.h5" Class="mb-4">Matching Summary</MudText>
+<MudGrid Class="mb-8">
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-success); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("matched")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Fully Matched</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_fullyMatchedCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Plex + Torrent + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-info); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-plex")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Info" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Plex</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_missingPlexCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Torrent + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-warning); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-arr")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Arr</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_missingArrCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Plex + Torrent</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-error); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-torrent")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Error" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Torrent</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_missingTorrentCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Plex + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("plex-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Person" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Plex Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_plexOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in Plex</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("arr-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Arr Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_arrOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in Radarr/Sonarr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("torrent-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Download" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Torrent Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@_torrentOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in qBittorrent</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<MudText Typo="Typo.h5" Class="mb-4">Services</MudText>
 <MudGrid>
     <MudItem xs="12" sm="6" md="3">
-        <MudCard Elevation="4" Class="rounded-lg h-100">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Primary" Variant="Variant.Filled">
+                    <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.VideoLibrary" />
                     </MudAvatar>
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Plex</MudText>
+                    <MudText Typo="Typo.subtitle1">Plex</MudText>
                 </CardHeaderContent>
             </MudCardHeader>
-            <MudCardContent>
-                <MudText Typo="Typo.body1">Movies: <b>@_movieCount</b></MudText>
-                <MudText Typo="Typo.body1">Shows: <b>@_showCount</b></MudText>
-                <MudText Typo="Typo.body1">Episodes: <b>@_episodeCount</b></MudText>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Movies: <b>@_movieCount</b></MudText>
+                <MudText Typo="Typo.body2">Shows: <b>@_showCount</b></MudText>
             </MudCardContent>
             <MudCardActions>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/media">View Media</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/media">View</MudButton>
             </MudCardActions>
         </MudCard>
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <MudCard Elevation="4" Class="rounded-lg h-100">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Info" Variant="Variant.Filled">
+                    <MudAvatar Color="Color.Info" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.CloudDownload" />
                     </MudAvatar>
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">qBittorrent</MudText>
+                    <MudText Typo="Typo.subtitle1">qBittorrent</MudText>
                 </CardHeaderContent>
             </MudCardHeader>
-            <MudCardContent>
-                <MudText Typo="Typo.body1">Total Torrents: <b>@_torrentCount</b></MudText>
-                <MudText Typo="Typo.body1">Active: <b>@_activeTorrentCount</b></MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Total: <b>@_torrentCount</b></MudText>
+                <MudText Typo="Typo.body2">Active: <b>@_activeTorrentCount</b></MudText>
             </MudCardContent>
             <MudCardActions>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/qbit">View Torrents</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/qbit">View</MudButton>
             </MudCardActions>
         </MudCard>
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <MudCard Elevation="4" Class="rounded-lg h-100">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Secondary" Variant="Variant.Filled">
+                    <MudAvatar Color="Color.Secondary" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.Movie" />
                     </MudAvatar>
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Radarr</MudText>
+                    <MudText Typo="Typo.subtitle1">Radarr</MudText>
                 </CardHeaderContent>
             </MudCardHeader>
-            <MudCardContent>
-                <MudText Typo="Typo.body1">Movies: <b>@_radarrMovieCount</b></MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Movies: <b>@_radarrMovieCount</b></MudText>
+                <MudText Typo="Typo.body2">&nbsp;</MudText>
             </MudCardContent>
             <MudCardActions>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/radarr">View Radarr</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/radarr">View
+                </MudButton>
             </MudCardActions>
         </MudCard>
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <MudCard Elevation="4" Class="rounded-lg h-100">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Tertiary" Variant="Variant.Filled">
+                    <MudAvatar Color="Color.Tertiary" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.Tv" />
                     </MudAvatar>
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Sonarr</MudText>
+                    <MudText Typo="Typo.subtitle1">Sonarr</MudText>
                 </CardHeaderContent>
             </MudCardHeader>
-            <MudCardContent>
-                <MudText Typo="Typo.body1">Series: <b>@_sonarrSeriesCount</b></MudText>
-                <MudText Typo="Typo.body1">Episodes: <b>@_sonarrEpisodeCount</b></MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Series: <b>@_sonarrSeriesCount</b></MudText>
+                <MudText Typo="Typo.body2">Episodes: <b>@_sonarrEpisodeCount</b></MudText>
             </MudCardContent>
             <MudCardActions>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/sonarr">View Sonarr</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/sonarr">View
+                </MudButton>
             </MudCardActions>
         </MudCard>
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <MudCard Elevation="4" Class="rounded-lg h-100">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Surface" Variant="Variant.Filled">
+                    <MudAvatar Color="Color.Surface" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.FolderOpen" />
                     </MudAvatar>
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Scanner</MudText>
+                    <MudText Typo="Typo.subtitle1">Scanner</MudText>
                 </CardHeaderContent>
             </MudCardHeader>
-            <MudCardContent>
-                <MudText Typo="Typo.body1">Files Scanned: <b>@_scannedFileCount</b></MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
-                <MudText Typo="Typo.body1">&nbsp;</MudText>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Files: <b>@_scannedFileCount</b></MudText>
+                <MudText Typo="Typo.body2">&nbsp;</MudText>
             </MudCardContent>
             <MudCardActions>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" href="/files">Browse Files</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/files">View</MudButton>
             </MudCardActions>
         </MudCard>
     </MudItem>
@@ -140,6 +254,15 @@
     private int _sonarrEpisodeCount;
     private int _scannedFileCount;
 
+    private int _fullyMatchedCount;
+    private int _missingPlexCount;
+    private int _missingArrCount;
+    private int _missingTorrentCount;
+    private int _plexOnlyCount;
+    private int _arrOnlyCount;
+    private int _torrentOnlyCount;
+    private bool _isLoading = true;
+
     protected override async Task OnInitializedAsync()
     {
         await LoadDashboardData();
@@ -147,28 +270,69 @@
 
     private async Task LoadDashboardData()
     {
-        var movies = await PlexService.GetMovieRecordsAsync();
-        _movieCount = movies.Count;
+        _isLoading = true;
+        StateHasChanged();
 
-        var shows = await PlexService.GetShowRecordsAsync();
-        _showCount = shows.Count;
+        try
+        {
+            var plexMoviesTask = PlexService.GetMovieRecordsAsync();
+            var plexShowsTask = PlexService.GetShowRecordsAsync();
+            var plexEpisodesTask = PlexService.GetEpisodeRecordsAsync();
+            var torrentsTask = QbitService.GetTorrentsAsync();
+            var radarrMoviesTask = RadarrService.GetMovieRecordsAsync();
+            var sonarrSeriesTask = SonarrService.GetSeriesRecordsAsync();
+            var sonarrEpisodesTask = SonarrService.GetEpisodeRecordsAsync();
+            var scannedFilesTask = ScannerService.GetTotalFileCountAsync();
+            var matchesTask = MatchingService.GetMatchedMediaAsync();
 
-        var episodes = await PlexService.GetEpisodeRecordsAsync();
-        _episodeCount = episodes.Count;
+            await Task.WhenAll(plexMoviesTask, plexShowsTask, plexEpisodesTask, torrentsTask, radarrMoviesTask, sonarrSeriesTask,
+sonarrEpisodesTask, scannedFilesTask, matchesTask);
 
-        var torrents = await QbitService.GetTorrentsAsync();
-        _torrentCount = torrents.Count;
-        _activeTorrentCount = torrents.Count(t => t.State == "downloading" || t.State == "uploading" || t.State.StartsWith("stalled") || t.State.Contains("checking"));
+            _movieCount = plexMoviesTask.Result.Count;
+            _showCount = plexShowsTask.Result.Count;
+            _episodeCount = plexEpisodesTask.Result.Count;
 
-        var radarrMovies = await RadarrService.GetMovieRecordsAsync();
-        _radarrMovieCount = radarrMovies.Count;
+            var torrents = torrentsTask.Result;
+            _torrentCount = torrents.Count;
+            _activeTorrentCount = torrents.Count(t => t.State == "downloading" || t.State == "uploading" ||
+t.State.StartsWith("stalled") || t.State.Contains("checking"));
 
-        var sonarrSeries = await SonarrService.GetSeriesRecordsAsync();
-        _sonarrSeriesCount = sonarrSeries.Count;
+            _radarrMovieCount = radarrMoviesTask.Result.Count;
+            _sonarrSeriesCount = sonarrSeriesTask.Result.Count;
+            _sonarrEpisodeCount = sonarrEpisodesTask.Result.Count;
+            _scannedFileCount = scannedFilesTask.Result;
 
-        var sonarrEpisodes = await SonarrService.GetEpisodeRecordsAsync();
-        _sonarrEpisodeCount = sonarrEpisodes.Count;
+            var matches = matchesTask.Result;
+            _fullyMatchedCount = matches.Count(m => m.Status == MatchStatus.AllThreeRadarr || m.Status ==
+MatchStatus.AllThreeSonarr);
+            _missingPlexCount = matches.Count(m => m.Status == MatchStatus.RadarrAndQbit || m.Status == MatchStatus.SonarrAndQbit);
+            _missingArrCount = matches.Count(m => m.Status == MatchStatus.PlexAndQbit);
+            _missingTorrentCount = matches.Count(m => m.Status == MatchStatus.PlexAndRadarr || m.Status ==
+MatchStatus.PlexAndSonarr);
+            _plexOnlyCount = matches.Count(m => m.Status == MatchStatus.PlexOnly);
+            _arrOnlyCount = matches.Count(m => m.Status == MatchStatus.RadarrOnly || m.Status == MatchStatus.SonarrOnly);
+            _torrentOnlyCount = matches.Count(m => m.Status == MatchStatus.QbitOnly);
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
 
-        _scannedFileCount = await ScannerService.GetTotalFileCountAsync();
+    private void NavigateToMatching(string category)
+    {
+        var url = category switch
+        {
+            "matched" => "/matching?plex=true&qbit=true&radarr=true&sonarr=true",
+            "missing-plex" => "/matching?plex=false&qbit=true&radarr=true&sonarr=true",
+            "missing-arr" => "/matching?plex=true&qbit=true&radarr=false&sonarr=false",
+            "missing-torrent" => "/matching?plex=true&radarr=true&sonarr=true&qbit=false",
+            "plex-only" => "/matching?plex=true&radarr=false&sonarr=false&qbit=false",
+            "arr-only" => "/matching?plex=false&radarr=true&sonarr=true&qbit=false",
+            "torrent-only" => "/matching?qbit=true&plex=false&radarr=false&sonarr=false",
+            _ => "/matching"
+        };
+        NavigationManager.NavigateTo(url);
     }
 }
