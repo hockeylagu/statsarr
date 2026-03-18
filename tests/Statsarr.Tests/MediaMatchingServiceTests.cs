@@ -226,8 +226,53 @@ public class MediaMatchingServiceTests
         Assert.Equal(seasonNum, match.SeasonNumber);
         Assert.Equal(2, match.EpisodeCount);
         Assert.Equal(MatchStatus.PlexAndSonarr, match.Status);
+        Assert.NotNull(match.SonarrHistory);
+        Assert.Equal(file1, match.SonarrHistory.ImportedPath);
         Assert.Equal(2, match.GroupedEntries.Count);
         Assert.All(match.GroupedEntries, e => Assert.Equal(MatchStatus.PlexAndSonarr, e.Status));
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_AllEpisodesMatchedWithTorrent_GroupsBySeasonWithTorrent()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var seriesId = 1;
+        var seasonNum = 1;
+        var torrentHash = "season-torrent";
+        
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
+        
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
+
+        var file1 = "Show.S01E01.mkv";
+        var file2 = "Show.S01E02.mkv";
+        
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = "Release.Name.S01.E01", SonarrEpisodeRecordId = 1 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = "Release.Name.S01.E02", SonarrEpisodeRecordId = 2 });
+
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { Title = "E1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { Title = "E2", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } });
+
+        db.TorrentRecords.Add(new TorrentRecord { Hash = torrentHash, Name = "Release.Name.S01", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = file1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = file2 });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.IsSeasonGroup);
+        Assert.Equal(MatchStatus.AllThreeSonarr, match.Status);
+        Assert.NotNull(match.Torrent);
+        Assert.Equal("Release.Name.S01", match.Torrent.Name);
+        Assert.NotNull(match.SonarrHistory);
+        Assert.Equal("Release.Name.S01.E01", match.SonarrHistory.SourcePath);
     }
 
     [Fact]

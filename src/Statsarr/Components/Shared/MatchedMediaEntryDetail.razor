@@ -1,0 +1,145 @@
+@using Statsarr.Models
+@using Statsarr.Data
+
+<MudCard Elevation="0" Class="ma-4 border-l-4" Style="border-left-color: var(--mud-palette-primary);">
+    <MudCardContent>
+        <div class="d-flex align-center justify-space-between mb-3">
+            <MudText Typo="Typo.h6">Detailed Mappings</MudText>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">
+                View Full Entry Data
+            </MudButton>
+        </div>
+        
+        <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Context="row" 
+                  GroupBy="@_groupDefinition">
+            <HeaderContent>
+                <MudTh>Service</MudTh>
+                <MudTh>Item Details</MudTh>
+                <MudTh>Path / Info</MudTh>
+                <MudTh>Size</MudTh>
+            </HeaderContent>
+            <GroupHeaderTemplate>
+                <MudTh colspan="4" Style="background-color: var(--mud-palette-background-grey); font-weight: bold;">
+                    @row.Key
+                </MudTh>
+            </GroupHeaderTemplate>
+            <RowTemplate>
+                <MudTd DataLabel="Service">
+                    <MudChip T="string" Size="Size.Small" Color="@row.RowColor" Variant="Variant.Text">@row.Service</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Details">@row.Details</MudTd>
+                <MudTd DataLabel="Info">
+                    <div class="text-break" style="font-size: 0.75rem; overflow-wrap: anywhere; word-break: break-all;">
+                        @foreach (var line in row.FileInfo.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            @line<br />
+                        }
+                    </div>
+                </MudTd>
+                <MudTd DataLabel="Size">@row.Size</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    [Parameter] public MatchedMediaEntry Entry { get; set; } = null!;
+    [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
+
+    private List<DetailRow> _rows = new();
+    private TableGroupDefinition<DetailRow>? _groupDefinition;
+
+    protected override void OnParametersSet()
+    {
+        _rows.Clear();
+        if (Entry.IsSeasonGroup || Entry.IsTorrentGroup)
+        {
+            foreach (var subEntry in Entry.GroupedEntries)
+            {
+                AddRowsForEntry(subEntry);
+            }
+            
+            _groupDefinition = new TableGroupDefinition<DetailRow>
+            {
+                GroupName = "File",
+                Selector = (e) => e.FileName
+            };
+        }
+        else
+        {
+            AddRowsForEntry(Entry);
+            _groupDefinition = null;
+        }
+    }
+
+    private void AddRowsForEntry(MatchedMediaEntry entry)
+    {
+        // Plex
+        if (entry.PlexFile != null || entry.PlexEpisodeFile != null)
+        {
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "Plex",
+                entry.PlexMovie?.Title ?? entry.PlexEpisode?.Title ?? "Unknown",
+                entry.PlexFile?.FilePath ?? entry.PlexEpisodeFile?.FilePath ?? "",
+                FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
+                Color.Info
+            ));
+        }
+
+        // Radarr
+        if (entry.RadarrHistory != null)
+        {
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "Radarr",
+                entry.RadarrMovie?.Title ?? "Unknown",
+                $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}",
+                "—",
+                Color.Primary
+            ));
+        }
+
+        // Sonarr
+        if (entry.SonarrHistory != null)
+        {
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "Sonarr",
+                $"S{entry.SonarrEpisode?.SeasonNumber:D2}E{entry.SonarrEpisode?.EpisodeNumber:D2}",
+                $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}",
+                "—",
+                Color.Tertiary
+            ));
+        }
+
+        // qBit
+        if (entry.TorrentFile != null)
+        {
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "qBit",
+                entry.Torrent?.Name ?? "Unknown",
+                $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
+                FormatSize(entry.TorrentFile.Size),
+                Color.Default
+            ));
+        }
+    }
+
+    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor);
+
+    private static string FormatSize(long bytes)
+    {
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        double size = bytes;
+        int unitIndex = 0;
+        while (size >= 1024 && unitIndex < units.Length - 1)
+        {
+            size /= 1024;
+            unitIndex++;
+        }
+        return $"{size:N2} {units[unitIndex]}";
+    }
+}

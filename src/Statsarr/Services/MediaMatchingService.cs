@@ -213,7 +213,10 @@ public class MediaMatchingService : IMediaMatchingService
                     IsSeasonGroup = true,
                     SeasonNumber = group.Key.SeasonNumber,
                     EpisodeCount = totalInSeason,
-                    PlexEpisode = first.PlexEpisode, // Just for some context in the UI if needed
+                    PlexEpisode = first.PlexEpisode,
+                    SonarrEpisode = first.SonarrEpisode,
+                    SonarrHistory = first.SonarrHistory,
+                    Torrent = first.Torrent,
                     GroupedEntries = group.ToList()
                 };
 

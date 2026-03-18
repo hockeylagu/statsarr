@@ -1,0 +1,50 @@
+@using System.Reflection
+
+@if (Object != null)
+{
+    <MudTable Items="@GetProperties(Object)" Dense="true" Hover="true" Elevation="0" Class="mb-4 border-1">
+        <HeaderContent>
+            <MudTh>Property</MudTh>
+            <MudTh>Value</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Property" Style="font-weight: 500; width: 30%;">@context.Name</MudTd>
+            <MudTd DataLabel="Value">@(context.Value?.ToString() ?? "—")</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    [Parameter] public object? Object { get; set; }
+
+    private List<PropertyItem> GetProperties(object obj)
+    {
+        var items = new List<PropertyItem>();
+        var props = obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        foreach (var prop in props)
+        {
+            var type = prop.PropertyType;
+            var underlyingType = Nullable.GetUnderlyingType(type) ?? type;
+
+            if (underlyingType.IsPrimitive ||
+                underlyingType == typeof(string) ||
+                underlyingType == typeof(DateTime) ||
+                underlyingType == typeof(DateTimeOffset) ||
+                underlyingType == typeof(Guid) ||
+                underlyingType == typeof(decimal) ||
+                underlyingType.IsEnum)
+            {
+                items.Add(new PropertyItem { Name = prop.Name, Value = prop.GetValue(obj) });
+            }
+        }
+
+        return items;
+    }
+
+    private class PropertyItem
+    {
+        public string Name { get; set; } = "";
+        public object? Value { get; set; }
+    }
+}

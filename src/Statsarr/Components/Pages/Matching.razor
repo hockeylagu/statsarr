@@ -4,6 +4,7 @@
 @inject NavigationManager NavigationManager
 @using Statsarr.Models
 @using Statsarr.Data
+@using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
 <PageTitle>Media Matching</PageTitle>
@@ -17,32 +18,38 @@
     
     <MudStack Row="true" Spacing="2">
         <MudButtonGroup Color="@GetServiceColor(Plex)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.VideoLibrary" Style="width: 90px; pointer-events: none;">Plex</MudButton>
+            <MudButton StartIcon="@Icons.Material.Filled.VideoLibrary" Style="width: 90px; pointer-events: none;">Plex
+            </MudButton>
             <MudButton OnClick='() => ToggleService("plex")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Plex)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Radarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Movie" Style="width: 100px; pointer-events: none;">Radarr</MudButton>
+            <MudButton StartIcon="@Icons.Material.Filled.Movie" Style="width: 100px; pointer-events: none;">Radarr
+            </MudButton>
             <MudButton OnClick='() => ToggleService("radarr")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Radarr)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Sonarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Tv" Style="width: 100px; pointer-events: none;">Sonarr</MudButton>
+            <MudButton StartIcon="@Icons.Material.Filled.Tv" Style="width: 100px; pointer-events: none;">Sonarr
+            </MudButton>
             <MudButton OnClick='() => ToggleService("sonarr")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Sonarr)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Qbit)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Download" Style="width: 80px; pointer-events: none;">qBit</MudButton>
+            <MudButton StartIcon="@Icons.Material.Filled.Download" Style="width: 80px; pointer-events: none;">qBit
+            </MudButton>
             <MudButton OnClick='() => ToggleService("qbit")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Qbit)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
-        <MudButton OnClick="ClearAllToggles" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small" Title="Clear All">
-            <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
-        </MudButton>
+        <MudTooltip Text="Clear All">
+            <MudButton OnClick="ClearAllToggles" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
+                <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
+            </MudButton>
+        </MudTooltip>
     </MudStack>
 
     <MudSpacer />
@@ -134,7 +141,7 @@
                                 {
                                     <div class="d-flex align-center">
                                         <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Secondary" Size="Size.Small" Class="mr-1" />
-                                        <span style="font-size: 0.8rem;">@(context.Item.IsSeasonGroup ? $"Season          {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
+                                        <span style="font-size: 0.8rem;">@(context.Item.IsSeasonGroup ? $"Season                        {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
                                     </div>
                                 }
                                 else
@@ -154,11 +161,24 @@
                                 }
                                 else if (context.Item.SonarrEpisode != null)
                                 {
-                                    <div class="d-flex align-center">
-                                        <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
-                                        <span style="font-size: 0.8rem;">
-                                            @(context.Item.SonarrSeries?.Title ?? "??"):
-                                            @(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2} ({context.Item.EpisodeCount} episodes)" : context.Item.SonarrEpisode.Title)
+                                    <div class="d-flex flex-column">
+                                        <div class="d-flex align-center">
+                                            <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
+                                            <span style="font-size: 0.8rem; font-weight: 500;">
+                                                @(context.Item.IsSeasonGroup && !string.IsNullOrEmpty(context.Item.SonarrHistory?.SourcePath) 
+                                                    ? Path.GetFileName(context.Item.SonarrHistory.SourcePath) 
+                                                    : context.Item.SonarrSeries?.Title ?? "??")
+                                            </span>
+                                        </div>
+                                        <span style="font-size: 0.75rem; color: var(--mud-palette-text-secondary); margin-left: 24px;">
+                                            @if (context.Item.IsSeasonGroup)
+                                            {
+                                                <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount episodes)</text>
+                                            }
+                                            else
+                                            {
+                                                <text>@context.Item.SonarrSeries?.Title: @context.Item.SonarrEpisode.Title</text>
+                                            }
                                         </span>
                                     </div>
                                 }
@@ -187,183 +207,32 @@
                                     }
                                 </CellTemplate>
                             </PropertyColumn>
-                        </Columns>
+                        <TemplateColumn Title="Details" HeaderStyle="width: 50px;" CellStyle="text-align: center;">
+                            <CellTemplate>
+                                <MudIconButton Icon="@Icons.Material.Filled.Code" Size="Size.Small" 
+                                               OnClick="@(() => ShowAllDetails(context.Item))" />
+                            </CellTemplate>
+                        </TemplateColumn>
+                    </Columns>
                         <ChildRowContent>
-                            <MudCard Elevation="0" Class="ma-4 border-l-4" Style="border-left-color: var(--mud-palette-primary);">
-                                <MudCardContent>
-                                    <MudText Typo="Typo.h6" Class="mb-3">Detailed Mappings</MudText>
-                                    <MudSimpleTable Dense="true" Hover="true" Elevation="0">
-                                        <thead>
-                                            <tr>
-                                                <th>Service</th>
-                                                <th>Item Details</th>
-                                                <th>Path / Info</th>
-                                                <th>Size</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @if (context.Item.IsSeasonGroup || context.Item.IsTorrentGroup)
-                                            {
-                                                @foreach (var subEntry in context.Item.GroupedEntries)
-                                                {
-                                                    <tr class="bg-light">
-                                                        <td colspan="4"
-                                                            style="font-weight: bold; background-color: var(--mud-palette-background-grey);">
-                                                            @subEntry.FileName
-                                                        </td>
-                                                    </tr>
-                                                    @if (subEntry.PlexFile != null || subEntry.PlexEpisodeFile != null)
-                                                    {
-                                                        <tr>
-                                                            <td>
-                                                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Plex
-                                                                </MudChip>
-                                                            </td>
-                                                            <td>@(subEntry.PlexMovie?.Title ?? subEntry.PlexEpisode?.Title ?? "Unknown")</td>
-                                                            <td>
-                                                                <div class="text-break" style="font-size: 0.75rem;">@(subEntry.PlexFile?.FilePath ??
-                                                                                                        subEntry.PlexEpisodeFile?.FilePath)</div>
-                                                                </td>
-                                                                <td>@FormatSize(subEntry.PlexFile?.Size ?? subEntry.PlexEpisodeFile?.Size ?? 0)</td>
-                                                            </tr>
-                                                        }
-                                                        @if (subEntry.RadarrHistory != null)
-                                                        {
-                                                            <tr>
-                                                                <td>
-                                                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">
-                                                                        Radarr</MudChip>
-                                                                    </td>
-                                                                    <td>@(subEntry.RadarrMovie?.Title ?? "Unknown")</td>
-                                                                    <td>
-                                                                        <div class="text-break" style="font-size: 0.75rem;">
-                                                                            Imported: @subEntry.RadarrHistory.ImportedPath<br />
-                                                                            Source: @subEntry.RadarrHistory.SourcePath
-                                                                        </div>
-                                                                    </td>
-                                                                    <td>—</td>
-                                                                </tr>
-                                                            }
-                                                            @if (subEntry.SonarrHistory != null)
-                                                            {
-                                                                <tr>
-                                                                    <td>
-                                                                        <MudChip T="string" Size="Size.Small" Color="Color.Tertiary" Variant="Variant.Text">
-                                                                            Sonarr</MudChip>
-                                                                        </td>
-                                                                        <td>S@(subEntry.SonarrEpisode?.SeasonNumber.ToString("D2"))E@(subEntry.SonarrEpisode?.EpisodeNumber.ToString("D2"))
-                                                                        </td>
-                                                                        <td>
-                                                                            <div class="text-break" style="font-size: 0.75rem;">
-                                                                                Imported: @subEntry.SonarrHistory.ImportedPath<br />
-                                                                                Source: @subEntry.SonarrHistory.SourcePath
-                                                                            </div>
-                                                                        </td>
-                                                                        <td>—</td>
-                                                                    </tr>
-                                                                }
-                                                                @if (subEntry.TorrentFile != null)
-                                                                {
-                                                                    <tr>
-                                                                        <td>
-                                                                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">qBit
-                                                                            </MudChip>
-                                                                        </td>
-                                                                        <td>@subEntry.Torrent?.Name</td>
-                                                                        <td>
-                                                                            <div class="text-break" style="font-size: 0.75rem;">
-                                                                                @subEntry.Torrent?.SavePath/@subEntry.TorrentFile.Name</div>
-                                                                            </td>
-                                                                            <td>@FormatSize(subEntry.TorrentFile.Size)</td>
-                                                                        </tr>
-                                                                    }
-                                                                }
-                                                            }
-                                                            else
-                                                            {
-                                                                @if (context.Item.PlexFile != null || context.Item.PlexEpisodeFile != null)
-                                                                {
-                                                                    <tr>
-                                                                        <td>
-                                                                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">Plex
-                                                                            </MudChip>
-                                                                        </td>
-                                                                        <td>@(context.Item.PlexMovie?.Title ?? context.Item.PlexEpisode?.Title ?? "Unknown")</td>
-                                                                        <td>
-                                                                            <div class="text-break" style="font-size: 0.75rem;">@(context.Item.PlexFile?.FilePath ??
-                                                                                                                                                                                                                                                                                                                                                                                                     context.Item.PlexEpisodeFile?.FilePath)</div>
-                                                                            </td>
-                                                                            <td>@FormatSize(context.Item.PlexFile?.Size ?? context.Item.PlexEpisodeFile?.Size ?? 0)</td>
-                                                                        </tr>
-                                                                    }
-                                                                    @if (context.Item.RadarrHistory != null)
-                                                                    {
-                                                                        <tr>
-                                                                            <td>
-                                                                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">
-                                                                                    Radarr</MudChip>
-                                                                                </td>
-                                                                                <td>@(context.Item.RadarrMovie?.Title ?? "Unknown")</td>
-                                                                                <td>
-                                                                                    <div class="text-break" style="font-size: 0.75rem;">
-                                                                                        Imported: @context.Item.RadarrHistory.ImportedPath
-                                                                                        <br />Source: @context.Item.RadarrHistory.SourcePath
-                                                                                    </div>
-                                                                                </td>
-                                                                                <td>—</td>
-                                                                            </tr>
-                                                                        }
-                                                                        @if (context.Item.SonarrHistory != null)
-                                                                        {
-                                                                            <tr>
-                                                                                <td>
-                                                                                    <MudChip T="string" Size="Size.Small" Color="Color.Tertiary" Variant="Variant.Text">
-                                                                                        Sonarr</MudChip>
-                                                                                    </td>
-                                                                                    <td>@(context.Item.SonarrSeries?.Title ?? "??") -
-                                                                                        S@(context.Item.SonarrEpisode?.SeasonNumber.ToString("D2"))E@(context.Item.SonarrEpisode?.EpisodeNumber.ToString("D2"))
-                                                                                    </td>
-                                                                                    <td>
-                                                                                        <div class="text-break" style="font-size: 0.75rem;">
-                                                                                            Imported: @context.Item.SonarrHistory.ImportedPath
-                                                                                            <br />Source: @context.Item.SonarrHistory.SourcePath
-                                                                                        </div>
-                                                                                    </td>
-                                                                                    <td>—</td>
-                                                                                </tr>
-                                                                            }
-                                                                            @if (context.Item.TorrentFile != null)
-                                                                            {
-                                                                                <tr>
-                                                                                    <td>
-                                                                                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">qBit
-                                                                                        </MudChip>
-                                                                                    </td>
-                                                                                    <td>@(context.Item.Torrent?.Name ?? "Unknown")</td>
-                                                                                    <td>
-                                                                                        <div class="text-break" style="font-size: 0.75rem;">
-                                                                                            @(context.Item.Torrent?.SavePath)/@context.Item.TorrentFile.Name
-                                                                                        </div>
-                                                                                    </td>
-                                                                                    <td>@FormatSize(context.Item.TorrentFile.Size)</td>
-                                                                                </tr>
-                                                                            }
-                                                                        }
-                                                                    </tbody>
-                                                                </MudSimpleTable>
-                                                            </MudCardContent>
-                                                        </MudCard>
-                                                    </ChildRowContent>
+                            <MatchedMediaEntryDetail Entry="@context.Item" OnDetailsClick="ShowAllDetails" />
+                        </ChildRowContent>
                                                     <PagerContent>
                                                         <MudDataGridPager T="MatchedMediaEntry" />
                                                     </PagerContent>
                                                 </MudDataGrid>
                                             }
 
+<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />
+
 @code {
     private List<MatchedMediaEntry> _matches = new();
     private bool _isLoading;
     private string _searchQuery = "";
+    
+    private bool _detailsOpen;
+    private MatchedMediaEntry? _selectedEntry;
+    private string _detailsTitle = "";
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Radarr { get; set; }
@@ -544,16 +413,11 @@
         _ => status.ToString()
     };
 
-    private static string FormatSize(long bytes)
+
+    private void ShowAllDetails(MatchedMediaEntry entry)
     {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double size = bytes;
-        int unitIndex = 0;
-        while (size >= 1024 && unitIndex < units.Length - 1)
-        {
-            size /= 1024;
-            unitIndex++;
-        }
-        return $"{size:N2} {units[unitIndex]}";
+        _selectedEntry = entry;
+        _detailsTitle = $"Details: {entry.FileName}";
+        _detailsOpen = true;
     }
 }
