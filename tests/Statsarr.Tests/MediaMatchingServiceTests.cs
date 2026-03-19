@@ -21,6 +21,8 @@ public class MediaMatchingServiceTests
     private readonly Mock<IQbittorrentClient> _qbitClient = new();
     private readonly Mock<IRadarrClient> _radarrClient = new();
     private readonly Mock<ISonarrClient> _sonarrClient = new();
+    private readonly Mock<ITautulliClient> _tautulliClient = new();
+    private readonly Mock<ILogger<TautulliService>> _tautulliLogger = new();
 
     public MediaMatchingServiceTests()
     {
@@ -307,12 +309,14 @@ public class MediaMatchingServiceTests
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
 
         var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
         var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
         var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
+        var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
 
-        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, _matchingLogger.Object);
+        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, _matchingLogger.Object);
     }
 }

@@ -2,8 +2,6 @@ TODO
 
 Ajouter le matching du filesystem
 
-Ajouter un sommaire dans le dashboard pour le matching
-Ajouter plus d'info sur le plex, sonarr, radarr ou torrent quand on click, peut etre un side bar avec plus d'info ou un modal
 Sauvergader le state dans la db pour le calcul du matching?
     Permet de faire un matching manuel
 

@@ -11,6 +11,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IQbittorrentService _qbitService;
     private readonly IRadarrService _radarrService;
     private readonly ISonarrService _sonarrService;
+    private readonly TautulliService _tautulliService;
     private readonly ILogger<MediaMatchingService> _logger;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -23,12 +24,14 @@ public class MediaMatchingService : IMediaMatchingService
         IQbittorrentService qbitService,
         IRadarrService radarrService,
         ISonarrService sonarrService,
+        TautulliService tautulliService,
         ILogger<MediaMatchingService> logger)
     {
         _plexService = plexService;
         _qbitService = qbitService;
         _radarrService = radarrService;
         _sonarrService = sonarrService;
+        _tautulliService = tautulliService;
         _logger = logger;
     }
 
@@ -52,7 +55,13 @@ public class MediaMatchingService : IMediaMatchingService
 
         var plexByFile = MapPlexMedia(plexMovies, plexEpisodes, radarrBridge, sonarrBridge);
 
-        // 3. Map qBit torrents
+        // 3. Map Tautulli history
+        var tautulliHistory = await _tautulliService.GetHistoryRecordsAsync(ct);
+        var tautulliByPlexKey = tautulliHistory
+            .GroupBy(t => t.PlexKey)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        // 4. Map qBit torrents
         var torrents = await _qbitService.GetTorrentsAsync(ct);
         var torrentFiles = await _qbitService.GetTorrentFileRecordsAsync(ct);
         var qbitByFile = MapQbitTorrents(torrents, torrentFiles, radarrBridge, sonarrBridge);
@@ -115,6 +124,13 @@ public class MediaMatchingService : IMediaMatchingService
             {
                 entry.Torrent = qbitData.Torrent;
                 entry.TorrentFile = qbitData.File;
+            }
+
+            // Match Tautulli History
+            string? plexKey = entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey;
+            if (plexKey != null && tautulliByPlexKey.TryGetValue(plexKey, out var history))
+            {
+                entry.TautulliHistory = history;
             }
 
             entry.Status = (inPlex, inRadarr, inSonarr, inQbit) switch

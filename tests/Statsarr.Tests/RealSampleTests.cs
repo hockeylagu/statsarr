@@ -24,6 +24,9 @@ public class RealSampleTests
     private readonly Mock<ILogger<RadarrService>> _radarrLogger = new();
     private readonly Mock<ISonarrClient> _sonarrClient = new();
     private readonly Mock<ILogger<SonarrService>> _sonarrLogger = new();
+    private readonly Mock<ITautulliClient> _tautulliClient = new();
+    private readonly Mock<ILogger<TautulliClient>> _tautulliClientLogger = new();
+    private readonly Mock<ILogger<TautulliService>> _tautulliServiceLogger = new();
     private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
 
 
@@ -39,13 +42,19 @@ public class RealSampleTests
             new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
                 .UseInMemoryDatabase(databaseName: dbName)
                 .Options));
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(databaseName: dbName)
+                .Options));
 
         var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
         var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
         var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
+        var tautulliClient = new TautulliClient(new HttpClient(), _tautulliClientLogger.Object);
+        var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliServiceLogger.Object);
 
-        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, _matchingLogger.Object), db);
+        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, _matchingLogger.Object), db);
     }
 
     [Fact]
@@ -961,5 +970,54 @@ public class RealSampleTests
         Assert.NotNull(match.PlexEpisode);
         Assert.NotNull(match.SonarrEpisode);
         Assert.NotNull(match.Torrent);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_TautulliHistory_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string plexKey = "12345";
+        string fileName = "Watchmen.2009.1080p.mkv";
+        string filePath = $"/data/movies/Watchmen (2009)/{fileName}";
+
+        // 1. Add Plex record
+        var plexMovie = new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Watchmen",
+            Year = 2009,
+            MediaFiles = new List<PlexMovieFileRecord>
+            {
+                new PlexMovieFileRecord { FilePath = filePath }
+            }
+        };
+        db.PlexMovieRecords.Add(plexMovie);
+
+        // 2. Add Tautulli history record
+        var tautulliRecord = new TautulliHistoryRecord
+        {
+            TautulliRowId = 999,
+            PlexKey = plexKey,
+            User = "viewer1",
+            WatchedAt = DateTime.UtcNow.AddDays(-1),
+            Duration = 3600,
+            PercentComplete = 100,
+            MediaType = "movie"
+        };
+        db.TautulliHistoryRecords.Add(tautulliRecord);
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = result.FirstOrDefault(r => r.FileName == fileName);
+        Assert.NotNull(match);
+        Assert.Equal(plexKey, match.PlexMovie?.PlexKey);
+        Assert.Single(match.TautulliHistory);
+        Assert.Equal("viewer1", match.TautulliHistory[0].User);
     }
 }

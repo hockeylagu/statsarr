@@ -15,4 +15,7 @@ public class AppConfig
 
     [Required]
     public string RootScanFolder { get; set; } = string.Empty;
+
+    public string TautulliUrl { get; set; } = string.Empty;
+    public string TautulliApiKey { get; set; } = string.Empty;
 }

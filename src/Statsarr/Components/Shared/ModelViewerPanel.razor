@@ -1,5 +1,6 @@
 @using System.Reflection
 @using Statsarr.Models
+@using Statsarr.Components.Shared
 
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
@@ -80,6 +81,12 @@
                             <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Record</MudText>
                             <PropertyTable Object="@Entry.TorrentFile" />
                         }
+                    </MudExpansionPanel>
+                }
+                @if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
+                {
+                    <MudExpansionPanel Text="Watch History (Tautulli)" Expanded="true">
+                        <WatchHistoryList History="@Entry.TautulliHistory" />
                     </MudExpansionPanel>
                 }
             </MudExpansionPanels>

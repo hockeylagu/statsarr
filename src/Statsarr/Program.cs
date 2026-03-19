@@ -32,6 +32,8 @@ builder.Services.AddHttpClient<IRadarrClient, RadarrClient>();
 builder.Services.AddScoped<IRadarrService, RadarrService>();
 builder.Services.AddHttpClient<ISonarrClient, SonarrClient>();
 builder.Services.AddScoped<ISonarrService, SonarrService>();
+builder.Services.AddHttpClient<ITautulliClient, TautulliClient>();
+builder.Services.AddScoped<TautulliService>();
 builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
 
 var memorySink = new MemorySink();
