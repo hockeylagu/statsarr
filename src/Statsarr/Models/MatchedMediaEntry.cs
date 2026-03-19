@@ -19,6 +19,7 @@ public class MatchedMediaEntry
     public TorrentRecord? Torrent { get; set; }
     public TorrentFileRecord? TorrentFile { get; set; }
     public List<TautulliHistoryRecord> TautulliHistory { get; set; } = new();
+    public SeerRequestRecord? SeerRequest { get; set; }
     public MatchStatus Status { get; set; }
 
     public bool IsSeasonGroup { get; set; }

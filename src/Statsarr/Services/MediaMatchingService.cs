@@ -12,6 +12,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IRadarrService _radarrService;
     private readonly ISonarrService _sonarrService;
     private readonly TautulliService _tautulliService;
+    private readonly ISeerService _seerService;
     private readonly ILogger<MediaMatchingService> _logger;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -25,6 +26,7 @@ public class MediaMatchingService : IMediaMatchingService
         IRadarrService radarrService,
         ISonarrService sonarrService,
         TautulliService tautulliService,
+        ISeerService seerService,
         ILogger<MediaMatchingService> logger)
     {
         _plexService = plexService;
@@ -32,6 +34,7 @@ public class MediaMatchingService : IMediaMatchingService
         _radarrService = radarrService;
         _sonarrService = sonarrService;
         _tautulliService = tautulliService;
+        _seerService = seerService;
         _logger = logger;
     }
 
@@ -66,7 +69,18 @@ public class MediaMatchingService : IMediaMatchingService
         var torrentFiles = await _qbitService.GetTorrentFileRecordsAsync(ct);
         var qbitByFile = MapQbitTorrents(torrents, torrentFiles, radarrBridge, sonarrBridge);
 
-        // 4. Full outer join by filename
+        // 5. Map Seer requests
+        var seerRequests = await _seerService.GetRequestRecordsAsync(ct);
+        var requestsByTmdbId = seerRequests
+            .Where(r => r.TmdbId.HasValue && r.MediaType == "movie")
+            .GroupBy(r => r.TmdbId!.Value)
+            .ToDictionary(g => g.Key, g => g.First());
+        var requestsByTvdbId = seerRequests
+            .Where(r => r.TvdbId.HasValue && r.MediaType == "tv")
+            .GroupBy(r => r.TvdbId!.Value)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        // 6. Full outer join by filename
         var allFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var k in plexByFile.Keys) allFileNames.Add(k);
         foreach (var k in radarrByFile.Keys) allFileNames.Add(k);
@@ -187,6 +201,19 @@ public class MediaMatchingService : IMediaMatchingService
 
         // 8. Group qBit-only torrents by torrent hash
         results = GroupQbitTorrents(results);
+
+        // 9. Match Seer requests for ALL entries
+        foreach (var entry in results)
+        {
+            if (entry.RadarrMovie != null && requestsByTmdbId.TryGetValue(entry.RadarrMovie.TmdbId, out var movieRequest))
+            {
+                entry.SeerRequest = movieRequest;
+            }
+            else if (entry.SonarrSeries != null && requestsByTvdbId.TryGetValue(entry.SonarrSeries.TvdbId, out var tvRequest))
+            {
+                entry.SeerRequest = tvRequest;
+            }
+        }
 
         _logger.LogInformation("Media matching complete. {Total} unique entries.", results.Count);
 

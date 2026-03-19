@@ -23,6 +23,8 @@ public class MediaMatchingServiceTests
     private readonly Mock<ISonarrClient> _sonarrClient = new();
     private readonly Mock<ITautulliClient> _tautulliClient = new();
     private readonly Mock<ILogger<TautulliService>> _tautulliLogger = new();
+    private readonly Mock<ISeerClient> _seerClient = new();
+    private readonly Mock<ILogger<SeerService>> _seerLogger = new();
 
     public MediaMatchingServiceTests()
     {
@@ -316,7 +318,8 @@ public class MediaMatchingServiceTests
         var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
+        var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
 
-        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, _matchingLogger.Object);
+        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, _matchingLogger.Object);
     }
 }

@@ -27,6 +27,8 @@ public class RealSampleTests
     private readonly Mock<ITautulliClient> _tautulliClient = new();
     private readonly Mock<ILogger<TautulliClient>> _tautulliClientLogger = new();
     private readonly Mock<ILogger<TautulliService>> _tautulliServiceLogger = new();
+    private readonly Mock<ISeerClient> _seerClient = new();
+    private readonly Mock<ILogger<SeerService>> _seerLogger = new();
     private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
 
 
@@ -53,8 +55,81 @@ public class RealSampleTests
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
         var tautulliClient = new TautulliClient(new HttpClient(), _tautulliClientLogger.Object);
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliServiceLogger.Object);
+        var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
 
-        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, _matchingLogger.Object), db);
+        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, _matchingLogger.Object), db);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SeerMovie_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var radarrMovie = new RadarrMovieRecord
+        {
+            RadarrMovieId = 500,
+            Title = "Seer Movie",
+            TmdbId = 55555,
+            RadarrInstanceId = 1
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
+
+        db.SeerRequestRecords.Add(new SeerRequestRecord
+        {
+            ExternalId = 1,
+            Status = 2, // Approved
+            TmdbId = 55555,
+            MediaType = "movie",
+            RequestedByUsername = "user1",
+            Title = "Seer Movie"
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.NotNull(match.SeerRequest);
+        Assert.Equal("user1", match.SeerRequest.RequestedByUsername);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SeerTv_MatchesCorrectly()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var series = new SonarrSeriesRecord
+        {
+            SonarrSeriesId = 600,
+            Title = "Seer TV",
+            TvdbId = 66666,
+            SonarrInstanceId = 1
+        };
+        db.SonarrSeriesRecords.Add(series);
+
+        db.SeerRequestRecords.Add(new SeerRequestRecord
+        {
+            ExternalId = 2,
+            Status = 1, // Pending
+            TvdbId = 66666,
+            MediaType = "tv",
+            RequestedByUsername = "user2",
+            Title = "Seer TV"
+        });
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(result);
+        Assert.NotNull(match.SeerRequest);
+        Assert.Equal("user2", match.SeerRequest.RequestedByUsername);
     }
 
     [Fact]
@@ -1019,5 +1094,83 @@ public class RealSampleTests
         Assert.Equal(plexKey, match.PlexMovie?.PlexKey);
         Assert.Single(match.TautulliHistory);
         Assert.Equal("viewer1", match.TautulliHistory[0].User);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SeerRequest_MatchesRadarrByTmdbId()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var radarrMovie = new RadarrMovieRecord
+        {
+            RadarrMovieId = 500,
+            Title = "The Matrix",
+            Year = 1999,
+            TmdbId = 603,
+            RadarrInstanceId = 1
+        };
+        db.RadarrMovieRecords.Add(radarrMovie);
+
+        var request = new SeerRequestRecord
+        {
+            ExternalId = 123,
+            TmdbId = 603,
+            MediaType = "movie",
+            RequestedByUsername = "neo",
+            Status = 2, // Approved
+            Title = "The Matrix"
+        };
+        db.SeerRequestRecords.Add(request);
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = result.FirstOrDefault(r => r.RadarrMovie?.RadarrMovieId == 500);
+        Assert.NotNull(match);
+        Assert.NotNull(match.SeerRequest);
+        Assert.Equal("neo", match.SeerRequest.RequestedByUsername);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SeerRequest_MatchesSonarrByTvdbId()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        var series = new SonarrSeriesRecord
+        {
+            Id = 100,
+            SonarrSeriesId = 100,
+            Title = "The Mandalorian",
+            TvdbId = 361702,
+            SonarrInstanceId = 1
+        };
+        db.SonarrSeriesRecords.Add(series);
+
+        var request = new SeerRequestRecord
+        {
+            ExternalId = 456,
+            TvdbId = 361702,
+            MediaType = "tv",
+            RequestedByUsername = "mando",
+            Status = 2,
+            Title = "The Mandalorian"
+        };
+        db.SeerRequestRecords.Add(request);
+
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = result.FirstOrDefault(r => r.SonarrSeries?.SonarrSeriesId == 100);
+        Assert.NotNull(match);
+        Assert.NotNull(match.SeerRequest);
+        Assert.Equal("mando", match.SeerRequest.RequestedByUsername);
     }
 }

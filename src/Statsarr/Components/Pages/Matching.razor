@@ -118,9 +118,20 @@
                 <HierarchyColumn T="MatchedMediaEntry" />
                 <PropertyColumn Property="x => x.FileName" Title="File Name">
                     <CellTemplate>
-                        <div class="text-break" style="font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">
-                            @context.Item.FileName</div>
-                        </CellTemplate>
+                        <div class="d-flex align-center">
+                            <div class="text-break mr-2" style="font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">
+                                @context.Item.FileName
+                            </div>
+                            @if (context.Item.SeerRequest != null)
+                            {
+                                <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
+                                    <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Text" Class="pa-0 ma-0" Icon="@Icons.Material.Filled.Person">
+                                        Req
+                                    </MudChip>
+                                </MudTooltip>
+                            }
+                        </div>
+                    </CellTemplate>
                     </PropertyColumn>
                     <PropertyColumn Property="x => x.Status" Title="Status">
                         <CellTemplate>
@@ -260,6 +271,8 @@
         match |= x.SonarrSeries?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
         match |= x.SonarrEpisode?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
         match |= x.Torrent?.Name?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
+        match |= x.SeerRequest?.RequestedByUsername?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
+        match |= x.SeerRequest?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
         
         return match;
     };

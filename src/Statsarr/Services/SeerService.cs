@@ -1,0 +1,101 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Statsarr.Clients;
+using Statsarr.Data;
+using Statsarr.Models;
+
+namespace Statsarr.Services;
+
+public class SeerService : ISeerService
+{
+    private readonly ISeerClient _client;
+    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly ILogger<SeerService> _logger;
+
+    public SeerService(
+        ISeerClient client,
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        ILogger<SeerService> logger)
+    {
+        _client = client;
+        _dbContextFactory = dbContextFactory;
+        _logger = logger;
+    }
+
+    public async Task SyncRequestsAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
+
+        if (config == null || string.IsNullOrEmpty(config.SeerUrl) || string.IsNullOrEmpty(config.SeerApiKey))
+        {
+            _logger.LogInformation("Seer is not configured. Skipping sync.");
+            return;
+        }
+
+        _logger.LogInformation("Starting Seer request sync...");
+
+        int skip = 0;
+        int take = 100;
+        bool hasMore = true;
+        var now = DateTime.UtcNow;
+
+        while (hasMore)
+        {
+            var page = await _client.GetRequestsAsync(config.SeerUrl, config.SeerApiKey, skip, take, ct);
+            if (page.Results == null || !page.Results.Any())
+            {
+                break;
+            }
+
+            var externalIds = page.Results.Select(r => r.Id).ToList();
+            var existingRecords = await db.SeerRequestRecords
+                .Where(r => externalIds.Contains(r.ExternalId))
+                .ToDictionaryAsync(r => r.ExternalId, ct);
+
+            foreach (var r in page.Results)
+            {
+                if (existingRecords.TryGetValue(r.Id, out var existing))
+                {
+                    existing.Status = r.Status;
+                    existing.UpdatedAt = r.UpdatedAt;
+                    existing.RequestedByUsername = r.RequestedBy.Username;
+                    existing.PlexUsername = r.RequestedBy.PlexUsername;
+                    existing.TmdbId = r.Media.TmdbId;
+                    existing.TvdbId = r.Media.TvdbId;
+                    existing.Status = r.Status;
+                    existing.LastUpdated = now;
+                }
+                else
+                {
+                    db.SeerRequestRecords.Add(new SeerRequestRecord
+                    {
+                        ExternalId = r.Id,
+                        Status = r.Status,
+                        CreatedAt = r.CreatedAt,
+                        UpdatedAt = r.UpdatedAt,
+                        RequestedByUsername = r.RequestedBy.Username,
+                        PlexUsername = r.RequestedBy.PlexUsername,
+                        TmdbId = r.Media.TmdbId,
+                        TvdbId = r.Media.TvdbId,
+                        MediaType = r.Media.MediaType,
+                        Title = r.Media.MediaType == "movie" ? "Movie Request" : "TV Request", 
+                        LastUpdated = now
+                    });
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            skip += take;
+            hasMore = page.Results.Count == take;
+        }
+
+        _logger.LogInformation("Seer request sync complete.");
+    }
+
+    public async Task<List<SeerRequestRecord>> GetRequestRecordsAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        return await db.SeerRequestRecords.AsNoTracking().ToListAsync(ct);
+    }
+}

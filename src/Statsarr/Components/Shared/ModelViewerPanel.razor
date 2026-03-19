@@ -89,6 +89,12 @@
                         <WatchHistoryList History="@Entry.TautulliHistory" />
                     </MudExpansionPanel>
                 }
+                @if (Entry.SeerRequest != null)
+                {
+                    <MudExpansionPanel Text="Seer Request" Expanded="true">
+                        <PropertyTable Object="@Entry.SeerRequest" />
+                    </MudExpansionPanel>
+                }
             </MudExpansionPanels>
         }
         else

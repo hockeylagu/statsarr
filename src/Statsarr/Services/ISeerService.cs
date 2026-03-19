@@ -1,0 +1,9 @@
+using Statsarr.Data;
+
+namespace Statsarr.Services;
+
+public interface ISeerService
+{
+    Task SyncRequestsAsync(CancellationToken ct = default);
+    Task<List<SeerRequestRecord>> GetRequestRecordsAsync(CancellationToken ct = default);
+}

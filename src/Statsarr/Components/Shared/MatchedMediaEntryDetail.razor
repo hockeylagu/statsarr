@@ -126,6 +126,19 @@
                 Color.Default
             ));
         }
+
+        // Seer
+        if (entry.SeerRequest != null)
+        {
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "Seer",
+                entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", _ => "Unknown" },
+                $"Requested By: {entry.SeerRequest.RequestedByUsername}\nDate: {entry.SeerRequest.CreatedAt:g}",
+                "—",
+                Color.Warning
+            ));
+        }
     }
 
     private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor);

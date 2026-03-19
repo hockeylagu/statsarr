@@ -18,4 +18,7 @@ public class AppConfig
 
     public string TautulliUrl { get; set; } = string.Empty;
     public string TautulliApiKey { get; set; } = string.Empty;
+
+    public string? SeerUrl { get; set; }
+    public string? SeerApiKey { get; set; }
 }

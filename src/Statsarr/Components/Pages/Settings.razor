@@ -12,6 +12,8 @@
 @inject Statsarr.Services.ISonarrService SonarrService
 @inject Statsarr.Services.TautulliService TautulliService
 @inject Statsarr.Clients.ITautulliClient TautulliApiClient
+@inject Statsarr.Services.ISeerService SeerService
+@inject Statsarr.Clients.ISeerClient SeerClient
 
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
@@ -362,6 +364,56 @@
             </MudCardContent>
         </MudCard>
 
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader Style="background-color: #e91e63; color: white;">
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Seer Integration</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudTextField @bind-Value="_config.SeerUrl" Label="Seer URL" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" Placeholder="http://localhost:5055" />
+                <MudTextField @bind-Value="_config.SeerApiKey" Label="Seer API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
+
+                <div class="d-flex gap-2 mt-4">
+                    @if (_seerTestLoading)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                            <MudText Class="ms-2">Testing...</MudText>
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestSeerConnection" Class="flex-grow-1">Test Connection</MudButton>
+                    }
+                    
+                    @if (_seerSyncLoading)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="true" Class="flex-grow-1">
+                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                            <MudText Class="ms-2">Syncing...</MudText>
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncSeerRequests" Class="flex-grow-1">Sync Requests</MudButton>
+                    }
+                </div>
+
+                @if (!string.IsNullOrEmpty(_seerSuccessMessage))
+                {
+                    <MudAlert Severity="Severity.Success" Class="mt-3">@_seerSuccessMessage</MudAlert>
+                }
+                @if (!string.IsNullOrEmpty(_seerErrorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-3">@_seerErrorMessage</MudAlert>
+                }
+            </MudCardContent>
+            <MudCardActions Class="justify-end">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+            </MudCardActions>
+        </MudCard>
+
     </MudItem>
 </MudGrid>
 
@@ -398,6 +450,11 @@
     private bool _tautulliSyncLoading = false;
     private string _tautulliSuccessMessage = string.Empty;
     private string _tautulliErrorMessage = string.Empty;
+
+    private bool _seerTestLoading = false;
+    private bool _seerSyncLoading = false;
+    private string _seerSuccessMessage = string.Empty;
+    private string _seerErrorMessage = string.Empty;
 
 
     private bool _pinLoading = false;
@@ -901,6 +958,65 @@
         finally
         {
             _tautulliSyncLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SyncSeerRequests()
+    {
+        _seerSyncLoading = true;
+        _seerSuccessMessage = string.Empty;
+        _seerErrorMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            await SeerService.SyncRequestsAsync();
+            _seerSuccessMessage = "Requests sync completed successfully!";
+        }
+        catch (Exception ex)
+        {
+            _seerErrorMessage = $"Error syncing requests: {ex.Message}";
+        }
+        finally
+        {
+            _seerSyncLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task TestSeerConnection()
+    {
+        _seerTestLoading = true;
+        _seerSuccessMessage = string.Empty;
+        _seerErrorMessage = string.Empty;
+        StateHasChanged();
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_config.SeerUrl) || string.IsNullOrWhiteSpace(_config.SeerApiKey))
+            {
+                _seerErrorMessage = "URL and API Key are required.";
+                return;
+            }
+
+            var requests = await SeerClient.GetRequestsAsync(_config.SeerUrl, _config.SeerApiKey, 0, 1);
+            if (requests != null)
+            {
+                _seerSuccessMessage = "Connection successful!";
+            }
+            else
+            {
+                _seerErrorMessage = "Connection failed. Please check API Key or URL.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _seerErrorMessage = $"Error testing connection: {ex.Message}";
+        }
+        finally
+        {
+            _seerTestLoading = false;
             StateHasChanged();
         }
     }
