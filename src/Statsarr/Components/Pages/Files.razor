@@ -50,7 +50,7 @@ else
                         <MudSpacer />
                         @if (context.Value?.IsDirectory == false)
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mr-4">@FormatSize(context.Value.Size)</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mr-4">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
                             @if (context.Value.HardlinkCount > 1)
                             {
                                 <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">@context.Value.HardlinkCount links</MudChip>
@@ -145,18 +145,5 @@ else
         await Scanner.ScanFromConfigAsync();
         await LoadData();
         _isScanning = false;
-    }
-
-    private string FormatSize(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double size = bytes;
-        int unitIndex = 0;
-        while (size >= 1024 && unitIndex < units.Length - 1)
-        {
-            size /= 1024;
-            unitIndex++;
-        }
-        return $"{size:N2} {units[unitIndex]}";
     }
 }

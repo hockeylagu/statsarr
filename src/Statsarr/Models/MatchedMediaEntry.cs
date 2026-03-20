@@ -27,6 +27,27 @@ public class MatchedMediaEntry
     public int? SeasonNumber { get; set; }
     public int EpisodeCount { get; set; }
     public List<MatchedMediaEntry> GroupedEntries { get; set; } = new();
+
+    public long TotalSize
+    {
+        get
+        {
+            if (IsTorrentGroup || IsSeasonGroup)
+            {
+                return GroupedEntries.Sum(e => e.TotalSize);
+            }
+
+            if (TorrentFile != null) return TorrentFile.Size;
+            if (PlexFile != null) return PlexFile.Size;
+            if (PlexEpisodeFile != null) return PlexEpisodeFile.Size;
+            if (Torrent != null) return Torrent.Size;
+            
+            return 0;
+        }
+    }
+
+    public int TotalViews => TautulliHistory.Count;
+    public int DistinctUsers => TautulliHistory.Select(h => h.User).Distinct().Count();
 }
 
 public enum MatchStatus
@@ -44,4 +65,10 @@ public enum MatchStatus
     
     PlexOnly,
     QbitOnly
+}
+
+public enum MatchViewMode
+{
+    Analysis,
+    Status
 }

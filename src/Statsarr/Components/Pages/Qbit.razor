@@ -64,7 +64,7 @@ else
                             </PropertyColumn>
                             <PropertyColumn Property="x => x.Size" Title="Size">
                                 <CellTemplate>
-                                    @FormatSize(context.Item.Size)
+                                    @FormattingHelper.FormatSize(context.Item.Size)
                                 </CellTemplate>
                             </PropertyColumn>
                             <PropertyColumn Property="x => x.Ratio" Title="Ratio">
@@ -117,7 +117,7 @@ else
                                             </HeaderContent>
                                             <RowTemplate>
                                                 <MudTd DataLabel="File Name">@file.Name</MudTd>
-                                                <MudTd DataLabel="Size">@FormatSize(file.Size)</MudTd>
+                                                <MudTd DataLabel="Size">@FormattingHelper.FormatSize(file.Size)</MudTd>
                                             </RowTemplate>
                                         </MudTable>
                                     }
@@ -263,19 +263,6 @@ else
             Logger.LogInformation("Manual refresh complete.");
             StateHasChanged();
         }
-    }
-
-    private string FormatSize(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double size = bytes;
-        int unitIndex = 0;
-        while (size >= 1024 && unitIndex < units.Length - 1)
-        {
-            size /= 1024;
-            unitIndex++;
-        }
-        return $"{size:N2} {units[unitIndex]}";
     }
 
     private string FormatUnixTime(long unixTime)

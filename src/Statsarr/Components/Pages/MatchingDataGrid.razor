@@ -1,4 +1,5 @@
 @using System.IO
+@using Statsarr.Helpers
 
 <MudDataGrid Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Striped="true" Elevation="0"
              QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100">
@@ -8,9 +9,16 @@
             <CellTemplate>
                 <div class="d-flex align-center">
                     <div class="text-break mr-2 entry-filename">
-                        @context.Item.FileName
+                        @if (context.Item.IsSeasonGroup)
+                        {
+                            <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount episodes)</text>
+                        }
+                        else
+                        {
+                            @context.Item.FileName
+                        }
                     </div>
-                    @if (context.Item.SeerRequest != null)
+                    @if (ViewMode == MatchViewMode.Analysis && context.Item.SeerRequest != null)
                     {
                         <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
                             <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Text" Class="pa-0 ma-0" Icon="@Icons.Material.Filled.Person">
@@ -21,93 +29,145 @@
                 </div>
             </CellTemplate>
         </PropertyColumn>
-        <PropertyColumn Property="x => x.Status" Title="Status">
-            <CellTemplate>
-                <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Item.Status)">
-                    @GetStatusLabel(context.Item.Status)
-                </MudChip>
-            </CellTemplate>
-        </PropertyColumn>
-        <TemplateColumn Title="Plex">
-            <CellTemplate>
-                @if (context.Item.PlexMovie != null)
-                {
-                    <div class="d-flex align-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Info" Size="Size.Small" Class="mr-1" />
-                        <span class="entry-subtext">@context.Item.PlexMovie.Title</span>
-                    </div>
-                }
-                else if (context.Item.PlexEpisode != null)
-                {
-                    <div class="d-flex align-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Secondary" Size="Size.Small" Class="mr-1" />
-                        <span class="entry-subtext">@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
-                    </div>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
-                }
-            </CellTemplate>
-        </TemplateColumn>
-        <TemplateColumn Title="Radarr/Sonarr">
-            <CellTemplate>
-                @if (context.Item.RadarrMovie != null)
-                {
-                    <div class="d-flex align-center">
-                        <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Primary" Size="Size.Small" Class="mr-1" />
-                        <span class="entry-subtext">@context.Item.RadarrMovie.Title</span>
-                    </div>
-                }
-                else if (context.Item.SonarrEpisode != null)
-                {
-                    <div class="d-flex flex-column">
+
+        @if (ViewMode == MatchViewMode.Analysis)
+        {
+            <PropertyColumn Property="x => x.Status" Title="Status">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Item.Status)">
+                        @GetStatusLabel(context.Item.Status)
+                    </MudChip>
+                </CellTemplate>
+            </PropertyColumn>
+            <TemplateColumn Title="Plex">
+                <CellTemplate>
+                    @if (context.Item.PlexMovie != null)
+                    {
                         <div class="d-flex align-center">
-                            <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
-                            <span class="entry-title">
-                                @(context.Item.IsSeasonGroup && !string.IsNullOrEmpty(context.Item.SonarrHistory?.SourcePath) 
-                                    ? Path.GetFileName(context.Item.SonarrHistory.SourcePath) 
-                                    : context.Item.SonarrSeries?.Title ?? "??")
+                            <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Info" Size="Size.Small" Class="mr-1" />
+                            <span class="entry-subtext">@context.Item.PlexMovie.Title</span>
+                        </div>
+                    }
+                    else if (context.Item.PlexEpisode != null)
+                    {
+                        <div class="d-flex align-center">
+                            <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Secondary" Size="Size.Small" Class="mr-1" />
+                            <span class="entry-subtext">@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Radarr/Sonarr">
+                <CellTemplate>
+                    @if (context.Item.RadarrMovie != null)
+                    {
+                        <div class="d-flex align-center">
+                            <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Primary" Size="Size.Small" Class="mr-1" />
+                            <span class="entry-subtext">@context.Item.RadarrMovie.Title</span>
+                        </div>
+                    }
+                    else if (context.Item.SonarrEpisode != null)
+                    {
+                        <div class="d-flex flex-column">
+                            <div class="d-flex align-center">
+                                <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
+                                <span class="entry-title">
+                                    @(context.Item.IsSeasonGroup && !string.IsNullOrEmpty(context.Item.SonarrHistory?.SourcePath) 
+                                        ? Path.GetFileName(context.Item.SonarrHistory.SourcePath) 
+                                        : context.Item.SonarrSeries?.Title ?? "??")
+                                </span>
+                            </div>
+                            <span class="entry-info-text">
+                                @if (context.Item.IsSeasonGroup)
+                                {
+                                    <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount episodes)</text>
+                                }
+                                else
+                                {
+                                    <text>@context.Item.SonarrSeries?.Title: @context.Item.SonarrEpisode.Title</text>
+                                }
                             </span>
                         </div>
-                        <span class="entry-info-text">
-                            @if (context.Item.IsSeasonGroup)
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.Torrent != null ? x.Torrent.Name : string.Empty" Title="qBittorrent">
+                <CellTemplate>
+                    @if (context.Item.Torrent != null)
+                    {
+                        <div class="text-break entry-torrent-name">
+                            @context.Item.Torrent.Name
+                            @if (context.Item.IsTorrentGroup)
                             {
-                                <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount episodes)</text>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">
+                                    @context.Item.GroupedEntries.Count files
+                                </MudChip>
                             }
-                            else
-                            {
-                                <text>@context.Item.SonarrSeries?.Title: @context.Item.SonarrEpisode.Title</text>
-                            }
-                        </span>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                    }
+                </CellTemplate>
+            </PropertyColumn>
+        }
+        else
+        {
+            <TemplateColumn Title="Matches" HeaderStyle="width: 150px;">
+                <CellTemplate>
+                    <div class="matches-container">
+                        <MudTooltip Text="File exists">
+                            <MudIcon Icon="@Icons.Material.Filled.FilePresent" 
+                                     Color="@(HasFile(context.Item) ? Color.Success : Color.Default)" 
+                                     Alpha="@(HasFile(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
+                        <MudTooltip Text="Plex">
+                            <MudIcon Icon="@Icons.Custom.Brands.YouTube" 
+                                     Color="@(HasPlex(context.Item) ? Color.Warning : Color.Default)" 
+                                     Alpha="@(HasPlex(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
+                        <MudTooltip Text="Arrs (Radarr/Sonarr)">
+                            <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" 
+                                     Color="@(HasArrs(context.Item) ? Color.Primary : Color.Default)" 
+                                     Alpha="@(HasArrs(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
+                        <MudTooltip Text="qBittorrent">
+                            <MudIcon Icon="@Icons.Material.Filled.Download" 
+                                     Color="@(HasQbit(context.Item) ? Color.Info : Color.Default)" 
+                                     Alpha="@(HasQbit(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
+                        <MudTooltip Text="Requested">
+                            <MudIcon Icon="@Icons.Material.Filled.Person" 
+                                     Color="@(context.Item.SeerRequest != null ? Color.Error : Color.Default)" 
+                                     Alpha="@(context.Item.SeerRequest != null ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
                     </div>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
-                }
-            </CellTemplate>
-        </TemplateColumn>
-        <PropertyColumn Property="x => x.Torrent != null ? x.Torrent.Name : string.Empty" Title="qBittorrent">
-            <CellTemplate>
-                @if (context.Item.Torrent != null)
-                {
-                    <div class="text-break entry-torrent-name">
-                        @context.Item.Torrent.Name
-                        @if (context.Item.IsTorrentGroup)
-                        {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">
-                                @context.Item.GroupedEntries.Count files
-                            </MudChip>
-                        }
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Views">
+                <CellTemplate>
+                    <div class="d-flex align-center views-cell">
+                        <MudText Typo="Typo.body2">@context.Item.TotalViews</MudText>
+                        <MudText Typo="Typo.caption" Class="ml-1 text-disabled">(@context.Item.DistinctUsers)</MudText>
                     </div>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
-                }
-            </CellTemplate>
-        </PropertyColumn>
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.TotalSize" Title="Size">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2" Class="size-cell">@FormattingHelper.FormatSize(context.Item.TotalSize)</MudText>
+                </CellTemplate>
+            </PropertyColumn>
+        }
+
         <TemplateColumn Title="Details" HeaderStyle="width: 50px;" CellStyle="text-align: center;">
             <CellTemplate>
                 <MudIconButton Icon="@Icons.Material.Filled.Code" Size="Size.Small" 
@@ -126,7 +186,13 @@
 @code {
     [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
+    [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Analysis;
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
+
+    private bool HasFile(MatchedMediaEntry entry) => entry.PlexFile != null || entry.PlexEpisodeFile != null || entry.TorrentFile != null || (entry.GroupedEntries.Any() && entry.GroupedEntries.Any(HasFile));
+    private bool HasPlex(MatchedMediaEntry entry) => entry.PlexMovie != null || entry.PlexEpisode != null;
+    private bool HasArrs(MatchedMediaEntry entry) => entry.RadarrMovie != null || entry.SonarrSeries != null || entry.SonarrEpisode != null;
+    private bool HasQbit(MatchedMediaEntry entry) => entry.Torrent != null;
 
     private Color GetStatusColor(MatchStatus status) => status switch
     {

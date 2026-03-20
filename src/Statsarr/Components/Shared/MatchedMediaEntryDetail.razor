@@ -83,7 +83,7 @@
                 "Plex",
                 entry.PlexMovie?.Title ?? entry.PlexEpisode?.Title ?? "Unknown",
                 entry.PlexFile?.FilePath ?? entry.PlexEpisodeFile?.FilePath ?? "",
-                FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
+                FormattingHelper.FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
                 Color.Info
             ));
         }
@@ -122,7 +122,7 @@
                 "qBit",
                 entry.Torrent?.Name ?? "Unknown",
                 $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
-                FormatSize(entry.TorrentFile.Size),
+                FormattingHelper.FormatSize(entry.TorrentFile.Size),
                 Color.Default
             ));
         }
@@ -142,17 +142,4 @@
     }
 
     private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor);
-
-    private static string FormatSize(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        double size = bytes;
-        int unitIndex = 0;
-        while (size >= 1024 && unitIndex < units.Length - 1)
-        {
-            size /= 1024;
-            unitIndex++;
-        }
-        return $"{size:N2} {units[unitIndex]}";
-    }
 }

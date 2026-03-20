@@ -23,6 +23,13 @@
     OnClearAll="ClearAllToggles"
     OnRefresh="LoadMatches" />
 
+<div class="d-flex align-center my-4">
+    <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outline="true" Delimiters="true" Size="Size.Small" Style="width: 300px;">
+        <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
+        <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
+    </MudToggleGroup>
+</div>
+
 <MatchingStatusChips 
     Matches="@_matches" 
     OnApplyPreset="ApplyStatusPreset" 
@@ -43,6 +50,7 @@ else
     <MatchingDataGrid 
         FilteredMatches="@FilteredMatches" 
         QuickFilter="@QuickFilter" 
+        ViewMode="_viewMode"
         OnShowDetails="ShowAllDetails" />
 }
 
@@ -56,6 +64,7 @@ else
     private bool _detailsOpen;
     private MatchedMediaEntry? _selectedEntry;
     private string _detailsTitle = "";
+    private MatchViewMode _viewMode = MatchViewMode.Analysis;
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Radarr { get; set; }
