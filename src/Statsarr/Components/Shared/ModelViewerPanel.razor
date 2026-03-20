@@ -23,28 +23,28 @@
                             </div>
                         </TitleContent>
                         <ChildContent>
-                        @if (panel.PrimaryObj != null)
-                        {
-                            @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
+                            @if (panel.PrimaryObj != null)
                             {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
+                                @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
+                                {
+                                    <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
+                                }
+                                <PropertyTable Object="@panel.PrimaryObj" />
                             }
-                            <PropertyTable Object="@panel.PrimaryObj" />
-                        }
                             
-                        @if (panel.SecondaryObj != null)
-                        {
-                            @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
+                            @if (panel.SecondaryObj != null)
                             {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
+                                @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
+                                {
+                                    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
+                                }
+                                <PropertyTable Object="@panel.SecondaryObj" />
                             }
-                            <PropertyTable Object="@panel.SecondaryObj" />
-                        }
 
-                        @if (panel.CustomContent != null)
-                        {
-                            @panel.CustomContent
-                        }
+                            @if (panel.CustomContent != null)
+                            {
+                                @panel.CustomContent
+                            }
                         </ChildContent>
                     </MudExpansionPanel>
                 }
@@ -63,18 +63,36 @@
     [Parameter] public MatchedMediaEntry? Entry { get; set; }
     [Parameter] public string Title { get; set; } = "Media Details";
 
-    private record PanelSection(string Title, string? Icon = null, object? PrimaryObj = null, object? SecondaryObj = null, string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
+    private record PanelSection(string Title, string? Icon = null, object? PrimaryObj = null, object? SecondaryObj = null,
+string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
 
     private IEnumerable<PanelSection> GetSections()
     {
         if (Entry == null) yield break;
 
+        // Seer
+        if (Entry.SeerRequest != null)
+        {
+            yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
+        }
+        
+        // Tautulli
+        if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
+        {
+            yield return new PanelSection("Watch History (Tautulli)", ServiceIcons.Tautulli, CustomContent: builder =>
+            {
+                builder.OpenComponent<WatchHistoryList>(0);
+                builder.AddAttribute(1, "History", Entry.TautulliHistory);
+                builder.CloseComponent();
+            });
+        }
+
         // Plex
         if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
         {
-            yield return new PanelSection("Plex Information", 
+            yield return new PanelSection("Plex Information",
                 ServiceIcons.Plex,
-                Entry.PlexMovie ?? (object?)Entry.PlexEpisode, 
+                Entry.PlexMovie ?? (object?)Entry.PlexEpisode,
                 Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile,
                 "Record", "File Metadata");
         }
@@ -88,8 +106,10 @@
         // Sonarr
         if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
         {
-            yield return new PanelSection("Sonarr Information", ServiceIcons.Sonarr, Entry.SonarrSeries, Entry.SonarrEpisode, "Series Record", "Episode Record", 
-                Entry.SonarrHistory != null ? builder => {
+            yield return new PanelSection("Sonarr Information", ServiceIcons.Sonarr, Entry.SonarrSeries, Entry.SonarrEpisode,
+"Series Record", "Episode Record",
+                Entry.SonarrHistory != null ? builder =>
+                {
                     builder.OpenComponent<MudText>(0);
                     builder.AddAttribute(1, "Typo", Typo.subtitle2);
                     builder.AddAttribute(2, "Class", "mt-4 mb-2");
@@ -98,29 +118,15 @@
                     builder.OpenComponent<PropertyTable>(4);
                     builder.AddAttribute(5, "Object", Entry.SonarrHistory);
                     builder.CloseComponent();
-                } : null);
+                }
+            : null);
         }
 
         // qBittorrent
         if (Entry.Torrent != null || Entry.TorrentFile != null)
         {
-            yield return new PanelSection("qBittorrent Information", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile, "Torrent Client Record", "File Record");
-        }
-
-        // Tautulli
-        if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
-        {
-            yield return new PanelSection("Watch History (Tautulli)", ServiceIcons.Tautulli, CustomContent: builder => {
-                builder.OpenComponent<WatchHistoryList>(0);
-                builder.AddAttribute(1, "History", Entry.TautulliHistory);
-                builder.CloseComponent();
-            });
-        }
-
-        // Seer
-        if (Entry.SeerRequest != null)
-        {
-            yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
+            yield return new PanelSection("qBittorrent Information", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile,
+"Torrent Client Record", "File Record");
         }
     }
 }
