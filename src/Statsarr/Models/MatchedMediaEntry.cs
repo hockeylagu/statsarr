@@ -48,6 +48,25 @@ public class MatchedMediaEntry
 
     public int TotalViews => TautulliHistory.Count;
     public int DistinctUsers => TautulliHistory.Select(h => h.User).Distinct().Count();
+
+    public DateTime? AddedDate
+    {
+        get
+        {
+            if (PlexMovie != null) return PlexMovie.AddedAt;
+            if (PlexEpisode != null) return PlexEpisode.AddedAt;
+            if (Torrent != null && Torrent.AddedOn > 0) return DateTimeOffset.FromUnixTimeSeconds(Torrent.AddedOn).DateTime;
+            if (SonarrHistory != null) return SonarrHistory.Date;
+            if (RadarrHistory != null) return RadarrHistory.Date;
+            
+            if (IsSeasonGroup || IsTorrentGroup)
+            {
+                return GroupedEntries.Select(e => e.AddedDate).Where(d => d.HasValue).Max();
+            }
+
+            return null;
+        }
+    }
 }
 
 public enum MatchStatus

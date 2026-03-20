@@ -23,12 +23,12 @@
     OnClearAll="ClearAllToggles"
     OnRefresh="LoadMatches" />
 
-<div class="d-flex align-center my-4">
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
     <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outlined="true" Delimiters="true" Size="Size.Small" Style="width: 300px;">
         <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
         <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
     </MudToggleGroup>
-</div>
+</MudStack>
 
 <MatchingStatusChips 
     Matches="@_matches" 

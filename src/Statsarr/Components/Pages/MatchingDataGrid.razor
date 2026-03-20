@@ -162,6 +162,11 @@
                     <MudText Typo="Typo.body2" Class="size-cell">@FormattingHelper.FormatSize(context.Item.TotalSize)</MudText>
                 </CellTemplate>
             </PropertyColumn>
+            <PropertyColumn Property="x => x.AddedDate" Title="Date">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2" Class="date-cell">@(context.Item.AddedDate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")</MudText>
+                </CellTemplate>
+            </PropertyColumn>
         }
 
         <TemplateColumn Title="Details" HeaderStyle="width: 50px;" CellStyle="text-align: center;">

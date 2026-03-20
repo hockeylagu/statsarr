@@ -1,24 +1,7 @@
-.matches-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 0;
-}
-
 .match-icon {
     transition: transform 0.2s ease-in-out, opacity 0.2s ease-in-out;
 }
 
 .match-icon:hover {
     transform: scale(1.2);
-}
-
-.views-cell {
-    font-variant-numeric: tabular-nums;
-}
-
-.size-cell {
-    font-family: 'Roboto Mono', monospace;
-    font-size: 0.8rem;
-    color: var(--mud-palette-text-secondary);
 }
