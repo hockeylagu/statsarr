@@ -181,6 +181,7 @@ public class TautulliHistoryEntry
     public float? WatchedStatus { get; set; }
 
     [JsonPropertyName("year")]
+    [JsonConverter(typeof(NullableIntConverter))]
     public int? Year { get; set; }
 }
 
