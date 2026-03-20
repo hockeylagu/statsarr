@@ -307,6 +307,119 @@ public class MediaMatchingServiceTests
         Assert.Contains(match.GroupedEntries, e => e.FileName == "File2.mkv");
     }
 
+    [Fact]
+    public async Task GetMatchedMediaAsync_PlexOnlyEpisodes_GroupsBySeason()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var showPlexKey = "plex-show-1";
+        var seasonNum = 1;
+        
+        db.PlexShowRecords.Add(new PlexShowRecord { PlexKey = showPlexKey, Title = "Plex Show", LibraryKey = "lib1" });
+        
+        // Add 2 episodes for this season in Plex
+        var file1 = "PlexShow.S01E01.mkv";
+        var file2 = "PlexShow.S01E02.mkv";
+        
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
+        { 
+            PlexKey = "ep1", 
+            ShowPlexKey = showPlexKey, 
+            SeasonNumber = seasonNum, 
+            EpisodeNumber = 1, 
+            Title = "E1", 
+            LibraryKey = "lib1",
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } 
+        });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
+        { 
+            PlexKey = "ep2", 
+            ShowPlexKey = showPlexKey, 
+            SeasonNumber = seasonNum, 
+            EpisodeNumber = 2, 
+            Title = "E2", 
+            LibraryKey = "lib1",
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } 
+        });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Should be grouped into ONE entry because they are both PlexOnly and from the same season
+        var match = Assert.Single(results);
+        Assert.True(match.IsSeasonGroup);
+        Assert.Equal(seasonNum, match.SeasonNumber);
+        Assert.Equal(2, match.EpisodeCount);
+        Assert.Equal(MatchStatus.PlexOnly, match.Status);
+        Assert.Equal("Plex Show - Season 01", match.FileName);
+        Assert.Equal(2, match.GroupedEntries.Count);
+        Assert.All(match.GroupedEntries, e => Assert.Equal(MatchStatus.PlexOnly, e.Status));
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_CombinedPlexAndSonarr_GroupsBySeason()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var showPlexKey = "plex-show-1";
+        var sonarrSeriesId = 101;
+        var seasonNum = 1;
+
+        // 1. Sonarr Setup
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = 1, SonarrSeriesId = sonarrSeriesId, SonarrInstanceId = 1, Title = "Show" });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1001, SonarrSeriesRecordId = 1, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1002, SonarrSeriesRecordId = 1, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
+
+        var file1 = "Show.S01E01.mkv";
+        var file2 = "Show.S01E02.mkv";
+        
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 1001, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 1002, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
+
+        // 2. Plex Setup (Matched with Sonarr)
+        db.PlexShowRecords.Add(new PlexShowRecord { PlexKey = showPlexKey, Title = "Show", LibraryKey = "lib1" });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
+        { 
+            PlexKey = "ep1", 
+            ShowPlexKey = showPlexKey, 
+            SeasonNumber = seasonNum, 
+            EpisodeNumber = 1, 
+            Title = "E1", 
+            LibraryKey = "lib1",
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } 
+        });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
+        { 
+            PlexKey = "ep2", 
+            ShowPlexKey = showPlexKey, 
+            SeasonNumber = seasonNum, 
+            EpisodeNumber = 2, 
+            Title = "E2", 
+            LibraryKey = "lib1",
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } 
+        });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Should be grouped into ONE entry (PlexAndSonarr)
+        var match = Assert.Single(results);
+        Assert.True(match.IsSeasonGroup);
+        Assert.Equal(seasonNum, match.SeasonNumber);
+        Assert.Equal(2, match.EpisodeCount);
+        Assert.Equal(MatchStatus.PlexAndSonarr, match.Status);
+        Assert.Equal("Show - Season 01", match.FileName);
+    }
+
     private MediaMatchingService CreateService()
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();

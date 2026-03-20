@@ -68,7 +68,7 @@ public class MatchedMediaEntry
         }
     }
 
-    public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? $"Season {SeasonNumber:D2}" : PlexEpisode?.Title ?? string.Empty);
+    public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? FileName : PlexEpisode?.Title ?? string.Empty);
     public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
     public string QbitName => Torrent?.Name ?? string.Empty;
     public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));

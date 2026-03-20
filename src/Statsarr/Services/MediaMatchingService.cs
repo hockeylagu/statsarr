@@ -195,9 +195,11 @@ public class MediaMatchingService : IMediaMatchingService
             }
         }
 
-        // 7. Group Sonarr episodes by season if all are matched
-        var allEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
-        results = GroupSonarrSeasons(results, allEpisodes);
+        // 7. Group episodes by season (Sonarr and Plex-only)
+        var allSonarrEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
+        var allPlexEpisodes = await _plexService.GetEpisodeRecordsAsync(ct: ct);
+        var plexShows = await _plexService.GetShowRecordsAsync(ct);
+        results = GroupSeasons(results, allSonarrEpisodes, allPlexEpisodes, plexShows);
 
         // 8. Group qBit-only torrents by torrent hash
         results = GroupQbitTorrents(results);
@@ -220,23 +222,28 @@ public class MediaMatchingService : IMediaMatchingService
         return results.OrderBy(r => r.FileName).ToList();
     }
 
-    private List<MatchedMediaEntry> GroupSonarrSeasons(List<MatchedMediaEntry> entries, List<SonarrEpisodeRecord> allEpisodes)
+    private List<MatchedMediaEntry> GroupSeasons(
+        List<MatchedMediaEntry> entries, 
+        List<SonarrEpisodeRecord> allSonarrEpisodes, 
+        List<PlexEpisodeRecord> allPlexEpisodes,
+        List<PlexShowRecord> plexShows)
     {
+        var result = entries.ToList();
+        var toRemove = new List<MatchedMediaEntry>();
+
+        // 1. Group by Sonarr Series + Season
         var sonarrGroups = entries
             .Where(e => e.SonarrEpisode != null && e.SonarrSeries != null)
             .GroupBy(e => (SeriesId: e.SonarrSeries!.Id, SeasonNumber: e.SonarrEpisode!.SeasonNumber))
             .ToList();
 
-        var episodesBySeason = allEpisodes
+        var sonarrEpisodesBySeason = allSonarrEpisodes
             .GroupBy(e => (SeriesId: e.SonarrSeriesRecordId, SeasonNumber: e.SeasonNumber))
             .ToDictionary(g => g.Key, g => g.Count());
 
-        var result = entries.ToList();
-        var toRemove = new List<MatchedMediaEntry>();
-
         foreach (var group in sonarrGroups)
         {
-            if (!episodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
+            if (!sonarrEpisodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
 
             // Check if all episodes in the season are in this group AND all are "matched"
             // "Matched" means Status is AllThreeSonarr or PlexAndSonarr
@@ -259,6 +266,50 @@ public class MediaMatchingService : IMediaMatchingService
                     PlexEpisode = first.PlexEpisode,
                     SonarrEpisode = first.SonarrEpisode,
                     SonarrHistory = first.SonarrHistory,
+                    Torrent = first.Torrent,
+                    GroupedEntries = group.ToList()
+                };
+
+                result.Add(seasonEntry);
+                toRemove.AddRange(group);
+            }
+        }
+
+        // 2. Group by Plex Show + Season (for those NOT already grouped by Sonarr)
+        var groupedBySonarr = new HashSet<MatchedMediaEntry>(toRemove);
+        var plexGroups = entries
+            .Where(e => e.PlexEpisode != null && !groupedBySonarr.Contains(e))
+            .GroupBy(e => (ShowPlexKey: e.PlexEpisode!.ShowPlexKey, SeasonNumber: e.PlexEpisode!.SeasonNumber))
+            .ToList();
+
+        var plexEpisodesBySeason = allPlexEpisodes
+            .GroupBy(e => (ShowPlexKey: e.ShowPlexKey, SeasonNumber: e.SeasonNumber))
+            .ToDictionary(g => g.Key, g => g.Count());
+            
+        var plexShowsByKey = plexShows.ToDictionary(s => s.PlexKey, s => s.Title);
+
+        foreach (var group in plexGroups)
+        {
+            if (!plexEpisodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
+
+            // Only group if there's more than one episode AND all episodes from Plex for this season are present
+            bool allMatched = totalInSeason > 1 &&
+                             group.Count() == totalInSeason &&
+                             group.All(e => e.Status == MatchStatus.PlexOnly || e.Status == MatchStatus.PlexAndQbit);
+
+            if (allMatched)
+            {
+                var first = group.First();
+                plexShowsByKey.TryGetValue(group.Key.ShowPlexKey, out var showTitle);
+                
+                var seasonEntry = new MatchedMediaEntry
+                {
+                    FileName = $"{(showTitle ?? "Unknown Show")} - Season {group.Key.SeasonNumber:D2}",
+                    Status = group.All(e => e.Status == MatchStatus.PlexAndQbit) ? MatchStatus.PlexAndQbit : MatchStatus.PlexOnly,
+                    IsSeasonGroup = true,
+                    SeasonNumber = group.Key.SeasonNumber,
+                    EpisodeCount = totalInSeason,
+                    PlexEpisode = first.PlexEpisode,
                     Torrent = first.Torrent,
                     GroupedEntries = group.ToList()
                 };

@@ -21,11 +21,11 @@
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
+                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
                             <MudText Typo="Typo.body2" Class="text-truncate mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
-                                    <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount eps)</text>
+                                    @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
                                 }
                                 else
                                 {
@@ -71,8 +71,7 @@
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" />
                                 <MudText Typo="Typo.caption" Class="text-truncate">
-                                    @(context.Item.IsSeasonGroup ? $"S{context.Item.SeasonNumber:D2}" :
-                                        context.Item.PlexEpisode.Title)
+                                    @context.Item.PlexTitle
                                 </MudText>
                             </MudStack>
                         </MudTooltip>
@@ -90,8 +89,9 @@
                         <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" />
-                                <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)" 
-                                         Size="Size.Small" Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)" />
+                                <MudIcon
+                                Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
+                                Size="Size.Small" Color="Color.Default" />
                                 <MudText Typo="Typo.caption" Class="text-truncate">@context.Item.RadarrMovie.Title</MudText>
                             </MudStack>
                         </MudTooltip>
@@ -102,8 +102,9 @@
                             Text="@(context.Item.IsSeasonGroup ? context.Item.ArrTitle : $"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" />
-                                <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)" 
-                                         Size="Size.Small" Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)" />
+                                <MudIcon
+                                Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
+                                Size="Size.Small" Color="Color.Default" />
                                 <MudText Typo="Typo.caption" Class="text-truncate">
                                     @if (context.Item.IsSeasonGroup)
                                     {
@@ -178,11 +179,11 @@ else
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
+                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
                             <MudText Typo="Typo.body2" Class="text-truncate mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
-                                    <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount eps)</text>
+                                    @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
                                 }
                                 else
                                 {
@@ -208,16 +209,16 @@ else
                                      Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
-                        <MudTooltip Text="Arrs (Radarr/Sonarr)">
-                            <MudIcon Icon="@ServiceIcons.Radarr"
+                        <MudTooltip Text="@(IsTv(context.Item) ? "Sonarr" : "Radarr")">
+                            <MudIcon Icon="@(IsTv(context.Item) ? ServiceIcons.Sonarr : ServiceIcons.Radarr)"
                                      Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
-                            <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
-                                     Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)"
-                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
-                                     Size="Size.Small" Class="match-icon" />
+                            <MudIcon
+                            Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
+                            Color="Color.Default" Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
+                            Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="qBittorrent">
                             <MudIcon Icon="@ServiceIcons.QBittorrent"
@@ -280,6 +281,8 @@ entry.TorrentFile != null || (entry.GroupedEntries.Any() && entry.GroupedEntries
     private bool HasArrs(MatchedMediaEntry entry) => entry.RadarrMovie != null || entry.SonarrSeries != null ||
 entry.SonarrEpisode != null;
     private bool HasQbit(MatchedMediaEntry entry) => entry.Torrent != null;
+    private bool IsTv(MatchedMediaEntry entry) => entry.SonarrSeries != null || entry.SonarrEpisode != null ||
+entry.PlexEpisode != null;
 
     private Color GetStatusColor(MatchStatus status) => status switch
     {
