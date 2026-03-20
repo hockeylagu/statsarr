@@ -48,12 +48,20 @@ public class TautulliService
             }
 
             int upsertedCount = 0;
+            var rowIds = historyData.Data.Select(h => h.RowId).ToList();
+            var existingRecords = await db.TautulliHistoryRecords
+                .Where(r => rowIds.Contains(r.TautulliRowId))
+                .ToDictionaryAsync(r => r.TautulliRowId, cancellationToken);
+
             foreach (var entry in historyData.Data)
             {
-                var existing = await db.TautulliHistoryRecords
-                    .FirstOrDefaultAsync(r => r.TautulliRowId == entry.RowId, cancellationToken);
-
-                if (existing == null)
+                if (existingRecords.TryGetValue(entry.RowId, out var existing))
+                {
+                    // Update existing if needed
+                    existing.PercentComplete = entry.PercentComplete;
+                    existing.Duration = entry.Duration;
+                }
+                else
                 {
                     db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
                     {
@@ -68,12 +76,6 @@ public class TautulliService
                         LibraryKey = entry.LibraryName // Tautulli library_name as library key for now
                     });
                     upsertedCount++;
-                }
-                else
-                {
-                    // Update existing if needed (e.g., if watched status changed, though unlikely for history rows)
-                    existing.PercentComplete = entry.PercentComplete;
-                    existing.Duration = entry.Duration;
                 }
             }
 

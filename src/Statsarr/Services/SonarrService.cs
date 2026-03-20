@@ -93,18 +93,15 @@ public class SonarrService : ISonarrService
 
             await db.SaveChangesAsync(ct);
 
-            // Fetch and Upsert History per Series
+            // Fetch and Upsert Episodes per Series (keeping per-series as there's no efficient global episodes API)
+            var episodeRecords = new List<SonarrEpisodeRecord>();
             foreach (var sRecord in seriesRecords)
             {
-                _logger.LogInformation("Syncing history for series {SeriesTitle}...", sRecord.Title);
-                
-                // Ensure episodes for this series are synced first
                 var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sRecord.SonarrSeriesId, ct);
                 var existingEpisodes = await db.SonarrEpisodeRecords
                     .Where(e => e.SonarrSeriesRecordId == sRecord.Id)
                     .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
 
-                var episodeRecords = new List<SonarrEpisodeRecord>();
                 foreach (var er in episodeResources)
                 {
                     if (existingEpisodes.TryGetValue(er.Id, out var existingE))
@@ -134,17 +131,32 @@ public class SonarrService : ISonarrService
                 }
                 if (existingEpisodes.Any()) db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
                 await db.SaveChangesAsync(ct);
+            }
 
-                // Now sync history for this series
-                var seriesHistory = await _client.GetSeriesHistoryAsync(instance.Url, instance.ApiKey, sRecord.SonarrSeriesId, ct);
-                var historyIds = seriesHistory.Select(h => h.Id).ToList();
+            // Fetch and Upsert History (Global Paginated)
+            var episodeLookup = await db.SonarrEpisodeRecords
+                .Include(e => e.Series)
+                .Where(e => e.Series != null && e.Series.SonarrInstanceId == instance.Id)
+                .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
+
+            int historyPage = 1;
+            int historyPageSize = 1000;
+            bool historyHasMore = true;
+
+            while (historyHasMore)
+            {
+                var historyResponse = await _client.GetHistoryAsync(instance.Url, instance.ApiKey, historyPage, historyPageSize, ct);
+                if (historyResponse?.Records == null || !historyResponse.Records.Any())
+                {
+                    break;
+                }
+
+                var historyIds = historyResponse.Records.Select(h => h.Id).ToList();
                 var existingHistory = await db.SonarrHistoryRecords
                     .Where(h => h.SonarrInstanceId == instance.Id && historyIds.Contains(h.SonarrHistoryId))
                     .ToDictionaryAsync(h => h.SonarrHistoryId, ct);
 
-                var episodeLookup = episodeRecords.ToDictionary(e => e.SonarrEpisodeId);
-
-                foreach (var h in seriesHistory)
+                foreach (var h in historyResponse.Records)
                 {
                     string sourcePath = string.Empty;
                     string importedPath = string.Empty;
@@ -162,16 +174,18 @@ public class SonarrService : ISonarrService
                         importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
                     }
 
-                    episodeLookup.TryGetValue(h.EpisodeId, out var episodeRecord);
+                    episodeLookup.TryGetValue(h.EpisodeId, out var epRecord);
 
                     if (existingHistory.TryGetValue(h.Id, out var existing))
                     {
+                        existing.EpisodeId = h.EpisodeId;
                         existing.EventType = h.EventType;
                         existing.SourcePath = sourcePath;
                         existing.ImportedPath = importedPath;
                         existing.Date = h.Date;
                         existing.LastUpdated = now;
-                        existing.SonarrEpisodeRecordId = episodeRecord?.Id;
+                        existing.SonarrEpisodeRecordId = epRecord?.Id;
+                        existingHistory.Remove(h.Id);
                     }
                     else
                     {
@@ -185,15 +199,17 @@ public class SonarrService : ISonarrService
                             Date = h.Date,
                             SonarrInstanceId = instance.Id,
                             LastUpdated = now,
-                            SonarrEpisodeRecordId = episodeRecord?.Id
+                            SonarrEpisodeRecordId = epRecord?.Id
                         });
                     }
                 }
+                
                 await db.SaveChangesAsync(ct);
+                historyPage++;
+                historyHasMore = historyResponse.Records.Count == historyPageSize;
             }
 
-            _logger.LogInformation("Successfully synced {SeriesCount} series and their history from Sonarr instance {Name}.",
-                seriesRecords.Count, instance.Name);
+            _logger.LogInformation("Successfully synced Sonarr instance: {Name}", instance.Name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -120,6 +120,18 @@ public class QbittorrentService : IQbittorrentService
             // 4. Sync Files for each active torrent
             foreach (var torrentRecord in activeTorrentRecords)
             {
+                // Optimization: Skip file sync if we already have files and the torrent is finished/seeding
+                // This avoids N+1 API calls for large libraries of finished torrents.
+                bool hasFiles = await db.TorrentFileRecords.AnyAsync(f => f.TorrentRecordId == torrentRecord.Id, ct);
+                bool isFinished = torrentRecord.State.Contains("UP", StringComparison.OrdinalIgnoreCase) || 
+                                 torrentRecord.State.Equals("pausedUP", StringComparison.OrdinalIgnoreCase);
+
+                if (hasFiles && isFinished)
+                {
+                    continue;
+                }
+
+                _logger.LogInformation("Syncing files for torrent: {Name}", torrentRecord.Name);
                 var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrentRecord.Hash, ct);
                 
                 var existingFiles = await db.TorrentFileRecords

@@ -40,6 +40,8 @@ public class SeerService : ISeerService
         bool hasMore = true;
         var now = DateTime.UtcNow;
 
+        var staleIds = await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct);
+
         while (hasMore)
         {
             var page = await _client.GetRequestsAsync(config.SeerUrl, config.SeerApiKey, skip, take, ct);
@@ -55,15 +57,19 @@ public class SeerService : ISeerService
 
             foreach (var r in page.Results)
             {
+                staleIds.Remove(r.Id);
                 if (existingRecords.TryGetValue(r.Id, out var existing))
                 {
                     existing.Status = r.Status;
                     existing.UpdatedAt = r.UpdatedAt;
                     existing.RequestedByUsername = r.RequestedBy.Username;
                     existing.PlexUsername = r.RequestedBy.PlexUsername;
-                    existing.TmdbId = r.Media.TmdbId;
-                    existing.TvdbId = r.Media.TvdbId;
-                    existing.Status = r.Status;
+                    if (r.Media != null)
+                    {
+                        existing.TmdbId = r.Media.TmdbId;
+                        existing.TvdbId = r.Media.TvdbId;
+                        existing.MediaType = r.Media.MediaType;
+                    }
                     existing.LastUpdated = now;
                 }
                 else
@@ -76,10 +82,10 @@ public class SeerService : ISeerService
                         UpdatedAt = r.UpdatedAt,
                         RequestedByUsername = r.RequestedBy.Username,
                         PlexUsername = r.RequestedBy.PlexUsername,
-                        TmdbId = r.Media.TmdbId,
-                        TvdbId = r.Media.TvdbId,
-                        MediaType = r.Media.MediaType,
-                        Title = r.Media.MediaType == "movie" ? "Movie Request" : "TV Request", 
+                        TmdbId = r.Media?.TmdbId,
+                        TvdbId = r.Media?.TvdbId,
+                        MediaType = r.Media?.MediaType ?? string.Empty,
+                        Title = r.Media?.MediaType == "movie" ? "Movie Request" : "TV Request", 
                         LastUpdated = now
                     });
                 }
@@ -88,6 +94,12 @@ public class SeerService : ISeerService
             await db.SaveChangesAsync(ct);
             skip += take;
             hasMore = page.Results.Count == take;
+        }
+
+        if (staleIds.Any())
+        {
+            _logger.LogInformation("Removing {Count} stale Seer requests...", staleIds.Count);
+            await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);
         }
 
         _logger.LogInformation("Seer request sync complete.");

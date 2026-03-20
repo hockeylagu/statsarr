@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Statsarr.Clients;
+using Xunit;
+using Microsoft.Data.Sqlite;
+
+namespace Statsarr.Tests;
+
+public class SyncUpsertTests : IDisposable
+{
+    private readonly Mock<IDbContextFactory<AppDbContext>> _dbFactory = new();
+    private SqliteConnection? _connection;
+
+    private (AppDbContext Db, string DbName) CreateDb()
+    {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+        
+        var db = new AppDbContext(options);
+        db.Database.EnsureCreated();
+        
+        _dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(options));
+        _dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(options));
+        
+        return (db, "sqlite");
+    }
+
+    public void Dispose()
+    {
+        _connection?.Close();
+        _connection?.Dispose();
+    }
+
+    [Fact]
+    public async Task PlexService_SyncPlexDataAsync_UpdatesExistingRatherThanRecreating()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<IPlexClient>();
+        var loggerMock = new Mock<ILogger<PlexService>>();
+        var service = new PlexService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var config = await db.AppConfigs.FirstAsync();
+        config.PlexUrl = "http://plex";
+        config.PlexToken = "token";
+        await db.SaveChangesAsync();
+        
+        // Initial state: One movie
+        var initialMovie = new PlexMovieRecord { PlexKey = "1", Title = "Old Title", LastUpdated = DateTime.MinValue };
+        db.PlexMovieRecords.Add(initialMovie);
+        await db.SaveChangesAsync();
+        var originalId = initialMovie.Id;
+
+        clientMock.Setup(c => c.GetLibrariesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PlexLibrary> { new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" } });
+        
+        clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), "1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PlexMovie> { new PlexMovie { PlexKey = "1", Title = "New Title", Media = new List<PlexMedia>() } });
+
+        // Act
+        await service.SyncPlexDataAsync();
+
+        // Assert
+        db.ChangeTracker.Clear();
+        var movie = await db.PlexMovieRecords.SingleAsync(m => m.PlexKey == "1");
+        Assert.Equal("New Title", movie.Title);
+        Assert.Equal(originalId, movie.Id); // ID should be stable
+        Assert.True(movie.LastUpdated > DateTime.MinValue);
+    }
+
+    [Fact]
+    public async Task TautulliService_SyncHistoryAsync_HandlesDuplicatesEfficiently()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ITautulliClient>();
+        var loggerMock = new Mock<ILogger<TautulliService>>();
+        var service = new TautulliService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var config = await db.AppConfigs.FirstAsync();
+        config.TautulliUrl = "http://tautulli";
+        config.TautulliApiKey = "key";
+        await db.SaveChangesAsync();
+        
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { TautulliRowId = 123, PlexKey = "1" });
+        await db.SaveChangesAsync();
+
+        clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TautulliHistoryData 
+            { 
+                Data = new List<TautulliHistoryEntry> 
+                { 
+                    new TautulliHistoryEntry { RowId = 123, RatingKey = 1, User = "user" },
+                    new TautulliHistoryEntry { RowId = 456, RatingKey = 2, User = "user" }
+                } 
+            });
+
+        // Act
+        await service.SyncHistoryAsync();
+
+        // Assert
+        Assert.Equal(2, await db.TautulliHistoryRecords.CountAsync());
+        Assert.Contains(await db.TautulliHistoryRecords.ToListAsync(), r => r.TautulliRowId == 456);
+    }
+    
+    [Fact]
+    public async Task SeerService_SyncRequestsAsync_RemovesDeletedRequests()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ISeerClient>();
+        var loggerMock = new Mock<ILogger<SeerService>>();
+        var service = new SeerService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var config = await db.AppConfigs.FirstAsync();
+        config.SeerUrl = "http://seer";
+        config.SeerApiKey = "key";
+        await db.SaveChangesAsync();
+        
+        // Existing requests: 1 and 2
+        db.SeerRequestRecords.Add(new SeerRequestRecord { ExternalId = 1, Title = "Req 1" });
+        db.SeerRequestRecords.Add(new SeerRequestRecord { ExternalId = 2, Title = "Req 2" });
+        await db.SaveChangesAsync();
+
+        // API only returns 1
+        clientMock.Setup(c => c.GetRequestsAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 100, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SeerRequestPage 
+            { 
+                Results = new List<SeerRequest> 
+                { 
+                    new SeerRequest { Id = 1, RequestedBy = new SeerUser { Username = "u" }, Media = new SeerMedia { TmdbId = 1, MediaType = "movie" } }
+                } 
+            });
+
+        // Act
+        await service.SyncRequestsAsync();
+
+        // Assert
+        db.ChangeTracker.Clear();
+        Assert.Single(await db.SeerRequestRecords.ToListAsync());
+        Assert.Equal(1, db.SeerRequestRecords.First().ExternalId);
+    }
+
+    [Fact]
+    public async Task RadarrService_SyncInstanceAsync_UpdatesExistingAndRemovesStale()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<IRadarrClient>();
+        var loggerMock = new Mock<ILogger<RadarrService>>();
+        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var instance = new RadarrInstance { Id = 1, Name = "R1", Url = "u", ApiKey = "k" };
+        db.RadarrInstances.Add(instance);
+        
+        // Setup: Movie 1 (exists, should update), Movie 2 (stale, should be removed)
+        var m1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Old 1", RadarrInstanceId = 1 };
+        var m2 = new RadarrMovieRecord { RadarrMovieId = 2, Title = "Stale", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.AddRange(m1, m2);
+        await db.SaveChangesAsync();
+        var m1Id = m1.Id;
+
+        clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RadarrMovieResource> 
+            { 
+                new RadarrMovieResource { Id = 1, Title = "New 1", Path = "/p", Year = 2024, TmdbId = 123 } 
+            });
+        
+        clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RadarrHistoryResponse { Records = new List<RadarrHistoryResource>() });
+
+        // Act
+        await service.SyncInstanceAsync(1);
+
+        // Assert
+        db.ChangeTracker.Clear();
+        var remaining = await db.RadarrMovieRecords.ToListAsync();
+        Assert.Single(remaining);
+        Assert.Equal("New 1", remaining[0].Title);
+        Assert.Equal(m1Id, remaining[0].Id); // ID stability
+        Assert.DoesNotContain(remaining, m => m.RadarrMovieId == 2);
+    }
+
+    [Fact]
+    public async Task SonarrService_SyncInstanceAsync_UpdatesExistingAndRemovesStale()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ISonarrClient>();
+        var loggerMock = new Mock<ILogger<SonarrService>>();
+        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var instance = new SonarrInstance { Id = 1, Name = "S1", Url = "u", ApiKey = "k" };
+        db.SonarrInstances.Add(instance);
+        
+        // Setup: Series 1 (exists, should update), Series 2 (stale, should be removed)
+        var s1 = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Old S1", SonarrInstanceId = 1 };
+        var s2 = new SonarrSeriesRecord { SonarrSeriesId = 2, Title = "Stale", SonarrInstanceId = 1 };
+        db.SonarrSeriesRecords.AddRange(s1, s2);
+        await db.SaveChangesAsync();
+        var s1Id = s1.Id;
+
+        clientMock.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SonarrSeriesResource> 
+            { 
+                new SonarrSeriesResource { Id = 1, Title = "New S1", Path = "/p", Year = 2024, TvdbId = 456 } 
+            });
+        
+        clientMock.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SonarrEpisodeResource>());
+        
+        // Sonarr history call (to be updated in refactor)
+        clientMock.Setup(c => c.GetSeriesHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SonarrHistoryResource>());
+
+        // Act
+        await service.SyncInstanceAsync(1);
+
+        // Assert
+        db.ChangeTracker.Clear();
+        var remainingSeries = await db.SonarrSeriesRecords.ToListAsync();
+        Assert.Single(remainingSeries);
+        Assert.Equal("New S1", remainingSeries[0].Title);
+        Assert.Equal(s1Id, remainingSeries[0].Id); // ID stability
+        Assert.DoesNotContain(remainingSeries, s => s.SonarrSeriesId == 2);
+    }
+}
