@@ -2,6 +2,7 @@
 @using Statsarr.Services
 @using Statsarr.Data
 @using Statsarr.Models
+@using Statsarr.Helpers
 @inject IPlexService PlexService
 @inject IQbittorrentService QbitService
 @inject IRadarrService RadarrService
@@ -134,9 +135,7 @@
         <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small">
-                        <MudIcon Icon="@Icons.Material.Filled.VideoLibrary" />
-                    </MudAvatar>
+                    <MudIcon Icon="@ServiceIcons.Plex" Style="width: 32px; height: 32px;" />
                 </CardHeaderAvatar>
                 <CardHeaderContent>
                     <MudText Typo="Typo.subtitle1">Plex</MudText>
@@ -156,9 +155,7 @@
         <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Info" Variant="Variant.Filled" Size="Size.Small">
-                        <MudIcon Icon="@Icons.Material.Filled.CloudDownload" />
-                    </MudAvatar>
+                    <MudIcon Icon="@ServiceIcons.QBittorrent" Style="width: 32px; height: 32px;" />
                 </CardHeaderAvatar>
                 <CardHeaderContent>
                     <MudText Typo="Typo.subtitle1">qBittorrent</MudText>
@@ -178,9 +175,7 @@
         <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Secondary" Variant="Variant.Filled" Size="Size.Small">
-                        <MudIcon Icon="@Icons.Material.Filled.Movie" />
-                    </MudAvatar>
+                    <MudIcon Icon="@ServiceIcons.Radarr" Style="width: 32px; height: 32px;" />
                 </CardHeaderAvatar>
                 <CardHeaderContent>
                     <MudText Typo="Typo.subtitle1">Radarr</MudText>
@@ -201,9 +196,7 @@
         <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Tertiary" Variant="Variant.Filled" Size="Size.Small">
-                        <MudIcon Icon="@Icons.Material.Filled.Tv" />
-                    </MudAvatar>
+                    <MudIcon Icon="@ServiceIcons.Sonarr" Style="width: 32px; height: 32px;" />
                 </CardHeaderAvatar>
                 <CardHeaderContent>
                     <MudText Typo="Typo.subtitle1">Sonarr</MudText>
@@ -224,7 +217,7 @@
         <MudCard Elevation="2" Class="rounded-lg h-100">
             <MudCardHeader>
                 <CardHeaderAvatar>
-                    <MudAvatar Color="Color.Surface" Variant="Variant.Filled" Size="Size.Small">
+                    <MudAvatar Color="Color.Default" Variant="Variant.Filled" Size="Size.Small">
                         <MudIcon Icon="@Icons.Material.Filled.FolderOpen" />
                     </MudAvatar>
                 </CardHeaderAvatar>
@@ -324,7 +317,6 @@ MatchStatus.PlexAndSonarr);
     {
         var url = category switch
         {
-            "matched" => "/matching?plex=true&qbit=true&radarr=true&sonarr=true",
             "missing-plex" => "/matching?plex=false&qbit=true&radarr=true&sonarr=true",
             "missing-arr" => "/matching?plex=true&qbit=true&radarr=false&sonarr=false",
             "missing-torrent" => "/matching?plex=true&radarr=true&sonarr=true&qbit=false",

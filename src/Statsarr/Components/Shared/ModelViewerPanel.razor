@@ -1,3 +1,4 @@
+@using Statsarr.Helpers
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
     <MudDrawerHeader>
@@ -11,7 +12,17 @@
             <MudExpansionPanels MultiExpansion="true">
                 @foreach (var panel in GetSections())
                 {
-                    <MudExpansionPanel Text="@panel.Title" Expanded="true">
+                    <MudExpansionPanel Expanded="true">
+                        <TitleContent>
+                            <div class="d-flex align-center">
+                                @if (!string.IsNullOrEmpty(panel.Icon))
+                                {
+                                    <MudIcon Icon="@panel.Icon" Size="Size.Small" Class="mr-2" />
+                                }
+                                <MudText Typo="Typo.subtitle1">@panel.Title</MudText>
+                            </div>
+                        </TitleContent>
+                        <ChildContent>
                         @if (panel.PrimaryObj != null)
                         {
                             @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
@@ -34,6 +45,7 @@
                         {
                             @panel.CustomContent
                         }
+                        </ChildContent>
                     </MudExpansionPanel>
                 }
             </MudExpansionPanels>
@@ -51,7 +63,7 @@
     [Parameter] public MatchedMediaEntry? Entry { get; set; }
     [Parameter] public string Title { get; set; } = "Media Details";
 
-    private record PanelSection(string Title, object? PrimaryObj = null, object? SecondaryObj = null, string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
+    private record PanelSection(string Title, string? Icon = null, object? PrimaryObj = null, object? SecondaryObj = null, string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
 
     private IEnumerable<PanelSection> GetSections()
     {
@@ -61,6 +73,7 @@
         if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
         {
             yield return new PanelSection("Plex Information", 
+                ServiceIcons.Plex,
                 Entry.PlexMovie ?? (object?)Entry.PlexEpisode, 
                 Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile,
                 "Record", "File Metadata");
@@ -69,13 +82,13 @@
         // Radarr
         if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
         {
-            yield return new PanelSection("Radarr Information", Entry.RadarrMovie, Entry.RadarrHistory, "Movie Record", "History Record");
+            yield return new PanelSection("Radarr Information", ServiceIcons.Radarr, Entry.RadarrMovie, Entry.RadarrHistory, "Movie Record", "History Record");
         }
 
         // Sonarr
         if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
         {
-            yield return new PanelSection("Sonarr Information", Entry.SonarrSeries, Entry.SonarrEpisode, "Series Record", "Episode Record", 
+            yield return new PanelSection("Sonarr Information", ServiceIcons.Sonarr, Entry.SonarrSeries, Entry.SonarrEpisode, "Series Record", "Episode Record", 
                 Entry.SonarrHistory != null ? builder => {
                     builder.OpenComponent<MudText>(0);
                     builder.AddAttribute(1, "Typo", Typo.subtitle2);
@@ -91,13 +104,13 @@
         // qBittorrent
         if (Entry.Torrent != null || Entry.TorrentFile != null)
         {
-            yield return new PanelSection("qBittorrent Information", Entry.Torrent, Entry.TorrentFile, "Torrent Client Record", "File Record");
+            yield return new PanelSection("qBittorrent Information", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile, "Torrent Client Record", "File Record");
         }
 
         // Tautulli
         if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
         {
-            yield return new PanelSection("Watch History (Tautulli)", CustomContent: builder => {
+            yield return new PanelSection("Watch History (Tautulli)", ServiceIcons.Tautulli, CustomContent: builder => {
                 builder.OpenComponent<WatchHistoryList>(0);
                 builder.AddAttribute(1, "History", Entry.TautulliHistory);
                 builder.CloseComponent();
@@ -107,7 +120,7 @@
         // Seer
         if (Entry.SeerRequest != null)
         {
-            yield return new PanelSection("Seer Request", Entry.SeerRequest);
+            yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
         }
     }
 }

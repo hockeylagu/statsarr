@@ -1,6 +1,7 @@
 @page "/settings"
 @using Statsarr.Components.Pages.SettingsTabs
 @using Statsarr.Services
+@using Statsarr.Helpers
 @inject IAppConfigService ConfigService
 @rendermode InteractiveServer
 
@@ -18,22 +19,22 @@ else
         <MudTabPanel Text="General" Icon="@Icons.Material.Filled.Settings">
             <SettingsGeneral Config="_config" />
         </MudTabPanel>
-        <MudTabPanel Text="Plex" Icon="@Icons.Material.Filled.CastConnected">
+        <MudTabPanel Text="Plex" Icon="@ServiceIcons.Plex">
             <SettingsPlex Config="_config" />
         </MudTabPanel>
-        <MudTabPanel Text="Radarr" Icon="@Icons.Material.Filled.Movie">
+        <MudTabPanel Text="Radarr" Icon="@ServiceIcons.Radarr">
             <SettingsRadarr />
         </MudTabPanel>
-        <MudTabPanel Text="Sonarr" Icon="@Icons.Material.Filled.Tv">
+        <MudTabPanel Text="Sonarr" Icon="@ServiceIcons.Sonarr">
             <SettingsSonarr />
         </MudTabPanel>
-        <MudTabPanel Text="qBittorrent" Icon="@Icons.Material.Filled.Download">
+        <MudTabPanel Text="qBittorrent" Icon="@ServiceIcons.QBittorrent">
             <SettingsQbittorrent Config="_config" />
         </MudTabPanel>
-        <MudTabPanel Text="Tautulli" Icon="@Icons.Material.Filled.History">
+        <MudTabPanel Text="Tautulli" Icon="@ServiceIcons.Tautulli">
             <SettingsTautulli Config="_config" />
         </MudTabPanel>
-        <MudTabPanel Text="Seer" Icon="@Icons.Material.Filled.RequestPage">
+        <MudTabPanel Text="Seer" Icon="@ServiceIcons.Seer">
             <SettingsSeer Config="_config" />
         </MudTabPanel>
     </MudTabs>

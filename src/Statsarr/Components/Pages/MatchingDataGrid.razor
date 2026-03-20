@@ -44,14 +44,14 @@
                     @if (context.Item.PlexMovie != null)
                     {
                         <div class="d-flex align-center">
-                            <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Info" Size="Size.Small" Class="mr-1" />
+                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="mr-1" />
                             <span class="entry-subtext">@context.Item.PlexMovie.Title</span>
                         </div>
                     }
                     else if (context.Item.PlexEpisode != null)
                     {
                         <div class="d-flex align-center">
-                            <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Secondary" Size="Size.Small" Class="mr-1" />
+                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="mr-1" />
                             <span class="entry-subtext">@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
                         </div>
                     }
@@ -66,7 +66,7 @@
                     @if (context.Item.RadarrMovie != null)
                     {
                         <div class="d-flex align-center">
-                            <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Primary" Size="Size.Small" Class="mr-1" />
+                            <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" Class="mr-1" />
                             <span class="entry-subtext">@context.Item.RadarrMovie.Title</span>
                         </div>
                     }
@@ -74,7 +74,7 @@
                     {
                         <div class="d-flex flex-column">
                             <div class="d-flex align-center">
-                                <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
+                                <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" Class="mr-1" />
                                 <span class="entry-title">
                                     @(context.Item.IsSeasonGroup && !string.IsNullOrEmpty(context.Item.SonarrHistory?.SourcePath) 
                                         ? Path.GetFileName(context.Item.SonarrHistory.SourcePath) 
@@ -131,24 +131,20 @@
                                      Style="@(HasFile(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Plex">
-                            <MudIcon Icon="@Icons.Custom.Brands.YouTube" 
-                                     Color="@(HasPlex(context.Item) ? Color.Warning : Color.Default)" 
-                                     Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
+                            <MudIcon Icon="@ServiceIcons.Plex" 
+                                     Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Arrs (Radarr/Sonarr)">
-                            <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" 
-                                     Color="@(HasArrs(context.Item) ? Color.Primary : Color.Default)" 
-                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
+                            <MudIcon Icon="@ServiceIcons.Radarr" 
+                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="qBittorrent">
-                            <MudIcon Icon="@Icons.Material.Filled.Download" 
-                                     Color="@(HasQbit(context.Item) ? Color.Info : Color.Default)" 
-                                     Style="@(HasQbit(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
+                            <MudIcon Icon="@ServiceIcons.QBittorrent" 
+                                     Style="@(HasQbit(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Requested">
-                            <MudIcon Icon="@Icons.Material.Filled.Person" 
-                                     Color="@(context.Item.SeerRequest != null ? Color.Error : Color.Default)" 
-                                     Style="@(context.Item.SeerRequest != null ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
+                            <MudIcon Icon="@ServiceIcons.Seer" 
+                                     Style="@(context.Item.SeerRequest != null ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                     </div>
                 </CellTemplate>

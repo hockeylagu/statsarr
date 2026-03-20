@@ -1,5 +1,6 @@
 @using Statsarr.Models
 @using Statsarr.Data
+@using Statsarr.Helpers
 
 <MudCard Elevation="0" Class="ma-4 border-l-4" Style="border-left-color: var(--mud-palette-primary);">
     <MudCardContent>
@@ -26,7 +27,7 @@
             </GroupHeaderTemplate>
             <RowTemplate>
                 <MudTd DataLabel="Service">
-                    <MudChip T="string" Size="Size.Small" Color="@row.RowColor" Variant="Variant.Text">@row.Service</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="@row.RowColor" Variant="Variant.Text" Icon="@row.Icon">@row.Service</MudChip>
                 </MudTd>
                 <MudTd DataLabel="Details">@row.Details</MudTd>
                 <MudTd DataLabel="Info">
@@ -84,7 +85,8 @@
                 entry.PlexMovie?.Title ?? entry.PlexEpisode?.Title ?? "Unknown",
                 entry.PlexFile?.FilePath ?? entry.PlexEpisodeFile?.FilePath ?? "",
                 FormattingHelper.FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
-                Color.Info
+                Color.Info,
+                ServiceIcons.Plex
             ));
         }
 
@@ -97,7 +99,8 @@
                 entry.RadarrMovie?.Title ?? "Unknown",
                 $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}",
                 "—",
-                Color.Primary
+                Color.Primary,
+                ServiceIcons.Radarr
             ));
         }
 
@@ -110,7 +113,8 @@
                 $"S{entry.SonarrEpisode?.SeasonNumber:D2}E{entry.SonarrEpisode?.EpisodeNumber:D2}",
                 $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}",
                 "—",
-                Color.Tertiary
+                Color.Tertiary,
+                ServiceIcons.Sonarr
             ));
         }
 
@@ -123,7 +127,8 @@
                 entry.Torrent?.Name ?? "Unknown",
                 $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
                 FormattingHelper.FormatSize(entry.TorrentFile.Size),
-                Color.Default
+                Color.Default,
+                ServiceIcons.QBittorrent
             ));
         }
 
@@ -136,10 +141,11 @@
                 entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", _ => "Unknown" },
                 $"Requested By: {entry.SeerRequest.RequestedByUsername}\nDate: {entry.SeerRequest.CreatedAt:g}",
                 "—",
-                Color.Warning
+                Color.Warning,
+                ServiceIcons.Seer
             ));
         }
     }
 
-    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor);
+    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor, string Icon);
 }

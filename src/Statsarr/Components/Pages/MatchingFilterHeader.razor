@@ -1,4 +1,6 @@
 
+@using Statsarr.Helpers
+
 
 <MudToolBar Class="mb-4 gap-4 px-0">
     <MudTextField Value="@SearchQuery" T="string" ValueChanged="OnSearchChanged" Label="Search" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -7,28 +9,28 @@
     
     <MudStack Row="true" Spacing="2">
         <MudButtonGroup Color="@GetServiceColor(Plex)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.VideoLibrary" Style="width: 90px; pointer-events: none;">Plex
+            <MudButton StartIcon="@ServiceIcons.Plex" Style="@GetIconStyle(Plex, "width: 105px; pointer-events: none;")">Plex
             </MudButton>
             <MudButton OnClick='() => OnToggleService.InvokeAsync("plex")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Plex)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Radarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Movie" Style="width: 100px; pointer-events: none;">Radarr
+            <MudButton StartIcon="@ServiceIcons.Radarr" Style="@GetIconStyle(Radarr, "width: 110px; pointer-events: none;")">Radarr
             </MudButton>
             <MudButton OnClick='() => OnToggleService.InvokeAsync("radarr")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Radarr)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Sonarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Tv" Style="width: 100px; pointer-events: none;">Sonarr
+            <MudButton StartIcon="@ServiceIcons.Sonarr" Style="@GetIconStyle(Sonarr, "width: 110px; pointer-events: none;")">Sonarr
             </MudButton>
             <MudButton OnClick='() => OnToggleService.InvokeAsync("sonarr")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Sonarr)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
         <MudButtonGroup Color="@GetServiceColor(Qbit)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Download" Style="width: 80px; pointer-events: none;">qBit
+            <MudButton StartIcon="@ServiceIcons.QBittorrent" Style="@GetIconStyle(Qbit, "width: 100px; pointer-events: none;")">qBit
             </MudButton>
             <MudButton OnClick='() => OnToggleService.InvokeAsync("qbit")' Style="width: 40px;">
                 <MudIcon Icon="@GetServiceIcon(Qbit)" Size="Size.Small" />
@@ -83,4 +85,9 @@
         false => Icons.Material.Filled.Clear,
         _ => Icons.Material.Filled.HorizontalRule
     };
+
+    private string GetIconStyle(bool? value, string baseStyle)
+    {
+        return value == true ? baseStyle : baseStyle + " filter: grayscale(100%); opacity: 0.6;";
+    }
 }
