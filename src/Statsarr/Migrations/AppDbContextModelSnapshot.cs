@@ -679,10 +679,6 @@ namespace Statsarr.Migrations
                     b.Property<int>("Duration")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("LibraryKey")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("MediaType")
                         .IsRequired()
                         .HasColumnType("TEXT");

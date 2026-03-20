@@ -123,4 +123,11 @@ public class SeerService : ISeerService
             return false;
         }
     }
+
+    public async Task ClearAllRequestsAsync(CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        await db.SeerRequestRecords.ExecuteDeleteAsync(ct);
+        _logger.LogInformation("Successfully cleared all Seer requests from the database.");
+    }
 }

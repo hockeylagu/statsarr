@@ -7,4 +7,5 @@ public interface ISeerService
     Task SyncRequestsAsync(CancellationToken ct = default);
     Task<List<SeerRequestRecord>> GetRequestRecordsAsync(CancellationToken ct = default);
     Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+    Task ClearAllRequestsAsync(CancellationToken ct = default);
 }

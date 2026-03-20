@@ -3,6 +3,7 @@
 @inject ISeerService SeerService
 @inject IAppConfigService ConfigService
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 
 <MudCard Elevation="2" Class="mb-4">
     <MudCardHeader>
@@ -38,6 +39,11 @@
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests">Sync Requests</MudButton>
             }
+        </div>
+
+        <MudDivider Class="my-4" />
+        <div class="d-flex justify-end">
+            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRequestData">Clear All Request Data</MudButton>
         </div>
     </MudCardContent>
     <MudCardActions Class="justify-end">
@@ -103,6 +109,25 @@
         finally
         {
             _syncLoading = false;
+        }
+    }
+
+    private async Task ClearRequestData()
+    {
+        var parameters = new DialogParameters<MudMessageBox>
+        {
+            { x => x.Title, "Clear Data" },
+            { x => x.Message, "Are you sure you want to clear all Seer request data? This cannot be undone." },
+            { x => x.YesText, "Clear" },
+            { x => x.CancelText, "Cancel" }
+        };
+        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
+        bool? result = await dialog.GetReturnValueAsync<bool?>();
+
+        if (result == true)
+        {
+            await SeerService.ClearAllRequestsAsync();
+            Snackbar.Add("Seer request data cleared successfully.", Severity.Success);
         }
     }
 }
