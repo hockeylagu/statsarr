@@ -87,9 +87,11 @@
                 <CellTemplate>
                     @if (context.Item.RadarrMovie != null)
                     {
-                        <MudTooltip Text="@context.Item.RadarrMovie.Title">
+                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" />
+                                <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)" 
+                                         Size="Size.Small" Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)" />
                                 <MudText Typo="Typo.caption" Class="text-truncate">@context.Item.RadarrMovie.Title</MudText>
                             </MudStack>
                         </MudTooltip>
@@ -100,6 +102,8 @@
                             Text="@(context.Item.IsSeasonGroup ? context.Item.ArrTitle : $"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" />
+                                <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)" 
+                                         Size="Size.Small" Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)" />
                                 <MudText Typo="Typo.caption" Class="text-truncate">
                                     @if (context.Item.IsSeasonGroup)
                                     {
@@ -207,6 +211,12 @@ else
                         <MudTooltip Text="Arrs (Radarr/Sonarr)">
                             <MudIcon Icon="@ServiceIcons.Radarr"
                                      Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
+                                     Size="Size.Small" Class="match-icon" />
+                        </MudTooltip>
+                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
+                            <MudIcon Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
+                                     Color="@(context.Item.IsMonitored ? Color.Info : Color.Default)"
+                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="qBittorrent">
