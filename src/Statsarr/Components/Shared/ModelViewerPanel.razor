@@ -1,7 +1,3 @@
-@using System.Reflection
-@using Statsarr.Models
-@using Statsarr.Components.Shared
-
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
     <MudDrawerHeader>
@@ -13,86 +9,31 @@
         @if (Entry != null)
         {
             <MudExpansionPanels MultiExpansion="true">
-                @if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile
-                            != null)
+                @foreach (var panel in GetSections())
                 {
-                    <MudExpansionPanel Text="Plex Information" Expanded="true">
-                        @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
+                    <MudExpansionPanel Text="@panel.Title" Expanded="true">
+                        @if (panel.PrimaryObj != null)
                         {
-                            <MudText Typo="Typo.subtitle2" Class="mb-2">Record</MudText>
-                            <PropertyTable Object="@(Entry.PlexMovie ?? (object?)Entry.PlexEpisode)" />
+                            @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
+                            {
+                                <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
+                            }
+                            <PropertyTable Object="@panel.PrimaryObj" />
                         }
                             
-                        @if (Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
+                        @if (panel.SecondaryObj != null)
                         {
-                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Metadata</MudText>
-                            <PropertyTable Object="@(Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile)" />
+                            @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
+                            {
+                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
+                            }
+                            <PropertyTable Object="@panel.SecondaryObj" />
                         }
-                    </MudExpansionPanel>
-                }
 
-                @if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
-                {
-                    <MudExpansionPanel Text="Radarr Information" Expanded="true">
-                        @if (Entry.RadarrMovie != null)
+                        @if (panel.CustomContent != null)
                         {
-                            <MudText Typo="Typo.subtitle2" Class="mb-2">Movie Record</MudText>
-                            <PropertyTable Object="@Entry.RadarrMovie" />
+                            @panel.CustomContent
                         }
-                        @if (Entry.RadarrHistory != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
-                            <PropertyTable Object="@Entry.RadarrHistory" />
-                        }
-                    </MudExpansionPanel>
-                }
-
-                @if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
-                {
-                    <MudExpansionPanel Text="Sonarr Information" Expanded="true">
-                        @if (Entry.SonarrSeries != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mb-2">Series Record</MudText>
-                            <PropertyTable Object="@Entry.SonarrSeries" />
-                        }
-                        @if (Entry.SonarrEpisode != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Episode Record</MudText>
-                            <PropertyTable Object="@Entry.SonarrEpisode" />
-                        }
-                        @if (Entry.SonarrHistory != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">History Record</MudText>
-                            <PropertyTable Object="@Entry.SonarrHistory" />
-                        }
-                    </MudExpansionPanel>
-                }
-
-                @if (Entry.Torrent != null || Entry.TorrentFile != null)
-                {
-                    <MudExpansionPanel Text="qBittorrent Information" Expanded="true">
-                        @if (Entry.Torrent != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mb-2">Torrent Client Record</MudText>
-                            <PropertyTable Object="@Entry.Torrent" />
-                        }
-                        @if (Entry.TorrentFile != null)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">File Record</MudText>
-                            <PropertyTable Object="@Entry.TorrentFile" />
-                        }
-                    </MudExpansionPanel>
-                }
-                @if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
-                {
-                    <MudExpansionPanel Text="Watch History (Tautulli)" Expanded="true">
-                        <WatchHistoryList History="@Entry.TautulliHistory" />
-                    </MudExpansionPanel>
-                }
-                @if (Entry.SeerRequest != null)
-                {
-                    <MudExpansionPanel Text="Seer Request" Expanded="true">
-                        <PropertyTable Object="@Entry.SeerRequest" />
                     </MudExpansionPanel>
                 }
             </MudExpansionPanels>
@@ -109,4 +50,64 @@
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
     [Parameter] public MatchedMediaEntry? Entry { get; set; }
     [Parameter] public string Title { get; set; } = "Media Details";
+
+    private record PanelSection(string Title, object? PrimaryObj = null, object? SecondaryObj = null, string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
+
+    private IEnumerable<PanelSection> GetSections()
+    {
+        if (Entry == null) yield break;
+
+        // Plex
+        if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
+        {
+            yield return new PanelSection("Plex Information", 
+                Entry.PlexMovie ?? (object?)Entry.PlexEpisode, 
+                Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile,
+                "Record", "File Metadata");
+        }
+
+        // Radarr
+        if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
+        {
+            yield return new PanelSection("Radarr Information", Entry.RadarrMovie, Entry.RadarrHistory, "Movie Record", "History Record");
+        }
+
+        // Sonarr
+        if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
+        {
+            yield return new PanelSection("Sonarr Information", Entry.SonarrSeries, Entry.SonarrEpisode, "Series Record", "Episode Record", 
+                Entry.SonarrHistory != null ? builder => {
+                    builder.OpenComponent<MudText>(0);
+                    builder.AddAttribute(1, "Typo", Typo.subtitle2);
+                    builder.AddAttribute(2, "Class", "mt-4 mb-2");
+                    builder.AddContent(3, "History Record");
+                    builder.CloseComponent();
+                    builder.OpenComponent<PropertyTable>(4);
+                    builder.AddAttribute(5, "Object", Entry.SonarrHistory);
+                    builder.CloseComponent();
+                } : null);
+        }
+
+        // qBittorrent
+        if (Entry.Torrent != null || Entry.TorrentFile != null)
+        {
+            yield return new PanelSection("qBittorrent Information", Entry.Torrent, Entry.TorrentFile, "Torrent Client Record", "File Record");
+        }
+
+        // Tautulli
+        if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
+        {
+            yield return new PanelSection("Watch History (Tautulli)", CustomContent: builder => {
+                builder.OpenComponent<WatchHistoryList>(0);
+                builder.AddAttribute(1, "History", Entry.TautulliHistory);
+                builder.CloseComponent();
+            });
+        }
+
+        // Seer
+        if (Entry.SeerRequest != null)
+        {
+            yield return new PanelSection("Seer Request", Entry.SeerRequest);
+        }
+    }
 }

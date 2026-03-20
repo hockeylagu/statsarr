@@ -11,228 +11,40 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">Media Matching</MudText>
 
-<MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search" Variant="Variant.Outlined" Margin="Margin.Dense"
-                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
-                  Style="max-width: 300px;" />
-    
-    <MudStack Row="true" Spacing="2">
-        <MudButtonGroup Color="@GetServiceColor(Plex)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.VideoLibrary" Style="width: 90px; pointer-events: none;">Plex
-            </MudButton>
-            <MudButton OnClick='() => ToggleService("plex")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Plex)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Radarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Movie" Style="width: 100px; pointer-events: none;">Radarr
-            </MudButton>
-            <MudButton OnClick='() => ToggleService("radarr")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Radarr)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Sonarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Tv" Style="width: 100px; pointer-events: none;">Sonarr
-            </MudButton>
-            <MudButton OnClick='() => ToggleService("sonarr")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Sonarr)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Qbit)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.Download" Style="width: 80px; pointer-events: none;">qBit
-            </MudButton>
-            <MudButton OnClick='() => ToggleService("qbit")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Qbit)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudTooltip Text="Clear All">
-            <MudButton OnClick="ClearAllToggles" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
-                <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
-            </MudButton>
-        </MudTooltip>
-    </MudStack>
+<MatchingFilterHeader 
+    SearchQuery="@_searchQuery" 
+    OnSearchChanged="s => _searchQuery = s"
+    Plex="@Plex" 
+    Radarr="@Radarr" 
+    Sonarr="@Sonarr" 
+    Qbit="@Qbit"
+    IsLoading="@_isLoading"
+    OnToggleService="ToggleService"
+    OnClearAll="ClearAllToggles"
+    OnRefresh="LoadMatches" />
 
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadMatches" Disabled="@_isLoading">
-        @if (_isLoading)
-        {
-            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
-            <MudText Class="ms-2">Loading...</MudText>
-        }
-        else
-        {
-            <MudText>Refresh</MudText>
-        }
-    </MudButton>
-</MudToolBar>
+<MatchingStatusChips 
+    Matches="@_matches" 
+    OnApplyPreset="ApplyStatusPreset" 
+    OnClear="ClearAllToggles" />
 
-@if (_matches.Any())
+@if (_isLoading && !_matches.Any())
 {
-    <MudStack Row="true" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
-        <MudChip T="string" Color="Color.Success" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.AllThreeRadarr))">3R: @CountByStatus(MatchStatus.AllThreeRadarr)
-        </MudChip>
-        <MudChip T="string" Color="Color.Success" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.AllThreeSonarr))">3S: @CountByStatus(MatchStatus.AllThreeSonarr)
-        </MudChip>
-        <MudChip T="string" Color="Color.Info" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.PlexAndRadarr))">P+R: @CountByStatus(MatchStatus.PlexAndRadarr)
-        </MudChip>
-        <MudChip T="string" Color="Color.Info" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.PlexAndSonarr))">P+S: @CountByStatus(MatchStatus.PlexAndSonarr)
-        </MudChip>
-        <MudChip T="string" Color="Color.Info" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.PlexAndQbit))">P+Q: @CountByStatus(MatchStatus.PlexAndQbit)
-        </MudChip>
-        <MudChip T="string" Color="Color.Warning" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.PlexOnly))">Plex Only: @CountByStatus(MatchStatus.PlexOnly)
-        </MudChip>
-        <MudChip T="string" Color="Color.Warning" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.RadarrOnly))">Radarr Only: @CountByStatus(MatchStatus.RadarrOnly)
-        </MudChip>
-        <MudChip T="string" Color="Color.Warning" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.SonarrOnly))">Sonarr Only: @CountByStatus(MatchStatus.SonarrOnly)
-        </MudChip>
-        <MudChip T="string" Color="Color.Error" Size="Size.Small"
-                 OnClick="@(() => ApplyStatusPreset(MatchStatus.QbitOnly))">qBit Only: @CountByStatus(MatchStatus.QbitOnly)
-        </MudChip>
-        <MudChip T="string" Color="Color.Default" Size="Size.Small" OnClick="@ClearAllToggles">Total:
-            @_matches.Count</MudChip>
-        </MudStack>
-    }
-
-    @if (_isLoading && !_matches.Any())
-    {
-        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
-    }
-    else if (!_matches.Any())
-    {
-        <MudAlert Severity="Severity.Info">No matching data available. Make sure services are synced first, then click Refresh.
-        </MudAlert>
-    }
-    else
-    {
-        <MudDataGrid Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Striped="true" Elevation="0"
-                     QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100">
-            <Columns>
-                <HierarchyColumn T="MatchedMediaEntry" />
-                <PropertyColumn Property="x => x.FileName" Title="File Name">
-                    <CellTemplate>
-                        <div class="d-flex align-center">
-                            <div class="text-break mr-2" style="font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-all;">
-                                @context.Item.FileName
-                            </div>
-                            @if (context.Item.SeerRequest != null)
-                            {
-                                <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
-                                    <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Text" Class="pa-0 ma-0" Icon="@Icons.Material.Filled.Person">
-                                        Req
-                                    </MudChip>
-                                </MudTooltip>
-                            }
-                        </div>
-                    </CellTemplate>
-                    </PropertyColumn>
-                    <PropertyColumn Property="x => x.Status" Title="Status">
-                        <CellTemplate>
-                            <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Item.Status)">
-                                @GetStatusLabel(context.Item.Status)</MudChip>
-                            </CellTemplate>
-                        </PropertyColumn>
-                        <TemplateColumn Title="Plex">
-                            <CellTemplate>
-                                @if (context.Item.PlexMovie != null)
-                                {
-                                    <div class="d-flex align-center">
-                                        <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Info" Size="Size.Small" Class="mr-1" />
-                                        <span style="font-size: 0.8rem;">@context.Item.PlexMovie.Title</span>
-                                    </div>
-                                }
-                                else if (context.Item.PlexEpisode != null)
-                                {
-                                    <div class="d-flex align-center">
-                                        <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Secondary" Size="Size.Small" Class="mr-1" />
-                                        <span style="font-size: 0.8rem;">@(context.Item.IsSeasonGroup ? $"Season                        {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)</span>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-disabled)">—</MudText>
-                                }
-                            </CellTemplate>
-                        </TemplateColumn>
-                        <TemplateColumn Title="Radarr/Sonarr">
-                            <CellTemplate>
-                                @if (context.Item.RadarrMovie != null)
-                                {
-                                    <div class="d-flex align-center">
-                                        <MudIcon Icon="@Icons.Material.Filled.Movie" Color="Color.Primary" Size="Size.Small" Class="mr-1" />
-                                        <span style="font-size: 0.8rem;">@context.Item.RadarrMovie.Title</span>
-                                    </div>
-                                }
-                                else if (context.Item.SonarrEpisode != null)
-                                {
-                                    <div class="d-flex flex-column">
-                                        <div class="d-flex align-center">
-                                            <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Tertiary" Size="Size.Small" Class="mr-1" />
-                                            <span style="font-size: 0.8rem; font-weight: 500;">
-                                                @(context.Item.IsSeasonGroup && !string.IsNullOrEmpty(context.Item.SonarrHistory?.SourcePath) 
-                                                    ? Path.GetFileName(context.Item.SonarrHistory.SourcePath) 
-                                                    : context.Item.SonarrSeries?.Title ?? "??")
-                                            </span>
-                                        </div>
-                                        <span style="font-size: 0.75rem; color: var(--mud-palette-text-secondary); margin-left: 24px;">
-                                            @if (context.Item.IsSeasonGroup)
-                                            {
-                                                <text>Season @context.Item.SeasonNumber:D2 (@context.Item.EpisodeCount episodes)</text>
-                                            }
-                                            else
-                                            {
-                                                <text>@context.Item.SonarrSeries?.Title: @context.Item.SonarrEpisode.Title</text>
-                                            }
-                                        </span>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-disabled)">—</MudText>
-                                }
-                            </CellTemplate>
-                        </TemplateColumn>
-                        <PropertyColumn Property="x => x.Torrent != null ? x.Torrent.Name : string.Empty" Title="qBittorrent">
-                            <CellTemplate>
-                                @if (context.Item.Torrent != null)
-                                {
-                                    <div class="text-break" style="font-size: 0.75rem;">
-                                        @context.Item.Torrent.Name
-                                        @if (context.Item.IsTorrentGroup)
-                                        {
-                                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Text">
-                                                @context.Item.GroupedEntries.Count files</MudChip>
-                                            }
-                                        </div>
-                                    }
-                                else
-                                    {
-                                        <MudText Typo="Typo.body2" Style="color: var(--mud-palette-text-disabled)">—</MudText>
-                                    }
-                                </CellTemplate>
-                            </PropertyColumn>
-                        <TemplateColumn Title="Details" HeaderStyle="width: 50px;" CellStyle="text-align: center;">
-                            <CellTemplate>
-                                <MudIconButton Icon="@Icons.Material.Filled.Code" Size="Size.Small" 
-                                               OnClick="@(() => ShowAllDetails(context.Item))" />
-                            </CellTemplate>
-                        </TemplateColumn>
-                    </Columns>
-                        <ChildRowContent>
-                            <MatchedMediaEntryDetail Entry="@context.Item" OnDetailsClick="ShowAllDetails" />
-                        </ChildRowContent>
-                                                    <PagerContent>
-                                                        <MudDataGridPager T="MatchedMediaEntry" />
-                                                    </PagerContent>
-                                                </MudDataGrid>
-                                            }
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+}
+else if (!_matches.Any())
+{
+    <MudAlert Severity="Severity.Info">
+        No matching data available. Make sure services are synced first, then click Refresh.
+    </MudAlert>
+}
+else
+{
+    <MatchingDataGrid 
+        FilteredMatches="@FilteredMatches" 
+        QuickFilter="@QuickFilter" 
+        OnShowDetails="ShowAllDetails" />
+}
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />
 
@@ -372,8 +184,6 @@
         UpdateUrl();
     }
 
-    private int CountByStatus(MatchStatus status) => _matches.Count(m => m.Status == status);
-
     private void UpdateUrl()
     {
         var query = new List<string>();
@@ -385,47 +195,6 @@
         var url = "/matching" + (query.Any() ? "?" + string.Join("&", query) : "");
         NavigationManager.NavigateTo(url, false);
     }
-
-    private Color GetServiceColor(bool? value) => value switch
-    {
-        true => Color.Success,
-        false => Color.Error,
-        _ => Color.Default
-    };
-
-    private string GetServiceIcon(bool? value) => value switch
-    {
-        true => Icons.Material.Filled.Check,
-        false => Icons.Material.Filled.Clear,
-        _ => Icons.Material.Filled.HorizontalRule
-    };
-
-    private static MudBlazor.Color GetStatusColor(MatchStatus status) => status switch
-    {
-        MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr => MudBlazor.Color.Success,
-        MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr or MatchStatus.PlexAndQbit => MudBlazor.Color.Info,
-        MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit => MudBlazor.Color.Info,
-        MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly => MudBlazor.Color.Warning,
-        MatchStatus.QbitOnly => MudBlazor.Color.Error,
-        _ => MudBlazor.Color.Default
-    };
-
-    private static string GetStatusLabel(MatchStatus status) => status switch
-    {
-        MatchStatus.AllThreeRadarr => "All 3 (R)",
-        MatchStatus.AllThreeSonarr => "All 3 (S)",
-        MatchStatus.PlexAndRadarr => "Plex+Radarr",
-        MatchStatus.PlexAndSonarr => "Plex+Sonarr",
-        MatchStatus.PlexAndQbit => "Plex+qBit",
-        MatchStatus.RadarrAndQbit => "Radarr+qBit",
-        MatchStatus.SonarrAndQbit => "Sonarr+qBit",
-        MatchStatus.PlexOnly => "Plex Only",
-        MatchStatus.RadarrOnly => "Radarr Only",
-        MatchStatus.SonarrOnly => "Sonarr Only",
-        MatchStatus.QbitOnly => "qBit Only",
-        _ => status.ToString()
-    };
-
 
     private void ShowAllDetails(MatchedMediaEntry entry)
     {

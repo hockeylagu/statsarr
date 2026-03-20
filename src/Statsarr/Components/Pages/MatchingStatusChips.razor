@@ -1,0 +1,48 @@
+
+
+@if (Matches.Any())
+{
+    <MudStack Row="true" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
+        @foreach (var preset in _presets)
+        {
+            <MudChip T="string" Color="@GetStatusColor(preset.Status)" Size="Size.Small"
+                     OnClick="@(() => OnApplyPreset.InvokeAsync(preset.Status))">
+                @preset.Label: @CountByStatus(preset.Status)
+            </MudChip>
+        }
+        <MudChip T="string" Color="Color.Default" Size="Size.Small" OnClick="@(() => OnClear.InvokeAsync())">
+            Total: @Matches.Count
+        </MudChip>
+    </MudStack>
+}
+
+@code {
+    [Parameter] public List<MatchedMediaEntry> Matches { get; set; } = new();
+    [Parameter] public EventCallback<MatchStatus> OnApplyPreset { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    private int CountByStatus(MatchStatus status) => Matches.Count(m => m.Status == status);
+
+    private readonly List<(MatchStatus Status, string Label)> _presets = new()
+    {
+        (MatchStatus.AllThreeRadarr, "3R"),
+        (MatchStatus.AllThreeSonarr, "3S"),
+        (MatchStatus.PlexAndRadarr, "P+R"),
+        (MatchStatus.PlexAndSonarr, "P+S"),
+        (MatchStatus.PlexAndQbit, "P+Q"),
+        (MatchStatus.PlexOnly, "Plex Only"),
+        (MatchStatus.RadarrOnly, "Radarr Only"),
+        (MatchStatus.SonarrOnly, "Sonarr Only"),
+        (MatchStatus.QbitOnly, "qBit Only")
+    };
+
+    private Color GetStatusColor(MatchStatus status) => status switch
+    {
+        MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr => Color.Success,
+        MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr or MatchStatus.PlexAndQbit => Color.Info,
+        MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit => Color.Info,
+        MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly => Color.Warning,
+        MatchStatus.QbitOnly => Color.Error,
+        _ => Color.Default
+    };
+}

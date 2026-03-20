@@ -1,0 +1,28 @@
+.entry-filename {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+}
+
+.entry-subtext {
+    font-size: 0.8rem;
+}
+
+.entry-title {
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.entry-info-text {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+    margin-left: 24px;
+}
+
+.entry-torrent-name {
+    font-size: 0.75rem;
+}
+
+.text-disabled {
+    color: var(--mud-palette-text-disabled);
+}
