@@ -21,4 +21,6 @@ public class AppConfig
 
     public string? SeerUrl { get; set; }
     public string? SeerApiKey { get; set; }
+
+    public DateTime? TautulliLastSync { get; set; }
 }

@@ -37,9 +37,17 @@
             }
             else
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory">Sync History</MudButton>
+                <div class="d-flex align-center gap-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory">Sync History</MudButton>
+                    <MudCheckBox @bind-Value="_fullSync" Label="Full Sync (Fetch all history)" Color="Color.Primary" Dense="true" />
+                </div>
             }
         </div>
+
+        @if (Config.TautulliLastSync.HasValue)
+        {
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">Last synchronized: @Config.TautulliLastSync.Value.ToLocalTime().ToString("f")</MudText>
+        }
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">
@@ -56,6 +64,7 @@
 
     private bool _testLoading = false;
     private bool _syncLoading = false;
+    private bool _fullSync = false;
 
     private async Task SaveConfig()
     {
@@ -99,8 +108,9 @@
         _syncLoading = true;
         try
         {
-            await TautulliService.SyncHistoryAsync();
+            await TautulliService.SyncHistoryAsync(_fullSync);
             Snackbar.Add("History sync completed successfully!", Severity.Success);
+            _fullSync = false; // Reset after successful full sync
         }
         catch (Exception ex)
         {

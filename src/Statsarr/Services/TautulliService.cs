@@ -22,7 +22,7 @@ public class TautulliService : ITautulliService
         _logger = logger;
     }
 
-    public async Task SyncHistoryAsync(CancellationToken cancellationToken = default)
+    public async Task SyncHistoryAsync(bool fullSync = false, CancellationToken cancellationToken = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var config = await db.AppConfigs.FirstOrDefaultAsync(cancellationToken);
@@ -37,49 +37,94 @@ public class TautulliService : ITautulliService
 
         try
         {
-            // For now, let's just fetch the last 100 entries. 
-            // In a real scenario, we might want to iterate until we find a record we already have.
-            var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, 0, 100, cancellationToken);
+            int upsertedCount = 0;
+            int start = 0;
+            const int length = 100;
+            bool keepFetching = true;
 
-            if (historyData == null || !historyData.Data.Any())
+            var extraParams = new Dictionary<string, string>();
+            if (!fullSync && config.TautulliLastSync.HasValue)
             {
-                _logger.LogInformation("No Tautulli history found.");
-                return;
+                // Tautulli 'after' is inclusive YYYY-MM-DD. 
+                // To be safe, we fetch from the last sync date. 
+                // Our upsert mechanism handles duplicates.
+                extraParams["after"] = config.TautulliLastSync.Value.ToString("yyyy-MM-dd");
             }
 
-            int upsertedCount = 0;
-            var rowIds = historyData.Data.Select(h => h.RowId).ToList();
-            var existingRecords = await db.TautulliHistoryRecords
-                .Where(r => rowIds.Contains(r.TautulliRowId))
-                .ToDictionaryAsync(r => r.TautulliRowId, cancellationToken);
-
-            foreach (var entry in historyData.Data)
+            while (keepFetching)
             {
-                if (existingRecords.TryGetValue(entry.RowId, out var existing))
+                var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, start, length, extraParams, cancellationToken);
+
+                if (historyData == null || !historyData.Data.Any())
                 {
-                    // Update existing if needed
-                    existing.PercentComplete = entry.PercentComplete;
-                    existing.Duration = entry.Duration;
+                    break;
+                }
+
+                var rowIds = historyData.Data.Select(h => h.RowId).ToList();
+                var existingRecords = await db.TautulliHistoryRecords
+                    .Where(r => rowIds.Contains(r.TautulliRowId))
+                    .ToDictionaryAsync(r => r.TautulliRowId, cancellationToken);
+
+                foreach (var entry in historyData.Data)
+                {
+                    if (existingRecords.TryGetValue(entry.RowId, out var existing))
+                    {
+                        // Update existing if needed
+                        bool modified = false;
+                        if (existing.PercentComplete != entry.PercentComplete)
+                        {
+                            existing.PercentComplete = entry.PercentComplete;
+                            modified = true;
+                        }
+                        if (existing.Duration != entry.Duration)
+                        {
+                            existing.Duration = entry.Duration;
+                            modified = true;
+                        }
+
+                        if (modified)
+                        {
+                            upsertedCount++;
+                        }
+                    }
+                    else
+                    {
+                        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
+                        {
+                            TautulliRowId = entry.RowId,
+                            PlexKey = entry.RatingKey.ToString(),
+                            User = entry.User,
+                            UserId = entry.UserId,
+                            WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date).UtcDateTime,
+                            Duration = entry.Duration,
+                            PercentComplete = entry.PercentComplete,
+                            MediaType = entry.MediaType
+                        });
+                        upsertedCount++;
+                    }
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+
+                if (historyData.Data.Count < length)
+                {
+                    keepFetching = false;
                 }
                 else
                 {
-                    db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
-                    {
-                        TautulliRowId = entry.RowId,
-                        PlexKey = entry.RatingKey.ToString(),
-                        User = entry.User,
-                        UserId = entry.UserId,
-                        WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date).UtcDateTime,
-                        Duration = entry.Duration,
-                        PercentComplete = entry.PercentComplete,
-                        MediaType = entry.MediaType
-                    });
-                    upsertedCount++;
+                    start += length;
                 }
+                
+                // If we are doing a delta sync and we've reached a point where all entries in the batch were already known and older than our sync, 
+                // we could potentially stop early. But Tautulli 'after' filter is already doing the heavy lifting on the server side.
+                // We'll just continue until the API returns fewer than 'length' records or no records.
             }
 
+            config.TautulliLastSync = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            db.AppConfigs.Update(config);
             await db.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Tautulli history sync completed. Upserted {Count} records.", upsertedCount);
+
+            _logger.LogInformation("Tautulli history sync completed. Upserted/Updated {Count} records.", upsertedCount);
         }
         catch (Exception ex)
         {

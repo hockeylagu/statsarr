@@ -22,10 +22,18 @@ public class TautulliClient : ITautulliClient
     }
 
 
-    public async Task<TautulliHistoryData?> GetHistoryAsync(string url, string apiKey, int start = 0, int length = 100, CancellationToken cancellationToken = default)
+    public async Task<TautulliHistoryData?> GetHistoryAsync(string url, string apiKey, int start = 0, int length = 100, Dictionary<string, string>? extraParameters = null, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url).TrimEnd('/');
         var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=get_history&start={start}&length={length}";
+
+        if (extraParameters != null)
+        {
+            foreach (var param in extraParameters)
+            {
+                requestUrl += $"&{param.Key}={Uri.EscapeDataString(param.Value)}";
+            }
+        }
 
         _logger.LogInformation("Fetching Tautulli history from {Url} (start={Start}, length={Length})", url, start, length);
 
