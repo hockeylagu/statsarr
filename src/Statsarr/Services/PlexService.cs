@@ -27,6 +27,16 @@ public class PlexService : IPlexService
         _logger = logger;
     }
 
+    public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken ct = default)
+    {
+        return await _client.GetOAuthPinAsync(ct);
+    }
+
+    public async Task<string?> CheckOAuthPinAsync(string pinId, string clientIdentifier, CancellationToken ct = default)
+    {
+        return await _client.CheckOAuthPinAsync(pinId, clientIdentifier, ct);
+    }
+
     public async Task SyncPlexDataAsync(CancellationToken ct = default)
     {
         _logger.LogInformation("Starting Plex data synchronization...");
@@ -237,6 +247,20 @@ public class PlexService : IPlexService
             .OrderBy(e => e.SeasonNumber)
             .ThenBy(e => e.EpisodeNumber)
             .ToListAsync(ct);
+    }
+
+    public async Task<bool> TestConnectionAsync(string url, string token, CancellationToken ct = default)
+    {
+        try
+        {
+            var user = await _client.GetPlexUserAsync(url, token, ct);
+            return user != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing Plex connection for URL: {Url}", url);
+            return false;
+        }
     }
 
     public async Task ClearAllPlexDataAsync(CancellationToken ct = default)

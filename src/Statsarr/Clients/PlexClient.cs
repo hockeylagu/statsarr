@@ -345,4 +345,25 @@ public class PlexClient : IPlexClient
             throw;
         }
     }
+    public async Task<PlexUser?> GetPlexUserAsync(string url, string token, CancellationToken cancellationToken = default)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{url.TrimEnd('/')}/user?X-Plex-Token={token}");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        var response = await _httpClient.SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode)
+        {
+            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = JsonSerializer.Deserialize<PlexUserResponse>(content);
+            return result?.User;
+        }
+
+        return null;
+    }
+
+    private class PlexUserResponse
+    {
+        [JsonPropertyName("user")]
+        public PlexUser? User { get; set; }
+    }
 }

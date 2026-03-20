@@ -27,6 +27,53 @@ public class QbittorrentService : IQbittorrentService
         _logger = logger;
     }
 
+    public async Task AddInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.QbittorrentInstances.Add(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.QbittorrentInstances.Update(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var instance = await db.QbittorrentInstances.FindAsync(new object[] { id }, ct);
+        if (instance != null)
+        {
+            db.QbittorrentInstances.Remove(instance);
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public async Task<bool> TestConnectionAsync(string url, string username, string password, CancellationToken ct = default)
+    {
+        try
+        {
+            var cookie = await _client.LoginAsync(url, username, password, ct);
+            return !string.IsNullOrEmpty(cookie);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing qBittorrent connection for URL: {Url}", url);
+            return false;
+        }
+    }
+
+    public async Task ClearAllDataAsync(CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        await db.TorrentFileRecords.ExecuteDeleteAsync(ct);
+        await db.TorrentRecords.ExecuteDeleteAsync(ct);
+        _logger.LogInformation("Successfully cleared all qBittorrent torrents and files from the database.");
+    }
+
     public async Task SyncInstanceTorrentsAsync(int instanceId, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting sync for qBit instance ID: {InstanceId}", instanceId);

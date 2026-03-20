@@ -13,5 +13,9 @@ public interface ISonarrService
     Task<List<SonarrHistoryRecord>> GetHistoryRecordsForEpisodeAsync(int instanceId, int episodeId, CancellationToken ct = default);
     Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default);
     Task<SonarrLookupResult> GetEpisodeFileLookupAsync(CancellationToken ct = default);
-    Task ClearAllSonarrDataAsync(CancellationToken ct = default);
+    Task AddInstanceAsync(SonarrInstance instance, CancellationToken ct = default);
+    Task UpdateInstanceAsync(SonarrInstance instance, CancellationToken ct = default);
+    Task DeleteInstanceAsync(int id, CancellationToken ct = default);
+    Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+    Task ClearAllDataAsync(CancellationToken ct = default);
 }

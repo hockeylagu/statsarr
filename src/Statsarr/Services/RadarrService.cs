@@ -287,6 +287,45 @@ public class RadarrService : IRadarrService
         }
     }
 
+    public async Task AddInstanceAsync(RadarrInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.RadarrInstances.Add(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateInstanceAsync(RadarrInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.RadarrInstances.Update(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var instance = await db.RadarrInstances.FindAsync(new object[] { id }, ct);
+        if (instance != null)
+        {
+            db.RadarrInstances.Remove(instance);
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        try
+        {
+            var systemStatus = await _client.GetSystemStatusAsync(url, apiKey, ct);
+            return systemStatus != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing Radarr connection for URL: {Url}", url);
+            return false;
+        }
+    }
+
     public async Task ClearAllMoviesAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();

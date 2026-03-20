@@ -110,4 +110,17 @@ public class SeerService : ISeerService
         using var db = _dbContextFactory.CreateDbContext();
         return await db.SeerRequestRecords.AsNoTracking().ToListAsync(ct);
     }
+
+    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        try
+        {
+            return await _client.TestConnectionAsync(url, apiKey, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing Seer connection for URL: {Url}", url);
+            return false;
+        }
+    }
 }

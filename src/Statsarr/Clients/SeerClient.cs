@@ -46,4 +46,24 @@ public class SeerClient : ISeerClient
             return new SeerRequestPage();
         }
     }
+
+    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        url = EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v1/settings/about";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        request.Headers.Add("X-Api-Key", apiKey);
+
+        try
+        {
+            var response = await _httpClient.SendAsync(request, ct);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to test connection to Seer at {Url}", url);
+            return false;
+        }
+    }
 }

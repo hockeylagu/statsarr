@@ -1,0 +1,122 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@using MudBlazor
+@implements IDisposable
+@inject IAppConfigService ConfigService
+@inject IPlexService PlexService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JSRuntime
+
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardHeader Style="background-color: var(--mud-palette-warning); color: var(--mud-palette-warning-text);">
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Plex Integration (SSO)</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
+        <MudTextField @bind-Value="Config.PlexToken" Label="Plex Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Normal" InputType="InputType.Password" Placeholder="Authenticate to fetch token..." />
+
+        <div class="mt-4">
+            @if (_pinLoading)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" FullWidth="true" Disabled="true">
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Authenticating...</MudText>
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" FullWidth="true" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
+            }
+        </div>
+    </MudCardContent>
+    <MudCardActions Class="justify-end">
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData" Class="mr-2">Clear Plex Data</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+    </MudCardActions>
+</MudCard>
+
+@code {
+    [Parameter] public AppConfig Config { get; set; } = new();
+
+    private bool _pinLoading = false;
+    private CancellationTokenSource? _plexCts;
+
+    private async Task SaveConfig()
+    {
+        await ConfigService.UpdateConfigAsync(Config);
+        Snackbar.Add("Plex configuration saved.", Severity.Success);
+    }
+
+    private async Task ClearPlexData()
+    {
+        var parameters = new DialogParameters<MudMessageBox>
+        {
+            { x => x.Title, "Clear Data" },
+            { x => x.Message, "Are you sure you want to clear all Plex data (sessions, history, etc.)? This cannot be undone." },
+            { x => x.YesText, "Clear" },
+            { x => x.CancelText, "Cancel" }
+        };
+        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
+        bool? result = await dialog.GetReturnValueAsync<bool?>();
+
+        if (result == true)
+        {
+            await PlexService.ClearAllPlexDataAsync();
+            Snackbar.Add("Plex data cleared successfully.", Severity.Success);
+        }
+    }
+
+    private async Task LoginWithPlex()
+    {
+        _pinLoading = true;
+        _plexCts = new CancellationTokenSource();
+
+        try
+        {
+            var (pinId, code, clientIdentifier) = await PlexService.GetOAuthPinAsync();
+            var authUrl = $"https://app.plex.tv/auth/#!?clientID={clientIdentifier}&code={code}&context[device][product]=Statsarr&context[device][device]=Statsarr Web&forwardUrl={Uri.EscapeDataString("https://app.plex.tv/auth/#!?close=true")}";
+            
+            await JSRuntime.InvokeVoidAsync("open", authUrl, "_blank");
+
+            var isLinked = false;
+            for (int i = 0; i < 30; i++) 
+            {
+                if (_plexCts.Token.IsCancellationRequested) break;
+                
+                var token = await PlexService.CheckOAuthPinAsync(pinId, clientIdentifier);
+                if (!string.IsNullOrEmpty(token))
+                {
+                    Config.PlexToken = token;
+                    await SaveConfig();
+                    Snackbar.Add("Successfully authenticated with Plex!", Severity.Success);
+                    isLinked = true;
+                    break;
+                }
+
+                await Task.Delay(2000);
+            }
+
+            if (!isLinked)
+            {
+                Snackbar.Add("Plex authentication timed out. Please try again.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error communicating with Plex: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _pinLoading = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _plexCts?.Cancel();
+        _plexCts?.Dispose();
+    }
+}

@@ -1,0 +1,13 @@
+using Statsarr.Data;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Statsarr.Services;
+
+public interface ITautulliService
+{
+    Task SyncHistoryAsync(CancellationToken cancellationToken = default);
+    Task<List<TautulliHistoryRecord>> GetHistoryRecordsAsync(CancellationToken cancellationToken = default);
+    Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+}

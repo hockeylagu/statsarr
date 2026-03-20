@@ -63,3 +63,8 @@ public class RadarrLookupResult
     public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<RadarrMovieRecord> AllMovies { get; set; } = new();
 }
+public class RadarrSystemStatus
+{
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = string.Empty;
+}

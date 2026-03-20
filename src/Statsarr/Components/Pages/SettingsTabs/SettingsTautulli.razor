@@ -1,0 +1,108 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@inject ITautulliService TautulliService
+@inject IAppConfigService ConfigService
+@inject ISnackbar Snackbar
+
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardHeader Style="background-color: #ef5350; color: white;">
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Tautulli Integration</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
+        <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
+
+        <div class="d-flex gap-2 mt-4">
+            @if (_testLoading)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Testing...</MudText>
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="flex-grow-1">Test Connection</MudButton>
+            }
+            
+            @if (_syncLoading)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="true" Class="flex-grow-1">
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Syncing...</MudText>
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Class="flex-grow-1">Sync History</MudButton>
+            }
+        </div>
+    </MudCardContent>
+    <MudCardActions Class="justify-end">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+    </MudCardActions>
+</MudCard>
+
+@code {
+    [Parameter] public AppConfig Config { get; set; } = new();
+
+    private bool _testLoading = false;
+    private bool _syncLoading = false;
+
+    private async Task SaveConfig()
+    {
+        await ConfigService.UpdateConfigAsync(Config);
+        Snackbar.Add("Tautulli configuration saved.", Severity.Success);
+    }
+
+    private async Task TestConnection()
+    {
+        if (string.IsNullOrWhiteSpace(Config.TautulliUrl) || string.IsNullOrWhiteSpace(Config.TautulliApiKey))
+        {
+            Snackbar.Add("URL and API Key are required.", Severity.Error);
+            return;
+        }
+
+        _testLoading = true;
+        try
+        {
+            var success = await TautulliService.TestConnectionAsync(Config.TautulliUrl, Config.TautulliApiKey);
+            if (success)
+            {
+                Snackbar.Add("Connection successful!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Connection failed. Please check API Key or URL.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error testing connection: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _testLoading = false;
+        }
+    }
+
+    private async Task SyncHistory()
+    {
+        _syncLoading = true;
+        try
+        {
+            await TautulliService.SyncHistoryAsync();
+            Snackbar.Add("History sync completed successfully!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error syncing history: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _syncLoading = false;
+        }
+    }
+}

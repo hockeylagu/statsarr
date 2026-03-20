@@ -97,4 +97,8 @@ public class SonarrClient : ISonarrClient
             return new List<SonarrHistoryResource>();
         }
     }
+    public async Task<SonarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
+    {
+        return await _httpClient.GetFromJsonAsync<SonarrSystemStatus>($"{url.TrimEnd('/')}/api/v3/system/status?apikey={apiKey}", cancellationToken);
+    }
 }

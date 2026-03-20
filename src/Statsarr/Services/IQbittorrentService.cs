@@ -9,6 +9,11 @@ public interface IQbittorrentService
 {
     Task SyncInstanceTorrentsAsync(int instanceId, CancellationToken ct = default);
     Task<List<Statsarr.Data.QbittorrentInstance>> GetInstancesAsync(CancellationToken ct = default);
+    Task AddInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default);
+    Task UpdateInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default);
+    Task DeleteInstanceAsync(int id, CancellationToken ct = default);
+    Task<bool> TestConnectionAsync(string url, string username, string password, CancellationToken ct = default);
+    Task ClearAllDataAsync(CancellationToken ct = default);
     Task<List<Statsarr.Data.TorrentRecord>> GetTorrentsAsync(CancellationToken ct = default);
     Task<List<QbitFile>> GetTorrentFilesAsync(int instanceId, string hash, CancellationToken ct = default);
     Task<List<Statsarr.Data.TorrentFileRecord>> GetTorrentFileRecordsAsync(CancellationToken ct = default);

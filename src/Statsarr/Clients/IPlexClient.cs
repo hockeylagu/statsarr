@@ -10,4 +10,5 @@ public interface IPlexClient
     Task<List<PlexMovie>> GetMoviesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default);
     Task<List<PlexShow>> GetShowsAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default);
     Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default);
+    Task<PlexUser?> GetPlexUserAsync(string url, string token, CancellationToken cancellationToken = default);
 }

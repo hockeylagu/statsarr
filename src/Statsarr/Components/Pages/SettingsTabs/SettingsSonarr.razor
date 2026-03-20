@@ -1,0 +1,213 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@using MudBlazor
+@inject ISonarrService SonarrService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardHeader Style="background-color: var(--mud-palette-primary); color: var(--mud-palette-primary-text);">
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Sonarr Instances</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        @if (!_instances.Any())
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">No Sonarr instances configured.</MudText>
+        }
+        else
+        {
+            <MudList T="SonarrInstance" Class="mb-4">
+                @foreach (var instance in _instances)
+                {
+                    <MudListItem>
+                        <div class="d-flex justify-space-between align-center w-100">
+                            <div>
+                                <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">@instance.Url</MudText>
+                            </div>
+                            <div>
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
+                            </div>
+                        </div>
+                    </MudListItem>
+                }
+            </MudList>
+        }
+
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle1" Class="mb-2">@(_isEditing ? "Edit Instance" : "Add New Instance")</MudText>
+        
+        <MudTextField @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Placeholder="http://localhost:8989" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="_editingInstance.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="_editingInstance.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+        
+        <div class="d-flex gap-2 mb-2">
+            @if (_testLoading)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Testing...</MudText>
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="flex-grow-1">Test Connection</MudButton>
+            }
+            @if (_isEditing)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateInstance" Class="flex-grow-1">Update Instance</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit" Class="flex-grow-1">Cancel</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddInstance" Class="flex-grow-1">Add Instance</MudButton>
+            }
+        </div>
+
+        <MudDivider Class="my-4" />
+        <div class="d-flex justify-end">
+            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearSonarrData">Clear All Sonarr Data</MudButton>
+        </div>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private List<SonarrInstance> _instances = new();
+    private SonarrInstance _editingInstance = new();
+    private bool _isEditing = false;
+    private bool _testLoading = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInstances();
+    }
+
+    private async Task LoadInstances()
+    {
+        _instances = await SonarrService.GetInstancesAsync();
+    }
+
+    private async Task TestConnection()
+    {
+        if (string.IsNullOrWhiteSpace(_editingInstance.Url))
+        {
+            Snackbar.Add("URL is required.", Severity.Error);
+            return;
+        }
+
+        _testLoading = true;
+        try
+        {
+            var success = await SonarrService.TestConnectionAsync(_editingInstance.Url, _editingInstance.ApiKey);
+            if (success)
+            {
+                Snackbar.Add("Connection successful!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Connection failed. Please check API Key or URL.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error testing connection: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _testLoading = false;
+        }
+    }
+
+    private async Task AddInstance()
+    {
+        if (string.IsNullOrEmpty(_editingInstance.Name) || string.IsNullOrEmpty(_editingInstance.Url))
+        {
+            Snackbar.Add("Name and URL are required.", Severity.Warning);
+            return;
+        }
+
+        await SonarrService.AddInstanceAsync(_editingInstance);
+        
+        await LoadInstances();
+        _editingInstance = new SonarrInstance();
+        Snackbar.Add("Instance added successfully.", Severity.Success);
+    }
+
+    private void EditInstance(SonarrInstance instance)
+    {
+        _isEditing = true;
+        _editingInstance = new SonarrInstance
+        {
+            Id = instance.Id,
+            Name = instance.Name,
+            Url = instance.Url,
+            ApiKey = instance.ApiKey,
+            RemotePath = instance.RemotePath,
+            LocalPath = instance.LocalPath
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _isEditing = false;
+        _editingInstance = new SonarrInstance();
+    }
+
+    private async Task UpdateInstance()
+    {
+        if (string.IsNullOrEmpty(_editingInstance.Name) || string.IsNullOrEmpty(_editingInstance.Url))
+        {
+            Snackbar.Add("Name and URL are required.", Severity.Warning);
+            return;
+        }
+
+        await SonarrService.UpdateInstanceAsync(_editingInstance);
+        await LoadInstances();
+        CancelEdit();
+        Snackbar.Add("Instance updated successfully.", Severity.Success);
+    }
+
+    private async Task RemoveInstance(SonarrInstance instance)
+    {
+        var parameters = new DialogParameters<MudMessageBox>
+        {
+            { x => x.Title, "Delete Instance" },
+            { x => x.Message, $"Are you sure you want to delete the instance '{instance.Name}'?" },
+            { x => x.YesText, "Delete" },
+            { x => x.CancelText, "Cancel" }
+        };
+        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
+        bool? result = await dialog.GetReturnValueAsync<bool?>();
+
+        if (result == true)
+        {
+            await SonarrService.DeleteInstanceAsync(instance.Id);
+            await LoadInstances();
+            Snackbar.Add("Instance removed successfully.", Severity.Success);
+        }
+    }
+
+    private async Task ClearSonarrData()
+    {
+        var parameters = new DialogParameters<MudMessageBox>
+        {
+            { x => x.Title, "Clear Data" },
+            { x => x.Message, "Are you sure you want to clear all Sonarr data (series, history, etc.)? This cannot be undone." },
+            { x => x.YesText, "Clear" },
+            { x => x.CancelText, "Cancel" }
+        };
+        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
+        bool? result = await dialog.GetReturnValueAsync<bool?>();
+
+        if (result == true)
+        {
+            await SonarrService.ClearAllDataAsync();
+            Snackbar.Add("Sonarr data cleared successfully.", Severity.Success);
+        }
+    }
+}

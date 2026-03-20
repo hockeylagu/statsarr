@@ -420,7 +420,46 @@ public class SonarrService : ISonarrService
         }
     }
 
-    public async Task ClearAllSonarrDataAsync(CancellationToken ct = default)
+    public async Task AddInstanceAsync(SonarrInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.SonarrInstances.Add(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateInstanceAsync(SonarrInstance instance, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        db.SonarrInstances.Update(instance);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var instance = await db.SonarrInstances.FindAsync(new object[] { id }, ct);
+        if (instance != null)
+        {
+            db.SonarrInstances.Remove(instance);
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        try
+        {
+            var systemStatus = await _client.GetSystemStatusAsync(url, apiKey, ct);
+            return systemStatus != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing Sonarr connection for URL: {Url}", url);
+            return false;
+        }
+    }
+
+    public async Task ClearAllDataAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         await db.SonarrHistoryRecords.ExecuteDeleteAsync(ct);

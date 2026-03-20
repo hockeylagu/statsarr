@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace Statsarr.Services;
 
-public class TautulliService
+public class TautulliService : ITautulliService
 {
     private readonly ITautulliClient _tautulliClient;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
@@ -95,5 +95,19 @@ public class TautulliService
         return await db.TautulliHistoryRecords
             .OrderByDescending(r => r.WatchedAt)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await _tautulliClient.GetHistoryAsync(url, apiKey, 0, 1, ct);
+            return result != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error testing Tautulli connection for URL: {Url}", url);
+            return false;
+        }
     }
 }

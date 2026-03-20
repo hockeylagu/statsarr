@@ -23,6 +23,7 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
+builder.Services.AddScoped<IAppConfigService, AppConfigService>();
 builder.Services.AddScoped<IFileScannerService, FileScannerService>();
 builder.Services.AddHttpClient<IPlexClient, PlexClient>();
 builder.Services.AddScoped<IPlexService, PlexService>();
@@ -33,7 +34,7 @@ builder.Services.AddScoped<IRadarrService, RadarrService>();
 builder.Services.AddHttpClient<ISonarrClient, SonarrClient>();
 builder.Services.AddScoped<ISonarrService, SonarrService>();
 builder.Services.AddHttpClient<ITautulliClient, TautulliClient>();
-builder.Services.AddScoped<TautulliService>();
+builder.Services.AddScoped<ITautulliService, TautulliService>();
 builder.Services.AddHttpClient<ISeerClient, SeerClient>();
 builder.Services.AddScoped<ISeerService, SeerService>();
 builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
