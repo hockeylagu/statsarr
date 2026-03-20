@@ -114,13 +114,13 @@ public class TautulliService : ITautulliService
                 {
                     start += length;
                 }
-                
+
                 // If we are doing a delta sync and we've reached a point where all entries in the batch were already known and older than our sync, 
                 // we could potentially stop early. But Tautulli 'after' filter is already doing the heavy lifting on the server side.
                 // We'll just continue until the API returns fewer than 'length' records or no records.
             }
 
-            config.TautulliLastSync = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            config.TautulliLastSync = DateTime.UtcNow;
             db.AppConfigs.Update(config);
             await db.SaveChangesAsync(cancellationToken);
 

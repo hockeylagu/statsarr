@@ -23,4 +23,6 @@ public class AppConfig
     public string? SeerApiKey { get; set; }
 
     public DateTime? TautulliLastSync { get; set; }
+    public DateTime? PlexLastSync { get; set; }
+    public DateTime? SeerLastSync { get; set; }
 }

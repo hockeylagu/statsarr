@@ -19,6 +19,8 @@ public class SonarrInstance
     public string RemotePath { get; set; } = string.Empty;
     public string LocalPath { get; set; } = string.Empty;
 
+    public DateTime? LastSync { get; set; }
+
     public ICollection<SonarrSeriesRecord> SeriesRecords { get; set; } = new List<SonarrSeriesRecord>();
     public ICollection<SonarrHistoryRecord> HistoryRecords { get; set; } = new List<SonarrHistoryRecord>();
 }

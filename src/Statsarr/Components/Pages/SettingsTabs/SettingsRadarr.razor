@@ -26,6 +26,10 @@
                             <div>
                                 <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">@instance.Url</MudText>
+                                @if (instance.LastSync.HasValue)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Last synchronized: @instance.LastSync.Value.ToLocalTime().ToString("f")</MudText>
+                                }
                             </div>
                             <div>
                                 <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />

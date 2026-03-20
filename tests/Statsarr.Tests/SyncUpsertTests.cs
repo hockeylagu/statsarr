@@ -98,7 +98,7 @@ public class SyncUpsertTests : IDisposable
         db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { TautulliRowId = 123, PlexKey = "1" });
         await db.SaveChangesAsync();
 
-        clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 100, It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData 
             { 
                 Data = new List<TautulliHistoryEntry> 

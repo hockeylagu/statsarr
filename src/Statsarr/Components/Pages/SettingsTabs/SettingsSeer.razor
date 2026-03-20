@@ -15,6 +15,7 @@
         <MudTextField @bind-Value="Config.SeerUrl" Label="Seer URL" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.SeerApiKey" Label="Seer API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
 
+
         <div class="d-flex gap-2 mt-4">
             @if (_testLoading)
             {
@@ -40,6 +41,11 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests">Sync Requests</MudButton>
             }
         </div>
+
+        @if (Config.SeerLastSync.HasValue)
+        {
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">Last synchronized: @Config.SeerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+        }
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">

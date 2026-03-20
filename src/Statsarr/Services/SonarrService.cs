@@ -209,6 +209,9 @@ public class SonarrService : ISonarrService
                 historyHasMore = historyResponse.Records.Count == historyPageSize;
             }
 
+            instance.LastSync = now;
+            await db.SaveChangesAsync(ct);
+
             _logger.LogInformation("Successfully synced Sonarr instance: {Name}", instance.Name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

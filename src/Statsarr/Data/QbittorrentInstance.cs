@@ -18,4 +18,6 @@ public class QbittorrentInstance
 
     [Required]
     public string Password { get; set; } = string.Empty;
+
+    public DateTime? LastSync { get; set; }
 }

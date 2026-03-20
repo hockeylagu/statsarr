@@ -215,6 +215,7 @@ public class QbittorrentService : IQbittorrentService
                 }
             }
 
+            instance.LastSync = now;
             await db.SaveChangesAsync(ct);
             _logger.LogInformation("Successfully synced {Count} torrents for instance {Name}.", activeTorrentRecords.Count, instance.Name);
         }

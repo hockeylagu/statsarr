@@ -102,6 +102,9 @@ public class SeerService : ISeerService
             await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);
         }
 
+        config.SeerLastSync = now;
+        await db.SaveChangesAsync(ct);
+
         _logger.LogInformation("Seer request sync complete.");
     }
 

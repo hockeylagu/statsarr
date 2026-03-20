@@ -154,6 +154,9 @@ public class RadarrService : IRadarrService
                 page++;
             }
 
+            instance.LastSync = now;
+            await db.SaveChangesAsync(ct);
+
             _logger.LogInformation("Successfully synced {MovieCount} movies and {HistoryCount} history records from Radarr instance {Name}.",
                 movieRecords.Count, totalSynced, instance.Name);
         }

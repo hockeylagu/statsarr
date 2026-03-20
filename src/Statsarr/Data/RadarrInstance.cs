@@ -19,6 +19,8 @@ public class RadarrInstance
     public string RemotePath { get; set; } = string.Empty;
     public string LocalPath { get; set; } = string.Empty;
 
+    public DateTime? LastSync { get; set; }
+
     public ICollection<RadarrMovieRecord> MovieRecords { get; set; } = new List<RadarrMovieRecord>();
     public ICollection<RadarrHistoryRecord> HistoryRecords { get; set; } = new List<RadarrHistoryRecord>();
 }

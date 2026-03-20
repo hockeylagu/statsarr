@@ -199,6 +199,7 @@ public class PlexService : IPlexService
             }
             if (existingShows.Any()) db.PlexShowRecords.RemoveRange(existingShows.Values);
 
+            config.PlexLastSync = now;
             await db.SaveChangesAsync(ct);
             _logger.LogInformation("Successfully synced {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows from Plex.",
                 libraries.Count, movieCount, showCount);

@@ -17,6 +17,7 @@
     <MudCardContent>
         <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.PlexToken" Label="Plex Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Normal" InputType="InputType.Password" Placeholder="Authenticate to fetch token..." />
+        
 
         <div class="mt-4">
             @if (_pinLoading)
@@ -31,6 +32,11 @@
                 <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
             }
         </div>
+
+        @if (Config.PlexLastSync.HasValue)
+        {
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">Last synchronized: @Config.PlexLastSync.Value.ToLocalTime().ToString("f")</MudText>
+        }
     </MudCardContent>
     <MudCardActions Class="justify-end">
         <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData" Class="mr-2">Clear Plex Data</MudButton>
