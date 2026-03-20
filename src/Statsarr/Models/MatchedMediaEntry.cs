@@ -67,6 +67,10 @@ public class MatchedMediaEntry
             return null;
         }
     }
+
+    public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? $"Season {SeasonNumber:D2}" : PlexEpisode?.Title ?? string.Empty);
+    public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
+    public string QbitName => Torrent?.Name ?? string.Empty;
 }
 
 public enum MatchStatus
