@@ -90,6 +90,7 @@ public class SonarrClient : ISonarrClient
     }
     public async Task<SonarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
+        url = UrlHelper.EnsureScheme(url);
         return await _httpClient.GetFromJsonAsync<SonarrSystemStatus>($"{url.TrimEnd('/')}/api/v3/system/status?apikey={apiKey}", cancellationToken);
     }
 }

@@ -40,7 +40,7 @@ public class TautulliService : ITautulliService
             // For now, let's just fetch the last 100 entries. 
             // In a real scenario, we might want to iterate until we find a record we already have.
             var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, 0, 100, cancellationToken);
-            
+
             if (historyData == null || !historyData.Data.Any())
             {
                 _logger.LogInformation("No Tautulli history found.");
@@ -66,14 +66,13 @@ public class TautulliService : ITautulliService
                     db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
                     {
                         TautulliRowId = entry.RowId,
-                        PlexKey = entry.RatingKey?.ToString() ?? string.Empty,
+                        PlexKey = entry.RatingKey.ToString(),
                         User = entry.User,
                         UserId = entry.UserId,
                         WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date).UtcDateTime,
                         Duration = entry.Duration,
                         PercentComplete = entry.PercentComplete,
-                        MediaType = entry.MediaType,
-                        LibraryKey = entry.LibraryName // Tautulli library_name as library key for now
+                        MediaType = entry.MediaType
                     });
                     upsertedCount++;
                 }
@@ -101,13 +100,19 @@ public class TautulliService : ITautulliService
     {
         try
         {
-            var result = await _tautulliClient.GetHistoryAsync(url, apiKey, 0, 1, ct);
-            return result != null;
+            var result = await _tautulliClient.TestConnectionAsync(url, apiKey, ct);
+            return result;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error testing Tautulli connection for URL: {Url}", url);
             return false;
         }
+    }
+    public async Task ClearAllHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await db.TautulliHistoryRecords.ExecuteDeleteAsync(cancellationToken);
+        _logger.LogInformation("Successfully cleared all Tautulli history from the database.");
     }
 }

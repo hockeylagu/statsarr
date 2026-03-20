@@ -339,6 +339,7 @@ public class PlexClient : IPlexClient
     }
     public async Task<PlexUser?> GetPlexUserAsync(string url, string token, CancellationToken cancellationToken = default)
     {
+        url = UrlHelper.EnsureScheme(url);
         var request = new HttpRequestMessage(HttpMethod.Get, $"{url.TrimEnd('/')}/user?X-Plex-Token={token}");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 

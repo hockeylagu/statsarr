@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.Json.Serialization;
 using Statsarr.Models;
 using Statsarr.Helpers;
 
@@ -34,7 +35,8 @@ public class TautulliClient : ITautulliClient
             response.EnsureSuccessStatusCode();
 
             var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = JsonSerializer.Deserialize<TautulliResponse<TautulliHistoryData>>(content);
+            var options = new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString };
+            var result = JsonSerializer.Deserialize<TautulliResponse<TautulliHistoryData>>(content, options);
 
             if (result?.Response.Result == "success")
             {
@@ -54,7 +56,7 @@ public class TautulliClient : ITautulliClient
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url).TrimEnd('/');
-        var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=get_status";
+        var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=server_status";
 
         try
         {

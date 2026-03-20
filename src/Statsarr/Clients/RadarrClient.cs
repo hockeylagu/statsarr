@@ -72,6 +72,7 @@ public class RadarrClient : IRadarrClient
     }
     public async Task<RadarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
+        url = UrlHelper.EnsureScheme(url);
         return await _httpClient.GetFromJsonAsync<RadarrSystemStatus>($"{url.TrimEnd('/')}/api/v3/system/status?apikey={apiKey}", cancellationToken);
     }
 }

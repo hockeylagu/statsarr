@@ -20,5 +20,4 @@ public class TautulliHistoryRecord
     public int Duration { get; set; } // in seconds
     public int PercentComplete { get; set; }
     public string MediaType { get; set; } = string.Empty; // movie, episode
-    public string LibraryKey { get; set; } = string.Empty;
 }
