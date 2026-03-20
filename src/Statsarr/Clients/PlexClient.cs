@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Statsarr.Models;
+using Statsarr.Helpers;
 
 namespace Statsarr.Clients;
 
@@ -26,16 +27,7 @@ public class PlexClient : IPlexClient
         _logger = logger;
     }
 
-    private string EnsureScheme(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return "http://" + url;
-        }
-        return url;
-    }
+    
 
     public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken cancellationToken = default)
     {
@@ -108,7 +100,7 @@ public class PlexClient : IPlexClient
 
     public async Task<List<PlexLibrary>> GetLibrariesAsync(string url, string token, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections";
 
@@ -154,7 +146,7 @@ public class PlexClient : IPlexClient
 
     public async Task<List<PlexMovie>> GetMoviesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
 
@@ -226,7 +218,7 @@ public class PlexClient : IPlexClient
 
     public async Task<List<PlexShow>> GetShowsAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
 
@@ -273,7 +265,7 @@ public class PlexClient : IPlexClient
 
     public async Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         // type=4 is for episodes
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4";

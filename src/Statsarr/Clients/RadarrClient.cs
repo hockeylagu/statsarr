@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
+using Statsarr.Helpers;
 
 namespace Statsarr.Clients;
 
@@ -15,20 +16,10 @@ public class RadarrClient : IRadarrClient
         _logger = logger;
     }
 
-    private string EnsureScheme(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return "http://" + url;
-        }
-        return url;
-    }
 
     public async Task<List<RadarrMovieResource>> GetMoviesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var requestUrl = $"{url.TrimEnd('/')}/api/v3/movie?apiKey={apiKey}";
 
         try
@@ -46,7 +37,7 @@ public class RadarrClient : IRadarrClient
 
     public async Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int page = 1, int pageSize = 100, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?apiKey={apiKey}&page={page}&pageSize={pageSize}";
 
         try
@@ -64,7 +55,7 @@ public class RadarrClient : IRadarrClient
 
     public async Task<List<RadarrHistoryResource>> GetMovieHistoryAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/movie?apiKey={apiKey}&movieId={movieId}";
 
         try

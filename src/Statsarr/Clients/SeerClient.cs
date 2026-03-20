@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
+using Statsarr.Helpers;
 
 namespace Statsarr.Clients;
 
@@ -15,20 +16,10 @@ public class SeerClient : ISeerClient
         _logger = logger;
     }
 
-    private string EnsureScheme(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return "http://" + url;
-        }
-        return url;
-    }
 
     public async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
@@ -49,7 +40,7 @@ public class SeerClient : ISeerClient
 
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var requestUrl = $"{url.TrimEnd('/')}/api/v1/settings/about";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);

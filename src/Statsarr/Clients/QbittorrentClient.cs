@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Statsarr.Models;
+using Statsarr.Helpers;
 
 namespace Statsarr.Clients;
 
@@ -21,20 +22,10 @@ public class QbittorrentClient : IQbittorrentClient
         _logger = logger;
     }
 
-    private string EnsureScheme(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return "http://" + url;
-        }
-        return url;
-    }
 
     public async Task<string?> LoginAsync(string url, string username, string password, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUri = new Uri(url.TrimEnd('/') + "/");
         var isAnonymous = string.IsNullOrWhiteSpace(username) && string.IsNullOrWhiteSpace(password);
 
@@ -116,7 +107,7 @@ public class QbittorrentClient : IQbittorrentClient
 
     public async Task<List<QbitTorrentItem>> GetTorrentsAsync(string url, string cookieStr, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUri = new Uri(url.TrimEnd('/') + "/");
 
         try
@@ -177,7 +168,7 @@ public class QbittorrentClient : IQbittorrentClient
 
     public async Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookieStr, string hash, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url);
+        url = UrlHelper.EnsureScheme(url);
         var baseUri = new Uri(url.TrimEnd('/') + "/");
 
         try

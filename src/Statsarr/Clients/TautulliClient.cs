@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Statsarr.Models;
+using Statsarr.Helpers;
 
 namespace Statsarr.Clients;
 
@@ -19,20 +20,10 @@ public class TautulliClient : ITautulliClient
         _logger = logger;
     }
 
-    private string EnsureScheme(string url)
-    {
-        if (string.IsNullOrWhiteSpace(url)) return url;
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return "http://" + url;
-        }
-        return url;
-    }
 
     public async Task<TautulliHistoryData?> GetHistoryAsync(string url, string apiKey, int start = 0, int length = 100, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url).TrimEnd('/');
+        url = UrlHelper.EnsureScheme(url).TrimEnd('/');
         var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=get_history&start={start}&length={length}";
 
         _logger.LogInformation("Fetching Tautulli history from {Url} (start={Start}, length={Length})", url, start, length);
@@ -62,7 +53,7 @@ public class TautulliClient : ITautulliClient
 
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
-        url = EnsureScheme(url).TrimEnd('/');
+        url = UrlHelper.EnsureScheme(url).TrimEnd('/');
         var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=get_status";
 
         try
