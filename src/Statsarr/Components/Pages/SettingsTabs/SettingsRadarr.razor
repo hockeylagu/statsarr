@@ -6,7 +6,7 @@
 @inject IDialogService DialogService
 
 <MudCard Elevation="2" Class="mb-4">
-    <MudCardHeader Style="background-color: var(--mud-palette-secondary); color: var(--mud-palette-secondary-text);">
+    <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Radarr Instances</MudText>
         </CardHeaderContent>
@@ -49,23 +49,23 @@
         <div class="d-flex gap-2 mb-2">
             @if (_testLoading)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true" Class="flex-grow-1">
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
                     <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
                     <MudText Class="ms-2">Testing...</MudText>
                 </MudButton>
             }
             else
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="flex-grow-1">Test Connection</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
             }
             @if (_isEditing)
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateInstance" Class="flex-grow-1">Update Instance</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit" Class="flex-grow-1">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateInstance">Update Instance</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit">Cancel</MudButton>
             }
             else
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddInstance" Class="flex-grow-1">Add Instance</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddInstance">Add Instance</MudButton>
             }
         </div>
 

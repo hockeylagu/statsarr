@@ -9,7 +9,7 @@
 @inject IJSRuntime JSRuntime
 
 <MudCard Elevation="2" Class="mb-4">
-    <MudCardHeader Style="background-color: var(--mud-palette-warning); color: var(--mud-palette-warning-text);">
+    <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Plex Integration (SSO)</MudText>
         </CardHeaderContent>
@@ -21,14 +21,14 @@
         <div class="mt-4">
             @if (_pinLoading)
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" FullWidth="true" Disabled="true">
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="true">
                     <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
                     <MudText Class="ms-2">Authenticating...</MudText>
                 </MudButton>
             }
             else
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" FullWidth="true" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
             }
         </div>
     </MudCardContent>
