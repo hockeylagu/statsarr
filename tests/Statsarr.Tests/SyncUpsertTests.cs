@@ -176,7 +176,7 @@ public class SyncUpsertTests : IDisposable
         clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RadarrMovieResource> 
             { 
-                new RadarrMovieResource { Id = 1, Title = "New 1", Path = "/p", Year = 2024, TmdbId = 123 } 
+                new RadarrMovieResource { Id = 1, Title = "New 1", Path = "/p", Year = 2024, TmdbId = 123, Monitored = true } 
             });
         
         clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -191,6 +191,7 @@ public class SyncUpsertTests : IDisposable
         Assert.Single(remaining);
         Assert.Equal("New 1", remaining[0].Title);
         Assert.Equal(m1Id, remaining[0].Id); // ID stability
+        Assert.True(remaining[0].Monitored);
         Assert.DoesNotContain(remaining, m => m.RadarrMovieId == 2);
     }
 
@@ -216,7 +217,7 @@ public class SyncUpsertTests : IDisposable
         clientMock.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SonarrSeriesResource> 
             { 
-                new SonarrSeriesResource { Id = 1, Title = "New S1", Path = "/p", Year = 2024, TvdbId = 456 } 
+                new SonarrSeriesResource { Id = 1, Title = "New S1", Path = "/p", Year = 2024, TvdbId = 456, Monitored = true } 
             });
         
         clientMock.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
@@ -235,6 +236,7 @@ public class SyncUpsertTests : IDisposable
         Assert.Single(remainingSeries);
         Assert.Equal("New S1", remainingSeries[0].Title);
         Assert.Equal(s1Id, remainingSeries[0].Id); // ID stability
+        Assert.True(remainingSeries[0].Monitored);
         Assert.DoesNotContain(remainingSeries, s => s.SonarrSeriesId == 2);
     }
 }

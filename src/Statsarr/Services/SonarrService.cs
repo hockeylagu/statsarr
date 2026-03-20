@@ -64,6 +64,7 @@ public class SonarrService : ISonarrService
                     existing.Year = s.Year;
                     existing.Path = s.Path;
                     existing.TvdbId = s.TvdbId;
+                    existing.Monitored = s.Monitored;
                     existing.LastUpdated = now;
                     seriesRecords.Add(existing);
                     existingSeries.Remove(s.Id);
@@ -77,6 +78,7 @@ public class SonarrService : ISonarrService
                         Year = s.Year,
                         Path = s.Path,
                         TvdbId = s.TvdbId,
+                        Monitored = s.Monitored,
                         SonarrInstanceId = instance.Id,
                         LastUpdated = now
                     };
@@ -109,6 +111,7 @@ public class SonarrService : ISonarrService
                         existingE.Title = er.Title;
                         existingE.SeasonNumber = er.SeasonNumber;
                         existingE.EpisodeNumber = er.EpisodeNumber;
+                        existingE.Monitored = er.Monitored;
                         existingE.LastUpdated = now;
                         episodeRecords.Add(existingE);
                         existingEpisodes.Remove(er.Id);
@@ -122,6 +125,7 @@ public class SonarrService : ISonarrService
                             SeasonNumber = er.SeasonNumber,
                             EpisodeNumber = er.EpisodeNumber,
                             Title = er.Title,
+                            Monitored = er.Monitored,
                             SonarrSeriesRecordId = sRecord.Id,
                             LastUpdated = now
                         };
@@ -296,6 +300,7 @@ public class SonarrService : ISonarrService
                 SeasonNumber = e.SeasonNumber,
                 EpisodeNumber = e.EpisodeNumber,
                 Title = e.Title,
+                Monitored = e.Monitored,
                 SonarrSeriesRecordId = seriesRecord.Id,
                 LastUpdated = now
             }).ToList();

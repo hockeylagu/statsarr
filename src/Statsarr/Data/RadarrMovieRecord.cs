@@ -20,6 +20,8 @@ public class RadarrMovieRecord
 
     public int TmdbId { get; set; }
 
+    public bool Monitored { get; set; }
+
     public int RadarrInstanceId { get; set; }
 
     [ForeignKey("RadarrInstanceId")]

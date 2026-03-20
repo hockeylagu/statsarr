@@ -19,6 +19,9 @@ public class SonarrSeriesResource
 
     [JsonPropertyName("tvdbId")]
     public int TvdbId { get; set; }
+
+    [JsonPropertyName("monitored")]
+    public bool Monitored { get; set; }
 }
 
 public class SonarrEpisodeResource
@@ -37,6 +40,9 @@ public class SonarrEpisodeResource
 
     [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("monitored")]
+    public bool Monitored { get; set; }
 }
 
 public class SonarrHistoryResource

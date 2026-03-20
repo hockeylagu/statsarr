@@ -64,6 +64,7 @@ public class RadarrService : IRadarrService
                     existing.Year = m.Year;
                     existing.Path = m.Path;
                     existing.TmdbId = m.TmdbId;
+                    existing.Monitored = m.Monitored;
                     existing.LastUpdated = now;
                     movieRecords.Add(existing);
                     existingMovies.Remove(m.Id);
@@ -77,6 +78,7 @@ public class RadarrService : IRadarrService
                         Year = m.Year,
                         Path = m.Path,
                         TmdbId = m.TmdbId,
+                        Monitored = m.Monitored,
                         RadarrInstanceId = instance.Id,
                         LastUpdated = now
                     };

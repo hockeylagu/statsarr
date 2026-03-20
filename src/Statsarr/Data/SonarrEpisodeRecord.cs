@@ -19,6 +19,8 @@ public class SonarrEpisodeRecord
     [Required]
     public string Title { get; set; } = string.Empty;
 
+    public bool Monitored { get; set; }
+
     public int SonarrSeriesRecordId { get; set; }
 
     [ForeignKey("SonarrSeriesRecordId")]

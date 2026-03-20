@@ -23,6 +23,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("PlexLastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PlexToken")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -38,11 +41,17 @@ namespace Statsarr.Migrations
                     b.Property<string>("SeerApiKey")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("SeerLastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SeerUrl")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TautulliApiKey")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("TautulliLastSync")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TautulliUrl")
@@ -343,6 +352,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("LastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -419,6 +431,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LocalPath")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -448,6 +463,9 @@ namespace Statsarr.Migrations
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Monitored")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Path")
                         .IsRequired()
@@ -535,6 +553,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Monitored")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("SeasonNumber")
                         .HasColumnType("INTEGER");
 
@@ -613,6 +634,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LocalPath")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -642,6 +666,9 @@ namespace Statsarr.Migrations
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Monitored")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Path")
                         .IsRequired()

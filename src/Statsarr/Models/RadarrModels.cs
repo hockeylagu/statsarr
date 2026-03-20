@@ -19,6 +19,9 @@ public class RadarrMovieResource
 
     [JsonPropertyName("tmdbId")]
     public int TmdbId { get; set; }
+
+    [JsonPropertyName("monitored")]
+    public bool Monitored { get; set; }
 }
 
 public class RadarrHistoryResource
