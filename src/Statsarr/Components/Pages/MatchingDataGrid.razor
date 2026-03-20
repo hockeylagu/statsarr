@@ -128,27 +128,27 @@
                         <MudTooltip Text="File exists">
                             <MudIcon Icon="@Icons.Material.Filled.FilePresent" 
                                      Color="@(HasFile(context.Item) ? Color.Success : Color.Default)" 
-                                     Alpha="@(HasFile(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                                     Style="@(HasFile(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Plex">
                             <MudIcon Icon="@Icons.Custom.Brands.YouTube" 
                                      Color="@(HasPlex(context.Item) ? Color.Warning : Color.Default)" 
-                                     Alpha="@(HasPlex(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                                     Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Arrs (Radarr/Sonarr)">
                             <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" 
                                      Color="@(HasArrs(context.Item) ? Color.Primary : Color.Default)" 
-                                     Alpha="@(HasArrs(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="qBittorrent">
                             <MudIcon Icon="@Icons.Material.Filled.Download" 
                                      Color="@(HasQbit(context.Item) ? Color.Info : Color.Default)" 
-                                     Alpha="@(HasQbit(context.Item) ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                                     Style="@(HasQbit(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                         <MudTooltip Text="Requested">
                             <MudIcon Icon="@Icons.Material.Filled.Person" 
                                      Color="@(context.Item.SeerRequest != null ? Color.Error : Color.Default)" 
-                                     Alpha="@(context.Item.SeerRequest != null ? 1.0 : 0.3)" Size="Size.Small" Class="match-icon" />
+                                     Style="@(context.Item.SeerRequest != null ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
                     </div>
                 </CellTemplate>

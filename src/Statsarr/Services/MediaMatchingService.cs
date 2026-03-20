@@ -11,7 +11,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IQbittorrentService _qbitService;
     private readonly IRadarrService _radarrService;
     private readonly ISonarrService _sonarrService;
-    private readonly TautulliService _tautulliService;
+    private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly ILogger<MediaMatchingService> _logger;
 
@@ -25,7 +25,7 @@ public class MediaMatchingService : IMediaMatchingService
         IQbittorrentService qbitService,
         IRadarrService radarrService,
         ISonarrService sonarrService,
-        TautulliService tautulliService,
+        ITautulliService tautulliService,
         ISeerService seerService,
         ILogger<MediaMatchingService> logger)
     {

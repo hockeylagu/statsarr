@@ -35,6 +35,20 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SeerApiKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeerUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TautulliApiKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TautulliUrl")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("AppConfigs");
@@ -45,7 +59,9 @@ namespace Statsarr.Migrations
                             Id = 1,
                             PlexToken = "",
                             PlexUrl = "",
-                            RootScanFolder = ""
+                            RootScanFolder = "",
+                            TautulliApiKey = "",
+                            TautulliUrl = ""
                         });
                 });
 
@@ -460,6 +476,53 @@ namespace Statsarr.Migrations
                     b.ToTable("RadarrMovieRecords");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.SeerRequestRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ExternalId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlexUsername")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedByUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TmdbId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TvdbId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SeerRequestRecords");
+                });
+
             modelBuilder.Entity("Statsarr.Data.SonarrEpisodeRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -605,6 +668,48 @@ namespace Statsarr.Migrations
                     b.HasIndex("SonarrInstanceId");
 
                     b.ToTable("SonarrSeriesRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.TautulliHistoryRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Duration")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LibraryKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PercentComplete")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlexKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("TautulliRowId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("User")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("WatchedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("TautulliHistoryRecords");
                 });
 
             modelBuilder.Entity("Statsarr.Data.TorrentFileRecord", b =>
