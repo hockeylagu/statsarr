@@ -129,6 +129,45 @@
     </MudItem>
 </MudGrid>
 
+<MudGrid Class="mb-8">
+    <MudItem xs="12" md="6">
+        <MudText Typo="Typo.h5" Class="mb-4">Storage Insights</MudText>
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-error); cursor: pointer;"
+                 @onclick='() => NavigationManager.NavigateTo("/matching?candidates=true")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Color="Color.Error" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Potential Deletion Savings</MudText>
+                </div>
+                <div class="d-flex align-baseline">
+                    <MudText Typo="Typo.h3"><b>@FormattingHelper.FormatSize(_potentialSavings)</b></MudText>
+                    <MudText Typo="Typo.subtitle1" Class="ml-2 mud-text-secondary">Across
+                        <b>@_deletionCandidateCount</b> candidates
+                    </MudText>
+                </div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2">
+                    Media identified as safe to remove: Not seeding, already watched, or expired requests.
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <MudText Typo="Typo.h5" Class="mb-4">Matching Status</MudText>
+            <MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column align-center justify-center p-4">
+                @if (_matchingChartData.Any(v => v > 0))
+                {
+                    <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@([_matchingChartData])"
+                              ChartLabels="@_matchingChartLabels" Width="250px" Height="250px" LegendPosition="Position.Right" />
+                }
+                else if (!_isLoading)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">No matching data available yet.</MudText>
+            }
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
 <MudText Typo="Typo.h5" Class="mb-4">Services</MudText>
 <MudGrid>
     <MudItem xs="12" sm="6" md="3">
@@ -144,6 +183,7 @@
             <MudCardContent Class="py-0">
                 <MudText Typo="Typo.body2">Movies: <b>@_movieCount</b></MudText>
                 <MudText Typo="Typo.body2">Shows: <b>@_showCount</b></MudText>
+                <MudText Typo="Typo.body2">Total Size: <b>@FormattingHelper.FormatSize(_totalPlexSize)</b></MudText>
             </MudCardContent>
             <MudCardActions>
                 <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/media">View</MudButton>
@@ -164,6 +204,7 @@
             <MudCardContent Class="py-0">
                 <MudText Typo="Typo.body2">Total: <b>@_torrentCount</b></MudText>
                 <MudText Typo="Typo.body2">Active: <b>@_activeTorrentCount</b></MudText>
+                <MudText Typo="Typo.body2">Seeding Size: <b>@FormattingHelper.FormatSize(_totalQbitSize)</b></MudText>
             </MudCardContent>
             <MudCardActions>
                 <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/qbit">View</MudButton>
@@ -183,6 +224,7 @@
             </MudCardHeader>
             <MudCardContent Class="py-0">
                 <MudText Typo="Typo.body2">Movies: <b>@_radarrMovieCount</b></MudText>
+                <MudText Typo="Typo.body2">Monitored: <b>@_radarrMonitoredCount</b></MudText>
                 <MudText Typo="Typo.body2">&nbsp;</MudText>
             </MudCardContent>
             <MudCardActions>
@@ -204,6 +246,7 @@
             </MudCardHeader>
             <MudCardContent Class="py-0">
                 <MudText Typo="Typo.body2">Series: <b>@_sonarrSeriesCount</b></MudText>
+                <MudText Typo="Typo.body2">Monitored: <b>@_sonarrMonitoredCount</b></MudText>
                 <MudText Typo="Typo.body2">Episodes: <b>@_sonarrEpisodeCount</b></MudText>
             </MudCardContent>
             <MudCardActions>
@@ -254,6 +297,19 @@
     private int _plexOnlyCount;
     private int _arrOnlyCount;
     private int _torrentOnlyCount;
+
+    private int _deletionCandidateCount;
+    private long _potentialSavings;
+    private long _totalPlexSize;
+    private long _totalQbitSize;
+    private long _totalRadarrSize;
+    private long _totalSonarrSize;
+    private int _radarrMonitoredCount;
+    private int _sonarrMonitoredCount;
+
+    private double[] _matchingChartData = Array.Empty<double>();
+    private string[] _matchingChartLabels = { "Matched", "Missing Plex", "Missing Arr", "Missing Torrent", "Plex Only", "Arr Only", "Torrent Only" };
+
     private bool _isLoading = true;
 
     protected override async Task OnInitializedAsync()
@@ -281,18 +337,36 @@
             await Task.WhenAll(plexMoviesTask, plexShowsTask, plexEpisodesTask, torrentsTask, radarrMoviesTask, sonarrSeriesTask,
 sonarrEpisodesTask, scannedFilesTask, matchesTask);
 
-            _movieCount = plexMoviesTask.Result.Count;
+            var plexMovies = plexMoviesTask.Result;
+            _movieCount = plexMovies.Count;
             _showCount = plexShowsTask.Result.Count;
-            _episodeCount = plexEpisodesTask.Result.Count;
+            var plexEpisodes = plexEpisodesTask.Result;
+            _episodeCount = plexEpisodes.Count;
+            
+            _totalPlexSize = plexMovies.Sum(m => m.MediaFiles.Sum(f => f.Size)) +
+                             plexEpisodes.Sum(e => e.MediaFiles.Sum(f => f.Size));
 
             var torrents = torrentsTask.Result;
             _torrentCount = torrents.Count;
             _activeTorrentCount = torrents.Count(t => t.State == "downloading" || t.State == "uploading" ||
 t.State.StartsWith("stalled") || t.State.Contains("checking"));
+            _totalQbitSize = torrents.Sum(t => t.Size);
 
-            _radarrMovieCount = radarrMoviesTask.Result.Count;
-            _sonarrSeriesCount = sonarrSeriesTask.Result.Count;
-            _sonarrEpisodeCount = sonarrEpisodesTask.Result.Count;
+            var radarrMovies = radarrMoviesTask.Result;
+            _radarrMovieCount = radarrMovies.Count;
+            _radarrMonitoredCount = radarrMovies.Count(m => m.Monitored);
+            _totalRadarrSize = 0; // SizeOnDisk not in record yet
+
+            var sonarrSeries = sonarrSeriesTask.Result;
+            _sonarrSeriesCount = sonarrSeries.Count;
+            _sonarrMonitoredCount = sonarrSeries.Count(s => s.Monitored);
+            
+            var sonarrEpisodes = sonarrEpisodesTask.Result;
+            _sonarrEpisodeCount = sonarrEpisodes.Count;
+            // Note: Sonarr episode sizes aren't directly in the record, might need more detail if we want accurate size
+            // For now using 0 or estimating if needed.
+            _totalSonarrSize = 0; // SonarrService might need GetTotalSize
+
             _scannedFileCount = scannedFilesTask.Result;
 
             var matches = matchesTask.Result;
@@ -305,6 +379,15 @@ MatchStatus.PlexAndSonarr);
             _plexOnlyCount = matches.Count(m => m.Status == MatchStatus.PlexOnly);
             _arrOnlyCount = matches.Count(m => m.Status == MatchStatus.RadarrOnly || m.Status == MatchStatus.SonarrOnly);
             _torrentOnlyCount = matches.Count(m => m.Status == MatchStatus.QbitOnly);
+
+            _matchingChartData = new double[] {
+                _fullyMatchedCount, _missingPlexCount, _missingArrCount,
+                _missingTorrentCount, _plexOnlyCount, _arrOnlyCount, _torrentOnlyCount
+            };
+
+            var deletionCandidates = matches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+            _deletionCandidateCount = deletionCandidates.Count;
+            _potentialSavings = deletionCandidates.Sum(c => c.TotalSize);
         }
         finally
         {

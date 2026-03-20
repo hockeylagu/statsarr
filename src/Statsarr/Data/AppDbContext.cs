@@ -29,6 +29,7 @@ public class AppDbContext : DbContext
     public DbSet<SonarrHistoryRecord> SonarrHistoryRecords { get; set; }
     public DbSet<TautulliHistoryRecord> TautulliHistoryRecords { get; set; }
     public DbSet<SeerRequestRecord> SeerRequestRecords { get; set; } = null!;
+    public DbSet<UserMapping> UserMappings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

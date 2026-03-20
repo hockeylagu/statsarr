@@ -70,14 +70,16 @@ else
     [Parameter, SupplyParameterFromQuery] public bool? Radarr { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Sonarr { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Qbit { get; set; }
-
+    [Parameter, SupplyParameterFromQuery] public bool? Candidates { get; set; }
     private IEnumerable<MatchedMediaEntry> FilteredMatches =>
-        _matches.Where(m =>
-            (Plex == null || (m.PlexMovie != null || m.PlexEpisode != null) == Plex) &&
-            (Radarr == null || m.RadarrMovie != null == Radarr) &&
-            (Sonarr == null || (m.SonarrSeries != null || m.SonarrEpisode != null) == Sonarr) &&
-            (Qbit == null || m.Torrent != null == Qbit)
-        );
+        _matches
+            .Where(m => Candidates != true || m.DeletionLevel != DeletionPriority.None)
+            .Where(m =>
+                (Plex == null || (m.PlexMovie != null || m.PlexEpisode != null) == Plex) &&
+                (Radarr == null || m.RadarrMovie != null == Radarr) &&
+                (Sonarr == null || (m.SonarrSeries != null || m.SonarrEpisode != null) == Sonarr) &&
+                (Qbit == null || m.Torrent != null == Qbit)
+            );
 
     private Func<MatchedMediaEntry, bool> QuickFilter => x =>
     {
@@ -200,6 +202,7 @@ else
         if (Radarr.HasValue) query.Add($"radarr={Radarr.Value.ToString().ToLower()}");
         if (Sonarr.HasValue) query.Add($"sonarr={Sonarr.Value.ToString().ToLower()}");
         if (Qbit.HasValue) query.Add($"qbit={Qbit.Value.ToString().ToLower()}");
+        if (Candidates.HasValue) query.Add($"candidates={Candidates.Value.ToString().ToLower()}");
 
         var url = "/matching" + (query.Any() ? "?" + string.Join("&", query) : "");
         NavigationManager.NavigateTo(url, false);

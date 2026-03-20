@@ -72,6 +72,29 @@ public class MatchedMediaEntry
     public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
     public string QbitName => Torrent?.Name ?? string.Empty;
     public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));
+    
+    public bool IsSeeding => Torrent != null && (
+        Torrent.State == "downloading" || 
+        Torrent.State == "uploading" || 
+        Torrent.State.StartsWith("stalled") || 
+        Torrent.State.Contains("checking") || 
+        Torrent.State.Contains("queued") || 
+        Torrent.State == "metaDL" || 
+        Torrent.State == "allocating" || 
+        Torrent.State == "moving"
+    );
+
+    public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
+    public string DeletionRule { get; set; } = string.Empty;
+}
+
+public enum DeletionPriority
+{
+    None,
+    Low,
+    Normal,
+    Important,
+    Critical
 }
 
 public enum MatchStatus

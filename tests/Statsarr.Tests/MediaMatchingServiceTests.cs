@@ -25,6 +25,7 @@ public class MediaMatchingServiceTests
     private readonly Mock<ILogger<TautulliService>> _tautulliLogger = new();
     private readonly Mock<ISeerClient> _seerClient = new();
     private readonly Mock<ILogger<SeerService>> _seerLogger = new();
+    private readonly Mock<IUserMappingService> _mappingService = new();
 
     public MediaMatchingServiceTests()
     {
@@ -420,6 +421,91 @@ public class MediaMatchingServiceTests
         Assert.Equal("Show - Season 01", match.FileName);
     }
 
+    [Fact]
+    public async Task GetMatchedMediaAsync_NowIncludesDeletionPriorities()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var plexKey = "inactive-key";
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Inactive Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv" } } });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400) });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var entry = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Important, entry.DeletionLevel); // > 360 days
+        Assert.Equal("Last watched more than 360 days ago", entry.DeletionRule);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_OldRequestNotWatched_ReturnsImportant()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "RequestedMovie.mkv";
+        var tmdbId = 12345;
+
+        // Radarr Match
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+        var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Requested Movie", TmdbId = tmdbId, Monitored = false };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
+
+        // Seer Request (Old)
+        db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-100), Title = "Requested Movie" });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_ActiveTorrent_IsExcluded()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "SeedingMovie.mkv";
+        var plexKey = "seeding-key";
+
+        // Plex, Radarr & Torrent Match
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+        var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Seeding Movie" };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Seeding Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
+        
+        // Active Torrent
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "seeding-hash", Name = "Seeding Movie", State = "uploading", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "seeding-hash", Name = fileName });
+
+        // Tautulli History (Watched but seeding)
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-1) });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        Assert.Empty(results); // Should be excluded because it's seeding
+    }
+
     private MediaMatchingService CreateService()
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
@@ -432,7 +518,119 @@ public class MediaMatchingServiceTests
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
+        
+        var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
 
-        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, _matchingLogger.Object);
+        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _matchingLogger.Object);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_RequesterWatchedWithinGracePeriod_IsExcluded()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "GraceMovie.mkv";
+        var plexKey = "grace-key";
+        var tmdbId = 555;
+        var username = "Requester1";
+
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = tmdbId, RadarrInstanceId = 1, Title = "Grace Movie", Monitored = false };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-30) });
+        db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-30), RequestedByUsername = username });
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Grace Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-1) });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        // Should be excluded because it's only 30 days old (grace is 180)
+        Assert.Empty(results);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_RequesterWatchedAfterGracePeriod_ReturnsCritical()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "OldMovie.mkv";
+        var plexKey = "old-key";
+        var tmdbId = 666;
+        var username = "Requester1";
+
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = tmdbId, RadarrInstanceId = 1, Title = "Old Movie", Monitored = false };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-190) });
+        db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-190), RequestedByUsername = username });
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Old Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-1) });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Critical, candidate.DeletionLevel);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_LongInactivity_ReturnsImportant()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var plexKey = "inactive-key";
+
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Inactive Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv" } } });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400) });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // > 360 days
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_QbitOnly_ReturnsNormal()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var torrentHash = "qbit-only-hash";
+
+        db.TorrentRecords.Add(new TorrentRecord { Hash = torrentHash, Name = "Torrent Only", QbittorrentInstanceId = 1, State = "paused" });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "file.mkv", Size = 1000 });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
+        Assert.Equal(MatchStatus.QbitOnly, candidate.Status);
     }
 }

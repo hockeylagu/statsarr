@@ -828,6 +828,25 @@ namespace Statsarr.Migrations
                     b.ToTable("TorrentRecords");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.UserMapping", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SeerUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TautulliUsername")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("UserMappings");
+                });
+
             modelBuilder.Entity("Statsarr.Data.DirectoryRecord", b =>
                 {
                     b.HasOne("Statsarr.Data.DirectoryRecord", "Parent")

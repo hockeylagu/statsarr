@@ -30,6 +30,7 @@ public class RealSampleTests
     private readonly Mock<ISeerClient> _seerClient = new();
     private readonly Mock<ILogger<SeerService>> _seerLogger = new();
     private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
+    private readonly Mock<IUserMappingService> _mappingService = new();
 
 
     private (MediaMatchingService Service, AppDbContext Db) CreateService()
@@ -57,7 +58,10 @@ public class RealSampleTests
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliServiceLogger.Object);
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
 
-        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, _matchingLogger.Object), db);
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
+
+        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _matchingLogger.Object), db);
     }
 
     [Fact]

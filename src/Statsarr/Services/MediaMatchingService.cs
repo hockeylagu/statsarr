@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
 using Statsarr.Models;
+using Statsarr.Services; // This using statement is already present in the original file, but the instruction implies adding it. I will ensure it's there.
 
 namespace Statsarr.Services;
 
@@ -13,6 +14,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ISonarrService _sonarrService;
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
+    private readonly IDeletionRuleService _deletionRuleService;
     private readonly ILogger<MediaMatchingService> _logger;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -27,6 +29,7 @@ public class MediaMatchingService : IMediaMatchingService
         ISonarrService sonarrService,
         ITautulliService tautulliService,
         ISeerService seerService,
+        IDeletionRuleService deletionRuleService,
         ILogger<MediaMatchingService> logger)
     {
         _plexService = plexService;
@@ -35,6 +38,7 @@ public class MediaMatchingService : IMediaMatchingService
         _sonarrService = sonarrService;
         _tautulliService = tautulliService;
         _seerService = seerService;
+        _deletionRuleService = deletionRuleService;
         _logger = logger;
     }
 
@@ -140,13 +144,6 @@ public class MediaMatchingService : IMediaMatchingService
                 entry.TorrentFile = qbitData.File;
             }
 
-            // Match Tautulli History
-            string? plexKey = entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey;
-            if (plexKey != null && tautulliByPlexKey.TryGetValue(plexKey, out var history))
-            {
-                entry.TautulliHistory = history;
-            }
-
             entry.Status = (inPlex, inRadarr, inSonarr, inQbit) switch
             {
                 (true, true, false, true) => MatchStatus.AllThreeRadarr,
@@ -204,9 +201,17 @@ public class MediaMatchingService : IMediaMatchingService
         // 8. Group qBit-only torrents by torrent hash
         results = GroupQbitTorrents(results);
 
-        // 9. Match Seer requests for ALL entries
+        // 9. Match Seer requests and Tautulli history for ALL entries
         foreach (var entry in results)
         {
+            // Match Tautulli History
+            string? plexKey = entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey;
+            if (plexKey != null && tautulliByPlexKey.TryGetValue(plexKey, out var history))
+            {
+                entry.TautulliHistory = history;
+            }
+
+            // Match Seer Request
             if (entry.RadarrMovie != null && requestsByTmdbId.TryGetValue(entry.RadarrMovie.TmdbId, out var movieRequest))
             {
                 entry.SeerRequest = movieRequest;
@@ -217,14 +222,17 @@ public class MediaMatchingService : IMediaMatchingService
             }
         }
 
+        // 10. Populate Deletion Priorities and Rules
+        await _deletionRuleService.PopulateDeletionPrioritiesAsync(results, ct);
+
         _logger.LogInformation("Media matching complete. {Total} unique entries.", results.Count);
 
         return results.OrderBy(r => r.FileName).ToList();
     }
 
     private List<MatchedMediaEntry> GroupSeasons(
-        List<MatchedMediaEntry> entries, 
-        List<SonarrEpisodeRecord> allSonarrEpisodes, 
+        List<MatchedMediaEntry> entries,
+        List<SonarrEpisodeRecord> allSonarrEpisodes,
         List<PlexEpisodeRecord> allPlexEpisodes,
         List<PlexShowRecord> plexShows)
     {
@@ -285,7 +293,7 @@ public class MediaMatchingService : IMediaMatchingService
         var plexEpisodesBySeason = allPlexEpisodes
             .GroupBy(e => (ShowPlexKey: e.ShowPlexKey, SeasonNumber: e.SeasonNumber))
             .ToDictionary(g => g.Key, g => g.Count());
-            
+
         var plexShowsByKey = plexShows.ToDictionary(s => s.PlexKey, s => s.Title);
 
         foreach (var group in plexGroups)
@@ -301,7 +309,7 @@ public class MediaMatchingService : IMediaMatchingService
             {
                 var first = group.First();
                 plexShowsByKey.TryGetValue(group.Key.ShowPlexKey, out var showTitle);
-                
+
                 var seasonEntry = new MatchedMediaEntry
                 {
                     FileName = $"{(showTitle ?? "Unknown Show")} - Season {group.Key.SeasonNumber:D2}",

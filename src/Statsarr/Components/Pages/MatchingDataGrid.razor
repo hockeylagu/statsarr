@@ -45,7 +45,6 @@
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
-
             <PropertyColumn Property="x => x.Status" Title="Status" Resizable="true">
                 <CellTemplate>
                     <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Item.Status)">
@@ -170,6 +169,7 @@ else
             <col style="width: 180px;" />
             <col style="width: 100px;" />
             <col style="width: 100px;" />
+            <col style="width: 100px;" />
             <col style="width: 180px;" />
             <col style="width: 64px;" />
         </ColGroup>
@@ -247,6 +247,22 @@ else
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Resizable="true">
+                <CellTemplate>
+                    @if (context.Item.DeletionLevel != DeletionPriority.None)
+                    {
+                        <MudTooltip Text="@context.Item.DeletionRule">
+                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)">
+                                @context.Item.DeletionLevel
+                            </MudChip>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                    }
+                </CellTemplate>
+            </PropertyColumn>
             <PropertyColumn Property="x => x.AddedDate" Title="Date" Resizable="true">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")
@@ -291,6 +307,15 @@ entry.PlexEpisode != null;
         MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit => Color.Info,
         MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly => Color.Warning,
         MatchStatus.QbitOnly => Color.Error,
+        _ => Color.Default
+    };
+
+    private Color GetDeletionColor(DeletionPriority priority) => priority switch
+    {
+        DeletionPriority.Low => Color.Info,
+        DeletionPriority.Normal => Color.Warning,
+        DeletionPriority.Important => Color.Error,
+        DeletionPriority.Critical => Color.Dark,
         _ => Color.Default
     };
 
