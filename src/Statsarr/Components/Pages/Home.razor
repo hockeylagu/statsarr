@@ -10,6 +10,7 @@
 @inject ISonarrService SonarrService
 @inject IFileScannerService ScannerService
 @inject IMediaMatchingService MatchingService
+@inject IStorageEfficiencyService EfficiencyService
 @inject NavigationManager NavigationManager
 @rendermode InteractiveServer
 
@@ -28,11 +29,14 @@
                  TorrentOnlyCount="@_torrentOnlyCount" />
 
 <MudGrid Class="mb-8">
-    <MudItem xs="12" md="6">
+    <MudItem xs="12" md="6" lg="4">
         <StorageInsightsCard PotentialSavings="@_potentialSavings" DeletionCandidateCount="@_deletionCandidateCount" />
     </MudItem>
-    <MudItem xs="12" md="6">
+    <MudItem xs="12" md="6" lg="4">
         <MatchingStatusChart ChartData="@_matchingChartData" ChartLabels="@_matchingChartLabels" IsLoading="@_isLoading" />
+    </MudItem>
+    <MudItem xs="12" md="12" lg="4">
+        <LibraryBreakdownChart RootNode="@_libraryBreakdown" IsLoading="@_isLoading" />
     </MudItem>
 </MudGrid>
 
@@ -70,6 +74,7 @@
 
     private double[] _matchingChartData = Array.Empty<double>();
     private string[] _matchingChartLabels = { "Matched", "Missing Plex", "Missing Arr", "Missing Torrent", "Plex Only", "Arr Only", "Torrent Only" };
+    private LibraryBreakdownNode? _libraryBreakdown;
 
     private bool _isLoading = true;
 
@@ -139,6 +144,8 @@ MatchStatus.PlexAndSonarr);
             _plexOnlyCount = matches.Count(m => m.Status == MatchStatus.PlexOnly);
             _arrOnlyCount = matches.Count(m => m.Status == MatchStatus.RadarrOnly || m.Status == MatchStatus.SonarrOnly);
             _torrentOnlyCount = matches.Count(m => m.Status == MatchStatus.QbitOnly);
+
+            _libraryBreakdown = EfficiencyService.GetLibraryBreakdown(matches);
 
             _matchingChartData = new double[] {
                 _fullyMatchedCount, _missingPlexCount, _missingArrCount,
