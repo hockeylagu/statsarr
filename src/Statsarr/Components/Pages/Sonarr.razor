@@ -9,6 +9,8 @@
 
 <MudText Typo="Typo.h4" Class="mb-4">Sonarr Series</MudText>
 
+<SyncProgressIndicator Progress="_syncProgress" />
+
 <MudToolBar Class="mb-4 gap-4">
     <MudTextField @bind-Value="_searchQuery" Label="Search Series" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
@@ -94,6 +96,7 @@ else
     private List<SonarrInstance> _instances = new();
     private bool _syncing = false;
     private string _searchQuery = "";
+    private SyncProgress? _syncProgress;
 
     private Func<SonarrSeriesRecord, bool> QuickFilterSeries => x =>
     {
@@ -126,30 +129,36 @@ else
     private async Task SyncAll()
     {
         _syncing = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
         try
         {
-            await SonarrService.SyncAllInstancesAsync();
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await SonarrService.SyncAllInstancesAsync(progress);
             await LoadData();
         }
         finally
         {
             _syncing = false;
+            _syncProgress = null;
         }
     }
 
     private async Task SyncInstance(int id)
     {
         _syncing = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
         try
         {
-            await SonarrService.SyncInstanceAsync(id);
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await SonarrService.SyncInstanceAsync(id, progress);
             await LoadData();
         }
         finally
         {
             _syncing = false;
+            _syncProgress = null;
         }
     }
 }

@@ -9,6 +9,8 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">qBittorrent</MudText>
 
+<SyncProgressIndicator Progress="_syncProgress" />
+
 <MudToolBar Class="mb-4 gap-4">
     <MudTextField @bind-Value="_searchQuery" Label="Search Torrents" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
@@ -146,6 +148,7 @@ else
     private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
     private bool _isLoading;
     private string _searchQuery = "";
+    private SyncProgress? _syncProgress;
 
     private HashSet<string> _expandedTorrents = new();
     private Dictionary<string, List<Statsarr.Models.QbitFile>> _torrentFiles = new();
@@ -227,6 +230,7 @@ else
         if (_isLoading) return;
         
         _isLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
         
         // Allow the UI to render the loading state
@@ -237,12 +241,14 @@ else
             Logger.LogInformation("Starting LoadTorrents (Manual Refresh)...");
             _instances = await QbitService.GetInstancesAsync();
 
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+
             foreach (var instance in _instances)
             {
                 try 
                 {
                     Logger.LogInformation("Triggering sync for instance: {Name}", instance.Name);
-                    await QbitService.SyncInstanceTorrentsAsync(instance.Id);
+                    await QbitService.SyncInstanceTorrentsAsync(instance.Id, progress);
                 }
                 catch (Exception ex)
                 {
@@ -260,6 +266,7 @@ else
         finally
         {
             _isLoading = false;
+            _syncProgress = null;
             Logger.LogInformation("Manual refresh complete.");
             StateHasChanged();
         }

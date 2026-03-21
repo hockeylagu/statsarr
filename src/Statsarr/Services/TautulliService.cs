@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Clients;
 using Statsarr.Data;
+using Statsarr.Models;
 using System;
 using System.Linq;
 using System.Threading;
@@ -22,7 +23,7 @@ public class TautulliService : ITautulliService
         _logger = logger;
     }
 
-    public async Task SyncHistoryAsync(bool fullSync = false, CancellationToken cancellationToken = default)
+    public async Task SyncHistoryAsync(bool fullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var config = await db.AppConfigs.FirstOrDefaultAsync(cancellationToken);
@@ -51,8 +52,10 @@ public class TautulliService : ITautulliService
                 extraParams["after"] = config.TautulliLastSync.Value.ToString("yyyy-MM-dd");
             }
 
+            progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = "Starting..." });
             while (keepFetching)
             {
+                progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = $"Start: {start}" });
                 var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, start, length, extraParams, cancellationToken);
 
                 if (historyData == null || !historyData.Data.Any())

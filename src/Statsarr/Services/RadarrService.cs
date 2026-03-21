@@ -22,17 +22,20 @@ public class RadarrService : IRadarrService
         _logger = logger;
     }
 
-    public async Task SyncAllInstancesAsync(CancellationToken ct = default)
+    public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting Radarr sync for all instances...");
         var instances = await GetInstancesAsync(ct);
-        foreach (var instance in instances)
+        progress?.Report(new SyncProgress { Operation = "Syncing all Radarr instances...", Total = instances.Count });
+        for (int i = 0; i < instances.Count; i++)
         {
-            await SyncInstanceAsync(instance.Id, ct);
+            var instance = instances[i];
+            progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
+            await SyncInstanceAsync(instance.Id, progress, ct);
         }
     }
 
-    public async Task SyncInstanceAsync(int instanceId, CancellationToken ct = default)
+    public async Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.RadarrInstances.FindAsync(new object[] { instanceId }, ct);
@@ -46,11 +49,13 @@ public class RadarrService : IRadarrService
         try
         {
             _logger.LogInformation("Syncing Radarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching movies...", Detail = instance.Name });
 
             var movies = await _client.GetMoviesAsync(instance.Url, instance.ApiKey, ct);
             var now = DateTime.UtcNow;
 
             // Upsert Movies
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing movies...", Total = movies.Count, Detail = instance.Name });
             var existingMovies = await db.RadarrMovieRecords
                 .Where(m => m.RadarrInstanceId == instance.Id)
                 .ToDictionaryAsync(m => m.RadarrMovieId, ct);
@@ -102,8 +107,10 @@ public class RadarrService : IRadarrService
             int totalSynced = 0;
             bool hasMore = true;
 
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
             while (hasMore)
             {
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = $"Page {page}" });
                 var historyResponse = await _client.GetHistoryAsync(instance.Url, instance.ApiKey, page, pageSize, ct);
                 if (historyResponse.Records == null || !historyResponse.Records.Any())
                 {

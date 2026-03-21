@@ -74,7 +74,7 @@ public class QbittorrentService : IQbittorrentService
         _logger.LogInformation("Successfully cleared all qBittorrent torrents and files from the database.");
     }
 
-    public async Task SyncInstanceTorrentsAsync(int instanceId, CancellationToken ct = default)
+    public async Task SyncInstanceTorrentsAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting sync for qBit instance ID: {InstanceId}", instanceId);
 
@@ -96,11 +96,13 @@ public class QbittorrentService : IQbittorrentService
                 return;
             }
 
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching torrents...", Detail = instance.Name });
             var torrentItems = await _client.GetTorrentsAsync(instance.Url, cookie, ct);
 
             var now = DateTime.UtcNow;
 
             // 1. Get existing torrents for this instance
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing torrents...", Total = torrentItems.Count, Detail = instance.Name });
             var existingTorrents = await db.TorrentRecords
                 .Where(t => t.QbittorrentInstanceId == instance.Id)
                 .ToDictionaryAsync(t => t.Hash, ct);
@@ -109,8 +111,10 @@ public class QbittorrentService : IQbittorrentService
             var activeTorrentRecords = new List<TorrentRecord>();
 
             // 2. Upsert Torrents
-            foreach (var t in torrentItems)
+            for (int i = 0; i < torrentItems.Count; i++)
             {
+                var t = torrentItems[i];
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing torrents...", Current = i + 1, Total = torrentItems.Count, Detail = t.Name });
                 seenHashes.Add(t.Hash);
                 if (existingTorrents.TryGetValue(t.Hash, out var existing))
                 {
@@ -190,10 +194,12 @@ public class QbittorrentService : IQbittorrentService
             if (torrentsToFetchFiles.Any())
             {
                 _logger.LogInformation("Syncing files for {Count} newly finished torrents.", torrentsToFetchFiles.Count);
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching files for new torrents...", Total = torrentsToFetchFiles.Count, Detail = instance.Name });
                 
                 var semaphore = new SemaphoreSlim(10);
                 var newFileRecords = new System.Collections.Concurrent.ConcurrentBag<TorrentFileRecord>();
 
+                int filesFetched = 0;
                 var fetchTasks = torrentsToFetchFiles.Select(async torrentRecord =>
                 {
                     await semaphore.WaitAsync(ct);
@@ -211,6 +217,8 @@ public class QbittorrentService : IQbittorrentService
                                 TorrentRecordId = torrentRecord.Id
                             });
                         }
+                        Interlocked.Increment(ref filesFetched);
+                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching files for new torrents...", Current = filesFetched, Total = torrentsToFetchFiles.Count, Detail = torrentRecord.Name });
                     }
                     catch (Exception ex)
                     {

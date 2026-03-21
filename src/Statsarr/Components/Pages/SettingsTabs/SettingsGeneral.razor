@@ -10,8 +10,26 @@
     <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6">General & File Scanner</MudText>
+            @if (Config.FileScannerLastSync.HasValue)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Last scanned: @Config.FileScannerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+            }
         </CardHeaderContent>
+        <CardHeaderActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ScanNow" Disabled="@(_scanLoading || string.IsNullOrEmpty(Config.RootScanFolder))" StartIcon="@Icons.Material.Filled.Search">
+                @if (_scanLoading)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Scanning...</MudText>
+                }
+                else
+                {
+                    <MudText>Scan Now</MudText>
+                }
+            </MudButton>
+        </CardHeaderActions>
     </MudCardHeader>
+    <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
         <MudTextField @bind-Value="Config.RootScanFolder" Label="Root Scan Folder Path" Variant="Variant.Outlined" HelperText="The base directory to scan for files and hardlinks." Margin="Margin.Normal" autocomplete="off" />
     </MudCardContent>
@@ -23,6 +41,8 @@
 
 @code {
     [Parameter] public AppConfig Config { get; set; } = new();
+    private bool _scanLoading = false;
+    private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
     {
@@ -47,6 +67,28 @@
         {
             await FileScanner.ClearScanDataAsync();
             Snackbar.Add("Scan data cleared successfully.", Severity.Success);
+        }
+    }
+
+    private async Task ScanNow()
+    {
+        if (_scanLoading) return;
+        _scanLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting scan..." };
+        try
+        {
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await FileScanner.ScanFromConfigAsync(progress);
+            Snackbar.Add("Scan completed successfully!", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error during scan: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _scanLoading = false;
+            _syncProgress = null;
         }
     }
 }

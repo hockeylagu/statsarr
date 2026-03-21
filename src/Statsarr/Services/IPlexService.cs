@@ -7,7 +7,7 @@ namespace Statsarr.Services;
 
 public interface IPlexService
 {
-    Task SyncPlexDataAsync(CancellationToken ct = default);
+    Task SyncPlexDataAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<PlexLibraryRecord>> GetLibraryRecordsAsync(CancellationToken ct = default);
     Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
     Task<List<PlexShowRecord>> GetShowRecordsAsync(CancellationToken ct = default);

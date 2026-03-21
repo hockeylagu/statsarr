@@ -22,17 +22,20 @@ public class SonarrService : ISonarrService
         _logger = logger;
     }
 
-    public async Task SyncAllInstancesAsync(CancellationToken ct = default)
+    public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting Sonarr sync for all instances...");
         var instances = await GetInstancesAsync(ct);
-        foreach (var instance in instances)
+        progress?.Report(new SyncProgress { Operation = "Syncing all Sonarr instances...", Total = instances.Count });
+        for (int i = 0; i < instances.Count; i++)
         {
-            await SyncInstanceAsync(instance.Id, ct);
+            var instance = instances[i];
+            progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
+            await SyncInstanceAsync(instance.Id, progress, ct);
         }
     }
 
-    public async Task SyncInstanceAsync(int instanceId, CancellationToken ct = default)
+    public async Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.SonarrInstances.FindAsync(new object[] { instanceId }, ct);
@@ -46,11 +49,13 @@ public class SonarrService : ISonarrService
         try
         {
             _logger.LogInformation("Syncing Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series...", Detail = instance.Name });
 
             var series = await _client.GetSeriesAsync(instance.Url, instance.ApiKey, ct);
             var now = DateTime.UtcNow;
 
             // Upsert Series
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing series...", Total = series.Count, Detail = instance.Name });
             var existingSeries = await db.SonarrSeriesRecords
                 .Where(s => s.SonarrInstanceId == instance.Id)
                 .ToDictionaryAsync(s => s.SonarrSeriesId, ct);
@@ -97,8 +102,11 @@ public class SonarrService : ISonarrService
 
             // Fetch and Upsert Episodes per Series (keeping per-series as there's no efficient global episodes API)
             var episodeRecords = new List<SonarrEpisodeRecord>();
-            foreach (var sRecord in seriesRecords)
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Total = seriesRecords.Count, Detail = instance.Name });
+            for (int i = 0; i < seriesRecords.Count; i++)
             {
+                var sRecord = seriesRecords[i];
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Current = i + 1, Total = seriesRecords.Count, Detail = sRecord.Title });
                 var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sRecord.SonarrSeriesId, ct);
                 var existingEpisodes = await db.SonarrEpisodeRecords
                     .Where(e => e.SonarrSeriesRecordId == sRecord.Id)
@@ -147,8 +155,10 @@ public class SonarrService : ISonarrService
             int historyPageSize = 1000;
             bool historyHasMore = true;
 
+            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
             while (historyHasMore)
             {
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = $"Page {historyPage}" });
                 var historyResponse = await _client.GetHistoryAsync(instance.Url, instance.ApiKey, historyPage, historyPageSize, ct);
                 if (historyResponse?.Records == null || !historyResponse.Records.Any())
                 {

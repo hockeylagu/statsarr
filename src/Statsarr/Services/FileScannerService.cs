@@ -8,6 +8,7 @@ using Microsoft.Win32.SafeHandles;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Statsarr.Data;
+using Statsarr.Models;
 using System.Linq;
 
 namespace Statsarr.Services;
@@ -43,7 +44,7 @@ public class FileScannerService : IFileScannerService
         }
     }
 
-    public async Task ScanDirectoryAsync(string directoryPath, CancellationToken cancellationToken = default)
+    public async Task ScanDirectoryAsync(string directoryPath, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(directoryPath))
         {
@@ -97,8 +98,10 @@ public class FileScannerService : IFileScannerService
             return newRecord;
         }
 
+        progress?.Report(new SyncProgress { Operation = "Scanning directory...", Detail = "Enumerating files..." });
         var files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories).ToList();
         int fileCount = 0;
+        int totalFiles = files.Count;
 
         // Get all existing files in this directory and its subdirectories to do a proper upsert/delete
         var existingFiles = dbContext.FileRecords
@@ -148,9 +151,16 @@ public class FileScannerService : IFileScannerService
 
             seenFiles.Add(file);
             fileCount++;
-            if (fileCount % 1000 == 0)
+            if (fileCount % 100 == 0 || fileCount == totalFiles)
             {
                 _logger.LogInformation("Scanned {Count} files so far...", fileCount);
+                progress?.Report(new SyncProgress 
+                { 
+                    Operation = "Scanning files...", 
+                    Current = fileCount, 
+                    Total = totalFiles, 
+                    Detail = Path.GetFileName(file) 
+                });
             }
         }
 
@@ -167,7 +177,7 @@ public class FileScannerService : IFileScannerService
         _logger.LogInformation("Scan complete for directory: {DirectoryPath}", directoryPath);
     }
 
-    public async Task ScanFromConfigAsync(CancellationToken cancellationToken = default)
+    public async Task ScanFromConfigAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -179,7 +189,10 @@ public class FileScannerService : IFileScannerService
             return;
         }
 
-        await ScanDirectoryAsync(config.RootScanFolder, cancellationToken);
+        await ScanDirectoryAsync(config.RootScanFolder, progress, cancellationToken);
+
+        config.FileScannerLastSync = DateTime.UtcNow;
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task ClearScanDataAsync()

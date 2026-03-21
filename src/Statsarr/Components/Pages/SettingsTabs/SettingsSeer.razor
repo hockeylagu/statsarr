@@ -9,14 +9,32 @@
     <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Seer Integration</MudText>
+            @if (Config.SeerLastSync.HasValue)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Last synchronized: @Config.SeerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+            }
         </CardHeaderContent>
+        <CardHeaderActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                @if (_syncLoading)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Syncing...</MudText>
+                }
+                else
+                {
+                    <MudText>Sync Requests</MudText>
+                }
+            </MudButton>
+        </CardHeaderActions>
     </MudCardHeader>
+    <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
         <MudTextField @bind-Value="Config.SeerUrl" Label="Seer URL" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.SeerApiKey" Label="Seer API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
 
 
-        <div class="d-flex gap-2 mt-4">
+        <div class="d-flex gap-2">
             @if (_testLoading)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
@@ -28,24 +46,8 @@
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
             }
-            
-            @if (_syncLoading)
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="true">
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Syncing...</MudText>
-                </MudButton>
-            }
-            else
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests">Sync Requests</MudButton>
-            }
         </div>
 
-        @if (Config.SeerLastSync.HasValue)
-        {
-            <MudText Typo="Typo.caption" Class="mt-2 d-block">Last synchronized: @Config.SeerLastSync.Value.ToLocalTime().ToString("f")</MudText>
-        }
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">
@@ -62,6 +64,7 @@
 
     private bool _testLoading = false;
     private bool _syncLoading = false;
+    private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
     {
@@ -103,9 +106,11 @@
     private async Task SyncRequests()
     {
         _syncLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         try
         {
-            await SeerService.SyncRequestsAsync();
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await SeerService.SyncRequestsAsync(progress);
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
         }
         catch (Exception ex)
@@ -115,6 +120,7 @@
         finally
         {
             _syncLoading = false;
+            _syncProgress = null;
         }
     }
 

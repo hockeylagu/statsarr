@@ -1,0 +1,32 @@
+@using Statsarr.Models
+@using MudBlazor
+
+@if (Progress != null)
+{
+    <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-primary);">
+        <div class="d-flex align-center mb-2">
+            <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="@(Progress.Total == 0)" Value="@Progress.Percentage" Class="mr-3" />
+            <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
+            <MudSpacer />
+            @if (Progress.Total > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    @Progress.Current / @Progress.Total (@Progress.Percentage.ToString("F0")%) - @Progress.Remaining remaining
+                </MudText>
+            }
+        </div>
+        
+        <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" />
+        
+        @if (!string.IsNullOrEmpty(Progress.Detail))
+        {
+            <MudText Typo="Typo.caption" Class="mt-1 d-block" Style="opacity: 0.7;">
+                @Progress.Detail
+            </MudText>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public SyncProgress? Progress { get; set; }
+}

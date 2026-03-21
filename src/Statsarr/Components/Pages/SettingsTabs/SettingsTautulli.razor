@@ -9,13 +9,31 @@
     <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Tautulli Integration</MudText>
+            @if (Config.TautulliLastSync.HasValue)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Last synchronized: @Config.TautulliLastSync.Value.ToLocalTime().ToString("f")</MudText>
+            }
         </CardHeaderContent>
+        <CardHeaderActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                @if (_syncLoading)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Syncing...</MudText>
+                }
+                else
+                {
+                    <MudText>Sync History</MudText>
+                }
+            </MudButton>
+        </CardHeaderActions>
     </MudCardHeader>
+    <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
         <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
 
-        <div class="d-flex gap-2 mt-4">
+        <div class="d-flex align-center gap-4 mt-4">
             @if (_testLoading)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
@@ -28,26 +46,9 @@
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
             }
             
-            @if (_syncLoading)
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="true">
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Syncing...</MudText>
-                </MudButton>
-            }
-            else
-            {
-                <div class="d-flex align-center gap-4">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory">Sync History</MudButton>
-                    <MudCheckBox @bind-Value="_fullSync" Label="Full Sync (Fetch all history)" Color="Color.Primary" Dense="true" />
-                </div>
-            }
+            <MudCheckBox @bind-Value="_fullSync" Label="Full Sync (Fetch all history)" Color="Color.Primary" Dense="true" Disabled="@_syncLoading" />
         </div>
 
-        @if (Config.TautulliLastSync.HasValue)
-        {
-            <MudText Typo="Typo.caption" Class="mt-2 d-block">Last synchronized: @Config.TautulliLastSync.Value.ToLocalTime().ToString("f")</MudText>
-        }
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">
@@ -65,6 +66,7 @@
     private bool _testLoading = false;
     private bool _syncLoading = false;
     private bool _fullSync = false;
+    private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
     {
@@ -106,9 +108,11 @@
     private async Task SyncHistory()
     {
         _syncLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         try
         {
-            await TautulliService.SyncHistoryAsync(_fullSync);
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await TautulliService.SyncHistoryAsync(_fullSync, progress);
             Snackbar.Add("History sync completed successfully!", Severity.Success);
             _fullSync = false; // Reset after successful full sync
         }
@@ -119,6 +123,7 @@
         finally
         {
             _syncLoading = false;
+            _syncProgress = null;
         }
     }
 

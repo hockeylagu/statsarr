@@ -9,6 +9,8 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">Plex Media</MudText>
 
+<SyncProgressIndicator Progress="_syncProgress" />
+
 <MudToolBar Class="mb-4 gap-4">
     <MudTextField @bind-Value="_searchQuery" Label="Search Title" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged" AnchorOrigin="Origin.BottomCenter" Style="max-width: 300px;">
@@ -240,6 +242,7 @@ else
     private string _selectedLibraryKey = "";
     private string _searchQuery = "";
     private bool _isLoading;
+    private SyncProgress? _syncProgress;
 
     private IEnumerable<PlexMovieRecord> FilteredMovies => 
         _movies
@@ -361,6 +364,7 @@ else
         if (_isLoading) return;
         
         _isLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
         
         await Task.Yield();
@@ -368,7 +372,8 @@ else
         try
         {
             Logger.LogInformation("Starting Plex media refresh...");
-            await PlexService.SyncPlexDataAsync();
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await PlexService.SyncPlexDataAsync(progress);
             await LoadCachedMedia();
         }
         catch (Exception ex)
@@ -378,6 +383,7 @@ else
         finally
         {
             _isLoading = false;
+            _syncProgress = null;
             Logger.LogInformation("Plex media refresh complete.");
             StateHasChanged();
         }

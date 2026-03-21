@@ -37,7 +37,7 @@ public class PlexService : IPlexService
         return await _client.CheckOAuthPinAsync(pinId, clientIdentifier, ct);
     }
 
-    public async Task SyncPlexDataAsync(CancellationToken ct = default)
+    public async Task SyncPlexDataAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting Plex data synchronization...");
 
@@ -52,13 +52,17 @@ public class PlexService : IPlexService
 
         try
         {
+            progress?.Report(new SyncProgress { Operation = "Fetching libraries..." });
             var libraries = await _client.GetLibrariesAsync(config.PlexUrl, config.PlexToken, ct);
             var now = DateTime.UtcNow;
 
             // 1. Sync Libraries
+            progress?.Report(new SyncProgress { Operation = "Syncing libraries...", Total = libraries.Count });
             var existingLibraries = await db.PlexLibraryRecords.ToDictionaryAsync(l => l.LibraryKey, ct);
-            foreach (var l in libraries)
+            for (int i = 0; i < libraries.Count; i++)
             {
+                var l = libraries[i];
+                progress?.Report(new SyncProgress { Operation = "Syncing libraries...", Current = i + 1, Total = libraries.Count, Detail = l.Title });
                 if (existingLibraries.TryGetValue(l.Id, out var existing))
                 {
                     existing.Title = l.Title;
@@ -83,10 +87,15 @@ public class PlexService : IPlexService
 
             // 2. Sync Movies
             int movieCount = 0;
-            foreach (var lib in libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)))
+            var movieLibraries = libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)).ToList();
+            for (int libIdx = 0; libIdx < movieLibraries.Count; libIdx++)
             {
+                var lib = movieLibraries[libIdx];
+                progress?.Report(new SyncProgress { Operation = $"Fetching movies from {lib.Title}...", Detail = lib.Title });
                 var movies = await _client.GetMoviesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
                 movieCount += movies.Count;
+
+                progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Total = movies.Count, Detail = lib.Title });
 
                 var movieKeys = movies.Select(m => m.PlexKey).ToHashSet();
 
@@ -105,8 +114,11 @@ public class PlexService : IPlexService
                 var toUpdate = movies.Where(m => existingKeys.Contains(m.PlexKey)).ToList();
 
                 // Insert in batches
+                int processedInLib = 0;
                 foreach (var chunk in toInsert.Chunk(1000))
                 {
+                    processedInLib += chunk.Length;
+                    progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Current = processedInLib, Total = movies.Count, Detail = $"Inserting {lib.Title}" });
                     var newRecords = chunk.Select(m => new PlexMovieRecord
                     {
                         PlexKey = m.PlexKey, Title = m.Title, Year = m.Year, AddedAt = m.AddedAt,
@@ -126,6 +138,8 @@ public class PlexService : IPlexService
                 // Update in batches
                 foreach (var chunk in toUpdate.Chunk(500))
                 {
+                    processedInLib += chunk.Length;
+                    progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Current = processedInLib, Total = movies.Count, Detail = $"Updating {lib.Title}" });
                     var chunkKeys = chunk.Select(m => m.PlexKey).ToHashSet();
                     var existingRecords = await db.PlexMovieRecords
                         .Include(m => m.MediaFiles)
@@ -156,11 +170,16 @@ public class PlexService : IPlexService
 
             // 3. Sync Shows and Episodes
             int showCount = 0;
-            foreach (var lib in libraries.Where(l => l.Type.Equals("show", StringComparison.OrdinalIgnoreCase)))
+            var showLibraries = libraries.Where(l => l.Type.Equals("show", StringComparison.OrdinalIgnoreCase)).ToList();
+            for (int libIdx = 0; libIdx < showLibraries.Count; libIdx++)
             {
+                var lib = showLibraries[libIdx];
+                progress?.Report(new SyncProgress { Operation = $"Fetching shows from {lib.Title}...", Detail = lib.Title });
                 var shows = await _client.GetShowsAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
                 showCount += shows.Count;
                 var showKeys = shows.Select(s => s.PlexKey).ToHashSet();
+
+                progress?.Report(new SyncProgress { Operation = $"Syncing shows from {lib.Title}...", Total = shows.Count, Detail = lib.Title });
 
                 await db.PlexShowRecords
                     .Where(s => s.LibraryKey == lib.Id && !showKeys.Contains(s.PlexKey))
@@ -193,8 +212,11 @@ public class PlexService : IPlexService
                         .ToListAsync(ct);
                     
                     var lookup = chunk.ToDictionary(s => s.PlexKey);
+                    int processedInLib = 0;
                     foreach (var existing in existingRecords)
                     {
+                        processedInLib++;
+                        if (processedInLib % 100 == 0) progress?.Report(new SyncProgress { Operation = $"Syncing shows from {lib.Title}...", Current = processedInLib, Total = shows.Count, Detail = existing.Title });
                         var s = lookup[existing.PlexKey];
                         existing.Title = s.Title;
                         existing.Year = s.Year;
@@ -206,8 +228,11 @@ public class PlexService : IPlexService
                 }
 
                 // Sync Episodes for the library
+                progress?.Report(new SyncProgress { Operation = $"Fetching episodes from {lib.Title}...", Detail = lib.Title });
                 var episodes = await _client.GetEpisodesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
                 var episodeKeys = episodes.Select(e => e.PlexKey).ToHashSet();
+
+                progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Total = episodes.Count, Detail = lib.Title });
 
                 await db.PlexEpisodeRecords
                     .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
@@ -221,8 +246,11 @@ public class PlexService : IPlexService
                 var epsToInsert = episodes.Where(e => !existingEpisodeKeys.Contains(e.PlexKey)).ToList();
                 var epsToUpdate = episodes.Where(e => existingEpisodeKeys.Contains(e.PlexKey)).ToList();
 
+                int epsProcessed = 0;
                 foreach (var chunk in epsToInsert.Chunk(1000))
                 {
+                    epsProcessed += chunk.Length;
+                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = episodes.Count, Detail = $"Inserting {lib.Title}" });
                     var newRecords = chunk.Select(e => new PlexEpisodeRecord
                     {
                         PlexKey = e.PlexKey, ShowPlexKey = e.ShowPlexKey, Title = e.Title,
@@ -242,6 +270,8 @@ public class PlexService : IPlexService
 
                 foreach (var chunk in epsToUpdate.Chunk(500))
                 {
+                    epsProcessed += chunk.Length;
+                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = episodes.Count, Detail = $"Updating {lib.Title}" });
                     var chunkKeys = chunk.Select(e => e.PlexKey).ToHashSet();
                     var existingRecords = await db.PlexEpisodeRecords
                         .Include(e => e.MediaFiles)

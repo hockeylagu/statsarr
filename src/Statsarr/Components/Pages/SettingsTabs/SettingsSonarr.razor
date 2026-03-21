@@ -10,7 +10,21 @@
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Sonarr Instances</MudText>
         </CardHeaderContent>
+        <CardHeaderActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                @if (_syncLoading)
+                {
+                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                    <MudText Class="ms-2">Syncing...</MudText>
+                }
+                else
+                {
+                    <MudText>Sync All</MudText>
+                }
+            </MudButton>
+        </CardHeaderActions>
     </MudCardHeader>
+    <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
         @if (!_instances.Any())
         {
@@ -85,6 +99,8 @@
     private SonarrInstance _editingInstance = new();
     private bool _isEditing = false;
     private bool _testLoading = false;
+    private bool _syncLoading = false;
+    private SyncProgress? _syncProgress;
 
     protected override async Task OnInitializedAsync()
     {
@@ -140,6 +156,29 @@
         await LoadInstances();
         _editingInstance = new SonarrInstance();
         Snackbar.Add("Instance added successfully.", Severity.Success);
+    }
+
+    private async Task SyncAll()
+    {
+        if (_syncLoading) return;
+        _syncLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
+        try
+        {
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await SonarrService.SyncAllInstancesAsync(progress);
+            Snackbar.Add("Sync completed successfully!", Severity.Success);
+            await LoadInstances();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _syncLoading = false;
+            _syncProgress = null;
+        }
     }
 
     private void EditInstance(SonarrInstance instance)

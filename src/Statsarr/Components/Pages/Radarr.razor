@@ -10,6 +10,8 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">Radarr</MudText>
 
+<SyncProgressIndicator Progress="_syncProgress" />
+
 <MudToolBar Class="mb-4 gap-4">
     <MudTextField @bind-Value="_searchQuery" Label="Search Movies" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
@@ -140,6 +142,7 @@ else
     private HashSet<int> _loadedHistoryRecordIds = new(); // Keyed by Record.Id (DB ID)
     private bool _isLoading;
     private string _searchQuery = "";
+    private SyncProgress? _syncProgress;
 
     private Func<RadarrMovieRecord, bool> QuickFilterMovies => x =>
     {
@@ -201,6 +204,7 @@ else
         if (_isLoading) return;
         
         _isLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
         
         await Task.Yield();
@@ -208,7 +212,8 @@ else
         try
         {
             Logger.LogInformation("Starting LoadMovies (Manual Refresh)...");
-            await RadarrService.SyncAllInstancesAsync();
+            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            await RadarrService.SyncAllInstancesAsync(progress);
             await LoadCachedMovies();
         }
         catch (Exception ex)
@@ -218,6 +223,7 @@ else
         finally
         {
             _isLoading = false;
+            _syncProgress = null;
             StateHasChanged();
         }
     }

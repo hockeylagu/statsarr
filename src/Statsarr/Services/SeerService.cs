@@ -22,7 +22,7 @@ public class SeerService : ISeerService
         _logger = logger;
     }
 
-    public async Task SyncRequestsAsync(CancellationToken ct = default)
+    public async Task SyncRequestsAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
@@ -42,8 +42,10 @@ public class SeerService : ISeerService
 
         var staleIds = await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct);
 
+        progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = "Starting..." });
         while (hasMore)
         {
+            progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = $"Skip: {skip}" });
             var page = await _client.GetRequestsAsync(config.SeerUrl, config.SeerApiKey, skip, take, ct);
             if (page.Results == null || !page.Results.Any())
             {

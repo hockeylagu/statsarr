@@ -25,4 +25,5 @@ public class AppConfig
     public DateTime? TautulliLastSync { get; set; }
     public DateTime? PlexLastSync { get; set; }
     public DateTime? SeerLastSync { get; set; }
+    public DateTime? FileScannerLastSync { get; set; }
 }
