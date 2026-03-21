@@ -165,53 +165,68 @@ public class QbittorrentService : IQbittorrentService
             await db.SaveChangesAsync(ct);
 
             // 4. Sync Files for each active torrent
+            var activeIds = activeTorrentRecords.Select(t => t.Id).ToList();
+            
+            // Chunk activeIds for SQLite parameter limits if necessary, though typical limits are 1000. We will assume <1000 or EF core handles parameterized lists securely via temp tables or batching.
+            // To be safe, we will fetch grouped by instance id.
+            var torrentIdsWithFiles = await db.TorrentFileRecords
+                .Where(f => f.TorrentRecord.QbittorrentInstanceId == instance.Id)
+                .Select(f => f.TorrentRecordId)
+                .Distinct()
+                .ToHashSetAsync(ct);
+
+            var torrentsToFetchFiles = new List<TorrentRecord>();
             foreach (var torrentRecord in activeTorrentRecords)
             {
-                // Optimization: Skip file sync if we already have files and the torrent is finished/seeding
-                // This avoids N+1 API calls for large libraries of finished torrents.
-                bool hasFiles = await db.TorrentFileRecords.AnyAsync(f => f.TorrentRecordId == torrentRecord.Id, ct);
-                bool isFinished = torrentRecord.State.Contains("UP", StringComparison.OrdinalIgnoreCase) || 
-                                 torrentRecord.State.Equals("pausedUP", StringComparison.OrdinalIgnoreCase);
+                bool hasFiles = torrentIdsWithFiles.Contains(torrentRecord.Id);
 
-                if (hasFiles && isFinished)
+                // We ONLY fetch API files for torrents that are FINISHED downloading AND do not already have files synced.
+                if (torrentRecord.IsFinished && !hasFiles)
                 {
-                    continue;
+                    torrentsToFetchFiles.Add(torrentRecord);
                 }
+            }
 
-                _logger.LogInformation("Syncing files for torrent: {Name}", torrentRecord.Name);
-                var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrentRecord.Hash, ct);
+            if (torrentsToFetchFiles.Any())
+            {
+                _logger.LogInformation("Syncing files for {Count} newly finished torrents.", torrentsToFetchFiles.Count);
                 
-                var existingFiles = await db.TorrentFileRecords
-                    .Where(f => f.TorrentRecordId == torrentRecord.Id)
-                    .ToDictionaryAsync(f => f.Name, ct);
+                var semaphore = new SemaphoreSlim(10);
+                var newFileRecords = new System.Collections.Concurrent.ConcurrentBag<TorrentFileRecord>();
 
-                var seenFileNames = new HashSet<string>();
-                foreach (var f in files)
+                var fetchTasks = torrentsToFetchFiles.Select(async torrentRecord =>
                 {
-                    seenFileNames.Add(f.Name);
-                    if (existingFiles.TryGetValue(f.Name, out var existingFile))
+                    await semaphore.WaitAsync(ct);
+                    try
                     {
-                        existingFile.Size = f.Size;
-                        existingFile.LastUpdated = now;
-                        existingFile.TorrentHash = torrentRecord.Hash;
-                    }
-                    else
-                    {
-                        db.TorrentFileRecords.Add(new TorrentFileRecord
+                        var files = await _client.GetTorrentFilesAsync(instance.Url, cookie, torrentRecord.Hash, ct);
+                        foreach (var f in files)
                         {
-                            TorrentHash = torrentRecord.Hash,
-                            Name = f.Name,
-                            Size = f.Size,
-                            LastUpdated = now,
-                            TorrentRecordId = torrentRecord.Id
-                        });
+                            newFileRecords.Add(new TorrentFileRecord
+                            {
+                                TorrentHash = torrentRecord.Hash,
+                                Name = f.Name,
+                                Size = f.Size,
+                                LastUpdated = now,
+                                TorrentRecordId = torrentRecord.Id
+                            });
+                        }
                     }
-                }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to fetch files for finished torrent {Hash} from {Url}", torrentRecord.Hash, instance.Url);
+                    }
+                    finally
+                    {
+                        semaphore.Release();
+                    }
+                });
 
-                var filesToRemove = existingFiles.Values.Where(f => !seenFileNames.Contains(f.Name)).ToList();
-                if (filesToRemove.Any())
+                await Task.WhenAll(fetchTasks);
+
+                if (!newFileRecords.IsEmpty)
                 {
-                    db.TorrentFileRecords.RemoveRange(filesToRemove);
+                    db.TorrentFileRecords.AddRange(newFileRecords);
                 }
             }
 

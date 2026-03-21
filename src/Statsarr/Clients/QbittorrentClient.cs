@@ -130,34 +130,15 @@ public class QbittorrentClient : IQbittorrentClient
                 return new List<QbitTorrentItem>();
             }
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<QbitTorrentItem>();
-            using var document = JsonDocument.Parse(content);
-
-            if (document.RootElement.ValueKind == JsonValueKind.Array)
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var result = await JsonSerializer.DeserializeAsync<List<QbitTorrentItem>>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
+            
+            if (result != null)
             {
-                foreach (var item in document.RootElement.EnumerateArray())
-                {
-                    result.Add(new QbitTorrentItem
-                    {
-                        Hash = item.TryGetProperty("hash", out var h) ? h.GetString() ?? "" : "",
-                        Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
-                        SavePath = item.TryGetProperty("save_path", out var s) ? s.GetString() ?? "" : "",
-                        State = item.TryGetProperty("state", out var st) ? st.GetString() ?? "" : "",
-                        Size = item.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0,
-                        Ratio = item.TryGetProperty("ratio", out var ra) ? ra.GetDouble() : 0,
-                        Downloaded = item.TryGetProperty("downloaded", out var dl) ? dl.GetInt64() : 0,
-                        Uploaded = item.TryGetProperty("uploaded", out var ul) ? ul.GetInt64() : 0,
-                        AddedOn = item.TryGetProperty("added_on", out var ao) ? ao.GetInt64() : 0,
-                        CompletionOn = item.TryGetProperty("completion_on", out var co) ? co.GetInt64() : 0,
-                        Category = item.TryGetProperty("category", out var cat) ? cat.GetString() ?? "" : "",
-                        Tags = item.TryGetProperty("tags", out var tg) ? tg.GetString() ?? "" : "",
-                        ContentPath = item.TryGetProperty("content_path", out var cp) ? cp.GetString() ?? "" : ""
-                    });
-                }
                 _logger.LogInformation("Successfully parsed {Count} torrents from {Url}", result.Count, url);
+                return result;
             }
-            return result;
+            return new List<QbitTorrentItem>();
         }
         catch (Exception ex)
         {
@@ -191,23 +172,15 @@ public class QbittorrentClient : IQbittorrentClient
                 return new List<QbitFile>();
             }
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<QbitFile>();
-            using var document = JsonDocument.Parse(content);
-
-            if (document.RootElement.ValueKind == JsonValueKind.Array)
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var result = await JsonSerializer.DeserializeAsync<List<QbitFile>>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
+            
+            if (result != null)
             {
-                foreach (var item in document.RootElement.EnumerateArray())
-                {
-                    result.Add(new QbitFile
-                    {
-                        Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
-                        Size = item.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0,
-                    });
-                }
                 _logger.LogInformation("Successfully parsed {Count} files for torrent {Hash} from {Url}", result.Count, hash, url);
+                return result;
             }
-            return result;
+            return new List<QbitFile>();
         }
         catch (Exception ex)
         {

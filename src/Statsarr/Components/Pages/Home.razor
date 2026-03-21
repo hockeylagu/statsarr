@@ -1,4 +1,4 @@
-﻿@page "/"
+@page "/"
 @using Statsarr.Services
 @using Statsarr.Data
 @using Statsarr.Models
@@ -113,8 +113,7 @@ sonarrEpisodesTask, scannedFilesTask, matchesTask);
 
             var torrents = await torrentsTask;
             _torrentCount = torrents.Count;
-            _activeTorrentCount = torrents.Count(t => t.State == "downloading" || t.State == "uploading" ||
-t.State.StartsWith("stalled") || t.State.Contains("checking"));
+            _activeTorrentCount = torrents.Count(t => t.IsActive);
             _totalQbitSize = torrents.Sum(t => t.Size);
 
             var radarrMovies = await radarrMoviesTask;

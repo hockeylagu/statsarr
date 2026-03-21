@@ -19,6 +19,12 @@ public class TorrentRecord
     [Required]
     public string State { get; set; } = string.Empty;
 
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsFinished => Models.QbittorrentState.IsFinished(State);
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsActive => Models.QbittorrentState.IsActive(State);
+
     public long Size { get; set; }
     public double Ratio { get; set; }
     public long Downloaded { get; set; }

@@ -239,4 +239,66 @@ public class SyncUpsertTests : IDisposable
         Assert.True(remainingSeries[0].Monitored);
         Assert.DoesNotContain(remainingSeries, s => s.SonarrSeriesId == 2);
     }
+
+    [Fact]
+    public async Task QbittorrentService_SyncInstanceAsync_UpdatesExistingAndRemovesStale()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<IQbittorrentClient>();
+        var loggerMock = new Mock<ILogger<QbittorrentService>>();
+        var service = new QbittorrentService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        var instance = new QbittorrentInstance { Id = 1, Name = "Qbit", Url = "u", Username = "user", Password = "pass" };
+        db.QbittorrentInstances.Add(instance);
+        
+        // Setup existing torrents
+        var t1 = new TorrentRecord { Id = 1, Hash = "hash1", Name = "Existing", QbittorrentInstanceId = 1, State = QbittorrentState.Downloading };
+        var t2 = new TorrentRecord { Id = 2, Hash = "hash2", Name = "Stale", QbittorrentInstanceId = 1, State = QbittorrentState.Downloading };
+        db.TorrentRecords.AddRange(t1, t2);
+        
+        var t3 = new TorrentRecord { Id = 3, Hash = "hash3", Name = "FinishedWithFiles", QbittorrentInstanceId = 1, State = QbittorrentState.PausedUpload };
+        db.TorrentRecords.Add(t3);
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentRecordId = 3, Name = "file1", Size = 100, TorrentHash = "hash3" });
+        
+        await db.SaveChangesAsync();
+
+        clientMock.Setup(c => c.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("cookie");
+
+        clientMock.Setup(c => c.GetTorrentsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<QbitTorrentItem> 
+            { 
+                new QbitTorrentItem { Hash = "hash1", Name = "Existing Updated", State = QbittorrentState.PausedUpload },
+                new QbitTorrentItem { Hash = "hash3", Name = "FinishedWithFiles", State = QbittorrentState.PausedUpload },
+                new QbitTorrentItem { Hash = "hash4", Name = "New Finished", State = QbittorrentState.Uploading }
+            });
+
+        clientMock.Setup(c => c.GetTorrentFilesAsync(It.IsAny<string>(), It.IsAny<string>(), "hash1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<QbitFile> { new QbitFile { Name = "f11", Size = 10 } });
+        
+        clientMock.Setup(c => c.GetTorrentFilesAsync(It.IsAny<string>(), It.IsAny<string>(), "hash4", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<QbitFile> { new QbitFile { Name = "f41", Size = 40 } });
+
+        // Act
+        await service.SyncInstanceTorrentsAsync(1);
+
+        // Assert
+        db.ChangeTracker.Clear();
+        var torrents = await db.TorrentRecords.ToListAsync();
+        
+        Assert.Equal(3, torrents.Count);
+        var updatedT1 = torrents.Single(t => t.Hash == "hash1");
+        Assert.Equal("Existing Updated", updatedT1.Name); 
+        Assert.Equal(QbittorrentState.PausedUpload, updatedT1.State);
+        Assert.Contains(torrents, t => t.Hash == "hash4");
+        Assert.DoesNotContain(torrents, t => t.Hash == "hash2");
+
+        var files = await db.TorrentFileRecords.ToListAsync();
+        Assert.Contains(files, f => f.TorrentHash == "hash1" && f.Name == "f11");
+        Assert.Contains(files, f => f.TorrentHash == "hash3" && f.Name == "file1");
+        Assert.Contains(files, f => f.TorrentHash == "hash4" && f.Name == "f41");
+        
+        clientMock.Verify(c => c.GetTorrentFilesAsync(It.IsAny<string>(), It.IsAny<string>(), "hash3", It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

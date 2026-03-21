@@ -76,16 +76,7 @@ public class MatchedMediaEntry
     public string QbitName => Torrent?.Name ?? string.Empty;
     public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));
     
-    public bool IsSeeding => Torrent != null && (
-        Torrent.State == "downloading" || 
-        Torrent.State == "uploading" || 
-        Torrent.State.StartsWith("stalled") || 
-        Torrent.State.Contains("checking") || 
-        Torrent.State.Contains("queued") || 
-        Torrent.State == "metaDL" || 
-        Torrent.State == "allocating" || 
-        Torrent.State == "moving"
-    );
+    public bool IsSeeding => Torrent != null && Torrent.IsActive;
 
     public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
     public string DeletionRule { get; set; } = string.Empty;
