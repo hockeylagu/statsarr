@@ -23,22 +23,36 @@
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
 }
 
+<StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" 
+                   TotalFileCount="@_totalFileCount"
+                   MovieSizeBytes="@_totalMovieSize" 
+                   ShowSizeBytes="@_totalShowSize"
+                   PlexMovieCount="@_movieCount"
+                   RadarrInstanceCounts="@_radarrInstanceCounts"
+                   PlexShowCount="@_showCount"
+                   SonarrInstanceCounts="@_sonarrInstanceCounts"
+                   TotalEpisodeCount="@_episodeCount" />
+
+<MudGrid Class="mb-8" Spacing="4" Style="align-items: stretch;">
+    <MudItem xs="12" md="4" Class="d-flex flex-column">
+        <StorageInsightsCard PotentialSavings="@_potentialSavings" DeletionCandidateCount="@_deletionCandidateCount" />
+    </MudItem>
+    <MudItem xs="12" md="4" Class="d-flex flex-column">
+        <MediaTypeDonutChart Title="Movies Breakdown" 
+                            Model="@_movieDonut" 
+                            IsLoading="@_isLoading" />
+    </MudItem>
+    <MudItem xs="12" md="4" Class="d-flex flex-column">
+        <MediaTypeDonutChart Title="TV Shows Breakdown" 
+                            Model="@_showDonut" 
+                            IsLoading="@_isLoading" />
+    </MudItem>
+</MudGrid>
+
 <MatchingSummary FullyMatchedCount="@_fullyMatchedCount" MissingPlexCount="@_missingPlexCount"
                  MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount"
                  PlexOnlyCount="@_plexOnlyCount" ArrOnlyCount="@_arrOnlyCount"
                  TorrentOnlyCount="@_torrentOnlyCount" />
-
-<MudGrid Class="mb-8">
-    <MudItem xs="12" md="6" lg="4">
-        <StorageInsightsCard PotentialSavings="@_potentialSavings" DeletionCandidateCount="@_deletionCandidateCount" />
-    </MudItem>
-    <MudItem xs="12" md="6" lg="4">
-        <MatchingStatusChart ChartData="@_matchingChartData" ChartLabels="@_matchingChartLabels" IsLoading="@_isLoading" />
-    </MudItem>
-    <MudItem xs="12" md="6" lg="4">
-        <LibraryBreakdownChart RootNode="@_libraryBreakdown" IsLoading="@_isLoading" />
-    </MudItem>
-</MudGrid>
 
 <ServicesOverview MovieCount="@_movieCount" ShowCount="@_showCount" TotalPlexSize="@_totalPlexSize"
                   TorrentCount="@_torrentCount" ActiveTorrentCount="@_activeTorrentCount" TotalQbitSize="@_totalQbitSize"
@@ -56,6 +70,12 @@
     private int _sonarrSeriesCount;
     private int _sonarrEpisodeCount;
     private int _scannedFileCount;
+    private int _totalFileCount;
+    private long _totalLibrarySize;
+    private long _totalMovieSize;
+    private long _totalShowSize;
+    private List<StatsSummaryCards.InstanceCount> _radarrInstanceCounts = new();
+    private List<StatsSummaryCards.InstanceCount> _sonarrInstanceCounts = new();
 
     private int _fullyMatchedCount;
     private int _missingPlexCount;
@@ -74,7 +94,8 @@
 
     private double[] _matchingChartData = Array.Empty<double>();
     private string[] _matchingChartLabels = { "Matched", "Missing Plex", "Missing Arr", "Missing Torrent", "Plex Only", "Arr Only", "Torrent Only" };
-    private LibraryBreakdownNode? _libraryBreakdown;
+    private MediaDonutModel? _movieDonut;
+    private MediaDonutModel? _showDonut;
 
     private bool _isLoading = true;
 
@@ -145,7 +166,33 @@ MatchStatus.PlexAndSonarr);
             _arrOnlyCount = matches.Count(m => m.Status == MatchStatus.RadarrOnly || m.Status == MatchStatus.SonarrOnly);
             _torrentOnlyCount = matches.Count(m => m.Status == MatchStatus.QbitOnly);
 
-            _libraryBreakdown = EfficiencyService.GetLibraryBreakdown(matches);
+            _movieDonut = EfficiencyService.GetMovieDonut(matches);
+            _showDonut = EfficiencyService.GetShowDonut(matches);
+
+            _totalLibrarySize = matches.Sum(m => m.TotalSize);
+            _totalFileCount = matches.Count();
+
+            _totalMovieSize = matches.Where(m => m.PlexMovie != null || m.RadarrMovie != null)
+                .Sum(m => m.TotalSize);
+            _totalShowSize = matches.Where(m => m.PlexEpisode != null || m.SonarrSeries != null || m.SonarrEpisode != null)
+                .Sum(m => m.TotalSize);
+
+            _radarrInstanceCounts = matches
+                .Where(m => m.RadarrMovie != null)
+                .GroupBy(m => m.RadarrMovie!.RadarrInstanceId)
+                .Select(g => new StatsSummaryCards.InstanceCount(
+                    g.First().RadarrMovie?.RadarrInstance?.Name ?? "Radarr", 
+                    g.Count()))
+                .ToList();
+
+            _sonarrInstanceCounts = matches
+                .Where(m => m.SonarrSeries != null || m.SonarrEpisode != null)
+                .GroupBy(m => (m.SonarrSeries?.SonarrInstanceId ?? m.SonarrEpisode?.Series?.SonarrInstanceId)!)
+                .Select(g => new StatsSummaryCards.InstanceCount(
+                    g.First().SonarrSeries?.SonarrInstance?.Name ?? g.First().SonarrEpisode?.Series?.SonarrInstance?.Name ?? "Sonarr", 
+                    g.Select(m => m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id).Where(id => id != null).Distinct().Count(),
+                    g.Select(m => m.SonarrEpisode?.Id).Where(id => id != null).Distinct().Count()))
+                .ToList();
 
             _matchingChartData = new double[] {
                 _fullyMatchedCount, _missingPlexCount, _missingArrCount,

@@ -353,6 +353,7 @@ public class RadarrService : IRadarrService
         var allMovies = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).ToListAsync(ct);
         var history = await db.RadarrHistoryRecords.AsNoTracking()
             .Include(h => h.RadarrMovieRecord)
+            .Include(h => h.RadarrInstance)
             .Where(h => h.EventType == "downloadFolderImported")
             .OrderByDescending(h => h.Date)
             .ToListAsync(ct);
@@ -376,6 +377,7 @@ public class RadarrService : IRadarrService
             if (!string.IsNullOrEmpty(importedFileName))
             {
                 var movie = h.RadarrMovieRecord;
+                if (movie != null) movie.RadarrInstance = h.RadarrInstance;
 
                 // Only map the source in the history record
                 h.SourcePath = ApplyPathMapping(h.SourcePath, instance);

@@ -23,6 +23,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("FileScannerLastSync")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("PlexLastSync")
                         .HasColumnType("TEXT");
 

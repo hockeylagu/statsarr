@@ -494,6 +494,7 @@ public class SonarrService : ISonarrService
         var history = await db.SonarrHistoryRecords.AsNoTracking()
             .Include(h => h.EpisodeRecord)
                 .ThenInclude(e => e!.Series)
+            .Include(h => h.SonarrInstance)
             .Where(h => h.EventType == "downloadFolderImported" || h.EventType == "episodeFileRenamed")
             .OrderByDescending(h => h.Date)
             .ToListAsync(ct);
@@ -578,6 +579,7 @@ public class SonarrService : ISonarrService
                 if (!result.EpisodeByImportedFile.TryGetValue(currentImportedFileName, out var episodes))
                 {
                     episodes = new List<(SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)>();
+                    if (series != null) series.SonarrInstance = lastImportRecord.SonarrInstance;
                     result.EpisodeByImportedFile[currentImportedFileName] = episodes;
                 }
 

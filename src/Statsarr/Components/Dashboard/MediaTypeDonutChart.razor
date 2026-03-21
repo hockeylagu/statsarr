@@ -1,0 +1,178 @@
+@using Statsarr.Models
+@using Statsarr.Helpers
+
+<MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column pa-4 border-solid border-1 mud-border-lines-default" Style="flex-grow: 1;">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            @if (_navigationStack.Any())
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" OnClick="NavigateUp" />
+            }
+            <MudText Typo="Typo.h5">@Title</MudText>
+        </MudStack>
+        
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+             @if (Model != null)
+             {
+                 <MudText Typo="Typo.subtitle2" Class="mud-text-secondary mr-2">
+                     @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model.TotalSize)
+                 </MudText>
+             }
+             <MudToggleGroup T="ViewMode" Value="_viewMode" ValueChanged="OnViewModeChanged" SelectionMode="SelectionMode.SingleSelection" Color="Color.Primary" Size="Size.Small" Style="background-color: var(--mud-palette-background-grey);">
+                 <MudToggleItem Value="ViewMode.Tree" Text="Tree" />
+                 <MudToggleItem Value="ViewMode.Direct" Text="Direct" />
+             </MudToggleGroup>
+        </MudStack>
+    </MudStack>
+    
+    @if (_navigationStack.Any())
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-4">@GetPath()</MudText>
+    }
+
+    <MudGrid Class="flex-grow-1 mt-2">
+        @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
+        {
+            <MudItem xs="12" sm="7" Class="d-flex align-center justify-center">
+                <MudChart T="double" ChartType="ChartType.Donut" 
+                          ChartSeries="@_series"
+                          ChartLabels="@_labels" 
+                          Width="100%" Height="300px" LegendPosition="Position.Bottom"
+                          SelectedIndexChanged="OnSelectedIndexChanged" />
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <div style="max-height: 300px; overflow-y: auto;">
+                    <MudList T="MediaDonutDataPoint">
+                        @foreach (var child in _displayChildren)
+                        {
+                            <MudListItem OnClick="@(() => DrillDown(child))">
+                                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                                    <MudText Typo="Typo.body2">@child.Label</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@FormattingHelper.FormatSize(child.Size)</MudText>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </div>
+            </MudItem>
+        }
+        else if (IsLoading)
+        {
+            <MudItem xs="12" Class="d-flex align-center justify-center pa-8">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+            </MudItem>
+        }
+        else
+        {
+            <MudItem xs="12" Class="d-flex align-center justify-center pa-8">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">No breakdown data available.</MudText>
+            </MudItem>
+        }
+    </MudGrid>
+</MudCard>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Breakdown";
+    [Parameter] public MediaDonutModel? Model { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public int MaxItems { get; set; } = 20;
+
+    private enum ViewMode { Tree, Direct }
+    private ViewMode _viewMode = ViewMode.Tree;
+
+    private List<MediaDonutDataPoint> _navigationStack = new();
+    private MediaDonutDataPoint? CurrentNode => _navigationStack.LastOrDefault();
+    
+    private List<MediaDonutDataPoint> _displayChildren = new();
+    private List<ChartSeries<double>> _series = new();
+    private string[] _labels = Array.Empty<string>();
+
+    protected override void OnParametersSet()
+    {
+        UpdateDisplay();
+    }
+
+    private void OnViewModeChanged(ViewMode mode)
+    {
+        _viewMode = mode;
+        _navigationStack.Clear();
+        UpdateDisplay();
+    }
+
+    private void UpdateDisplay()
+    {
+        if (Model == null)
+        {
+            _navigationStack.Clear();
+            _displayChildren.Clear();
+            _series.Clear();
+            _labels = Array.Empty<string>();
+            return;
+        }
+
+        var children = _navigationStack.Any() 
+            ? _navigationStack.Last().Children 
+            : (_viewMode == ViewMode.Tree ? Model.DataPoints : Model.DirectDataPoints);
+            
+        if (children.Count <= MaxItems)
+        {
+            _displayChildren = children;
+        }
+        else
+        {
+            var top = children.Take(MaxItems - 1).ToList();
+            var others = children.Skip(MaxItems - 1).ToList();
+            var othersNode = new MediaDonutDataPoint
+            {
+                Label = "Others",
+                Size = others.Sum(x => x.Size),
+                Children = others
+            };
+            top.Add(othersNode);
+            _displayChildren = top;
+        }
+
+        _series = new List<ChartSeries<double>>
+        {
+            new ChartSeries<double>
+            {
+                Name = CurrentNode?.Label ?? Title,
+                Data = _displayChildren.Select(dp => (double)dp.Size).ToArray()
+            }
+        };
+
+        _labels = _displayChildren.Select(dp => $"{dp.Label} ({FormattingHelper.FormatSize(dp.Size)})").ToArray();
+    }
+
+    private void OnSelectedIndexChanged(int index)
+    {
+        if (index >= 0 && index < _displayChildren.Count)
+        {
+            DrillDown(_displayChildren[index]);
+        }
+    }
+
+    private void DrillDown(MediaDonutDataPoint node)
+    {
+        if (node.Children.Any())
+        {
+            _navigationStack.Add(node);
+            UpdateDisplay();
+        }
+    }
+
+    private void NavigateUp()
+    {
+        if (_navigationStack.Any())
+        {
+            _navigationStack.RemoveAt(_navigationStack.Count - 1);
+            UpdateDisplay();
+        }
+    }
+
+    private string GetPath()
+    {
+        var names = _navigationStack.Select(n => n.Label).ToList();
+        return string.Join(" > ", names);
+    }
+}

@@ -1,22 +1,21 @@
 @using Statsarr.Helpers
 @inject NavigationManager NavigationManager
 
-<MudText Typo="Typo.h5" Class="mb-4">Storage Insights</MudText>
-<MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
-         Style="border-top-color: var(--mud-palette-error); cursor: pointer;"
+<MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer d-flex flex-column pa-4"
+         Style="border-top-color: var(--mud-palette-error); cursor: pointer; flex-grow: 1;"
          @onclick='() => NavigationManager.NavigateTo("/matching?candidates=true")'>
-    <MudCardContent>
-        <div class="d-flex align-center mb-2">
-            <MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Color="Color.Error" Class="mr-2" />
-            <MudText Typo="Typo.h6">Potential Deletion Savings</MudText>
-        </div>
-        <div class="d-flex align-baseline">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+        <MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Color="Color.Error" />
+        <MudText Typo="Typo.h5">Storage Insights</MudText>
+    </MudStack>
+    
+    <MudCardContent Class="pa-0 flex-grow-1 d-flex flex-column justify-center">
+        <MudStack Row="true" AlignItems="AlignItems.Baseline" Spacing="2">
             <MudText Typo="Typo.h3"><b>@FormattingHelper.FormatSize(PotentialSavings)</b></MudText>
-            <MudText Typo="Typo.subtitle1" Class="ml-2 mud-text-secondary">Across
-                <b>@DeletionCandidateCount</b> candidates
-            </MudText>
-        </div>
-        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2">
+            <MudText Typo="Typo.subtitle1" Class="mud-text-secondary">Across <b>@DeletionCandidateCount</b> candidates</MudText>
+        </MudStack>
+        
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">
             Media identified as safe to remove: Not seeding, already watched, or expired requests.
         </MudText>
     </MudCardContent>

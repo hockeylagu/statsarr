@@ -4,67 +4,114 @@ namespace Statsarr.Services;
 
 public class StorageEfficiencyService : IStorageEfficiencyService
 {
-    public LibraryBreakdownNode GetLibraryBreakdown(IEnumerable<MatchedMediaEntry> entries)
+    public MediaDonutModel GetMovieDonut(IEnumerable<MatchedMediaEntry> entries)
     {
-        var root = new LibraryBreakdownNode { Name = "Library Breakdown" };
-        var movies = new LibraryBreakdownNode { Name = "Movies" };
-        var shows = new LibraryBreakdownNode { Name = "Shows" };
-        var torrents = new LibraryBreakdownNode { Name = "Torrents Only" };
-        var orphans = new LibraryBreakdownNode { Name = "Orphans" };
+        var movies = entries.Where(e => e.RadarrMovie != null || e.PlexMovie != null).ToList();
+        var model = new MediaDonutModel 
+        { 
+            Title = "Movies Breakdown", 
+            TotalSize = movies.Sum(m => m.TotalSize) 
+        };
 
-        root.Children = new List<LibraryBreakdownNode> { movies, shows, torrents, orphans };
-
-        foreach (var entry in entries)
+        foreach (var entry in movies)
         {
-            if (entry.RadarrMovie != null)
-            {
-                AddToTree(movies, entry, entry.RadarrMovie.RadarrInstance?.Name ?? "Default", entry.RadarrMovie.Monitored, entry.RadarrMovie.Title);
-            }
-            else if (entry.SonarrSeries != null || entry.SonarrEpisode != null)
-            {
-                var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
-                if (series != null)
-                {
-                    AddToTree(shows, entry, series.SonarrInstance?.Name ?? "Default", series.Monitored, series.Title);
-                }
-            }
-            else if (entry.Status == MatchStatus.QbitOnly)
-            {
-                torrents.Size += entry.TotalSize;
-            }
-            else if (entry.Status == MatchStatus.PlexOnly)
-            {
-                orphans.Size += entry.TotalSize;
-            }
+            string instance = entry.RadarrMovie?.RadarrInstance?.Name ?? "Plex (No Radarr)";
+            string monitored = entry.RadarrMovie?.Monitored == true ? "Monitored" : "Unmonitored";
+            string title = entry.RadarrMovie?.Title ?? entry.PlexMovie?.Title ?? "Unknown";
+
+            // Hierarchy
+            var instanceNode = GetOrCreate(model.DataPoints, instance);
+            var monitoredNode = GetOrCreate(instanceNode.Children, monitored);
+            var titleNode = GetOrCreate(monitoredNode.Children, title);
+
+            long size = entry.TotalSize;
+            titleNode.Size += size;
+            monitoredNode.Size += size;
+            instanceNode.Size += size;
         }
 
-        // Parent sizes are already updated via AddToTree for Movies/Shows branches
-        // but we need to ensure the top-level categories have correct sums.
-        root.Size = movies.Size + shows.Size + torrents.Size + orphans.Size;
+        // Direct
+        model.DirectDataPoints = movies
+            .GroupBy(m => m.RadarrMovie?.Title ?? m.PlexMovie?.Title ?? "Unknown")
+            .Select(g => new MediaDonutDataPoint 
+            { 
+                Label = g.Key, 
+                Size = g.Sum(m => m.TotalSize) 
+            })
+            .OrderByDescending(dp => dp.Size)
+            .ToList();
 
-        return root;
+        model.DataPoints = model.DataPoints.OrderByDescending(dp => dp.Size).ToList();
+        foreach (var dp in model.DataPoints) SortRecursively(dp);
+
+        return model;
     }
 
-    private void AddToTree(LibraryBreakdownNode parent, MatchedMediaEntry entry, string instanceName, bool monitored, string title)
+    public MediaDonutModel GetShowDonut(IEnumerable<MatchedMediaEntry> entries)
     {
-        var instanceNode = GetOrCreate(parent, instanceName);
-        var monitoredNode = GetOrCreate(instanceNode, monitored ? "Monitored" : "Unmonitored");
-        var itemNode = GetOrCreate(monitoredNode, title);
-        
-        itemNode.Size += entry.TotalSize;
-        monitoredNode.Size += entry.TotalSize;
-        instanceNode.Size += entry.TotalSize;
-        parent.Size += entry.TotalSize;
-    }
+        var shows = entries.Where(e => e.SonarrSeries != null || e.SonarrEpisode != null || e.PlexEpisode != null).ToList();
+        var model = new MediaDonutModel 
+        { 
+            Title = "TV Shows Breakdown", 
+            TotalSize = shows.Sum(m => m.TotalSize) 
+        };
 
-    private LibraryBreakdownNode GetOrCreate(LibraryBreakdownNode parent, string name)
-    {
-        var node = parent.Children.FirstOrDefault(c => c.Name == name);
-        if (node == null)
+        foreach (var entry in shows)
         {
-            node = new LibraryBreakdownNode { Name = name };
-            parent.Children.Add(node);
+            var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
+            string instance = series?.SonarrInstance?.Name ?? "Plex (No Sonarr)";
+            string monitored = series?.Monitored == true ? "Monitored" : "Unmonitored";
+            string seriesTitle = series?.Title ?? entry.PlexEpisode?.Title ?? "Unknown Show";
+            
+            string epTitle = entry.IsSeasonGroup ? entry.FileName : (entry.SonarrEpisode?.Title ?? entry.PlexEpisode?.Title ?? entry.FileName);
+
+            // Hierarchy
+            var instanceNode = GetOrCreate(model.DataPoints, instance);
+            var monitoredNode = GetOrCreate(instanceNode.Children, monitored);
+            var seriesNode = GetOrCreate(monitoredNode.Children, seriesTitle);
+            var epNode = GetOrCreate(seriesNode.Children, epTitle);
+
+            long size = entry.TotalSize;
+            epNode.Size += size;
+            seriesNode.Size += size;
+            monitoredNode.Size += size;
+            instanceNode.Size += size;
         }
-        return node;
+
+        // Direct (to Shows/Series)
+        model.DirectDataPoints = shows
+            .GroupBy(m => (m.SonarrSeries ?? m.SonarrEpisode?.Series)?.Title ?? m.PlexEpisode?.Title ?? "Unknown Show")
+            .Select(g => new MediaDonutDataPoint 
+            { 
+                Label = g.Key, 
+                Size = g.Sum(m => m.TotalSize) 
+            })
+            .OrderByDescending(dp => dp.Size)
+            .ToList();
+
+        model.DataPoints = model.DataPoints.OrderByDescending(dp => dp.Size).ToList();
+        foreach (var dp in model.DataPoints) SortRecursively(dp);
+
+        return model;
+    }
+
+    private MediaDonutDataPoint GetOrCreate(List<MediaDonutDataPoint> list, string label)
+    {
+        var dp = list.FirstOrDefault(x => x.Label == label);
+        if (dp == null)
+        {
+            dp = new MediaDonutDataPoint { Label = label };
+            list.Add(dp);
+        }
+        return dp;
+    }
+
+    private void SortRecursively(MediaDonutDataPoint dp)
+    {
+        if (dp.Children != null && dp.Children.Any())
+        {
+            dp.Children = dp.Children.OrderByDescending(c => c.Size).ToList();
+            foreach (var child in dp.Children) SortRecursively(child);
+        }
     }
 }

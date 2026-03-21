@@ -4,5 +4,6 @@ namespace Statsarr.Services;
 
 public interface IStorageEfficiencyService
 {
-    LibraryBreakdownNode GetLibraryBreakdown(IEnumerable<MatchedMediaEntry> entries);
+    MediaDonutModel GetMovieDonut(IEnumerable<MatchedMediaEntry> entries);
+    MediaDonutModel GetShowDonut(IEnumerable<MatchedMediaEntry> entries);
 }
