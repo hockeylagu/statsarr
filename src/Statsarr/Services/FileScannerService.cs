@@ -52,7 +52,7 @@ public class FileScannerService : IFileScannerService
             return;
         }
 
-        _logger.LogInformation("Starting scan of directory: {DirectoryPath}", directoryPath);
+        _logger.LogInformation("Starting file scan for directory: {DirectoryPath}", directoryPath);
 
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -174,7 +174,7 @@ public class FileScannerService : IFileScannerService
 
         _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, dirCache.Count);
         await dbContext.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Scan complete for directory: {DirectoryPath}", directoryPath);
+        _logger.LogInformation("Successfully completed file scan for directory: {DirectoryPath}", directoryPath);
     }
 
     public async Task ScanFromConfigAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -200,14 +200,14 @@ public class FileScannerService : IFileScannerService
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        _logger.LogInformation("Clearing all scan data...");
+        _logger.LogInformation("Starting to clear all scan data...");
         
         // EF Core Delete
         await dbContext.FileRecords.ExecuteDeleteAsync();
         await dbContext.DirectoryRecords.ExecuteDeleteAsync();
         
         await dbContext.SaveChangesAsync();
-        _logger.LogInformation("Scan data cleared.");
+        _logger.LogInformation("Successfully cleared all scan data from the database.");
     }
 
     public async Task<List<DirectoryRecord>> GetRootDirectoriesAsync()

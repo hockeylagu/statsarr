@@ -35,7 +35,7 @@ public class TautulliClient : ITautulliClient
             }
         }
 
-        _logger.LogInformation("Fetching Tautulli history from {Url} (start={Start}, length={Length})", url, start, length);
+        _logger.LogInformation("Fetching history from Tautulli at {Url} (Start {Start}, Length {Length})", url, start, length);
 
         try
         {

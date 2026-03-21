@@ -29,11 +29,13 @@ public class SeerService : ISeerService
 
         if (config == null || string.IsNullOrEmpty(config.SeerUrl) || string.IsNullOrEmpty(config.SeerApiKey))
         {
-            _logger.LogInformation("Seer is not configured. Skipping sync.");
+            _logger.LogWarning("Seer configuration is missing or incomplete.");
             return;
         }
 
-        _logger.LogInformation("Starting Seer request sync...");
+        try
+        {
+            _logger.LogInformation("Starting synchronization for Seer...");
 
         int skip = 0;
         int take = 100;
@@ -104,10 +106,16 @@ public class SeerService : ISeerService
             await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);
         }
 
-        config.SeerLastSync = now;
-        await db.SaveChangesAsync(ct);
+            config.SeerLastSync = now;
+            await db.SaveChangesAsync(ct);
 
-        _logger.LogInformation("Seer request sync complete.");
+            _logger.LogInformation("Successfully synced Seer: {RequestCount} requests.", skip);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Error during Seer synchronization.");
+            throw;
+        }
     }
 
     public async Task<List<SeerRequestRecord>> GetRequestRecordsAsync(CancellationToken ct = default)

@@ -39,14 +39,14 @@ public class PlexService : IPlexService
 
     public async Task SyncPlexDataAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting Plex data synchronization...");
+        _logger.LogInformation("Starting synchronization for Plex...");
 
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
 
         if (config == null || string.IsNullOrEmpty(config.PlexUrl) || string.IsNullOrEmpty(config.PlexToken))
         {
-            _logger.LogWarning("Plex configuration is missing or incomplete in AppConfig.");
+            _logger.LogWarning("Plex configuration is missing or incomplete.");
             return;
         }
 
@@ -309,12 +309,12 @@ public class PlexService : IPlexService
                 await db.SaveChangesAsync(ct);
             }
             
-            _logger.LogInformation("Successfully synced {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows from Plex.",
+            _logger.LogInformation("Successfully synced Plex: {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows.",
                 libraries.Count, movieCount, showCount);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Error during Plex data synchronization.");
+            _logger.LogError(ex, "Error during Plex synchronization.");
             throw;
         }
     }
@@ -381,6 +381,6 @@ public class PlexService : IPlexService
         await db.PlexShowRecords.ExecuteDeleteAsync(ct);
         await db.PlexEpisodeFileRecords.ExecuteDeleteAsync(ct);
         await db.PlexEpisodeRecords.ExecuteDeleteAsync(ct);
-        _logger.LogInformation("All Plex data cleared from database.");
+        _logger.LogInformation("Successfully cleared all Plex data from the database.");
     }
 }

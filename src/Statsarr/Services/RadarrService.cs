@@ -24,7 +24,7 @@ public class RadarrService : IRadarrService
 
     public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting Radarr sync for all instances...");
+        _logger.LogInformation("Starting synchronization for all Radarr instances...");
         var instances = await GetInstancesAsync(ct);
         progress?.Report(new SyncProgress { Operation = "Syncing all Radarr instances...", Total = instances.Count });
         for (int i = 0; i < instances.Count; i++)
@@ -48,7 +48,7 @@ public class RadarrService : IRadarrService
 
         try
         {
-            _logger.LogInformation("Syncing Radarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            _logger.LogInformation("Starting synchronization for Radarr instance: {Name} ({Url})", instance.Name, instance.Url);
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching movies...", Detail = instance.Name });
 
             var movies = await _client.GetMoviesAsync(instance.Url, instance.ApiKey, ct);
@@ -166,12 +166,12 @@ public class RadarrService : IRadarrService
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
 
-            _logger.LogInformation("Successfully synced {MovieCount} movies and {HistoryCount} history records from Radarr instance {Name}.",
-                movieRecords.Count, totalSynced, instance.Name);
+            _logger.LogInformation("Successfully synced Radarr instance {Name}: {MovieCount} movies, {HistoryCount} history records.",
+                instance.Name, movieRecords.Count, totalSynced);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Error during sync for Radarr instance {Name}", instance.Name);
+            _logger.LogError(ex, "Error during synchronization for Radarr instance {Name}", instance.Name);
             throw;
         }
     }

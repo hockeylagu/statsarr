@@ -2,6 +2,7 @@ using Moq;
 using Statsarr.Data;
 using Statsarr.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Statsarr.Tests;
@@ -26,7 +27,8 @@ public class ManualMatchServiceTests
         var dbContextFactoryMock = new Mock<IDbContextFactory<AppDbContext>>();
         dbContextFactoryMock.Setup(f => f.CreateDbContext()).Returns(CreateContext());
         dbContextFactoryMock.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CreateContext());
-        var service = new ManualMatchService(dbContextFactoryMock.Object);
+        var loggerMock = new Mock<ILogger<ManualMatchService>>();
+        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object);
         var match = new ManualMatch 
         { 
             FileName = "test.mkv", 
@@ -62,7 +64,8 @@ public class ManualMatchServiceTests
         var dbContextFactoryMock = new Mock<IDbContextFactory<AppDbContext>>();
         dbContextFactoryMock.Setup(f => f.CreateDbContext()).Returns(CreateContext());
         dbContextFactoryMock.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CreateContext());
-        var service = new ManualMatchService(dbContextFactoryMock.Object);
+        var loggerMock = new Mock<ILogger<ManualMatchService>>();
+        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object);
         
         var updatedMatch = new ManualMatch 
         { 

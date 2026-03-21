@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Statsarr.Data;
 
 namespace Statsarr.Services;
@@ -6,10 +7,12 @@ namespace Statsarr.Services;
 public class ManualMatchService : IManualMatchService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly ILogger<ManualMatchService> _logger;
 
-    public ManualMatchService(IDbContextFactory<AppDbContext> dbContextFactory)
+    public ManualMatchService(IDbContextFactory<AppDbContext> dbContextFactory, ILogger<ManualMatchService> logger)
     {
         _dbContextFactory = dbContextFactory;
+        _logger = logger;
     }
 
     public async Task<List<ManualMatch>> GetManualMatchesAsync(CancellationToken ct = default)
@@ -35,12 +38,14 @@ public class ManualMatchService : IManualMatchService
             existing.TorrentHash = match.TorrentHash;
             existing.LastUpdated = DateTime.UtcNow;
             db.ManualMatches.Update(existing);
+            _logger.LogInformation("Updated manual match for file {FileName}.", match.FileName);
         }
         else
         {
             match.CreatedAt = DateTime.UtcNow;
             match.LastUpdated = DateTime.UtcNow;
             db.ManualMatches.Add(match);
+            _logger.LogInformation("Created manual match for file {FileName}.", match.FileName);
         }
 
         await db.SaveChangesAsync(ct);
@@ -52,8 +57,10 @@ public class ManualMatchService : IManualMatchService
         var match = await db.ManualMatches.FindAsync(new object[] { id }, ct);
         if (match != null)
         {
+            var fileName = match.FileName;
             db.ManualMatches.Remove(match);
             await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Deleted manual match for file {FileName}.", fileName);
         }
     }
 }

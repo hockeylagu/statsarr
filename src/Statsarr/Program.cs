@@ -52,6 +52,8 @@ builder.Services.AddSerilog((services, lc) => lc
     .WriteTo.Console()
     .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
         rollingInterval: RollingInterval.Day,
+        fileSizeLimitBytes: 10 * 1024 * 1024,
+        rollOnFileSizeLimit: true,
         shared: true,
         flushToDiskInterval: TimeSpan.FromSeconds(1))
     .WriteTo.Sink(memorySink));

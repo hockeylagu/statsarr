@@ -144,5 +144,14 @@ public class DeletionRuleService : IDeletionRuleService
                 }
             }
         }
+        
+        var summary = entries.GroupBy(e => e.DeletionLevel)
+            .Select(g => new { Level = g.Key, Count = g.Count() })
+            .OrderBy(s => s.Level);
+
+        foreach (var s in summary)
+        {
+            _logger.LogInformation("Flagged {Count} items for deletion priority: {Level}", s.Count, s.Level);
+        }
     }
 }

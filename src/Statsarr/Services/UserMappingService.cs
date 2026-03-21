@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Statsarr.Data;
 
 namespace Statsarr.Services;
@@ -6,10 +7,12 @@ namespace Statsarr.Services;
 public class UserMappingService : IUserMappingService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly ILogger<UserMappingService> _logger;
 
-    public UserMappingService(IDbContextFactory<AppDbContext> dbContextFactory)
+    public UserMappingService(IDbContextFactory<AppDbContext> dbContextFactory, ILogger<UserMappingService> logger)
     {
         _dbContextFactory = dbContextFactory;
+        _logger = logger;
     }
 
     public async Task<List<UserMapping>> GetMappingsAsync()
@@ -23,6 +26,7 @@ public class UserMappingService : IUserMappingService
         using var db = await _dbContextFactory.CreateDbContextAsync();
         db.UserMappings.Add(mapping);
         await db.SaveChangesAsync();
+        _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
     }
 
     public async Task DeleteMappingAsync(int id)
@@ -31,8 +35,10 @@ public class UserMappingService : IUserMappingService
         var mapping = await db.UserMappings.FindAsync(id);
         if (mapping != null)
         {
+            var seerUser = mapping.SeerUsername;
             db.UserMappings.Remove(mapping);
             await db.SaveChangesAsync();
+            _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }
 

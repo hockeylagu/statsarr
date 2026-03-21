@@ -51,7 +51,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting media matching across services...");
+        _logger.LogInformation("Starting media matching...");
 
         // 1. Get lookup data
         var radarrLookup = await _radarrService.GetMovieFileLookupAsync(ct);
@@ -135,7 +135,7 @@ public class MediaMatchingService : IMediaMatchingService
             // Constraint: a torrent can't match both a movie or a show
             if (inRadarr && inSonarr)
             {
-                _logger.LogWarning("File {FileName} matched in both Radarr and Sonarr history. Prioritizing Radarr.", fileName);
+                _logger.LogWarning("File {FileName} matched in both Radarr and Sonarr history. Prioritizing Radarr movie: {MovieTitle}.", fileName, radarrData.Movie?.Title ?? "Unknown");
                 inSonarr = false;
             }
 
@@ -400,7 +400,16 @@ public class MediaMatchingService : IMediaMatchingService
         // 10. Populate Deletion Priorities and Rules
         await _deletionRuleService.PopulateDeletionPrioritiesAsync(results, ct);
 
-        _logger.LogInformation("Media matching complete. {Total} unique entries.", results.Count);
+        _logger.LogInformation("Successfully matched {Total} media entries.", results.Count);
+
+        var statusSummary = results.GroupBy(r => r.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .OrderBy(s => s.Status);
+        
+        foreach (var s in statusSummary)
+        {
+            _logger.LogDebug("Match Status Summary - {Status}: {Count}", s.Status, s.Count);
+        }
 
         return results.OrderBy(r => r.FileName).ToList();
     }
@@ -580,6 +589,9 @@ public class MediaMatchingService : IMediaMatchingService
                 if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
                 {
                     var matchKey = radarrBridge.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                    if (importedName != null) {
+                        _logger.LogDebug("Plex Movie bridge match: {Original} -> {Imported}", fileName, importedName);
+                    }
                     plexByFile.TryAdd(matchKey, (movie, file, null, null));
                 }
             }
@@ -593,6 +605,9 @@ public class MediaMatchingService : IMediaMatchingService
                 if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
                 {
                     var matchKey = sonarrBridge.TryGetValue(fileName, out var importedName) ? importedName : fileName;
+                    if (importedName != null) {
+                        _logger.LogDebug("Plex Episode bridge match: {Original} -> {Imported}", fileName, importedName);
+                    }
                     plexByFile.TryAdd(matchKey, (null, null, episode, file));
                 }
             }
@@ -616,9 +631,17 @@ public class MediaMatchingService : IMediaMatchingService
             if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
             {
                 // Try Radarr bridge first, then Sonarr bridge
-                var matchKey = radarrBridge.TryGetValue(fileName, out var radarrImported)
-                    ? radarrImported
-                    : (sonarrBridge.TryGetValue(fileName, out var sonarrImported) ? sonarrImported : fileName);
+                string matchKey = fileName;
+                if (radarrBridge.TryGetValue(fileName, out var radarrImported))
+                {
+                    matchKey = radarrImported;
+                    _logger.LogDebug("qBit Radarr bridge match: {Original} -> {Imported}", fileName, radarrImported);
+                }
+                else if (sonarrBridge.TryGetValue(fileName, out var sonarrImported))
+                {
+                    matchKey = sonarrImported;
+                    _logger.LogDebug("qBit Sonarr bridge match: {Original} -> {Imported}", fileName, sonarrImported);
+                }
 
                 torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
                 qbitByFile.TryAdd(matchKey, (torrent, f));

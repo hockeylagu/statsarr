@@ -31,7 +31,7 @@ public class PlexClient : IPlexClient
 
     public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation("Requesting new Plex OAuth PIN");
+        _logger.LogInformation("Requesting Plex OAuth PIN");
         var clientIdentifier = Guid.NewGuid().ToString();
 
         try
@@ -104,7 +104,7 @@ public class PlexClient : IPlexClient
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections";
 
-        _logger.LogInformation("Fetching Plex libraries from {Url}", baseUrl);
+        _logger.LogInformation("Fetching libraries from Plex at {Url}", baseUrl);
 
         try
         {
@@ -148,7 +148,7 @@ public class PlexClient : IPlexClient
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
 
-        _logger.LogInformation("Fetching movies for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+        _logger.LogInformation("Fetching movies from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 
         try
         {
@@ -218,7 +218,7 @@ public class PlexClient : IPlexClient
         var baseUrl = url.TrimEnd('/');
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
 
-        _logger.LogInformation("Fetching shows for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+        _logger.LogInformation("Fetching shows from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 
         try
         {
@@ -264,7 +264,7 @@ public class PlexClient : IPlexClient
         // type=4 is for episodes
         var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4";
 
-        _logger.LogInformation("Fetching episodes for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
+        _logger.LogInformation("Fetching episodes from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 
         try
         {

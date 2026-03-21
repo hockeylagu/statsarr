@@ -76,7 +76,7 @@ public class QbittorrentService : IQbittorrentService
 
     public async Task SyncInstanceTorrentsAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting sync for qBit instance ID: {InstanceId}", instanceId);
+        _logger.LogInformation("Starting synchronization for qBittorrent instance ID: {InstanceId}", instanceId);
 
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.QbittorrentInstances.FindAsync(new object[] { instanceId }, ct);
@@ -240,11 +240,11 @@ public class QbittorrentService : IQbittorrentService
 
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
-            _logger.LogInformation("Successfully synced {Count} torrents for instance {Name}.", activeTorrentRecords.Count, instance.Name);
+            _logger.LogInformation("Successfully synced qBittorrent instance {Name}: {Count} torrents.", instance.Name, activeTorrentRecords.Count);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Error during sync for qBit instance {Name}", instance.Name);
+            _logger.LogError(ex, "Error during synchronization for qBittorrent instance {Name}", instance.Name);
             throw;
         }
     }

@@ -42,7 +42,7 @@ public class SonarrClient : ISonarrClient
 
         try
         {
-            _logger.LogInformation("Fetching episodes for series {SeriesId} from Sonarr at {Url}", seriesId, url);
+            _logger.LogInformation("Fetching episodes from Sonarr at {Url} (Series {SeriesId})", url, seriesId);
             var episodes = await _httpClient.GetFromJsonAsync<List<SonarrEpisodeResource>>(requestUrl, cancellationToken);
             return episodes ?? new List<SonarrEpisodeResource>();
         }
@@ -60,7 +60,7 @@ public class SonarrClient : ISonarrClient
 
         try
         {
-            _logger.LogInformation("Fetching history from Sonarr at {Url} (Page {Page}, PageSize {PageSize})", url, page, pageSize);
+            _logger.LogInformation("Fetching history from Sonarr at {Url} (Page {Page}, Size {PageSize})", url, page, pageSize);
             var history = await _httpClient.GetFromJsonAsync<SonarrHistoryResponse>(requestUrl, cancellationToken);
             return history ?? new SonarrHistoryResponse();
         }
@@ -78,7 +78,7 @@ public class SonarrClient : ISonarrClient
 
         try
         {
-            _logger.LogInformation("Fetching history for series {SeriesId} from Sonarr at {Url}", seriesId, url);
+            _logger.LogInformation("Fetching series history from Sonarr at {Url} (Series {SeriesId})", url, seriesId);
             var history = await _httpClient.GetFromJsonAsync<List<SonarrHistoryResource>>(requestUrl, cancellationToken);
             return history ?? new List<SonarrHistoryResource>();
         }

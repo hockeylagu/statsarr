@@ -24,7 +24,7 @@ public class SonarrService : ISonarrService
 
     public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting Sonarr sync for all instances...");
+        _logger.LogInformation("Starting synchronization for all Sonarr instances...");
         var instances = await GetInstancesAsync(ct);
         progress?.Report(new SyncProgress { Operation = "Syncing all Sonarr instances...", Total = instances.Count });
         for (int i = 0; i < instances.Count; i++)
@@ -48,7 +48,7 @@ public class SonarrService : ISonarrService
 
         try
         {
-            _logger.LogInformation("Syncing Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            _logger.LogInformation("Starting synchronization for Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series...", Detail = instance.Name });
 
             var series = await _client.GetSeriesAsync(instance.Url, instance.ApiKey, ct);
@@ -226,11 +226,11 @@ public class SonarrService : ISonarrService
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
 
-            _logger.LogInformation("Successfully synced Sonarr instance: {Name}", instance.Name);
+            _logger.LogInformation("Successfully synced Sonarr instance {Name}.", instance.Name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Error during sync for Sonarr instance {Name}", instance.Name);
+            _logger.LogError(ex, "Error during synchronization for Sonarr instance {Name}", instance.Name);
             throw;
         }
     }

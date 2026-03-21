@@ -42,7 +42,7 @@ public class RadarrClient : IRadarrClient
 
         try
         {
-            _logger.LogInformation("Fetching history from Radarr at {Url} (Page {Page}, PageSize {PageSize})", url, page, pageSize);
+            _logger.LogInformation("Fetching history from Radarr at {Url} (Page {Page}, Size {PageSize})", url, page, pageSize);
             var history = await _httpClient.GetFromJsonAsync<RadarrHistoryResponse>(requestUrl, cancellationToken);
             return history ?? new RadarrHistoryResponse();
         }
@@ -60,7 +60,7 @@ public class RadarrClient : IRadarrClient
 
         try
         {
-            _logger.LogInformation("Fetching history for movie {MovieId} from Radarr at {Url}", movieId, url);
+            _logger.LogInformation("Fetching movie history from Radarr at {Url} (Movie {MovieId})", url, movieId);
             var history = await _httpClient.GetFromJsonAsync<List<RadarrHistoryResource>>(requestUrl, cancellationToken);
             return history ?? new List<RadarrHistoryResource>();
         }

@@ -30,11 +30,11 @@ public class TautulliService : ITautulliService
 
         if (config == null || string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey))
         {
-            _logger.LogWarning("Tautulli is not configured. Skipping history sync.");
+            _logger.LogWarning("Tautulli configuration is missing or incomplete.");
             return;
         }
 
-        _logger.LogInformation("Starting Tautulli history sync...");
+        _logger.LogInformation("Starting synchronization for Tautulli...");
 
         try
         {
@@ -127,11 +127,11 @@ public class TautulliService : ITautulliService
             db.AppConfigs.Update(config);
             await db.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Tautulli history sync completed. Upserted/Updated {Count} records.", upsertedCount);
+            _logger.LogInformation("Successfully synced Tautulli: {Count} records updated.", upsertedCount);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error syncing Tautulli history");
+            _logger.LogError(ex, "Error during Tautulli synchronization.");
             throw;
         }
     }

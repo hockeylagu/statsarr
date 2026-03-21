@@ -135,7 +135,7 @@ public class QbittorrentClient : IQbittorrentClient
             
             if (result != null)
             {
-                _logger.LogInformation("Successfully parsed {Count} torrents from {Url}", result.Count, url);
+                _logger.LogInformation("Successfully retrieved {Count} torrents from {Url}", result.Count, url);
                 return result;
             }
             return new List<QbitTorrentItem>();
@@ -163,7 +163,7 @@ public class QbittorrentClient : IQbittorrentClient
                 request.Headers.Add("Cookie", $"SID={cookieStr}");
             }
 
-            _logger.LogInformation("Fetching files for torrent {Hash} from qBit at {Url}", hash, url);
+            _logger.LogInformation("Fetching files from qBit at {Url} (Hash {Hash})", url, hash);
             var response = await _client.SendAsync(request, cancellationToken);
 
             if (!response.IsSuccessStatusCode)
@@ -177,7 +177,7 @@ public class QbittorrentClient : IQbittorrentClient
             
             if (result != null)
             {
-                _logger.LogInformation("Successfully parsed {Count} files for torrent {Hash} from {Url}", result.Count, hash, url);
+                _logger.LogInformation("Successfully retrieved {Count} files from {Url} (Hash {Hash})", result.Count, url, hash);
                 return result;
             }
             return new List<QbitFile>();

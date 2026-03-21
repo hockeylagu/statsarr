@@ -27,6 +27,7 @@ public class SeerClient : ISeerClient
 
         try
         {
+            _logger.LogInformation("Fetching requests from Seer at {Url} (Skip {Skip}, Take {Take})", url, skip, take);
             var response = await _httpClient.SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<SeerRequestPage>(cancellationToken: ct) ?? new SeerRequestPage();
