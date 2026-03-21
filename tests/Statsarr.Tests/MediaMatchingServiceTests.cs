@@ -810,6 +810,88 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
+    public async Task GetMatchedMediaAsync_SonarrMultiEpisodeHistory_MatchesBoth()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Show.S02E17-E18.mkv";
+
+        // 1. Sonarr Setup
+        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
+        db.SonarrInstances.Add(instance);
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
+        db.SonarrSeriesRecords.Add(series);
+        
+        var ep17 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1017, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 17, Title = "Ep 17", Monitored = true };
+        var ep18 = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1018, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 18, Title = "Ep 18", Monitored = true };
+        var ep19 = new SonarrEpisodeRecord { Id = 3, SonarrEpisodeId = 1019, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 19, Title = "Ep 19", Monitored = true };
+        var ep20 = new SonarrEpisodeRecord { Id = 4, SonarrEpisodeId = 1020, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 20, Title = "Ep 20", Monitored = false };
+        db.SonarrEpisodeRecords.AddRange(ep17, ep18, ep19, ep20);
+
+        // History links BOTH episodes to the same file
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrHistoryId = 1, SonarrInstanceId = 1, EpisodeId = 1017, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 1
+        });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrHistoryId = 2, SonarrInstanceId = 1, EpisodeId = 1018, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 2
+        });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal(1017, match.SonarrEpisode?.SonarrEpisodeId);
+        Assert.Equal(1018, match.SonarrEpisode2?.SonarrEpisodeId);
+        Assert.Equal(MatchStatus.SonarrOnly, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SonarrMultiEpisodeFilename_AutomaticallyMatchesSecond()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Show.S02E19-E20.mkv";
+
+        // 1. Sonarr Setup
+        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
+        db.SonarrInstances.Add(instance);
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
+        db.SonarrSeriesRecords.Add(series);
+        
+        var ep19 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1019, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 19, Title = "Ep 19", Monitored = true };
+        var ep20 = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1020, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 20, Title = "Ep 20", Monitored = true };
+        var ep21 = new SonarrEpisodeRecord { Id = 3, SonarrEpisodeId = 1021, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 21, Title = "Ep 21", Monitored = true };
+        var ep22 = new SonarrEpisodeRecord { Id = 4, SonarrEpisodeId = 1022, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 22, Title = "Ep 22", Monitored = false };
+        db.SonarrEpisodeRecords.AddRange(ep19, ep20, ep21, ep22);
+
+        // History ONLY links the first episode
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrHistoryId = 1, SonarrInstanceId = 1, EpisodeId = 1019, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 1
+        });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal(1019, match.SonarrEpisode?.SonarrEpisodeId);
+        Assert.NotNull(match.SonarrEpisode2);
+        Assert.Equal(1020, match.SonarrEpisode2?.SonarrEpisodeId);
+        Assert.Equal(MatchStatus.SonarrOnly, match.Status);
+    }
+
+
+    [Fact]
     public async Task GetMatchedMediaAsync_ManualMatch_SonarrInstanceSpecific_Works()
     {
         // Arrange: Two instances of Sonarr, both have Series 1. Manual match specifies Instance 2.

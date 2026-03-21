@@ -564,7 +564,17 @@ public class SonarrService : ISonarrService
                 var series = episode?.Series;
 
                 lastImportRecord.SourcePath = ApplyPathMapping(lastImportRecord.SourcePath, instance);
-                result.EpisodeByImportedFile[currentImportedFileName] = (series, episode, lastImportRecord);
+                
+                if (!result.EpisodeByImportedFile.TryGetValue(currentImportedFileName, out var episodes))
+                {
+                    episodes = new List<(SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)>();
+                    result.EpisodeByImportedFile[currentImportedFileName] = episodes;
+                }
+
+                if (!episodes.Any(e => e.Episode?.Id == episode?.Id))
+                {
+                    episodes.Add((series, episode, lastImportRecord));
+                }
             }
         }
 

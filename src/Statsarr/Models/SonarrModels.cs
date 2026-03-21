@@ -86,7 +86,7 @@ public class SonarrHistoryResponse
 
 public class SonarrLookupResult
 {
-    public Dictionary<string, (SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)> EpisodeByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, List<(SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)>> EpisodeByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<SonarrSeriesRecord> AllSeries { get; set; } = new();
 }

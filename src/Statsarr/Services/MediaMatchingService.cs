@@ -23,6 +23,10 @@ public class MediaMatchingService : IMediaMatchingService
         ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm"
     };
 
+    private static readonly System.Text.RegularExpressions.Regex MultiEpisodeRegex = new(
+        @"S(?<season>\d+)E(?<ep1>\d+)(?:[-_]E?(?<ep2>\d+))",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     public MediaMatchingService(
         IPlexService plexService,
         IQbittorrentService qbitService,
@@ -114,15 +118,18 @@ public class MediaMatchingService : IMediaMatchingService
 
             bool inPlex = plexByFile.TryGetValue(fileName, out var plexData);
             bool inRadarr = radarrByFile.TryGetValue(fileName, out var radarrData);
-            bool inSonarr = sonarrByFile.TryGetValue(fileName, out var sonarrData);
+            bool inSonarr = sonarrByFile.TryGetValue(fileName, out var sonarrDataList);
             bool inQbit = qbitByFile.TryGetValue(fileName, out var qbitData);
 
             // Track matched IDs before potential conflict resolution
             if (inRadarr && radarrData.Movie != null) matchedRadarrMovieIds.Add(radarrData.Movie.Id);
             if (inSonarr)
             {
-                if (sonarrData.Episode != null) matchedSonarrEpisodeIds.Add(sonarrData.Episode.Id);
-                if (sonarrData.Series != null) matchedSonarrSeriesIds.Add(sonarrData.Series.Id);
+                foreach (var s in sonarrDataList!)
+                {
+                    if (s.Episode != null) matchedSonarrEpisodeIds.Add(s.Episode.Id);
+                    if (s.Series != null) matchedSonarrSeriesIds.Add(s.Series.Id);
+                }
             }
 
             // Constraint: a torrent can't match both a movie or a show
@@ -146,9 +153,36 @@ public class MediaMatchingService : IMediaMatchingService
             }
             if (inSonarr)
             {
-                entry.SonarrSeries = sonarrData.Series;
-                entry.SonarrEpisode = sonarrData.Episode;
-                entry.SonarrHistory = sonarrData.History;
+                var first = sonarrDataList!.First();
+                entry.SonarrSeries = first.Series;
+                entry.SonarrEpisode = first.Episode;
+                entry.SonarrHistory = first.History;
+
+                if (sonarrDataList!.Count > 1)
+                {
+                    entry.SonarrEpisode2 = sonarrDataList[1].Episode;
+                }
+                else if (entry.SonarrEpisode != null && entry.SonarrSeries != null)
+                {
+                    // If history only found 1 episode, check filename for multi-episode pattern
+                    var match = MultiEpisodeRegex.Match(fileName);
+                    if (match.Success)
+                    {
+                        if (int.TryParse(match.Groups["ep2"].Value, out int secondEpNum))
+                        {
+                            var secondEp = allSonarrEpisodes.FirstOrDefault(e =>
+                                e.SonarrSeriesRecordId == entry.SonarrSeries!.Id &&
+                                e.SeasonNumber == entry.SonarrEpisode!.SeasonNumber &&
+                                e.EpisodeNumber == secondEpNum);
+
+                            if (secondEp != null)
+                            {
+                                entry.SonarrEpisode2 = secondEp;
+                                matchedSonarrEpisodeIds.Add(secondEp.Id);
+                            }
+                        }
+                    }
+                }
             }
             if (inQbit)
             {
@@ -179,8 +213,8 @@ public class MediaMatchingService : IMediaMatchingService
 
                 if (manualMatch.RadarrMovieId.HasValue && manualMatch.RadarrMovieId > 0)
                 {
-                    var movie = radarrLookup.AllMovies.FirstOrDefault(m => 
-                        m.RadarrMovieId == manualMatch.RadarrMovieId.Value && 
+                    var movie = radarrLookup.AllMovies.FirstOrDefault(m =>
+                        m.RadarrMovieId == manualMatch.RadarrMovieId.Value &&
                         (!manualMatch.RadarrInstanceId.HasValue || m.RadarrInstanceId == manualMatch.RadarrInstanceId.Value));
                     if (movie != null)
                     {
@@ -192,7 +226,7 @@ public class MediaMatchingService : IMediaMatchingService
 
                 if (manualMatch.SonarrSeriesId.HasValue && manualMatch.SonarrSeriesId > 0)
                 {
-                    var series = allSeriesData.FirstOrDefault(s => 
+                    var series = allSeriesData.FirstOrDefault(s =>
                         s.SonarrSeriesId == manualMatch.SonarrSeriesId.Value &&
                         (!manualMatch.SonarrInstanceId.HasValue || s.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
                     if (series != null)
@@ -205,7 +239,7 @@ public class MediaMatchingService : IMediaMatchingService
 
                 if (manualMatch.SonarrEpisodeId.HasValue && manualMatch.SonarrEpisodeId > 0)
                 {
-                    var episode = allSonarrEpisodes.FirstOrDefault(e => 
+                    var episode = allSonarrEpisodes.FirstOrDefault(e =>
                         e.SonarrEpisodeId == manualMatch.SonarrEpisodeId.Value &&
                         (!manualMatch.SonarrInstanceId.HasValue || e.Series?.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
                     if (episode != null)
@@ -218,7 +252,7 @@ public class MediaMatchingService : IMediaMatchingService
 
                 if (manualMatch.SonarrEpisodeId2.HasValue && manualMatch.SonarrEpisodeId2 > 0)
                 {
-                    var episode = allSonarrEpisodes.FirstOrDefault(e => 
+                    var episode = allSonarrEpisodes.FirstOrDefault(e =>
                         e.SonarrEpisodeId == manualMatch.SonarrEpisodeId2.Value &&
                         (!manualMatch.SonarrInstanceId.HasValue || e.Series?.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
                     if (episode != null)
@@ -258,12 +292,12 @@ public class MediaMatchingService : IMediaMatchingService
                     {
                         entry.Torrent = torrent;
                         // Find a file in this torrent that matches the entry's filename (considering bridges)
-                        entry.TorrentFile = torrentFiles.FirstOrDefault(f => 
-                            f.TorrentHash.Equals(manualMatch.TorrentHash, StringComparison.OrdinalIgnoreCase) && 
+                        entry.TorrentFile = torrentFiles.FirstOrDefault(f =>
+                            f.TorrentHash.Equals(manualMatch.TorrentHash, StringComparison.OrdinalIgnoreCase) &&
                             (Path.GetFileName(f.Name).Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
                              (radarrBridge.TryGetValue(Path.GetFileName(f.Name), out var radarrImported) && radarrImported.Equals(fileName, StringComparison.OrdinalIgnoreCase)) ||
                              (sonarrBridge.TryGetValue(Path.GetFileName(f.Name), out var sonarrImported) && sonarrImported.Equals(fileName, StringComparison.OrdinalIgnoreCase))));
-                        
+
                         inQbit = true;
                     }
                 }
@@ -328,7 +362,7 @@ public class MediaMatchingService : IMediaMatchingService
                 {
                     results.Add(new MatchedMediaEntry
                     {
-                        FileName = series.Title, 
+                        FileName = series.Title,
                         SonarrSeries = series,
                         Status = MatchStatus.SonarrOnly
                     });
