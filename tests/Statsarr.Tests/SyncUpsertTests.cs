@@ -59,7 +59,7 @@ public class SyncUpsertTests : IDisposable
         await db.SaveChangesAsync();
         
         // Initial state: One movie
-        var initialMovie = new PlexMovieRecord { PlexKey = "1", Title = "Old Title", LastUpdated = DateTime.MinValue };
+        var initialMovie = new PlexMovieRecord { PlexKey = "1", Title = "Old Title", LastUpdated = DateTime.MinValue, LibraryKey = "1" };
         db.PlexMovieRecords.Add(initialMovie);
         await db.SaveChangesAsync();
         var originalId = initialMovie.Id;

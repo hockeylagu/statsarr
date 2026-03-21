@@ -78,25 +78,69 @@ public class PlexService : IPlexService
                 }
             }
             if (existingLibraries.Any()) db.PlexLibraryRecords.RemoveRange(existingLibraries.Values);
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
 
             // 2. Sync Movies
-            var existingMovies = await db.PlexMovieRecords.Include(m => m.MediaFiles).ToDictionaryAsync(m => m.PlexKey, ct);
             int movieCount = 0;
             foreach (var lib in libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)))
             {
                 var movies = await _client.GetMoviesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
-                foreach (var m in movies)
+                movieCount += movies.Count;
+
+                var movieKeys = movies.Select(m => m.PlexKey).ToHashSet();
+
+                // Delete removed movies
+                await db.PlexMovieRecords
+                    .Where(m => m.LibraryKey == lib.Id && !movieKeys.Contains(m.PlexKey))
+                    .ExecuteDeleteAsync(ct);
+
+                // Find existing keys to determine insert vs update
+                var existingKeys = await db.PlexMovieRecords
+                    .Where(m => m.LibraryKey == lib.Id)
+                    .Select(m => m.PlexKey)
+                    .ToHashSetAsync(ct);
+
+                var toInsert = movies.Where(m => !existingKeys.Contains(m.PlexKey)).ToList();
+                var toUpdate = movies.Where(m => existingKeys.Contains(m.PlexKey)).ToList();
+
+                // Insert in batches
+                foreach (var chunk in toInsert.Chunk(1000))
                 {
-                    movieCount++;
-                    if (existingMovies.TryGetValue(m.PlexKey, out var existing))
+                    var newRecords = chunk.Select(m => new PlexMovieRecord
                     {
+                        PlexKey = m.PlexKey, Title = m.Title, Year = m.Year, AddedAt = m.AddedAt,
+                        LibraryKey = lib.Id, LastUpdated = now,
+                        MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
+                        {
+                            FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
+                            Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
+                            AudioCodec = media.AudioCodec, Container = media.Container
+                        }).ToList()
+                    });
+                    db.PlexMovieRecords.AddRange(newRecords);
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
+                }
+
+                // Update in batches
+                foreach (var chunk in toUpdate.Chunk(500))
+                {
+                    var chunkKeys = chunk.Select(m => m.PlexKey).ToHashSet();
+                    var existingRecords = await db.PlexMovieRecords
+                        .Include(m => m.MediaFiles)
+                        .Where(m => m.LibraryKey == lib.Id && chunkKeys.Contains(m.PlexKey))
+                        .ToListAsync(ct);
+
+                    var lookup = chunk.ToDictionary(m => m.PlexKey);
+                    foreach (var existing in existingRecords)
+                    {
+                        var m = lookup[existing.PlexKey];
                         existing.Title = m.Title;
                         existing.Year = m.Year;
                         existing.AddedAt = m.AddedAt;
-                        existing.LibraryKey = lib.Id;
                         existing.LastUpdated = now;
-                        
-                        // Sync Movie Files
+
                         db.PlexMovieFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
                         {
@@ -104,63 +148,110 @@ public class PlexService : IPlexService
                             Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
                             AudioCodec = media.AudioCodec, Container = media.Container
                         }).ToList();
-                        
-                        existingMovies.Remove(m.PlexKey);
                     }
-                    else
-                    {
-                        db.PlexMovieRecords.Add(new PlexMovieRecord
-                        {
-                            PlexKey = m.PlexKey, Title = m.Title, Year = m.Year, AddedAt = m.AddedAt,
-                            LibraryKey = lib.Id, LastUpdated = now,
-                            MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
-                            {
-                                FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
-                                Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
-                                AudioCodec = media.AudioCodec, Container = media.Container
-                            }).ToList()
-                        });
-                    }
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
                 }
             }
-            if (existingMovies.Any()) db.PlexMovieRecords.RemoveRange(existingMovies.Values);
 
             // 3. Sync Shows and Episodes
-            var existingShows = await db.PlexShowRecords.ToDictionaryAsync(s => s.PlexKey, ct);
             int showCount = 0;
             foreach (var lib in libraries.Where(l => l.Type.Equals("show", StringComparison.OrdinalIgnoreCase)))
             {
                 var shows = await _client.GetShowsAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
-                foreach (var s in shows)
+                showCount += shows.Count;
+                var showKeys = shows.Select(s => s.PlexKey).ToHashSet();
+
+                await db.PlexShowRecords
+                    .Where(s => s.LibraryKey == lib.Id && !showKeys.Contains(s.PlexKey))
+                    .ExecuteDeleteAsync(ct);
+
+                var existingShowKeys = await db.PlexShowRecords
+                    .Where(s => s.LibraryKey == lib.Id)
+                    .Select(s => s.PlexKey)
+                    .ToHashSetAsync(ct);
+                
+                var showsToInsert = shows.Where(s => !existingShowKeys.Contains(s.PlexKey)).ToList();
+                var showsToUpdate = shows.Where(s => existingShowKeys.Contains(s.PlexKey)).ToList();
+
+                foreach (var chunk in showsToInsert.Chunk(1000))
                 {
-                    showCount++;
-                    if (existingShows.TryGetValue(s.PlexKey, out var existing))
+                    db.PlexShowRecords.AddRange(chunk.Select(s => new PlexShowRecord
                     {
+                        PlexKey = s.PlexKey, Title = s.Title, Year = s.Year, AddedAt = s.AddedAt,
+                        LibraryKey = lib.Id, LastUpdated = now
+                    }));
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
+                }
+
+                foreach (var chunk in showsToUpdate.Chunk(1000))
+                {
+                    var chunkKeys = chunk.Select(s => s.PlexKey).ToHashSet();
+                    var existingRecords = await db.PlexShowRecords
+                        .Where(s => s.LibraryKey == lib.Id && chunkKeys.Contains(s.PlexKey))
+                        .ToListAsync(ct);
+                    
+                    var lookup = chunk.ToDictionary(s => s.PlexKey);
+                    foreach (var existing in existingRecords)
+                    {
+                        var s = lookup[existing.PlexKey];
                         existing.Title = s.Title;
                         existing.Year = s.Year;
                         existing.AddedAt = s.AddedAt;
-                        existing.LibraryKey = lib.Id;
                         existing.LastUpdated = now;
-                        existingShows.Remove(s.PlexKey);
                     }
-                    else
-                    {
-                        db.PlexShowRecords.Add(new PlexShowRecord
-                        {
-                            PlexKey = s.PlexKey, Title = s.Title, Year = s.Year, AddedAt = s.AddedAt,
-                            LibraryKey = lib.Id, LastUpdated = now
-                        });
-                    }
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
                 }
 
+                // Sync Episodes for the library
                 var episodes = await _client.GetEpisodesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
-                var existingEpisodes = await db.PlexEpisodeRecords.Include(e => e.MediaFiles)
-                    .Where(e => e.LibraryKey == lib.Id).ToDictionaryAsync(e => e.PlexKey, ct);
-                
-                foreach (var e in episodes)
+                var episodeKeys = episodes.Select(e => e.PlexKey).ToHashSet();
+
+                await db.PlexEpisodeRecords
+                    .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
+                    .ExecuteDeleteAsync(ct);
+
+                var existingEpisodeKeys = await db.PlexEpisodeRecords
+                    .Where(e => e.LibraryKey == lib.Id)
+                    .Select(e => e.PlexKey)
+                    .ToHashSetAsync(ct);
+
+                var epsToInsert = episodes.Where(e => !existingEpisodeKeys.Contains(e.PlexKey)).ToList();
+                var epsToUpdate = episodes.Where(e => existingEpisodeKeys.Contains(e.PlexKey)).ToList();
+
+                foreach (var chunk in epsToInsert.Chunk(1000))
                 {
-                    if (existingEpisodes.TryGetValue(e.PlexKey, out var existing))
+                    var newRecords = chunk.Select(e => new PlexEpisodeRecord
                     {
+                        PlexKey = e.PlexKey, ShowPlexKey = e.ShowPlexKey, Title = e.Title,
+                        SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber,
+                        AddedAt = e.AddedAt, LibraryKey = lib.Id, LastUpdated = now,
+                        MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
+                        {
+                            FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
+                            Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
+                            AudioCodec = media.AudioCodec, Container = media.Container
+                        }).ToList()
+                    });
+                    db.PlexEpisodeRecords.AddRange(newRecords);
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
+                }
+
+                foreach (var chunk in epsToUpdate.Chunk(500))
+                {
+                    var chunkKeys = chunk.Select(e => e.PlexKey).ToHashSet();
+                    var existingRecords = await db.PlexEpisodeRecords
+                        .Include(e => e.MediaFiles)
+                        .Where(e => e.LibraryKey == lib.Id && chunkKeys.Contains(e.PlexKey))
+                        .ToListAsync(ct);
+
+                    var lookup = chunk.ToDictionary(e => e.PlexKey);
+                    foreach (var existing in existingRecords)
+                    {
+                        var e = lookup[existing.PlexKey];
                         existing.Title = e.Title;
                         existing.SeasonNumber = e.SeasonNumber;
                         existing.EpisodeNumber = e.EpisodeNumber;
@@ -168,7 +259,6 @@ public class PlexService : IPlexService
                         existing.ShowPlexKey = e.ShowPlexKey;
                         existing.LastUpdated = now;
 
-                        // Sync Episode Files
                         db.PlexEpisodeFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
                         {
@@ -176,31 +266,19 @@ public class PlexService : IPlexService
                             Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
                             AudioCodec = media.AudioCodec, Container = media.Container
                         }).ToList();
-
-                        existingEpisodes.Remove(e.PlexKey);
                     }
-                    else
-                    {
-                        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
-                        {
-                            PlexKey = e.PlexKey, ShowPlexKey = e.ShowPlexKey, Title = e.Title,
-                            SeasonNumber = e.SeasonNumber, EpisodeNumber = e.EpisodeNumber,
-                            AddedAt = e.AddedAt, LibraryKey = lib.Id, LastUpdated = now,
-                            MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
-                            {
-                                FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
-                                Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
-                                AudioCodec = media.AudioCodec, Container = media.Container
-                            }).ToList()
-                        });
-                    }
+                    await db.SaveChangesAsync(ct);
+                    db.ChangeTracker.Clear();
                 }
-                if (existingEpisodes.Any()) db.PlexEpisodeRecords.RemoveRange(existingEpisodes.Values);
             }
-            if (existingShows.Any()) db.PlexShowRecords.RemoveRange(existingShows.Values);
 
-            config.PlexLastSync = now;
-            await db.SaveChangesAsync(ct);
+            var currentConfig = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
+            if (currentConfig != null)
+            {
+                currentConfig.PlexLastSync = now;
+                await db.SaveChangesAsync(ct);
+            }
+            
             _logger.LogInformation("Successfully synced {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows from Plex.",
                 libraries.Count, movieCount, showCount);
         }

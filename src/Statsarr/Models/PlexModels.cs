@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
 namespace Statsarr.Models;
 
 public class PlexMedia
@@ -51,4 +54,57 @@ public class PlexUser
 {
     public string Username { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
+}
+
+public class PlexUserResponse
+{
+    [JsonPropertyName("user")]
+    public PlexUser? User { get; set; }
+}
+
+public class PlexRootResponse
+{
+    public PlexMediaContainerDto? MediaContainer { get; set; }
+}
+
+public class PlexMediaContainerDto
+{
+    public List<PlexDirectoryDto>? Directory { get; set; }
+    public List<PlexMetadataDto>? Metadata { get; set; }
+}
+
+public class PlexDirectoryDto
+{
+    public string? Key { get; set; }
+    public string? Title { get; set; }
+    public string? Type { get; set; }
+}
+
+public class PlexMetadataDto
+{
+    public string? RatingKey { get; set; }
+    public string? GrandparentRatingKey { get; set; }
+    public string? Title { get; set; }
+    public int? Year { get; set; }
+    public int? ParentIndex { get; set; }
+    public int? Index { get; set; }
+    public long AddedAt { get; set; }
+    public List<PlexMediaDto>? Media { get; set; }
+}
+
+public class PlexMediaDto
+{
+    public long? Duration { get; set; }
+    public int? Bitrate { get; set; }
+    public string? VideoCodec { get; set; }
+    public string? AudioCodec { get; set; }
+    public string? Container { get; set; }
+    public string? VideoResolution { get; set; }
+    public List<PlexPartDto>? Part { get; set; }
+}
+
+public class PlexPartDto
+{
+    public string? File { get; set; }
+    public long? Size { get; set; }
 }

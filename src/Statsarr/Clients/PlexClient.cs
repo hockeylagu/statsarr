@@ -112,24 +112,22 @@ public class PlexClient : IPlexClient
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Add("X-Plex-Token", token);
 
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<PlexLibrary>();
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
 
-            using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
-                container.TryGetProperty("Directory", out var directoryArray) &&
-                directoryArray.ValueKind == JsonValueKind.Array)
+            var result = new List<PlexLibrary>();
+            if (container?.MediaContainer?.Directory != null)
             {
-                foreach (var item in directoryArray.EnumerateArray())
+                foreach (var item in container.MediaContainer.Directory)
                 {
                     result.Add(new PlexLibrary
                     {
-                        Id = item.GetProperty("key").GetString() ?? "",
-                        Title = item.GetProperty("title").GetString() ?? "",
-                        Type = item.GetProperty("type").GetString() ?? ""
+                        Id = item.Key ?? "",
+                        Title = item.Title ?? "",
+                        Type = item.Type ?? ""
                     });
                 }
             }
@@ -158,46 +156,44 @@ public class PlexClient : IPlexClient
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Add("X-Plex-Token", token);
 
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<PlexMovie>();
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
 
-            using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
-                container.TryGetProperty("Metadata", out var metadataArray) &&
-                metadataArray.ValueKind == JsonValueKind.Array)
+            var result = new List<PlexMovie>();
+            if (container?.MediaContainer?.Metadata != null)
             {
-                foreach (var metadata in metadataArray.EnumerateArray())
+                foreach (var metadata in container.MediaContainer.Metadata)
                 {
                     var movie = new PlexMovie
                     {
-                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
-                        Title = metadata.GetProperty("title").GetString() ?? "",
-                        Year = metadata.TryGetProperty("year", out var yearEl) ? yearEl.GetInt32() : null,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                        PlexKey = metadata.RatingKey ?? "",
+                        Title = metadata.Title ?? "",
+                        Year = metadata.Year,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
                     };
 
-                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array)
+                    if (metadata.Media != null)
                     {
-                        foreach (var mediaEl in mediaArray.EnumerateArray())
+                        foreach (var mediaEl in metadata.Media)
                         {
                             var media = new PlexMedia
                             {
-                                Duration = mediaEl.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0,
-                                Bitrate = mediaEl.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0,
-                                VideoCodec = mediaEl.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "",
-                                AudioCodec = mediaEl.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "",
-                                Container = mediaEl.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "",
-                                Resolution = mediaEl.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : ""
+                                Duration = mediaEl.Duration ?? 0,
+                                Bitrate = mediaEl.Bitrate ?? 0,
+                                VideoCodec = mediaEl.VideoCodec ?? "",
+                                AudioCodec = mediaEl.AudioCodec ?? "",
+                                Container = mediaEl.Container ?? "",
+                                Resolution = mediaEl.VideoResolution ?? ""
                             };
 
-                            if (mediaEl.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                            if (mediaEl.Part != null && mediaEl.Part.Count > 0)
                             {
-                                var part = partArray[0];
-                                media.FilePath = part.GetProperty("file").GetString() ?? "";
-                                media.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                                var part = mediaEl.Part[0];
+                                media.FilePath = part.File ?? "";
+                                media.Size = part.Size ?? 0;
                             }
                             movie.Media.Add(media);
                         }
@@ -230,25 +226,23 @@ public class PlexClient : IPlexClient
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Add("X-Plex-Token", token);
 
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<PlexShow>();
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
 
-            using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
-                container.TryGetProperty("Metadata", out var metadataArray) &&
-                metadataArray.ValueKind == JsonValueKind.Array)
+            var result = new List<PlexShow>();
+            if (container?.MediaContainer?.Metadata != null)
             {
-                foreach (var metadata in metadataArray.EnumerateArray())
+                foreach (var metadata in container.MediaContainer.Metadata)
                 {
                     result.Add(new PlexShow
                     {
-                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
-                        Title = metadata.GetProperty("title").GetString() ?? "",
-                        Year = metadata.TryGetProperty("year", out var yearEl) ? yearEl.GetInt32() : null,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                        PlexKey = metadata.RatingKey ?? "",
+                        Title = metadata.Title ?? "",
+                        Year = metadata.Year,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
                     });
                 }
             }
@@ -278,48 +272,46 @@ public class PlexClient : IPlexClient
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Add("X-Plex-Token", token);
 
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = new List<PlexEpisode>();
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
 
-            using var document = JsonDocument.Parse(content);
-            if (document.RootElement.TryGetProperty("MediaContainer", out var container) &&
-                container.TryGetProperty("Metadata", out var metadataArray) &&
-                metadataArray.ValueKind == JsonValueKind.Array)
+            var result = new List<PlexEpisode>();
+            if (container?.MediaContainer?.Metadata != null)
             {
-                foreach (var metadata in metadataArray.EnumerateArray())
+                foreach (var metadata in container.MediaContainer.Metadata)
                 {
                     var episode = new PlexEpisode
                     {
-                        PlexKey = metadata.GetProperty("ratingKey").GetString() ?? "",
-                        ShowPlexKey = metadata.TryGetProperty("grandparentRatingKey", out var gprkEl) ? gprkEl.GetString() ?? "" : "",
-                        Title = metadata.GetProperty("title").GetString() ?? "",
-                        SeasonNumber = metadata.TryGetProperty("parentIndex", out var piEl) ? piEl.GetInt32() : 0,
-                        EpisodeNumber = metadata.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : 0,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.GetProperty("addedAt").GetInt64()).UtcDateTime
+                        PlexKey = metadata.RatingKey ?? "",
+                        ShowPlexKey = metadata.GrandparentRatingKey ?? "",
+                        Title = metadata.Title ?? "",
+                        SeasonNumber = metadata.ParentIndex ?? 0,
+                        EpisodeNumber = metadata.Index ?? 0,
+                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
                     };
 
-                    if (metadata.TryGetProperty("Media", out var mediaArray) && mediaArray.ValueKind == JsonValueKind.Array)
+                    if (metadata.Media != null)
                     {
-                        foreach (var mediaEl in mediaArray.EnumerateArray())
+                        foreach (var mediaEl in metadata.Media)
                         {
                             var media = new PlexMedia
                             {
-                                Duration = mediaEl.TryGetProperty("duration", out var durEl) ? durEl.GetInt64() : 0,
-                                Bitrate = mediaEl.TryGetProperty("bitrate", out var bitEl) ? bitEl.GetInt32() : 0,
-                                VideoCodec = mediaEl.TryGetProperty("videoCodec", out var vcEl) ? vcEl.GetString() ?? "" : "",
-                                AudioCodec = mediaEl.TryGetProperty("audioCodec", out var acEl) ? acEl.GetString() ?? "" : "",
-                                Container = mediaEl.TryGetProperty("container", out var conEl) ? conEl.GetString() ?? "" : "",
-                                Resolution = mediaEl.TryGetProperty("videoResolution", out var resEl) ? resEl.GetString() ?? "" : ""
+                                Duration = mediaEl.Duration ?? 0,
+                                Bitrate = mediaEl.Bitrate ?? 0,
+                                VideoCodec = mediaEl.VideoCodec ?? "",
+                                AudioCodec = mediaEl.AudioCodec ?? "",
+                                Container = mediaEl.Container ?? "",
+                                Resolution = mediaEl.VideoResolution ?? ""
                             };
 
-                            if (mediaEl.TryGetProperty("Part", out var partArray) && partArray.ValueKind == JsonValueKind.Array && partArray.GetArrayLength() > 0)
+                            if (mediaEl.Part != null && mediaEl.Part.Count > 0)
                             {
-                                var part = partArray[0];
-                                media.FilePath = part.GetProperty("file").GetString() ?? "";
-                                media.Size = part.TryGetProperty("size", out var sizeEl) ? sizeEl.GetInt64() : 0;
+                                var part = mediaEl.Part[0];
+                                media.FilePath = part.File ?? "";
+                                media.Size = part.Size ?? 0;
                             }
                             episode.Media.Add(media);
                         }
@@ -354,9 +346,4 @@ public class PlexClient : IPlexClient
         return null;
     }
 
-    private class PlexUserResponse
-    {
-        [JsonPropertyName("user")]
-        public PlexUser? User { get; set; }
-    }
 }
