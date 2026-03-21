@@ -256,6 +256,13 @@ public class MediaMatchingService : IMediaMatchingService
                     if (torrent != null)
                     {
                         entry.Torrent = torrent;
+                        // Find a file in this torrent that matches the entry's filename (considering bridges)
+                        entry.TorrentFile = torrentFiles.FirstOrDefault(f => 
+                            f.TorrentHash.Equals(manualMatch.TorrentHash, StringComparison.OrdinalIgnoreCase) && 
+                            (Path.GetFileName(f.Name).Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
+                             (radarrBridge.TryGetValue(Path.GetFileName(f.Name), out var radarrImported) && radarrImported.Equals(fileName, StringComparison.OrdinalIgnoreCase)) ||
+                             (sonarrBridge.TryGetValue(Path.GetFileName(f.Name), out var sonarrImported) && sonarrImported.Equals(fileName, StringComparison.OrdinalIgnoreCase))));
+                        
                         inQbit = true;
                     }
                 }
@@ -294,17 +301,37 @@ public class MediaMatchingService : IMediaMatchingService
             }
         }
 
-        // 6. Add unmatched Sonarr series
+        // 6. Add unmatched Sonarr episodes (for series that have some matches but some missing episodes)
+        foreach (var episode in allSonarrEpisodes)
+        {
+            if (episode.Monitored && !matchedSonarrEpisodeIds.Contains(episode.Id))
+            {
+                results.Add(new MatchedMediaEntry
+                {
+                    FileName = $"{episode.Series?.Title} - S{episode.SeasonNumber:D2}E{episode.EpisodeNumber:D2} - {episode.Title}",
+                    SonarrSeries = episode.Series,
+                    SonarrEpisode = episode,
+                    Status = MatchStatus.SonarrOnly
+                });
+            }
+        }
+
+        // 6.1 Add unmatched Sonarr series (only if NO episodes for this series were matched at all)
         foreach (var series in allSeriesData)
         {
             if (!matchedSonarrSeriesIds.Contains(series.Id))
             {
-                results.Add(new MatchedMediaEntry
+                // Also check if any episodes for this series have been added to results already 
+                // (e.g. by history in the first loop or by the unmatched episodes loop above)
+                if (!results.Any(r => r.SonarrSeries?.Id == series.Id))
                 {
-                    FileName = series.Title, // Use title for series that don't have a path-based download yet
-                    SonarrSeries = series,
-                    Status = MatchStatus.SonarrOnly
-                });
+                    results.Add(new MatchedMediaEntry
+                    {
+                        FileName = series.Title, 
+                        SonarrSeries = series,
+                        Status = MatchStatus.SonarrOnly
+                    });
+                }
             }
         }
 
@@ -373,18 +400,22 @@ public class MediaMatchingService : IMediaMatchingService
                                        .Distinct()
                                        .Count();
 
+            var groupStatuses = group.Select(e => e.Status).Distinct().ToList();
+            bool isAllSonarrOnly = groupStatuses.Count == 1 && groupStatuses[0] == MatchStatus.SonarrOnly;
+            bool isAllMatched = groupStatuses.All(s => s == MatchStatus.AllThreeSonarr || s == MatchStatus.PlexAndSonarr);
+
             bool allMatched = totalInSeason > 1 &&
-                             episodesInGroup == totalInSeason &&
-                             group.All(e => e.Status == MatchStatus.AllThreeSonarr || e.Status == MatchStatus.PlexAndSonarr);
+                              episodesInGroup == totalInSeason &&
+                              (isAllSonarrOnly || isAllMatched);
 
             if (allMatched)
             {
                 var first = group.First();
                 var seasonEntry = new MatchedMediaEntry
                 {
-                    FileName = $"{first.SonarrSeries!.Title} - Season {group.Key.SeasonNumber:D2}",
+                    FileName = $"{first.SonarrSeries?.Title} - Season {group.Key.SeasonNumber:D2}",
                     SonarrSeries = first.SonarrSeries,
-                    Status = group.All(e => e.Status == MatchStatus.AllThreeSonarr) ? MatchStatus.AllThreeSonarr : MatchStatus.PlexAndSonarr,
+                    Status = isAllSonarrOnly ? MatchStatus.SonarrOnly : (group.All(e => e.Status == MatchStatus.AllThreeSonarr) ? MatchStatus.AllThreeSonarr : MatchStatus.PlexAndSonarr),
                     IsSeasonGroup = true,
                     SeasonNumber = group.Key.SeasonNumber,
                     EpisodeCount = totalInSeason,
@@ -397,6 +428,21 @@ public class MediaMatchingService : IMediaMatchingService
 
                 result.Add(seasonEntry);
                 toRemove.AddRange(group);
+            }
+            else
+            {
+                // If not all matched but there is more than 1 possible episode in the season, 
+                // we mark them as originating from an incomplete season.
+                // An incomplete season is one where statuses are mixed (some matched, some missing).
+                bool isMixed = groupStatuses.Count > 1;
+
+                if (totalInSeason > 1 && isMixed)
+                {
+                    foreach (var entry in group)
+                    {
+                        entry.IncompleteSeason = true;
+                    }
+                }
             }
         }
 

@@ -12,7 +12,7 @@
 <MudText Typo="Typo.h3" Class="mb-4">Media Matching</MudText>
 
 <MatchingFilterHeader SearchQuery="@_searchQuery" OnSearchChanged="s => _searchQuery = s" Plex="@Plex" Radarr="@Radarr"
-                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IsLoading="@_isLoading" OnToggleService="ToggleService"
+                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IncompleteSeason="@Incomplete" IsLoading="@_isLoading" OnToggleService="ToggleService"
                       OnClearAll="ClearAllToggles" OnRefresh="LoadMatches" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
@@ -58,9 +58,11 @@ else
     [Parameter, SupplyParameterFromQuery] public bool? Sonarr { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Qbit { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Candidates { get; set; }
+    [Parameter, SupplyParameterFromQuery] public bool? Incomplete { get; set; }
     private IEnumerable<MatchedMediaEntry> FilteredMatches =>
         _matches
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
+            .Where(m => Incomplete == null || m.IncompleteSeason == Incomplete)
             .Where(m =>
                 (Plex == null || (m.PlexMovie != null || m.PlexEpisode != null) == Plex) &&
                 (Radarr == null || m.RadarrMovie != null == Radarr) &&
@@ -125,6 +127,7 @@ else
             case "sonarr": Sonarr = Cycle(Sonarr); break;
             case "qbit": Qbit = Cycle(Qbit); break;
             case "candidates": Candidates = Cycle(Candidates); break;
+            case "incomplete": Incomplete = Cycle(Incomplete); break;
         }
         UpdateUrl();
     }
@@ -138,7 +141,7 @@ else
 
     private void ClearAllToggles()
     {
-        Plex = Radarr = Sonarr = Qbit = Candidates = null;
+        Plex = Radarr = Sonarr = Qbit = Candidates = Incomplete = null;
         UpdateUrl();
     }
 
@@ -191,6 +194,7 @@ else
         if (Sonarr.HasValue) query.Add($"sonarr={Sonarr.Value.ToString().ToLower()}");
         if (Qbit.HasValue) query.Add($"qbit={Qbit.Value.ToString().ToLower()}");
         if (Candidates.HasValue) query.Add($"candidates={Candidates.Value.ToString().ToLower()}");
+        if (Incomplete.HasValue) query.Add($"incomplete={Incomplete.Value.ToString().ToLower()}");
 
         var url = "/matching" + (query.Any() ? "?" + string.Join("&", query) : "");
         NavigationManager.NavigateTo(url, false);
