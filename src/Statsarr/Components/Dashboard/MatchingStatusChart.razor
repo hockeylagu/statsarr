@@ -3,7 +3,7 @@
     @if (ChartData != null && ChartData.Any(v => v > 0))
     {
         <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@([ChartData])"
-                  ChartLabels="@ChartLabels" Width="250px" Height="250px" LegendPosition="Position.Right" />
+                  ChartLabels="@ChartLabels" Width="100%" Height="300px" LegendPosition="Position.Right" />
     }
     else if (!IsLoading)
     {
