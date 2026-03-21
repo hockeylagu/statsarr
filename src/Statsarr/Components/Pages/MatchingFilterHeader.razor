@@ -39,6 +39,14 @@
                 <MudIcon Icon="@GetServiceIcon(Qbit)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
+        <MudButtonGroup Color="@GetServiceColor(Candidates)" Variant="Variant.Outlined" Size="Size.Small">
+            <MudButton StartIcon="@Icons.Material.Filled.DeleteSweep"
+                       Style="@GetIconStyle(Candidates, "width: 130px; pointer-events: none;")">Candidates
+            </MudButton>
+            <MudButton OnClick='() => OnToggleService.InvokeAsync("candidates")' Style="width: 40px;">
+                <MudIcon Icon="@GetServiceIcon(Candidates)" Size="Size.Small" />
+            </MudButton>
+        </MudButtonGroup>
         <MudTooltip Text="Clear All">
             <MudButton OnClick="OnClearAll" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
                 <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
@@ -68,6 +76,7 @@
     [Parameter] public bool? Radarr { get; set; }
     [Parameter] public bool? Sonarr { get; set; }
     [Parameter] public bool? Qbit { get; set; }
+    [Parameter] public bool? Candidates { get; set; }
     
     [Parameter] public bool IsLoading { get; set; }
     

@@ -17,7 +17,7 @@ public class DeletionRuleService : IDeletionRuleService
     public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
     {
         _logger.LogInformation("Calculating deletion priorities for {Count} entries...", entries.Count);
-        
+
         var userMappings = await _mappingService.GetMappingsAsync();
         var mappingDict = userMappings.ToDictionary(m => m.SeerUsername, m => m.TautulliUsername);
 
@@ -30,7 +30,7 @@ public class DeletionRuleService : IDeletionRuleService
             {
                 var requesterTautulliUser = mappingDict.GetValueOrDefault(entry.SeerRequest.RequestedByUsername);
                 var hasRequesterWatched = false;
-                
+
                 if (requesterTautulliUser != null)
                 {
                     hasRequesterWatched = entry.TautulliHistory.Any(h => h.User == requesterTautulliUser);
@@ -43,16 +43,9 @@ public class DeletionRuleService : IDeletionRuleService
 
                 if (hasRequesterWatched && entry.SeerRequest.CreatedAt < DateTime.UtcNow.AddDays(-180))
                 {
-                    entry.DeletionLevel = DeletionPriority.Critical;
+                    entry.DeletionLevel = DeletionPriority.Normal;
                     entry.DeletionRule = $"Requested by {entry.SeerRequest.RequestedByUsername} > 180 days ago and watched";
                     continue;
-                }
-
-                // If it's a request, we don't want it in Level 1 (Critical) if it's < 180 days old,
-                // even if someone else watched it.
-                if (entry.SeerRequest.CreatedAt > DateTime.UtcNow.AddDays(-180))
-                {
-                    // Protected from Critical level.
                 }
             }
 
@@ -72,7 +65,7 @@ public class DeletionRuleService : IDeletionRuleService
 
                     if (userWatchCounts.Any())
                     {
-                        entry.DeletionLevel = DeletionPriority.Important;
+                        entry.DeletionLevel = DeletionPriority.Low;
                         entry.DeletionRule = "Season/Series completed by at least one user";
                         continue;
                     }
@@ -97,7 +90,17 @@ public class DeletionRuleService : IDeletionRuleService
                 }
             }
 
-            // Level 1: Watched AND Not Seeding AND Unmonitored (REMOVED as per user request)
+            // Level 1: Orphans (Plex-only, Arr-only) AND Not Seeding
+            if (entry.TotalViews == 0 && !entry.IsSeeding)
+            {
+                if (entry.Status == MatchStatus.PlexOnly || entry.Status == MatchStatus.PlexAndRadarr || entry.Status == MatchStatus.PlexAndSonarr ||
+                    entry.Status == MatchStatus.RadarrAndQbit || entry.Status == MatchStatus.SonarrAndQbit)
+                {
+                    entry.DeletionLevel = DeletionPriority.Critical;
+                    entry.DeletionRule = "Orphaned media (Plex-only or Arr-only) and unwatched and not seeding";
+                    continue;
+                }
+            }
 
             // Level 2 (Important): Old Request (> 90 days) AND Not Watched AND Not Seeding
             // (Keeping this as a fallback rule)
@@ -111,12 +114,10 @@ public class DeletionRuleService : IDeletionRuleService
                 }
             }
 
-            // Level 3 (Normal): Fully Matched OR Torrent-Only AND Not Seeding AND Not Watched AND Not Requested AND Unmonitored
-            if (!entry.IsMonitored && !entry.IsSeeding && entry.TotalViews == 0 && entry.SeerRequest == null)
+            // Level 3 (Normal): Torrent-Only AND Not Seeding AND Not Watched AND Not Requested
+            if (!entry.IsSeeding && entry.TotalViews == 0 && entry.SeerRequest == null)
             {
-                if (entry.Status == MatchStatus.AllThreeRadarr || entry.Status == MatchStatus.AllThreeSonarr ||
-                    entry.Status == MatchStatus.PlexAndRadarr || entry.Status == MatchStatus.PlexAndSonarr ||
-                    entry.Status == MatchStatus.QbitOnly)
+                if (entry.Status == MatchStatus.QbitOnly)
                 {
                     entry.DeletionLevel = DeletionPriority.Normal;
                     entry.DeletionRule = "Unwatched, unrequested, and unmonitored";
@@ -124,14 +125,14 @@ public class DeletionRuleService : IDeletionRuleService
                 }
             }
 
-            // Level 4 (Low): Orphans (Plex-only, Arr-only) AND Not Seeding AND Not Watched
-            if (entry.TotalViews == 0 && !entry.IsSeeding && !entry.IsMonitored)
+            // Level 4 (Low): Plex-only matches AND Not Seeding
+            if (!entry.IsSeeding)
             {
-                if (entry.Status == MatchStatus.PlexOnly || 
-                    entry.Status == MatchStatus.RadarrAndQbit || entry.Status == MatchStatus.SonarrAndQbit)
+                if (entry.Status == MatchStatus.PlexAndRadarr || entry.Status == MatchStatus.PlexAndSonarr)
                 {
                     entry.DeletionLevel = DeletionPriority.Low;
-                    entry.DeletionRule = "Orphaned media (Plex-only or Arr-only) and unwatched";
+                    entry.DeletionRule = "Plex-only and unmonitored media (not seeding)";
+                    continue;
                 }
             }
         }

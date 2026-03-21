@@ -11,29 +11,19 @@
 
 <MudText Typo="Typo.h3" Class="mb-4">Media Matching</MudText>
 
-<MatchingFilterHeader 
-    SearchQuery="@_searchQuery" 
-    OnSearchChanged="s => _searchQuery = s"
-    Plex="@Plex" 
-    Radarr="@Radarr" 
-    Sonarr="@Sonarr" 
-    Qbit="@Qbit"
-    IsLoading="@_isLoading"
-    OnToggleService="ToggleService"
-    OnClearAll="ClearAllToggles"
-    OnRefresh="LoadMatches" />
+<MatchingFilterHeader SearchQuery="@_searchQuery" OnSearchChanged="s => _searchQuery = s" Plex="@Plex" Radarr="@Radarr"
+                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IsLoading="@_isLoading" OnToggleService="ToggleService"
+                      OnClearAll="ClearAllToggles" OnRefresh="LoadMatches" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
-    <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outlined="true" Delimiters="true" Size="Size.Small" Style="width: 300px;">
+    <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outlined="true" Delimiters="true"
+                    Size="Size.Small" Style="width: 300px;">
         <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
         <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
     </MudToggleGroup>
 </MudStack>
 
-<MatchingStatusChips 
-    Matches="@_matches" 
-    OnApplyPreset="ApplyStatusPreset" 
-    OnClear="ClearAllToggles" />
+<MatchingStatusChips Matches="@_matches" OnApplyPreset="ApplyStatusPreset" OnClear="ClearAllToggles" />
 
 @if (_isLoading && !_matches.Any())
 {
@@ -47,11 +37,8 @@ else if (!_matches.Any())
 }
 else
 {
-    <MatchingDataGrid 
-        FilteredMatches="@FilteredMatches" 
-        QuickFilter="@QuickFilter" 
-        ViewMode="_viewMode"
-        OnShowDetails="ShowAllDetails" />
+    <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="_viewMode"
+                      OnShowDetails="ShowAllDetails" />
 }
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />
@@ -64,7 +51,7 @@ else
     private bool _detailsOpen;
     private MatchedMediaEntry? _selectedEntry;
     private string _detailsTitle = "";
-    private MatchViewMode _viewMode = MatchViewMode.Analysis;
+    private MatchViewMode _viewMode = MatchViewMode.Status;
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Radarr { get; set; }
@@ -73,7 +60,7 @@ else
     [Parameter, SupplyParameterFromQuery] public bool? Candidates { get; set; }
     private IEnumerable<MatchedMediaEntry> FilteredMatches =>
         _matches
-            .Where(m => Candidates != true || m.DeletionLevel != DeletionPriority.None)
+            .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m =>
                 (Plex == null || (m.PlexMovie != null || m.PlexEpisode != null) == Plex) &&
                 (Radarr == null || m.RadarrMovie != null == Radarr) &&
@@ -137,6 +124,7 @@ else
             case "radarr": Radarr = Cycle(Radarr); break;
             case "sonarr": Sonarr = Cycle(Sonarr); break;
             case "qbit": Qbit = Cycle(Qbit); break;
+            case "candidates": Candidates = Cycle(Candidates); break;
         }
         UpdateUrl();
     }
@@ -150,7 +138,7 @@ else
 
     private void ClearAllToggles()
     {
-        Plex = Radarr = Sonarr = Qbit = null;
+        Plex = Radarr = Sonarr = Qbit = Candidates = null;
         UpdateUrl();
     }
 
