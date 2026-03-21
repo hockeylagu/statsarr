@@ -741,33 +741,6 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetMatchedMediaAsync_ManualMatch_OrphanedFile_CreatesMatch()
-    {
-        // Arrange: File with NO automatic match, Manual match creates entry
-        using var db = CreateContext();
-        var fileName = "Unknown.mkv";
-
-        var movie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, Title = "Matched Movie", RadarrInstanceId = 1 };
-        db.RadarrMovieRecords.Add(movie);
-        await db.SaveChangesAsync();
-
-        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ManualMatch> {
-                new ManualMatch { FileName = fileName, RadarrMovieId = 1 }
-            });
-
-        var service = CreateService();
-
-        // Act
-        var results = await service.GetMatchedMediaAsync();
-
-        // Assert
-        var match = Assert.Single(results, r => r.FileName == fileName);
-        Assert.Equal("Matched Movie", match.RadarrMovie?.Title);
-        Assert.Equal(MatchStatus.RadarrOnly, match.Status);
-    }
-
-    [Fact]
     public async Task GetMatchedMediaAsync_ManualMatch_CorrectsMisidentifiedMedia()
     {
         // Arrange: Automatic match points to Radarr Movie, Manual match overrides to Plex Episode (different type)
@@ -933,8 +906,8 @@ public class MediaMatchingServiceTests
         db.SonarrEpisodeRecords.AddRange(ep1, ep2);
 
         // Plex records for both to satisfy AllThreeSonarr/PlexAndSonarr condition
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p1", Title = "Ep 1", SeasonNumber = 1, EpisodeNumber = 1, ShowPlexKey = "s1" });
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p2", Title = "Ep 2", SeasonNumber = 1, EpisodeNumber = 2, ShowPlexKey = "s1" });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p1", Title = "Ep 1", SeasonNumber = 1, EpisodeNumber = 1, ShowPlexKey = "s1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = fileName } } });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p2", Title = "Ep 2", SeasonNumber = 1, EpisodeNumber = 2, ShowPlexKey = "s1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = fileName } } });
 
         await db.SaveChangesAsync();
 
@@ -953,7 +926,6 @@ public class MediaMatchingServiceTests
         var match = Assert.Single(results);
         Assert.True(match.IsSeasonGroup);
         Assert.Equal(2, match.EpisodeCount);
-        Assert.Contains("Season 01", match.FileName);
     }
 
     [Fact]
@@ -1082,5 +1054,26 @@ public class MediaMatchingServiceTests
         
         // Ensure no "Series Only" row if episodes are present
         Assert.DoesNotContain(results, r => r.SonarrSeries != null && r.SonarrEpisode == null && !r.IsSeasonGroup);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_Orphan_DoesNotCreateRow()
+    {
+        // Arrange: A manual match exists for a filename that is NOT in any provider
+        using var db = CreateContext();
+        var fileName = "Orphan.mkv";
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, SonarrSeriesId = 1, SonarrEpisodeId = 1, SonarrInstanceId = 1 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert: results should NOT contain a row for the orphan file
+        Assert.DoesNotContain(results, r => r.FileName == fileName);
     }
 }

@@ -26,6 +26,7 @@ public class MatchedMediaEntry
     public bool IsSeasonGroup { get; set; }
     public bool IsTorrentGroup { get; set; }
     public bool IncompleteSeason { get; set; }
+    public bool IsManualMatch { get; set; }
     public int? SeasonNumber { get; set; }
     public int EpisodeCount { get; set; }
     public List<MatchedMediaEntry> GroupedEntries { get; set; } = new();

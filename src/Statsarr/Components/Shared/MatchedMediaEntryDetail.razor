@@ -98,13 +98,15 @@
         }
 
         // Radarr
-        if (entry.RadarrHistory != null)
+        if (entry.RadarrHistory != null || entry.RadarrMovie != null)
         {
             _rows.Add(new DetailRow(
                 entry.FileName,
                 "Radarr",
                 entry.RadarrMovie?.Title ?? "Unknown",
-                $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}",
+                entry.RadarrHistory != null 
+                    ? $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}"
+                    : (entry.IsManualMatch ? "Manual Match" : "Not in history"),
                 "—",
                 Color.Primary,
                 ServiceIcons.Radarr
@@ -125,7 +127,7 @@
                 details,
                 entry.SonarrHistory != null 
                     ? $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}"
-                    : "Manual Match",
+                    : (entry.IsManualMatch ? "Manual Match" : "Not in history"),
                 "—",
                 Color.Tertiary,
                 ServiceIcons.Sonarr

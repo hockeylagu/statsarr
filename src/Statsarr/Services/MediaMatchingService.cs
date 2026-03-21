@@ -101,7 +101,7 @@ public class MediaMatchingService : IMediaMatchingService
         foreach (var k in radarrByFile.Keys) allFileNames.Add(k);
         foreach (var k in sonarrByFile.Keys) allFileNames.Add(k);
         foreach (var k in qbitByFile.Keys) allFileNames.Add(k);
-        foreach (var m in manualMatches) allFileNames.Add(m.FileName);
+        // Manual matches should only be applied to existing files from providers, so we don't add them to the set here.
 
         var results = new List<MatchedMediaEntry>(allFileNames.Count);
         var matchedRadarrMovieIds = new HashSet<int>();
@@ -159,6 +159,7 @@ public class MediaMatchingService : IMediaMatchingService
             // 6.5 Apply Manual Matches
             if (manualMatchLookup.TryGetValue(fileName, out var manualMatch))
             {
+                entry.IsManualMatch = true;
                 // Reset automatic matches for this file entry if a manual match is defined
                 entry.RadarrMovie = null;
                 entry.RadarrHistory = null;
