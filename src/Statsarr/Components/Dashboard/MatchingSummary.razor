@@ -1,0 +1,135 @@
+@using Statsarr.Models
+@inject NavigationManager NavigationManager
+
+<MudText Typo="Typo.h5" Class="mb-4">Matching Summary</MudText>
+<MudGrid Class="mb-8">
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-success); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("matched")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Fully Matched</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@FullyMatchedCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Plex + Torrent + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-info); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-plex")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Info" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Plex</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@MissingPlexCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Torrent + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-warning); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-arr")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Arr</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@MissingArrCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Plex + Torrent</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-error); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("missing-torrent")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Error" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Missing Torrent</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@MissingTorrentCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">In Plex + Arr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("plex-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Person" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Plex Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@PlexOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in Plex</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("arr-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Tv" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Arr Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@ArrOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in Radarr/Sonarr</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="4" Class="rounded-lg h-100 border-t-4 border-solid hover-pointer"
+                 Style="border-top-color: var(--mud-palette-grey-default); cursor: pointer;"
+                 @onclick='() => NavigateToMatching("torrent-only")'>
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Download" Color="Color.Default" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Torrent Only</MudText>
+                </div>
+                <MudText Typo="Typo.h4"><b>@TorrentOnlyCount</b></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in qBittorrent</MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter] public int FullyMatchedCount { get; set; }
+    [Parameter] public int MissingPlexCount { get; set; }
+    [Parameter] public int MissingArrCount { get; set; }
+    [Parameter] public int MissingTorrentCount { get; set; }
+    [Parameter] public int PlexOnlyCount { get; set; }
+    [Parameter] public int ArrOnlyCount { get; set; }
+    [Parameter] public int TorrentOnlyCount { get; set; }
+
+    private void NavigateToMatching(string category)
+    {
+        var url = category switch
+        {
+            "missing-plex" => "/matching?plex=false&qbit=true&radarr=true&sonarr=true",
+            "missing-arr" => "/matching?plex=true&qbit=true&radarr=false&sonarr=false",
+            "missing-torrent" => "/matching?plex=true&radarr=true&sonarr=true&qbit=false",
+            "plex-only" => "/matching?plex=true&radarr=false&sonarr=false&qbit=false",
+            "arr-only" => "/matching?plex=false&radarr=true&sonarr=true&qbit=false",
+            "torrent-only" => "/matching?qbit=true&plex=false&radarr=false&sonarr=false",
+            _ => "/matching"
+        };
+        NavigationManager.NavigateTo(url);
+    }
+}

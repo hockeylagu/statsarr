@@ -1,0 +1,131 @@
+@using Statsarr.Helpers
+
+<MudText Typo="Typo.h5" Class="mb-4">Services</MudText>
+<MudGrid>
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@ServiceIcons.Plex" Style="width: 32px; height: 32px;" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1">Plex</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Movies: <b>@MovieCount</b></MudText>
+                <MudText Typo="Typo.body2">Shows: <b>@ShowCount</b></MudText>
+                <MudText Typo="Typo.body2">Total Size: <b>@FormattingHelper.FormatSize(TotalPlexSize)</b></MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/media">View</MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@ServiceIcons.QBittorrent" Style="width: 32px; height: 32px;" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1">qBittorrent</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Total: <b>@TorrentCount</b></MudText>
+                <MudText Typo="Typo.body2">Active: <b>@ActiveTorrentCount</b></MudText>
+                <MudText Typo="Typo.body2">Seeding Size: <b>@FormattingHelper.FormatSize(TotalQbitSize)</b></MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/qbit">View</MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@ServiceIcons.Radarr" Style="width: 32px; height: 32px;" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1">Radarr</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Movies: <b>@RadarrMovieCount</b></MudText>
+                <MudText Typo="Typo.body2">Monitored: <b>@RadarrMonitoredCount</b></MudText>
+                <MudText Typo="Typo.body2">&nbsp;</MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/radarr">View
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@ServiceIcons.Sonarr" Style="width: 32px; height: 32px;" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1">Sonarr</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Series: <b>@SonarrSeriesCount</b></MudText>
+                <MudText Typo="Typo.body2">Monitored: <b>@SonarrMonitoredCount</b></MudText>
+                <MudText Typo="Typo.body2">Episodes: <b>@SonarrEpisodeCount</b></MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/sonarr">View
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="2" Class="rounded-lg h-100">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Default" Variant="Variant.Filled" Size="Size.Small">
+                        <MudIcon Icon="@Icons.Material.Filled.FolderOpen" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1">Scanner</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent Class="py-0">
+                <MudText Typo="Typo.body2">Files: <b>@ScannedFileCount</b></MudText>
+                <MudText Typo="Typo.body2">&nbsp;</MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" href="/files">View</MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter] public int MovieCount { get; set; }
+    [Parameter] public int ShowCount { get; set; }
+    [Parameter] public long TotalPlexSize { get; set; }
+    
+    [Parameter] public int TorrentCount { get; set; }
+    [Parameter] public int ActiveTorrentCount { get; set; }
+    [Parameter] public long TotalQbitSize { get; set; }
+    
+    [Parameter] public int RadarrMovieCount { get; set; }
+    [Parameter] public int RadarrMonitoredCount { get; set; }
+    
+    [Parameter] public int SonarrSeriesCount { get; set; }
+    [Parameter] public int SonarrMonitoredCount { get; set; }
+    [Parameter] public int SonarrEpisodeCount { get; set; }
+    
+    [Parameter] public int ScannedFileCount { get; set; }
+}

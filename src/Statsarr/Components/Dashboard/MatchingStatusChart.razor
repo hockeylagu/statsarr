@@ -1,0 +1,18 @@
+<MudText Typo="Typo.h5" Class="mb-4">Matching Status</MudText>
+<MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column align-center justify-center p-4">
+    @if (ChartData != null && ChartData.Any(v => v > 0))
+    {
+        <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@([ChartData])"
+                  ChartLabels="@ChartLabels" Width="250px" Height="250px" LegendPosition="Position.Right" />
+    }
+    else if (!IsLoading)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">No matching data available yet.</MudText>
+    }
+</MudCard>
+
+@code {
+    [Parameter] public double[] ChartData { get; set; } = Array.Empty<double>();
+    [Parameter] public string[] ChartLabels { get; set; } = Array.Empty<string>();
+    [Parameter] public bool IsLoading { get; set; }
+}
