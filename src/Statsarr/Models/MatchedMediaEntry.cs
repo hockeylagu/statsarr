@@ -14,6 +14,7 @@ public class MatchedMediaEntry
     public PlexEpisodeFileRecord? PlexEpisodeFile { get; set; }
     public SonarrSeriesRecord? SonarrSeries { get; set; }
     public SonarrEpisodeRecord? SonarrEpisode { get; set; }
+    public SonarrEpisodeRecord? SonarrEpisode2 { get; set; }
     public SonarrHistoryRecord? SonarrHistory { get; set; }
 
     public TorrentRecord? Torrent { get; set; }

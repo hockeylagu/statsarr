@@ -15,6 +15,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly IDeletionRuleService _deletionRuleService;
+    private readonly IManualMatchService _manualMatchService;
     private readonly ILogger<MediaMatchingService> _logger;
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -30,6 +31,7 @@ public class MediaMatchingService : IMediaMatchingService
         ITautulliService tautulliService,
         ISeerService seerService,
         IDeletionRuleService deletionRuleService,
+        IManualMatchService manualMatchService,
         ILogger<MediaMatchingService> logger)
     {
         _plexService = plexService;
@@ -39,6 +41,7 @@ public class MediaMatchingService : IMediaMatchingService
         _tautulliService = tautulliService;
         _seerService = seerService;
         _deletionRuleService = deletionRuleService;
+        _manualMatchService = manualMatchService;
         _logger = logger;
     }
 
@@ -84,12 +87,21 @@ public class MediaMatchingService : IMediaMatchingService
             .GroupBy(r => r.TvdbId!.Value)
             .ToDictionary(g => g.Key, g => g.First());
 
+        // 5.5. Get manual matches and extra data
+        var manualMatches = await _manualMatchService.GetManualMatchesAsync(ct);
+        var manualMatchLookup = manualMatches.ToDictionary(m => m.FileName, StringComparer.OrdinalIgnoreCase);
+
+        var allSonarrEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
+        var allSeriesData = await _sonarrService.GetSeriesRecordsAsync(ct);
+        var plexShows = await _plexService.GetShowRecordsAsync(ct);
+
         // 6. Full outer join by filename
         var allFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var k in plexByFile.Keys) allFileNames.Add(k);
         foreach (var k in radarrByFile.Keys) allFileNames.Add(k);
         foreach (var k in sonarrByFile.Keys) allFileNames.Add(k);
         foreach (var k in qbitByFile.Keys) allFileNames.Add(k);
+        foreach (var m in manualMatches) allFileNames.Add(m.FileName);
 
         var results = new List<MatchedMediaEntry>(allFileNames.Count);
         var matchedRadarrMovieIds = new HashSet<int>();
@@ -144,6 +156,111 @@ public class MediaMatchingService : IMediaMatchingService
                 entry.TorrentFile = qbitData.File;
             }
 
+            // 6.5 Apply Manual Matches
+            if (manualMatchLookup.TryGetValue(fileName, out var manualMatch))
+            {
+                // Reset automatic matches for this file entry if a manual match is defined
+                entry.RadarrMovie = null;
+                entry.RadarrHistory = null;
+                entry.SonarrSeries = null;
+                entry.SonarrEpisode = null;
+                entry.SonarrHistory = null;
+                entry.PlexMovie = null;
+                entry.PlexFile = null;
+                entry.PlexEpisode = null;
+                entry.PlexEpisodeFile = null;
+                entry.Torrent = null;
+                entry.TorrentFile = null;
+                inRadarr = false;
+                inSonarr = false;
+                inPlex = false;
+                inQbit = false;
+
+                if (manualMatch.RadarrMovieId.HasValue && manualMatch.RadarrMovieId > 0)
+                {
+                    var movie = radarrLookup.AllMovies.FirstOrDefault(m => 
+                        m.RadarrMovieId == manualMatch.RadarrMovieId.Value && 
+                        (!manualMatch.RadarrInstanceId.HasValue || m.RadarrInstanceId == manualMatch.RadarrInstanceId.Value));
+                    if (movie != null)
+                    {
+                        entry.RadarrMovie = movie;
+                        inRadarr = true;
+                        matchedRadarrMovieIds.Add(movie.Id);
+                    }
+                }
+
+                if (manualMatch.SonarrSeriesId.HasValue && manualMatch.SonarrSeriesId > 0)
+                {
+                    var series = allSeriesData.FirstOrDefault(s => 
+                        s.SonarrSeriesId == manualMatch.SonarrSeriesId.Value &&
+                        (!manualMatch.SonarrInstanceId.HasValue || s.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
+                    if (series != null)
+                    {
+                        entry.SonarrSeries = series;
+                        inSonarr = true;
+                        matchedSonarrSeriesIds.Add(series.Id);
+                    }
+                }
+
+                if (manualMatch.SonarrEpisodeId.HasValue && manualMatch.SonarrEpisodeId > 0)
+                {
+                    var episode = allSonarrEpisodes.FirstOrDefault(e => 
+                        e.SonarrEpisodeId == manualMatch.SonarrEpisodeId.Value &&
+                        (!manualMatch.SonarrInstanceId.HasValue || e.Series?.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
+                    if (episode != null)
+                    {
+                        entry.SonarrEpisode = episode;
+                        inSonarr = true;
+                        matchedSonarrEpisodeIds.Add(episode.Id);
+                    }
+                }
+
+                if (manualMatch.SonarrEpisodeId2.HasValue && manualMatch.SonarrEpisodeId2 > 0)
+                {
+                    var episode = allSonarrEpisodes.FirstOrDefault(e => 
+                        e.SonarrEpisodeId == manualMatch.SonarrEpisodeId2.Value &&
+                        (!manualMatch.SonarrInstanceId.HasValue || e.Series?.SonarrInstanceId == manualMatch.SonarrInstanceId.Value));
+                    if (episode != null)
+                    {
+                        entry.SonarrEpisode2 = episode;
+                        inSonarr = true;
+                        matchedSonarrEpisodeIds.Add(episode.Id);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(manualMatch.PlexKey))
+                {
+                    // Look in both movies and episodes
+                    var plexMovie = plexMovies.FirstOrDefault(m => m.PlexKey == manualMatch.PlexKey);
+                    if (plexMovie != null)
+                    {
+                        entry.PlexMovie = plexMovie;
+                        entry.PlexFile = plexMovie.MediaFiles.FirstOrDefault();
+                        inPlex = true;
+                    }
+                    else
+                    {
+                        var episode = plexEpisodes.FirstOrDefault(e => e.PlexKey == manualMatch.PlexKey);
+                        if (episode != null)
+                        {
+                            entry.PlexEpisode = episode;
+                            entry.PlexEpisodeFile = episode.MediaFiles.FirstOrDefault();
+                            inPlex = true;
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(manualMatch.TorrentHash))
+                {
+                    var torrent = torrents.FirstOrDefault(t => t.Hash.Equals(manualMatch.TorrentHash, StringComparison.OrdinalIgnoreCase));
+                    if (torrent != null)
+                    {
+                        entry.Torrent = torrent;
+                        inQbit = true;
+                    }
+                }
+            }
+
             entry.Status = (inPlex, inRadarr, inSonarr, inQbit) switch
             {
                 (true, true, false, true) => MatchStatus.AllThreeRadarr,
@@ -178,7 +295,6 @@ public class MediaMatchingService : IMediaMatchingService
         }
 
         // 6. Add unmatched Sonarr series
-        var allSeriesData = await _sonarrService.GetSeriesRecordsAsync(ct);
         foreach (var series in allSeriesData)
         {
             if (!matchedSonarrSeriesIds.Contains(series.Id))
@@ -193,10 +309,7 @@ public class MediaMatchingService : IMediaMatchingService
         }
 
         // 7. Group episodes by season (Sonarr and Plex-only)
-        var allSonarrEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
-        var allPlexEpisodes = await _plexService.GetEpisodeRecordsAsync(ct: ct);
-        var plexShows = await _plexService.GetShowRecordsAsync(ct);
-        results = GroupSeasons(results, allSonarrEpisodes, allPlexEpisodes, plexShows);
+        results = GroupSeasons(results, allSonarrEpisodes, plexEpisodes, plexShows);
 
         // 8. Group qBit-only torrents by torrent hash
         results = GroupQbitTorrents(results);
@@ -254,10 +367,14 @@ public class MediaMatchingService : IMediaMatchingService
             if (!sonarrEpisodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
 
             // Check if all episodes in the season are in this group AND all are "matched"
-            // "Matched" means Status is AllThreeSonarr or PlexAndSonarr
-            // We only group if there's more than one episode to actually reduce rows
+            // We count distinct episode IDs to handle multi-episode files correctly
+            var episodesInGroup = group.SelectMany(e => new[] { e.SonarrEpisode?.Id, e.SonarrEpisode2?.Id })
+                                       .Where(id => id.HasValue)
+                                       .Distinct()
+                                       .Count();
+
             bool allMatched = totalInSeason > 1 &&
-                             group.Count() == totalInSeason &&
+                             episodesInGroup == totalInSeason &&
                              group.All(e => e.Status == MatchStatus.AllThreeSonarr || e.Status == MatchStatus.PlexAndSonarr);
 
             if (allMatched)

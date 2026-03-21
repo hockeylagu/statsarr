@@ -47,6 +47,14 @@ public class DeletionRuleService : IDeletionRuleService
                     entry.DeletionRule = $"Requested by {entry.SeerRequest.RequestedByUsername} > 180 days ago and watched";
                     continue;
                 }
+                
+                // Exemption: If it's a request and within grace period (90 days), don't flag for deletion yet
+                if (entry.SeerRequest.CreatedAt >= DateTime.UtcNow.AddDays(-90))
+                {
+                    entry.DeletionLevel = DeletionPriority.None;
+                    entry.DeletionRule = "Requested recently (within 90 days grace)";
+                    continue;
+                }
             }
 
             // Rule: Series Completion (Multi-User Aware)

@@ -31,6 +31,7 @@ public class RealSampleTests
     private readonly Mock<ILogger<SeerService>> _seerLogger = new();
     private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
     private readonly Mock<IUserMappingService> _mappingService = new();
+    private readonly Mock<IManualMatchService> _manualMatchService = new();
 
 
     private (MediaMatchingService Service, AppDbContext Db) CreateService()
@@ -59,9 +60,10 @@ public class RealSampleTests
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
 
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<ManualMatch>());
         var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
 
-        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _matchingLogger.Object), db);
+        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _manualMatchService.Object, _matchingLogger.Object), db);
     }
 
     [Fact]
@@ -791,6 +793,68 @@ public class RealSampleTests
 
         // CRITICAL: The SonarrHistory in the match should have the MAPPED path
         Assert.NotNull(match.SonarrHistory);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ComplexManualMatch_OverridesEverything()
+    {
+        // Arrange
+        var (service, db) = CreateService();
+
+        string fileName = "Complex.Override.2024.mkv";
+        
+        // 1. Automatic Matches (all pointing to "Wrong Movie")
+        var wrongMovie = new RadarrMovieRecord { RadarrMovieId = 888, Title = "Wrong Movie", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(wrongMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
+        { 
+            RadarrMovieRecord = wrongMovie, 
+            MovieId = 888, 
+            EventType = "downloadFolderImported", 
+            ImportedPath = fileName, 
+            SourcePath = fileName, 
+            RadarrInstanceId = 1 
+        });
+
+        // 2. Correct Media (Targets for Manual Match)
+        var correctMovie = new RadarrMovieRecord { RadarrMovieId = 999, Title = "Correct Movie", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(correctMovie);
+        
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "plex_999", Title = "Correct Movie" });
+        
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash_999", Name = "Correct.Torrent.Name" });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash_999", Name = fileName });
+
+        await db.SaveChangesAsync();
+
+        // 3. Setup Manual Match
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> 
+            { 
+                new ManualMatch 
+                { 
+                    FileName = fileName, 
+                    RadarrMovieId = 999,
+                    PlexKey = "plex_999",
+                    TorrentHash = "hash_999"
+                } 
+            });
+
+        // Act
+        var results = await service.GetMatchedMediaAsync(CancellationToken.None);
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal(fileName, match.FileName);
+        Assert.Equal("Correct Movie", match.RadarrMovie?.Title);
+        Assert.Equal("Correct Movie", match.PlexMovie?.Title);
+        Assert.Equal("Correct.Torrent.Name", match.Torrent?.Name);
+        Assert.Equal(MatchStatus.AllThreeRadarr, match.Status);
+        
+        // Ensure automatic history (Wrong Movie) is STILL accessible if needed, but the main MOVIE is corrected
+        // Actually, the current logic CLEAR automatic history if it doesn't match the manual movie.
+        // Let's verify that.
+        Assert.Null(match.RadarrHistory); // Logic: if automatic history was for Movie 888, but manual is for 999, history is cleared.
     }
 
     [Fact]

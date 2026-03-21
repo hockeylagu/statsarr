@@ -6,10 +6,16 @@
     <MudCardContent>
         <div class="d-flex align-center justify-space-between mb-3">
             <MudText Typo="Typo.h6">Detailed Mappings</MudText>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">
-                View Full Entry Data
-            </MudButton>
+            <MudStack Row="true">
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">
+                    Fix Match
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">
+                    View Full Entry Data
+                </MudButton>
+            </MudStack>
         </div>
         
         <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Context="row" 
@@ -47,6 +53,7 @@
 @code {
     [Parameter] public MatchedMediaEntry Entry { get; set; } = null!;
     [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
+    [Parameter] public EventCallback<MatchedMediaEntry> OnFixMatchClick { get; set; }
 
     private List<DetailRow> _rows = new();
     private TableGroupDefinition<DetailRow>? _groupDefinition;
@@ -105,13 +112,20 @@
         }
 
         // Sonarr
-        if (entry.SonarrHistory != null)
+        if (entry.SonarrHistory != null || entry.SonarrEpisode != null)
         {
+            var ep1 = entry.SonarrEpisode != null ? $"S{entry.SonarrEpisode.SeasonNumber:D2}E{entry.SonarrEpisode.EpisodeNumber:D2}" : "";
+            var ep2 = entry.SonarrEpisode2 != null ? $", S{entry.SonarrEpisode2.SeasonNumber:D2}E{entry.SonarrEpisode2.EpisodeNumber:D2}" : "";
+            var details = $"{ep1}{ep2}";
+            if (string.IsNullOrEmpty(details)) details = "Unknown";
+
             _rows.Add(new DetailRow(
                 entry.FileName,
                 "Sonarr",
-                $"S{entry.SonarrEpisode?.SeasonNumber:D2}E{entry.SonarrEpisode?.EpisodeNumber:D2}",
-                $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}",
+                details,
+                entry.SonarrHistory != null 
+                    ? $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}"
+                    : "Manual Match",
                 "—",
                 Color.Tertiary,
                 ServiceIcons.Sonarr

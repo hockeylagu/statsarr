@@ -127,6 +127,51 @@ namespace Statsarr.Migrations
                     b.ToTable("FileRecords");
                 });
 
+            modelBuilder.Entity("Statsarr.Data.ManualMatch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastUpdated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlexKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RadarrInstanceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("RadarrMovieId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrEpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrEpisodeId2")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrInstanceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TorrentHash")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ManualMatches");
+                });
+
             modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>
                 {
                     b.Property<int>("Id")

@@ -38,7 +38,7 @@ else if (!_matches.Any())
 else
 {
     <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="_viewMode"
-                      OnShowDetails="ShowAllDetails" />
+                      OnShowDetails="ShowAllDetails" OnRefresh="LoadMatches" />
 }
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />

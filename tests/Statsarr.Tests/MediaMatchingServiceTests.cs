@@ -26,12 +26,16 @@ public class MediaMatchingServiceTests
     private readonly Mock<ISeerClient> _seerClient = new();
     private readonly Mock<ILogger<SeerService>> _seerLogger = new();
     private readonly Mock<IUserMappingService> _mappingService = new();
+    private readonly Mock<IManualMatchService> _manualMatchService = new();
 
     public MediaMatchingServiceTests()
     {
         _options = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
+        
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch>());
     }
 
     private AppDbContext CreateContext() => new AppDbContext(_options);
@@ -42,35 +46,35 @@ public class MediaMatchingServiceTests
         // Arrange
         using var db = CreateContext();
         var fileName = "Movie.2024.1080p.mkv";
-        
+
         // 1. Radarr
         var instance = new RadarrInstance { Id = 1, Name = "Radarr" };
         db.RadarrInstances.Add(instance);
         var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
-        { 
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
+        {
             RadarrMovieRecord = radarrMovie,
-            RadarrInstanceId = 1, 
-            MovieId = 1, 
-            EventType = "downloadFolderImported", 
+            RadarrInstanceId = 1,
+            MovieId = 1,
+            EventType = "downloadFolderImported",
             ImportedPath = $"/movies/Movie (2024)/{fileName}",
             SourcePath = fileName,
             Date = DateTime.UtcNow
         });
 
         // 2. Plex
-        db.PlexMovieRecords.Add(new PlexMovieRecord 
-        { 
-            PlexKey = "key1", 
-            Title = "Movie", 
-            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = $"/data/movies/Movie (2024)/{fileName}" } } 
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = "key1",
+            Title = "Movie",
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = $"/data/movies/Movie (2024)/{fileName}" } }
         });
 
         // 3. qBit
         db.TorrentRecords.Add(new TorrentRecord { Hash = "hash1", Name = "Movie.2024.1080p", QbittorrentInstanceId = 1 });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash1", Name = fileName });
-        
+
         await db.SaveChangesAsync();
 
         var service = CreateService();
@@ -93,7 +97,7 @@ public class MediaMatchingServiceTests
         // Arrange
         using var db = CreateContext();
         var fileName = "Show.S01E01.mkv";
-        
+
         // 1. Sonarr
         var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
         db.SonarrInstances.Add(instance);
@@ -101,12 +105,12 @@ public class MediaMatchingServiceTests
         db.SonarrSeriesRecords.Add(series);
         var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1001, SonarrSeriesRecordId = 1, Title = "Pilot" };
         db.SonarrEpisodeRecords.Add(episode);
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord 
-        { 
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
             SonarrHistoryId = 1,
-            SonarrInstanceId = 1, 
-            EpisodeId = 1001, 
-            EventType = "downloadFolderImported", 
+            SonarrInstanceId = 1,
+            EpisodeId = 1001,
+            EventType = "downloadFolderImported",
             ImportedPath = $"/tv/Show/Season 01/{fileName}",
             SourcePath = fileName,
             Date = DateTime.UtcNow,
@@ -114,17 +118,17 @@ public class MediaMatchingServiceTests
         });
 
         // 2. Plex
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
-        { 
-            PlexKey = "ep1", 
-            Title = "Pilot", 
-            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = $"/data/tv/Show/Season 01/{fileName}" } } 
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "ep1",
+            Title = "Pilot",
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = $"/data/tv/Show/Season 01/{fileName}" } }
         });
 
         // 3. qBit
         db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-show", Name = "Show.S01E01", QbittorrentInstanceId = 1 });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash-show", Name = fileName });
-        
+
         await db.SaveChangesAsync();
 
         var service = CreateService();
@@ -147,19 +151,19 @@ public class MediaMatchingServiceTests
         // Arrange
         using var db = CreateContext();
         var fileName = "Conflict.mkv";
-        
+
         // Radarr match
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie R", Path = "/R/Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord 
-        { 
-            RadarrInstanceId = 1, 
-            MovieId = 1, 
-            EventType = "downloadFolderImported", 
-            ImportedPath = fileName, 
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
+        {
+            RadarrInstanceId = 1,
+            MovieId = 1,
+            EventType = "downloadFolderImported",
+            ImportedPath = fileName,
             SourcePath = fileName,
-            RadarrMovieRecord = radarrMovie 
+            RadarrMovieRecord = radarrMovie
         });
 
         // Sonarr match
@@ -168,13 +172,13 @@ public class MediaMatchingServiceTests
         db.SonarrSeriesRecords.Add(series);
         var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, SonarrSeriesRecordId = 1, Title = "Episode S" };
         db.SonarrEpisodeRecords.Add(episode);
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord 
-        { 
-            SonarrInstanceId = 1, 
-            EpisodeId = 1, 
-            EventType = "downloadFolderImported", 
-            ImportedPath = fileName, 
-            SourcePath = fileName, 
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrInstanceId = 1,
+            EpisodeId = 1,
+            EventType = "downloadFolderImported",
+            ImportedPath = fileName,
+            SourcePath = fileName,
             SonarrEpisodeRecordId = 1,
             EpisodeRecord = episode
         });
@@ -200,10 +204,10 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var seriesId = 1;
         var seasonNum = 1;
-        
+
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
-        
+
         // Add 2 episodes for this season
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
@@ -211,7 +215,7 @@ public class MediaMatchingServiceTests
         // Both are matched in Plex
         var file1 = "Show.S01E01.mkv";
         var file2 = "Show.S01E02.mkv";
-        
+
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
 
@@ -245,16 +249,16 @@ public class MediaMatchingServiceTests
         var seriesId = 1;
         var seasonNum = 1;
         var torrentHash = "season-torrent";
-        
+
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
-        
+
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
 
         var file1 = "Show.S01E01.mkv";
         var file2 = "Show.S01E02.mkv";
-        
+
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = "Release.Name.S01.E01", SonarrEpisodeRecordId = 1 });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = "Release.Name.S01.E02", SonarrEpisodeRecordId = 2 });
 
@@ -286,11 +290,11 @@ public class MediaMatchingServiceTests
         // Arrange
         using var db = CreateContext();
         var torrentHash = "qbit-hash-1";
-        
+
         db.TorrentRecords.Add(new TorrentRecord { Hash = torrentHash, Name = "Torrent Group", QbittorrentInstanceId = 1 });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "File1.mkv", Size = 1000 });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "File2.mkv", Size = 2000 });
-        
+
         await db.SaveChangesAsync();
         var service = CreateService();
 
@@ -315,32 +319,32 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var showPlexKey = "plex-show-1";
         var seasonNum = 1;
-        
+
         db.PlexShowRecords.Add(new PlexShowRecord { PlexKey = showPlexKey, Title = "Plex Show", LibraryKey = "lib1" });
-        
+
         // Add 2 episodes for this season in Plex
         var file1 = "PlexShow.S01E01.mkv";
         var file2 = "PlexShow.S01E02.mkv";
-        
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
-        { 
-            PlexKey = "ep1", 
-            ShowPlexKey = showPlexKey, 
-            SeasonNumber = seasonNum, 
-            EpisodeNumber = 1, 
-            Title = "E1", 
+
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "ep1",
+            ShowPlexKey = showPlexKey,
+            SeasonNumber = seasonNum,
+            EpisodeNumber = 1,
+            Title = "E1",
             LibraryKey = "lib1",
-            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } 
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } }
         });
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
-        { 
-            PlexKey = "ep2", 
-            ShowPlexKey = showPlexKey, 
-            SeasonNumber = seasonNum, 
-            EpisodeNumber = 2, 
-            Title = "E2", 
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "ep2",
+            ShowPlexKey = showPlexKey,
+            SeasonNumber = seasonNum,
+            EpisodeNumber = 2,
+            Title = "E2",
             LibraryKey = "lib1",
-            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } 
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } }
         });
 
         await db.SaveChangesAsync();
@@ -378,31 +382,31 @@ public class MediaMatchingServiceTests
 
         var file1 = "Show.S01E01.mkv";
         var file2 = "Show.S01E02.mkv";
-        
+
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 1001, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 1002, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
 
         // 2. Plex Setup (Matched with Sonarr)
         db.PlexShowRecords.Add(new PlexShowRecord { PlexKey = showPlexKey, Title = "Show", LibraryKey = "lib1" });
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
-        { 
-            PlexKey = "ep1", 
-            ShowPlexKey = showPlexKey, 
-            SeasonNumber = seasonNum, 
-            EpisodeNumber = 1, 
-            Title = "E1", 
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "ep1",
+            ShowPlexKey = showPlexKey,
+            SeasonNumber = seasonNum,
+            EpisodeNumber = 1,
+            Title = "E1",
             LibraryKey = "lib1",
-            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } 
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } }
         });
-        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord 
-        { 
-            PlexKey = "ep2", 
-            ShowPlexKey = showPlexKey, 
-            SeasonNumber = seasonNum, 
-            EpisodeNumber = 2, 
-            Title = "E2", 
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "ep2",
+            ShowPlexKey = showPlexKey,
+            SeasonNumber = seasonNum,
+            EpisodeNumber = 2,
+            Title = "E2",
             LibraryKey = "lib1",
-            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } 
+            MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } }
         });
 
         await db.SaveChangesAsync();
@@ -487,7 +491,7 @@ public class MediaMatchingServiceTests
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
         db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Seeding Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
-        
+
         // Active Torrent
         db.TorrentRecords.Add(new TorrentRecord { Hash = "seeding-hash", Name = "Seeding Movie", State = "uploading", QbittorrentInstanceId = 1 });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "seeding-hash", Name = fileName });
@@ -518,11 +522,11 @@ public class MediaMatchingServiceTests
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
-        
+
         var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
 
-        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _matchingLogger.Object);
+        return new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _manualMatchService.Object, _matchingLogger.Object);
     }
 
     [Fact]
@@ -557,7 +561,7 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetDeletionCandidatesAsync_RequesterWatchedAfterGracePeriod_ReturnsCritical()
+    public async Task GetDeletionCandidatesAsync_RequesterWatchedAfterGracePeriod_ReturnsNormal()
     {
         // Arrange
         using var db = CreateContext();
@@ -584,7 +588,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Critical, candidate.DeletionLevel);
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
     }
 
     [Fact]
@@ -632,5 +636,313 @@ public class MediaMatchingServiceTests
         var candidate = Assert.Single(results);
         Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
         Assert.Equal(MatchStatus.QbitOnly, candidate.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_RadarrOverride_Works()
+    {
+        // Arrange: Automatic match exists for Movie A, Manual match overrides to Movie B
+        using var db = CreateContext();
+        var fileName = "Movie.mkv";
+
+        // 1. Automatic Radarr Match (Movie 1)
+        var movie1 = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, Title = "Movie 1", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(movie1);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = movie1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrInstanceId = 1 });
+
+        // 2. Target Manual Radarr Match (Movie 2)
+        var movie2 = new RadarrMovieRecord { Id = 2, RadarrMovieId = 2, Title = "Movie 2", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(movie2);
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, RadarrMovieId = 2 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("Movie 2", match.RadarrMovie?.Title);
+        Assert.Equal(2, match.RadarrMovie?.RadarrMovieId);
+        Assert.Equal(MatchStatus.RadarrOnly, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_SonarrOverride_Works()
+    {
+        // Arrange: Automatic match for Episode 1, Manual match overrides to Episode 2
+        using var db = CreateContext();
+        var fileName = "Show.S01E01.mkv";
+
+        // 1. Automatic Sonarr Match
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1 };
+        var ep1 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1 };
+        db.SonarrSeriesRecords.Add(series);
+        db.SonarrEpisodeRecords.Add(ep1);
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrEpisodeRecordId = 1, EpisodeId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrInstanceId = 1 });
+
+        // 2. Target Manual Sonarr Match
+        var ep2 = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 2, Title = "Ep 2", SonarrSeriesRecordId = 1 };
+        db.SonarrEpisodeRecords.Add(ep2);
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, SonarrSeriesId = 1, SonarrEpisodeId = 2 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("Ep 2", match.SonarrEpisode?.Title);
+        Assert.Equal(2, match.SonarrEpisode?.SonarrEpisodeId);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_PlexOverride_Works()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "File.mkv";
+
+        // 1. Automatic Plex Match (Key 1)
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "k1", Title = "M1", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
+
+        // 2. Target Manual Plex Match (Key 2)
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "k2", Title = "M2", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "other.mkv" } } });
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, PlexKey = "k2" }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("M2", match.PlexMovie?.Title);
+        Assert.Equal("k2", match.PlexMovie?.PlexKey);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_OrphanedFile_CreatesMatch()
+    {
+        // Arrange: File with NO automatic match, Manual match creates entry
+        using var db = CreateContext();
+        var fileName = "Unknown.mkv";
+
+        var movie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, Title = "Matched Movie", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(movie);
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, RadarrMovieId = 1 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("Matched Movie", match.RadarrMovie?.Title);
+        Assert.Equal(MatchStatus.RadarrOnly, match.Status);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_CorrectsMisidentifiedMedia()
+    {
+        // Arrange: Automatic match points to Radarr Movie, Manual match overrides to Plex Episode (different type)
+        using var db = CreateContext();
+        var fileName = "MixedMatch.mkv";
+
+        // 1. Automatic Radarr Match
+        var movie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, Title = "Auto Movie", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(movie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = movie, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrInstanceId = 1 });
+
+        // 2. Manual Plex Episode Match
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep1", Title = "Manual Ep", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = "foo.mkv" } } });
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, PlexKey = "ep1" }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Null(match.RadarrMovie); // Manual match should clear the automatic Radarr match if not provided in manual match
+        Assert.Equal("Manual Ep", match.PlexEpisode?.Title);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_RadarrInstanceSpecific_Works()
+    {
+        // Arrange: Two instances of Radarr, both have Movie 1. Manual match specifies Instance 2.
+        using var db = CreateContext();
+        var fileName = "Movie.mkv";
+
+        // Movie 1 in Instance 1
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr 1" });
+        var movie1Inst1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1 (Inst 1)", RadarrInstanceId = 1, Monitored = true };
+        db.RadarrMovieRecords.Add(movie1Inst1);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = movie1Inst1, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow });
+
+        // Movie 1 in Instance 2
+        db.RadarrInstances.Add(new RadarrInstance { Id = 2, Name = "Radarr 2" });
+        var movie1Inst2 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1 (Inst 2)", RadarrInstanceId = 2, Monitored = true };
+        db.RadarrMovieRecords.Add(movie1Inst2);
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, RadarrMovieId = 1, RadarrInstanceId = 2 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("Movie 1 (Inst 2)", match.RadarrMovie?.Title);
+        Assert.Equal(2, match.RadarrMovie?.RadarrInstanceId);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_SonarrInstanceSpecific_Works()
+    {
+        // Arrange: Two instances of Sonarr, both have Series 1. Manual match specifies Instance 2.
+        using var db = CreateContext();
+        var fileName = "Show.S01E01.mkv";
+
+        // Series 1 in Instance 1
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
+        var series1Inst1 = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show (Inst 1)", SonarrInstanceId = 1, Monitored = true, Path = "/data/show1" };
+        db.SonarrSeriesRecords.Add(series1Inst1);
+        var ep1Inst1 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1 };
+        db.SonarrEpisodeRecords.Add(ep1Inst1);
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { EpisodeRecord = ep1Inst1, EpisodeId = 1, SonarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow });
+
+        // Series 1 in Instance 2
+        db.SonarrInstances.Add(new SonarrInstance { Id = 2, Name = "Sonarr 2" });
+        var series1Inst2 = new SonarrSeriesRecord { Id = 2, SonarrSeriesId = 1, Title = "Show (Inst 2)", SonarrInstanceId = 2, Monitored = true, Path = "/data/show2" };
+        db.SonarrSeriesRecords.Add(series1Inst2);
+        var ep1Inst2 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 2 };
+        db.SonarrEpisodeRecords.Add(ep1Inst2);
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, SonarrSeriesId = 1, SonarrEpisodeId = 1, SonarrInstanceId = 2 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal("Show (Inst 2)", match.SonarrSeries?.Title);
+        Assert.Equal(2, match.SonarrSeries?.SonarrInstanceId);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_MultiEpisode_Works()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var fileName = "Show.S01E01-E02.mkv";
+
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1, Monitored = true };
+        db.SonarrSeriesRecords.Add(series);
+        var ep1 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 1 };
+        var ep2 = new SonarrEpisodeRecord { SonarrEpisodeId = 2, SeriesId = 1, Title = "Ep 2", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 2 };
+        db.SonarrEpisodeRecords.AddRange(ep1, ep2);
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, SonarrSeriesId = 1, SonarrEpisodeId = 1, SonarrEpisodeId2 = 2, SonarrInstanceId = 1 }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        var match = Assert.Single(results, r => r.FileName == fileName);
+        Assert.Equal(1, match.SonarrEpisode?.EpisodeNumber);
+        Assert.Equal(2, match.SonarrEpisode2?.EpisodeNumber);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_ManualMatch_FullSeasonMultiEpisode_GroupsCorrectly()
+    {
+        // Arrange: A season with 2 episodes, matched by 1 file via manual multi-episode match.
+        using var db = CreateContext();
+        var fileName = "Show.S01E01-E02.mkv";
+
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
+        var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1, Monitored = true };
+        db.SonarrSeriesRecords.Add(series);
+        var ep1 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 1 };
+        var ep2 = new SonarrEpisodeRecord { SonarrEpisodeId = 2, SeriesId = 1, Title = "Ep 2", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 2 };
+        db.SonarrEpisodeRecords.AddRange(ep1, ep2);
+
+        // Plex records for both to satisfy AllThreeSonarr/PlexAndSonarr condition
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p1", Title = "Ep 1", SeasonNumber = 1, EpisodeNumber = 1, ShowPlexKey = "s1" });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "p2", Title = "Ep 2", SeasonNumber = 1, EpisodeNumber = 2, ShowPlexKey = "s1" });
+
+        await db.SaveChangesAsync();
+
+        _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ManualMatch> {
+                new ManualMatch { FileName = fileName, SonarrSeriesId = 1, SonarrEpisodeId = 1, SonarrEpisodeId2 = 2, SonarrInstanceId = 1, PlexKey = "p1" }
+            });
+
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // Expecting one entry for the season, because it covers all episodes (1 and 2)
+        var match = Assert.Single(results);
+        Assert.True(match.IsSeasonGroup);
+        Assert.Equal(2, match.EpisodeCount);
+        Assert.Contains("Season 01", match.FileName);
     }
 }

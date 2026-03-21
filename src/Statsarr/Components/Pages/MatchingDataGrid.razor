@@ -1,5 +1,6 @@
 @using System.IO
 @using Statsarr.Helpers
+@using Statsarr.Components.Shared
 
 @if (ViewMode == MatchViewMode.Analysis)
 {
@@ -151,7 +152,9 @@
             </TemplateColumn>
         </Columns>
         <ChildRowContent>
-            <MatchedMediaEntryDetail Entry="@context.Item" OnDetailsClick="OnShowDetails" />
+            <MatchedMediaEntryDetail Entry="@context.Item" 
+                                     OnDetailsClick="OnShowDetails" 
+                                     OnFixMatchClick="OpenFixMatchDialog" />
         </ChildRowContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
@@ -277,7 +280,9 @@ else
             </TemplateColumn>
         </Columns>
         <ChildRowContent>
-            <MatchedMediaEntryDetail Entry="@context.Item" OnDetailsClick="OnShowDetails" />
+            <MatchedMediaEntryDetail Entry="@context.Item" 
+                                     OnDetailsClick="OnShowDetails" 
+                                     OnFixMatchClick="OpenFixMatchDialog" />
         </ChildRowContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
@@ -290,6 +295,22 @@ else
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
     [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Status;
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+
+    [Inject] private IDialogService DialogService { get; set; } = null!;
+
+    private async Task OpenFixMatchDialog(MatchedMediaEntry entry)
+    {
+        var parameters = new DialogParameters { ["Entry"] = entry };
+        var options = new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<FixMatchDialog>("Fix Media Match", parameters, options);
+        var result = await dialog.Result;
+        
+        if (result != null && !result.Canceled)
+        {
+            await OnRefresh.InvokeAsync();
+        }
+    }
 
     private bool HasFile(MatchedMediaEntry entry) => entry.PlexFile != null || entry.PlexEpisodeFile != null ||
 entry.TorrentFile != null || (entry.GroupedEntries.Any() && entry.GroupedEntries.Any(HasFile));

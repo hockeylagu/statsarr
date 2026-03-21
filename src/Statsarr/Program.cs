@@ -38,6 +38,7 @@ builder.Services.AddScoped<ITautulliService, TautulliService>();
 builder.Services.AddHttpClient<ISeerClient, SeerClient>();
 builder.Services.AddScoped<ISeerService, SeerService>();
 builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
+builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
 builder.Services.AddScoped<IUserMappingService, UserMappingService>();
 builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
 

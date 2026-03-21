@@ -30,6 +30,7 @@ public class AppDbContext : DbContext
     public DbSet<TautulliHistoryRecord> TautulliHistoryRecords { get; set; }
     public DbSet<SeerRequestRecord> SeerRequestRecords { get; set; } = null!;
     public DbSet<UserMapping> UserMappings { get; set; }
+    public DbSet<ManualMatch> ManualMatches { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
