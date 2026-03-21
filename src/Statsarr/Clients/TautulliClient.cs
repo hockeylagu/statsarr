@@ -42,9 +42,9 @@ public class TautulliClient : ITautulliClient
             var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var options = new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString };
-            var result = JsonSerializer.Deserialize<TautulliResponse<TautulliHistoryData>>(content, options);
+            var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, options, cancellationToken);
 
             if (result?.Response.Result == "success")
             {
@@ -71,8 +71,8 @@ public class TautulliClient : ITautulliClient
             var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
             if (!response.IsSuccessStatusCode) return false;
 
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var document = JsonDocument.Parse(content);
+            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, default, cancellationToken);
             return document.RootElement.GetProperty("response").GetProperty("result").GetString() == "success";
         }
         catch (Exception ex)
