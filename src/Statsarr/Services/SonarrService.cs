@@ -268,13 +268,13 @@ public class SonarrService : ISonarrService
     public async Task<List<SonarrSeriesRecord>> GetSeriesRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        return await db.SonarrSeriesRecords.AsNoTracking().ToListAsync(ct);
+        return await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).ToListAsync(ct);
     }
 
     public async Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        return await db.SonarrEpisodeRecords.AsNoTracking().Include(e => e.Series).ToListAsync(ct);
+        return await db.SonarrEpisodeRecords.AsNoTracking().Include(e => e.Series).ThenInclude(s => s!.SonarrInstance).ToListAsync(ct);
     }
 
     public async Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsForSeriesAsync(int instanceId, int seriesId, CancellationToken ct = default)
@@ -490,7 +490,7 @@ public class SonarrService : ISonarrService
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instances = await db.SonarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
-        var allSeries = await db.SonarrSeriesRecords.AsNoTracking().ToListAsync(ct);
+        var allSeries = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).ToListAsync(ct);
         var history = await db.SonarrHistoryRecords.AsNoTracking()
             .Include(h => h.EpisodeRecord)
                 .ThenInclude(e => e!.Series)

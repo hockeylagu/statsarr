@@ -209,7 +209,7 @@ public class RadarrService : IRadarrService
     public async Task<List<RadarrMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        return await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
+        return await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).ToListAsync(ct);
     }
 
     public async Task<List<RadarrHistoryRecord>> GetHistoryRecordsForMovieAsync(int instanceId, int movieId, CancellationToken ct = default)
@@ -350,7 +350,7 @@ public class RadarrService : IRadarrService
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instances = await db.RadarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
-        var allMovies = await db.RadarrMovieRecords.AsNoTracking().ToListAsync(ct);
+        var allMovies = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).ToListAsync(ct);
         var history = await db.RadarrHistoryRecords.AsNoTracking()
             .Include(h => h.RadarrMovieRecord)
             .Where(h => h.EventType == "downloadFolderImported")

@@ -59,6 +59,10 @@ public class RealSampleTests
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliServiceLogger.Object);
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
 
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
+        db.SaveChanges();
+
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
         _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<ManualMatch>());
         var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
@@ -733,16 +737,10 @@ public class RealSampleTests
         var (service, db) = CreateService();
 
         // 1. Configure Sonarr Instance with Path Mapping
-        var instance = new SonarrInstance
-        {
-            Id = 1,
-            Name = "Sonarr",
-            Url = "http://sonarr",
-            ApiKey = "key",
-            RemotePath = "/data/torrents_2/",
-            LocalPath = "/data/torrents/"
-        };
-        db.SonarrInstances.Add(instance);
+        var instance = db.SonarrInstances.Find(1);
+        instance.RemotePath = "/data/torrents_2/";
+        instance.LocalPath = "/data/torrents/";
+        db.SaveChanges();
 
         string fileName = "Toujours.Canadiens.2025.DOC.S01E02.FRENCH.1080p.WEB.H264-TFA.mkv";
         string remoteSourcePath = $"/data\\torrents_2/tv/{fileName}";
@@ -865,16 +863,10 @@ public class RealSampleTests
         var sonarrService = (SonarrService)service.GetType().GetField("_sonarrService", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(service)!;
 
         // 1. Configure Sonarr Instance with Path Mapping
-        var instance = new SonarrInstance
-        {
-            Id = 1,
-            Name = "Sonarr",
-            Url = "http://sonarr",
-            ApiKey = "key",
-            RemotePath = "/data/torrents_2/",
-            LocalPath = "/data/torrents/"
-        };
-        db.SonarrInstances.Add(instance);
+        var instance = db.SonarrInstances.Find(1);
+        instance.RemotePath = "/data/torrents_2/";
+        instance.LocalPath = "/data/torrents/";
+        db.SaveChanges();
 
         string fileName = "Toujours.Canadiens.2025.S01E02.mkv";
         string remoteSourcePath = $"/data/torrents_2/tv/{fileName}";

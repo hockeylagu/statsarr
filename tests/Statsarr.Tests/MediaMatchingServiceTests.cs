@@ -34,6 +34,13 @@ public class MediaMatchingServiceTests
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
         
+        using (var db = CreateContext())
+        {
+            db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
+            db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
+            db.SaveChanges();
+        }
+
         _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ManualMatch>());
     }
@@ -48,8 +55,6 @@ public class MediaMatchingServiceTests
         var fileName = "Movie.2024.1080p.mkv";
 
         // 1. Radarr
-        var instance = new RadarrInstance { Id = 1, Name = "Radarr" };
-        db.RadarrInstances.Add(instance);
         var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
@@ -99,8 +104,6 @@ public class MediaMatchingServiceTests
         var fileName = "Show.S01E01.mkv";
 
         // 1. Sonarr
-        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
-        db.SonarrInstances.Add(instance);
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
         db.SonarrSeriesRecords.Add(series);
         var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1001, SonarrSeriesRecordId = 1, Title = "Pilot" };
@@ -153,7 +156,7 @@ public class MediaMatchingServiceTests
         var fileName = "Conflict.mkv";
 
         // Radarr match
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Movie R", Path = "/R/Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord
@@ -167,7 +170,7 @@ public class MediaMatchingServiceTests
         });
 
         // Sonarr match
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Series S" };
         db.SonarrSeriesRecords.Add(series);
         var episode = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, SonarrSeriesRecordId = 1, Title = "Episode S" };
@@ -205,7 +208,6 @@ public class MediaMatchingServiceTests
         var seriesId = 1;
         var seasonNum = 1;
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
 
         // Add 2 episodes for this season
@@ -250,7 +252,6 @@ public class MediaMatchingServiceTests
         var seasonNum = 1;
         var torrentHash = "season-torrent";
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
 
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
@@ -375,7 +376,7 @@ public class MediaMatchingServiceTests
         var seasonNum = 1;
 
         // 1. Sonarr Setup
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
+
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = 1, SonarrSeriesId = sonarrSeriesId, SonarrInstanceId = 1, Title = "Show" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1001, SonarrSeriesRecordId = 1, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1002, SonarrSeriesRecordId = 1, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
@@ -457,7 +458,7 @@ public class MediaMatchingServiceTests
         var tmdbId = 12345;
 
         // Radarr Match
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Requested Movie", TmdbId = tmdbId, Monitored = false };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
@@ -486,7 +487,7 @@ public class MediaMatchingServiceTests
         var plexKey = "seeding-key";
 
         // Plex, Radarr & Torrent Match
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
+
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Seeding Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
@@ -539,7 +540,6 @@ public class MediaMatchingServiceTests
         var tmdbId = 555;
         var username = "Requester1";
 
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
         var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = tmdbId, RadarrInstanceId = 1, Title = "Grace Movie", Monitored = false };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-30) });
@@ -570,7 +570,6 @@ public class MediaMatchingServiceTests
         var tmdbId = 666;
         var username = "Requester1";
 
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "R" });
         var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = tmdbId, RadarrInstanceId = 1, Title = "Old Movie", Monitored = false };
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-190) });
@@ -781,7 +780,7 @@ public class MediaMatchingServiceTests
         var fileName = "Movie.mkv";
 
         // Movie 1 in Instance 1
-        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr 1" });
+
         var movie1Inst1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1 (Inst 1)", RadarrInstanceId = 1, Monitored = true };
         db.RadarrMovieRecords.Add(movie1Inst1);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = movie1Inst1, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow });
@@ -817,8 +816,6 @@ public class MediaMatchingServiceTests
         var fileName = "Show.S02E17-E18.mkv";
 
         // 1. Sonarr Setup
-        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
-        db.SonarrInstances.Add(instance);
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
         db.SonarrSeriesRecords.Add(series);
         
@@ -859,8 +856,6 @@ public class MediaMatchingServiceTests
         var fileName = "Show.S02E19-E20.mkv";
 
         // 1. Sonarr Setup
-        var instance = new SonarrInstance { Id = 1, Name = "Sonarr" };
-        db.SonarrInstances.Add(instance);
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
         db.SonarrSeriesRecords.Add(series);
         
@@ -899,7 +894,7 @@ public class MediaMatchingServiceTests
         var fileName = "Show.S01E01.mkv";
 
         // Series 1 in Instance 1
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
+
         var series1Inst1 = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show (Inst 1)", SonarrInstanceId = 1, Monitored = true, Path = "/data/show1" };
         db.SonarrSeriesRecords.Add(series1Inst1);
         var ep1Inst1 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1 };
@@ -938,7 +933,6 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var fileName = "Show.S01E01-E02.mkv";
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1, Monitored = true };
         db.SonarrSeriesRecords.Add(series);
         var ep1 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 1, Monitored = true };
@@ -980,7 +974,6 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var fileName = "Show.S01E01-E02.mkv";
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr 1" });
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1, Monitored = true };
         db.SonarrSeriesRecords.Add(series);
         var ep1 = new SonarrEpisodeRecord { SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 1 };
@@ -1020,8 +1013,6 @@ public class MediaMatchingServiceTests
         var torrentFileName = "Torrent.Release.S01E01.mkv";
         var torrentHash = "hash123";
 
-        var sInst = new SonarrInstance { Id = 1, Name = "Sonarr 1" };
-        db.SonarrInstances.Add(sInst);
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, Title = "Show", SonarrInstanceId = 1, Monitored = true };
         db.SonarrSeriesRecords.Add(series);
         var ep1 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1, SeriesId = 1, Title = "Ep 1", SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = 1 };
@@ -1070,7 +1061,6 @@ public class MediaMatchingServiceTests
         var seriesId = 1;
         var seasonNum = 1;
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
 
         // Add 2 episodes
@@ -1113,7 +1103,6 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var seriesId = 1;
 
-        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "S" });
         db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show", Monitored = true });
 
         // Add 2 episodes, both monitored
