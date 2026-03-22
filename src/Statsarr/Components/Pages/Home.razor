@@ -25,6 +25,7 @@
 
 <StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" TotalFileCount="@_totalFileCount"
                    MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
+                   PlexSeasonCount="@_plexSeasonCount"
                    RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
                    SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
 
@@ -61,6 +62,7 @@
 @code {
     private int _movieCount;
     private int _showCount;
+    private int _plexSeasonCount;
     private int _episodeCount;
     private int _torrentCount;
     private int _activeTorrentCount;
@@ -133,6 +135,7 @@ sonarrEpisodesTask, scannedFilesTask, matchesTask);
             _showCount = plexShows.Count;
             var plexEpisodes = await plexEpisodesTask;
             _episodeCount = plexEpisodes.Count;
+            _plexSeasonCount = plexEpisodes.Select(e => new { e.ShowPlexKey, e.SeasonNumber }).Distinct().Count();
             
             _totalPlexSize = plexMovies.Sum(m => m.MediaFiles.Sum(f => f.Size)) +
                              plexEpisodes.Sum(e => e.MediaFiles.Sum(f => f.Size));
@@ -172,7 +175,7 @@ MatchStatus.PlexAndSonarr);
             _savingsDonut = EfficiencyService.GetPotentialSavingsDonut(matches);
 
             _totalLibrarySize = matches.Sum(m => m.TotalSize);
-            _totalFileCount = matches.Count();
+            _totalFileCount = matches.Sum(m => m.IsSeasonGroup ? m.EpisodeCount : (m.IsTorrentGroup ? m.GroupedEntries.Sum(ge => ge.IsSeasonGroup ? ge.EpisodeCount : 1) : 1));
 
             _totalMovieSize = matches.Where(m => m.PlexMovie != null || m.RadarrMovie != null)
                 .Sum(m => m.TotalSize);
@@ -193,7 +196,10 @@ MatchStatus.PlexAndSonarr);
                 .Select(g => new StatsSummaryCards.InstanceCount(
                     g.First().SonarrSeries?.SonarrInstance?.Name ?? g.First().SonarrEpisode?.Series?.SonarrInstance?.Name ?? "Sonarr",
                     g.Select(m => m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id).Where(id => id != null).Distinct().Count(),
-                    g.Select(m => m.SonarrEpisode?.Id).Where(id => id != null).Distinct().Count()))
+                    g.Select(m => new { SeriesId = m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id, Season = m.SonarrEpisode?.SeasonNumber })
+                     .Where(x => x.SeriesId != null && x.Season != null)
+                     .Distinct().Count(),
+                    g.SelectMany(GetSonarrEpisodeIds).Distinct().Count()))
                 .ToList();
 
             _matchingChartData = new double[] {
@@ -222,6 +228,23 @@ MatchStatus.PlexAndSonarr);
             "Critical" => "var(--mud-palette-dark)",
             _ => "var(--mud-palette-grey-default)"
         };
+    }
+
+    private IEnumerable<int> GetSonarrEpisodeIds(MatchedMediaEntry entry)
+    {
+        if (entry.SonarrEpisode != null) yield return entry.SonarrEpisode.Id;
+        if (entry.SonarrEpisode2 != null) yield return entry.SonarrEpisode2.Id;
+
+        if (entry.GroupedEntries != null && entry.GroupedEntries.Any())
+        {
+            foreach (var subEntry in entry.GroupedEntries)
+            {
+                foreach (var id in GetSonarrEpisodeIds(subEntry))
+                {
+                    yield return id;
+                }
+            }
+        }
     }
 
 }
