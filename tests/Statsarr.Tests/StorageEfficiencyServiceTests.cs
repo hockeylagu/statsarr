@@ -12,7 +12,7 @@ public class StorageEfficiencyServiceTests
     private readonly StorageEfficiencyService _service = new();
 
     [Fact]
-    public void GetLibraryBreakdown_ShouldGroupCorrectly()
+    public void GetTotalLibraryBreakdown_ShouldGroupCorrectly()
     {
         // Arrange
         var radarrInstance = new RadarrInstance { Name = "Movies-HD" };
@@ -51,26 +51,58 @@ public class StorageEfficiencyServiceTests
         };
 
         // Act
-        var result = _service.GetLibraryBreakdown(entries);
+        var result = _service.GetTotalLibraryBreakdown(entries);
 
         // Assert
-        Assert.Equal("Library Breakdown", result.Name);
-        Assert.Equal(4000, result.Size);
+        Assert.Equal("Total Library Breakdown", result.Title);
+        Assert.Equal(4000, result.TotalSize);
 
-        var movies = result.Children.First(c => c.Name == "Movies");
-        Assert.Equal(3000, movies.Size);
-        var hdInstance = movies.Children.First(c => c.Name == "Movies-HD");
-        Assert.Equal(3000, hdInstance.Size);
-        Assert.Equal(1000, hdInstance.Children.First(c => c.Name == "Monitored").Size);
-        Assert.Equal(2000, hdInstance.Children.First(c => c.Name == "Unmonitored").Size);
+        var servicesNode = result.DataPoints.First(c => c.Label == "Services");
+        Assert.Equal(3500, servicesNode.Size);
+        
+        var radarrNode = servicesNode.Children.First(c => c.Label == "Movies-HD");
+        Assert.Equal(3000, radarrNode.Size);
+    }
 
-        var shows = result.Children.First(c => c.Name == "Shows");
-        Assert.Equal(500, shows.Size);
+    [Fact]
+    public void GetPotentialSavingsDonut_ShouldGroupByPriority()
+    {
+        // Arrange
+        var entries = new List<MatchedMediaEntry>
+        {
+            new() { 
+                FileName = "OldMovie.mkv", 
+                DeletionLevel = DeletionPriority.Low,
+                TorrentFile = new TorrentFileRecord { Size = 1000 }
+            },
+            new() { 
+                FileName = "WatchedShow.mkv", 
+                DeletionLevel = DeletionPriority.Normal,
+                PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 2000 }
+            },
+            new() { 
+                FileName = "ExpiredRequest.mkv", 
+                DeletionLevel = DeletionPriority.Critical,
+                PlexFile = new PlexMovieFileRecord { Size = 5000 }
+            },
+            new() { 
+                FileName = "KeepMe.mkv", 
+                DeletionLevel = DeletionPriority.None,
+                PlexFile = new PlexMovieFileRecord { Size = 10000 }
+            }
+        };
 
-        var torrents = result.Children.First(c => c.Name == "Torrents Only");
-        Assert.Equal(300, torrents.Size);
+        // Act
+        var result = _service.GetPotentialSavingsDonut(entries);
 
-        var orphans = result.Children.First(c => c.Name == "Orphans");
-        Assert.Equal(200, orphans.Size);
+        // Assert
+        Assert.Equal("Potential Savings", result.Title);
+        Assert.Equal(8000, result.TotalSize);
+        Assert.Equal(3, result.DataPoints.Count);
+
+        // Verify order: Critical > Normal > Low
+        Assert.Equal("Critical", result.DataPoints[0].Label);
+        Assert.Equal("Normal", result.DataPoints[1].Label);
+        Assert.Equal("Low", result.DataPoints[2].Label);
     }
 }

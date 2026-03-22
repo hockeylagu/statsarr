@@ -1,0 +1,435 @@
+@using Statsarr.Models
+@using Statsarr.Helpers
+
+<MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column pa-4 border-solid border-1 mud-border-lines-default"
+         Style="flex-grow: 1;">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            @if (_navigationStack.Any())
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" OnClick="NavigateUp" />
+            }
+            <MudText Typo="Typo.h5">@Title</MudText>
+        </MudStack>
+        
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            @if (Model != null)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mud-text-secondary mr-2">
+                    @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model.TotalSize)
+                </MudText>
+            }
+        </MudStack>
+    </MudStack>
+    
+    @if (_navigationStack.Any())
+    {
+        <MudBreadcrumbs Items="_breadcrumbs" Separator=">">
+            <ItemTemplate Context="item">
+                <MudLink OnClick="@(() => NavigateTo(item))" Color="Color.Primary" Typo="Typo.body2"
+                         Class="mud-breadcrumb-item">
+                    @if (!string.IsNullOrEmpty(item.Icon))
+                    {
+                        <MudIcon Icon="@item.Icon" Size="Size.Small" Class="mr-1" />
+                    }
+                    @item.Text
+                </MudLink>
+            </ItemTemplate>
+        </MudBreadcrumbs>
+    }
+
+    <MudGrid Class="flex-grow-1 mt-2">
+        <MudItem xs="12" lg="7">
+            <div class="treemap-container" style="position: relative; min-height: 450px; width: 100%;">
+                @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
+                {
+                    <svg width="100%" height="600px" viewBox="0 0 1300 600" preserveAspectRatio="none">
+                        @* Pass 1: Draw all rectangles *@
+                        @foreach (var rect in _rects)
+                        {
+                            <g class="treemap-node" @onclick="@(() => DrillDown(rect.Data))" style="cursor: pointer;">
+                                <rect x="@rect.X" y="@rect.Y" width="@rect.Width" height="@rect.Height" fill="@GetColor(rect)"
+                                      fill-opacity="@(rect.IsLeaf ? 1.0 : 0.3)" stroke="var(--mud-palette-background)"
+                                      stroke-width="@(rect.Depth == 0 ? 2 : 1)" rx="4" ry="4" class="treemap-node-rect">
+                                    <title>@rect.Data.Label: @FormattingHelper.FormatSize(rect.Data.Size)</title>
+                                </rect>
+                            </g>
+                        }
+
+                        @* Pass 2: Draw labels for items that fit *@
+                        @foreach (var rect in _rects)
+                        {
+                            @if (rect.Width > 30 && rect.Height > 18)
+                            {
+                                <foreignObject x="@rect.X" y="@rect.Y" width="@rect.Width" height="@(rect.IsLeaf? rect.Height: 25)"
+                                               style="pointer-events: none;">
+                                    <div
+                                        style="color: white; padding: 2px 4px; font-family: var(--mud-typography-default-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 1px 2px 3px rgba(0,0,0,0.8); background: @(rect.IsLeaf ? "transparent" : "rgba(0,0,0,0.15)"); border-radius: 4px;">
+                                        <div
+                                            style="font-size: @(rect.IsLeaf ? "11px" : "13px"); font-weight: @(rect.IsLeaf ? "400" : "700"); display: inline-block;">
+                                            @rect.Data.Label
+                                        </div>
+                                        @if (rect.IsLeaf && rect.Width > 80)
+                                        {
+                                            <span style="font-size: 10px; opacity: 0.8; margin-left: 4px;">
+                                                @FormattingHelper.FormatSize(rect.Data.Size)
+                                            </span>
+                                        }
+                                    </div>
+                                </foreignObject>
+                            }
+                        }
+                    </svg>
+                }
+                else if (IsLoading)
+                {
+                    <div class="d-flex align-center justify-center pa-8">
+                        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex align-center justify-center pa-8">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No breakdown data available.</MudText>
+                    </div>
+                }
+            </div>
+        </MudItem>
+        <MudItem xs="12" lg="5">
+            <MudTable Items="@_displayChildren" Dense="true" Hover="true" Bordered="true" Striped="true" Elevation="0"
+                      Class="mud-border-lines-default" Height="600px" FixedHeader="true">
+                <HeaderContent>
+                    <MudTh Style="width: 50%;">Name</MudTh>
+                    <MudTh>Size</MudTh>
+                    <MudTh>%</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name" Style="cursor: pointer;" @onclick="@(() => DrillDown(context))">
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                            <MudIcon
+                            Icon="@(context.Children.Any() ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
+                            Size="Size.Small" Color="@GetIconColor(context)" />
+                            <MudText Typo="Typo.body2" Class="text-truncate">
+                                @context.Label</MudText>
+                            </MudStack>
+                        </MudTd>
+                        <MudTd DataLabel="Size">@FormattingHelper.FormatSize(context.Size)</MudTd>
+                        <MudTd DataLabel="%">
+                            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                                <MudProgressLinear Color="@GetIconColor(context)" Value="@GetPercentage(context)"
+                                                   Class="flex-grow-1" />
+                                <MudText Typo="Typo.caption" Style="min-width: 35px; text-align: right;">
+                                    @($"{GetPercentage(context):F1}%")</MudText>
+                                </MudStack>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </MudItem>
+            </MudGrid>
+        </MudCard>
+
+        <style>
+            .treemap-node-rect {
+                transition: filter 0.2s, transform 0.2s;
+                opacity: 0.9;
+            }
+
+            .treemap-node:hover .treemap-node-rect {
+                filter: brightness(1.1);
+                opacity: 1;
+            }
+        </style>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Library Breakdown";
+    [Parameter] public MediaDonutModel? Model { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+
+    private List<MediaDonutDataPoint> _navigationStack = new();
+    private MediaDonutDataPoint? CurrentNode => _navigationStack.LastOrDefault();
+    
+    private List<MediaDonutDataPoint> _displayChildren = new();
+    private List<TreemapRect> _rects = new();
+    private List<BreadcrumbItem> _breadcrumbs = new();
+
+    protected override void OnParametersSet()
+    {
+        UpdateDisplay();
+    }
+
+    private void UpdateDisplay()
+    {
+        if (Model == null)
+        {
+            _navigationStack.Clear();
+            _displayChildren.Clear();
+            _rects.Clear();
+            _breadcrumbs.Clear();
+            return;
+        }
+
+        _displayChildren = _navigationStack.Any()
+            ? _navigationStack.Last().Children
+            : Model.DataPoints;
+
+        UpdateBreadcrumbs();
+        CalculateLayout();
+    }
+
+    private void UpdateBreadcrumbs()
+    {
+        _breadcrumbs = new List<BreadcrumbItem>
+        {
+            new BreadcrumbItem("Root", href: null, disabled: false, icon: Icons.Material.Filled.Home)
+        };
+
+        foreach (var node in _navigationStack)
+        {
+            _breadcrumbs.Add(new BreadcrumbItem(node.Label, href: null, disabled: false));
+        }
+    }
+
+    private double GetPercentage(MediaDonutDataPoint node)
+    {
+        long total = CurrentNode?.Size ?? Model?.TotalSize ?? 1;
+        if (total == 0) total = 1;
+        return (double)node.Size * 100 / total;
+    }
+
+    private Color GetIconColor(MediaDonutDataPoint node)
+    {
+        string category = node.Category ?? "";
+        return category switch
+        {
+            "Services" => Color.Info, // Blue
+            "Radarr" => Color.Warning, // Orange
+            "Sonarr" => Color.Info, // Blue
+            "NotMatched" => Color.Warning, // Gold/Yellow (Warning is a close match in Mud)
+            "Orphan" => Color.Success, // Green
+            _ => Color.Surface
+        };
+    }
+
+    private void CalculateLayout()
+    {
+        _rects.Clear();
+        if (!_displayChildren.Any()) return;
+
+        double totalSize = _displayChildren.Sum(c => (double)c.Size);
+        if (totalSize == 0) return;
+
+        RecursiveSplit(0, 0, 1300, 600, _displayChildren.ToList(), 0);
+    }
+
+    private void RecursiveSplit(double x, double y, double w, double h, List<MediaDonutDataPoint> items, int depth)
+    {
+        if (!items.Any() || w <= 0 || h <= 0) return;
+
+        // Binary partition the current list of items
+        double totalSize = items.Sum(i => (double)i.Size);
+        if (totalSize == 0) return;
+
+        if (items.Count == 1)
+        {
+            var item = items[0];
+            bool canRecurse = depth < 2 && item.Children.Any();
+            
+            // Add the rectangle for the current item
+            _rects.Add(new TreemapRect
+            {
+                X = x,
+                Y = y,
+                Width = w,
+                Height = h,
+                Data = item,
+                Depth = depth,
+                IsLeaf = !canRecurse
+            });
+
+            if (canRecurse)
+            {
+                // reserve space for parent label (header) and some padding
+                double headerHeight = 22;
+                double padding = 2;
+
+                if (h > headerHeight + padding * 2 && w > padding * 2)
+                {
+                    RecursiveSplit(x + padding, y + headerHeight, w - padding * 2, h - headerHeight - padding, item.Children, depth + 1);
+                }
+                else
+                {
+                    // If not enough height for header, just recurse with minimal margin
+                    RecursiveSplit(x + 1, y + 1, w - 2, h - 2, item.Children, depth + 1);
+                }
+            }
+            return;
+        }
+
+        int mid = 1;
+        double currentSum = (double)items[0].Size;
+        double minDiff = Math.Abs(totalSize / 2 - currentSum);
+
+        for (int i = 2; i < items.Count; i++)
+        {
+            currentSum += (double)items[i - 1].Size;
+            double diff = Math.Abs(totalSize / 2 - currentSum);
+            if (diff < minDiff)
+            {
+                minDiff = diff;
+                mid = i;
+            }
+            else break;
+        }
+
+        var part1 = items.Take(mid).ToList();
+        var part2 = items.Skip(mid).ToList();
+        double part1Size = part1.Sum(i => (double)i.Size);
+
+        if (w > h)
+        {
+            double w1 = w * (part1Size / totalSize);
+            RecursiveSplit(x, y, w1, h, part1, depth);
+            RecursiveSplit(x + w1, y, w - w1, h, part2, depth);
+        }
+        else
+        {
+            double h1 = h * (part1Size / totalSize);
+            RecursiveSplit(x, y, w, h1, part1, depth);
+            RecursiveSplit(x, y + h1, w, h - h1, part2, depth);
+        }
+    }
+
+    private string GetColor(TreemapRect rect)
+    {
+        string category = rect.Data.Category ?? "";
+        string baseColor = category switch
+        {
+            "Services" => "#2979FF", // Blue
+            "Radarr" => "#FF9800", // Orange
+            "Sonarr" => "#2979FF", // Blue
+            "NotMatched" => "#E5A00D", // Plex Gold
+            "Orphan" => "#4CAF50", // Download Green
+            _ => "#E0E0E0" // Neutral light grey for containers
+        };
+
+        // Use GroupKey for consistent shading across the entire instance/group
+        if (!string.IsNullOrEmpty(rect.Data.GroupKey))
+        {
+            return GetShade(baseColor, rect.Data);
+        }
+
+        // Standard depth-based lightening for non-grouped items (containers like "Services")
+        // Use much smaller amounts to keep them closer to the base colors
+        if (rect.Depth == 1) return Lighten(baseColor, 0.05);
+        if (rect.Depth == 2) return Lighten(baseColor, 0.1);
+
+        return baseColor;
+    }
+
+    private string GetShade(string baseColor, MediaDonutDataPoint node)
+    {
+        string groupKey = node.GroupKey ?? "";
+        string category = node.Category ?? "";
+
+        // If the groupKey starts with or matches the category (e.g. "sonarr" in "Sonarr"), it's the base
+        if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase) ||
+            (groupKey.Length > category.Length && groupKey.StartsWith(category, StringComparison.OrdinalIgnoreCase)))
+        {
+            // Only use base color if it's the "principal" instance (shortest name usually)
+            // For now, if they are equal, it's the base.
+            if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase))
+                return baseColor;
+        }
+
+        // Deterministic offset for others, but smaller range (0.08 to 0.24)
+        int hash = Math.Abs(groupKey.GetHashCode() % 3) + 1; // 1, 2, 3
+        double offset = (hash * 0.08);
+        return Lighten(baseColor, offset);
+    }
+
+    private string Lighten(string hexColor, double amount)
+    {
+        // Simple hex lightening for demonstration
+        try
+        {
+            if (hexColor.StartsWith("#")) hexColor = hexColor.Substring(1);
+            if (hexColor.Length == 3) hexColor = new string(new[] { hexColor[0], hexColor[0], hexColor[1], hexColor[1], hexColor[2],
+hexColor[2] });
+            
+            int r = int.Parse(hexColor.Substring(0, 2), System.Globalization.NumberStyles.HexNumber);
+            int g = int.Parse(hexColor.Substring(2, 2), System.Globalization.NumberStyles.HexNumber);
+            int b = int.Parse(hexColor.Substring(4, 2), System.Globalization.NumberStyles.HexNumber);
+
+            r = (int)Math.Min(255, r + (255 - r) * amount);
+            g = (int)Math.Min(255, g + (255 - g) * amount);
+            b = (int)Math.Min(255, b + (255 - b) * amount);
+
+            return $"#{r:X2}{g:X2}{b:X2}";
+        }
+        catch
+        {
+            return hexColor;
+        }
+    }
+
+    private bool IsDescendant(MediaDonutDataPoint ancestor, MediaDonutDataPoint target)
+    {
+        if (ancestor == target) return true;
+        return ancestor.Children.Any(c => IsDescendant(c, target));
+    }
+
+    private Task NavigateTo(BreadcrumbItem item)
+    {
+        if (item.Text == "Root")
+        {
+            _navigationStack.Clear();
+        }
+        else
+        {
+            int index = _navigationStack.FindIndex(n => n.Label == item.Text);
+            if (index >= 0)
+            {
+                _navigationStack = _navigationStack.Take(index + 1).ToList();
+            }
+        }
+        UpdateDisplay();
+        return Task.CompletedTask;
+    }
+
+    private Task DrillDown(MediaDonutDataPoint node)
+    {
+        if (node.Children.Any())
+        {
+            _navigationStack.Add(node);
+            UpdateDisplay();
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task NavigateUp()
+    {
+        if (_navigationStack.Any())
+        {
+            _navigationStack.RemoveAt(_navigationStack.Count - 1);
+            UpdateDisplay();
+        }
+        return Task.CompletedTask;
+    }
+
+    private string GetPath()
+    {
+        var names = _navigationStack.Select(n => n.Label).ToList();
+        return string.Join(" > ", names);
+    }
+
+    private class TreemapRect
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Width { get; set; }
+        public double Height { get; set; }
+        public MediaDonutDataPoint Data { get; set; } = new();
+        public int Depth { get; set; }
+        public bool IsLeaf { get; set; }
+    }
+}

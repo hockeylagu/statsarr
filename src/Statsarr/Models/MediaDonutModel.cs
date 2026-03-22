@@ -13,4 +13,6 @@ public class MediaDonutDataPoint
     public string Label { get; set; } = string.Empty;
     public long Size { get; set; }
     public List<MediaDonutDataPoint> Children { get; set; } = new();
+    public string? Category { get; set; }
+    public string? GroupKey { get; set; }
 }

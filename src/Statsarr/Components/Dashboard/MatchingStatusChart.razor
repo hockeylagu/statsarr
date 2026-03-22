@@ -2,8 +2,15 @@
 <MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column align-center justify-center p-4">
     @if (ChartData != null && ChartData.Any(v => v > 0))
     {
-        <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@([ChartData])"
-                  ChartLabels="@ChartLabels" Width="100%" Height="300px" LegendPosition="Position.Right" />
+        <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@([ChartData])" ChartLabels="@ChartLabels"
+                  Width="100%" Height="250px" LegendPosition="Position.Bottom">
+            <CustomGraphics>
+                <text x="50" y="50" dominant-baseline="central" text-anchor="middle" fill="currentColor"
+                      style="font-weight: bold; font-size: 36px;">
+                    @((int)ChartData.Sum())
+                </text>
+            </CustomGraphics>
+        </MudChart>
     }
     else if (!IsLoading)
     {

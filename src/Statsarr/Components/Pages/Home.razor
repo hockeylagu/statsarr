@@ -23,42 +23,40 @@
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
 }
 
-<StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" 
-                   TotalFileCount="@_totalFileCount"
-                   MovieSizeBytes="@_totalMovieSize" 
-                   ShowSizeBytes="@_totalShowSize"
-                   PlexMovieCount="@_movieCount"
-                   RadarrInstanceCounts="@_radarrInstanceCounts"
-                   PlexShowCount="@_showCount"
-                   SonarrInstanceCounts="@_sonarrInstanceCounts"
-                   TotalEpisodeCount="@_episodeCount" />
+<StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" TotalFileCount="@_totalFileCount"
+                   MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
+                   RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
+                   SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
 
 <MudGrid Class="mb-8" Spacing="4" Style="align-items: stretch;">
     <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <StorageInsightsCard PotentialSavings="@_potentialSavings" DeletionCandidateCount="@_deletionCandidateCount" />
+        <MediaDonutChart Title="Storage Insights" Icon="@Icons.Material.Filled.DeleteSweep" IconColor="Color.Error"
+                             BorderColor="var(--mud-palette-error)" Model="@_savingsDonut" IsLoading="@_isLoading"
+                             ColorSelector="@GetPriorityColor" />
     </MudItem>
     <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <MediaTypeDonutChart Title="Movies Breakdown" 
-                            Model="@_movieDonut" 
-                            IsLoading="@_isLoading" />
+        <MediaDonutChart Title="Movies Breakdown" Model="@_movieDonut" BorderColor="#FF9800"
+                             IsLoading="@_isLoading" />
     </MudItem>
     <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <MediaTypeDonutChart Title="TV Shows Breakdown" 
-                            Model="@_showDonut" 
-                            IsLoading="@_isLoading" />
+        <MediaDonutChart Title="TV Shows Breakdown" Model="@_showDonut" BorderColor="#2196F3"
+                             IsLoading="@_isLoading" />
+    </MudItem>
+
+    <MudItem xs="12" Class="d-flex flex-column">
+        <LibraryTreemapChart Title="Total Library Breakdown" Model="@_totalBreakdown" IsLoading="@_isLoading" />
     </MudItem>
 </MudGrid>
 
 <MatchingSummary FullyMatchedCount="@_fullyMatchedCount" MissingPlexCount="@_missingPlexCount"
-                 MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount"
-                 PlexOnlyCount="@_plexOnlyCount" ArrOnlyCount="@_arrOnlyCount"
-                 TorrentOnlyCount="@_torrentOnlyCount" />
+                 MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount" PlexOnlyCount="@_plexOnlyCount"
+                 ArrOnlyCount="@_arrOnlyCount" TorrentOnlyCount="@_torrentOnlyCount" />
 
 <ServicesOverview MovieCount="@_movieCount" ShowCount="@_showCount" TotalPlexSize="@_totalPlexSize"
                   TorrentCount="@_torrentCount" ActiveTorrentCount="@_activeTorrentCount" TotalQbitSize="@_totalQbitSize"
                   RadarrMovieCount="@_radarrMovieCount" RadarrMonitoredCount="@_radarrMonitoredCount"
-                  SonarrSeriesCount="@_sonarrSeriesCount" SonarrMonitoredCount="@_sonarrMonitoredCount" SonarrEpisodeCount="@_sonarrEpisodeCount"
-                  ScannedFileCount="@_scannedFileCount" />
+                  SonarrSeriesCount="@_sonarrSeriesCount" SonarrMonitoredCount="@_sonarrMonitoredCount"
+                  SonarrEpisodeCount="@_sonarrEpisodeCount" ScannedFileCount="@_scannedFileCount" />
 
 @code {
     private int _movieCount;
@@ -96,6 +94,8 @@
     private string[] _matchingChartLabels = { "Matched", "Missing Plex", "Missing Arr", "Missing Torrent", "Plex Only", "Arr Only", "Torrent Only" };
     private MediaDonutModel? _movieDonut;
     private MediaDonutModel? _showDonut;
+    private MediaDonutModel? _totalBreakdown;
+    private MediaDonutModel? _savingsDonut;
 
     private bool _isLoading = true;
 
@@ -168,6 +168,8 @@ MatchStatus.PlexAndSonarr);
 
             _movieDonut = EfficiencyService.GetMovieDonut(matches);
             _showDonut = EfficiencyService.GetShowDonut(matches);
+            _totalBreakdown = EfficiencyService.GetTotalLibraryBreakdown(matches);
+            _savingsDonut = EfficiencyService.GetPotentialSavingsDonut(matches);
 
             _totalLibrarySize = matches.Sum(m => m.TotalSize);
             _totalFileCount = matches.Count();
@@ -181,7 +183,7 @@ MatchStatus.PlexAndSonarr);
                 .Where(m => m.RadarrMovie != null)
                 .GroupBy(m => m.RadarrMovie!.RadarrInstanceId)
                 .Select(g => new StatsSummaryCards.InstanceCount(
-                    g.First().RadarrMovie?.RadarrInstance?.Name ?? "Radarr", 
+                    g.First().RadarrMovie?.RadarrInstance?.Name ?? "Radarr",
                     g.Count()))
                 .ToList();
 
@@ -189,7 +191,7 @@ MatchStatus.PlexAndSonarr);
                 .Where(m => m.SonarrSeries != null || m.SonarrEpisode != null)
                 .GroupBy(m => (m.SonarrSeries?.SonarrInstanceId ?? m.SonarrEpisode?.Series?.SonarrInstanceId)!)
                 .Select(g => new StatsSummaryCards.InstanceCount(
-                    g.First().SonarrSeries?.SonarrInstance?.Name ?? g.First().SonarrEpisode?.Series?.SonarrInstance?.Name ?? "Sonarr", 
+                    g.First().SonarrSeries?.SonarrInstance?.Name ?? g.First().SonarrEpisode?.Series?.SonarrInstance?.Name ?? "Sonarr",
                     g.Select(m => m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id).Where(id => id != null).Distinct().Count(),
                     g.Select(m => m.SonarrEpisode?.Id).Where(id => id != null).Distinct().Count()))
                 .ToList();
@@ -208,6 +210,18 @@ MatchStatus.PlexAndSonarr);
             _isLoading = false;
             StateHasChanged();
         }
+    }
+
+    private string GetPriorityColor(MediaDonutDataPoint dp)
+    {
+        return (dp.Category ?? dp.Label) switch
+        {
+            "Low" => "var(--mud-palette-info)",
+            "Normal" => "var(--mud-palette-warning)",
+            "Important" => "var(--mud-palette-error)",
+            "Critical" => "var(--mud-palette-dark)",
+            _ => "var(--mud-palette-grey-default)"
+        };
     }
 
 }
