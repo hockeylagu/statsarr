@@ -145,6 +145,7 @@ public class MediaMatchingService : IMediaMatchingService
                 entry.PlexFile = plexData.MovieFile;
                 entry.PlexEpisode = plexData.Episode;
                 entry.PlexEpisodeFile = plexData.EpisodeFile;
+                if (entry.PlexEpisode != null) entry.SeasonNumber = entry.PlexEpisode.SeasonNumber;
             }
             if (inRadarr)
             {
@@ -157,6 +158,7 @@ public class MediaMatchingService : IMediaMatchingService
                 entry.SonarrSeries = first.Series;
                 entry.SonarrEpisode = first.Episode;
                 entry.SonarrHistory = first.History;
+                if (entry.SonarrEpisode != null) entry.SeasonNumber = entry.SonarrEpisode.SeasonNumber;
 
                 if (sonarrDataList!.Count > 1)
                 {
@@ -245,6 +247,7 @@ public class MediaMatchingService : IMediaMatchingService
                     if (episode != null)
                     {
                         entry.SonarrEpisode = episode;
+                        entry.SeasonNumber = episode.SeasonNumber;
                         inSonarr = true;
                         matchedSonarrEpisodeIds.Add(episode.Id);
                     }
@@ -280,6 +283,7 @@ public class MediaMatchingService : IMediaMatchingService
                         {
                             entry.PlexEpisode = episode;
                             entry.PlexEpisodeFile = episode.MediaFiles.FirstOrDefault();
+                            entry.SeasonNumber = episode.SeasonNumber;
                             inPlex = true;
                         }
                     }
@@ -346,6 +350,7 @@ public class MediaMatchingService : IMediaMatchingService
                     FileName = $"{episode.Series?.Title} - S{episode.SeasonNumber:D2}E{episode.EpisodeNumber:D2} - {episode.Title}",
                     SonarrSeries = episode.Series,
                     SonarrEpisode = episode,
+                    SeasonNumber = episode.SeasonNumber,
                     Status = MatchStatus.SonarrOnly
                 });
             }

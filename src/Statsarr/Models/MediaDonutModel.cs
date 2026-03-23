@@ -14,5 +14,5 @@ public class MediaDonutDataPoint
     public long Size { get; set; }
     public List<MediaDonutDataPoint> Children { get; set; } = new();
     public string? Category { get; set; }
-    public string? GroupKey { get; set; }
+    public int? InstanceIndex { get; set; }
 }

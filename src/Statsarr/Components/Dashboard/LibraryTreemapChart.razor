@@ -38,94 +38,92 @@
         </MudBreadcrumbs>
     }
 
-    <MudGrid Class="flex-grow-1 mt-2">
-        <MudItem xs="12" lg="7">
-            <div class="treemap-container" style="position: relative; min-height: 450px; width: 100%;">
-                @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
-                {
-                    <svg width="100%" height="600px" viewBox="0 0 1300 600" preserveAspectRatio="none">
-                        @* Pass 1: Draw all rectangles *@
-                        @foreach (var rect in _rects)
-                        {
-                            <g class="treemap-node" @onclick="@(() => DrillDown(rect.Data))" style="cursor: pointer;">
-                                <rect x="@rect.X" y="@rect.Y" width="@rect.Width" height="@rect.Height" fill="@GetColor(rect)"
-                                      fill-opacity="@(rect.IsLeaf ? 1.0 : 0.3)" stroke="var(--mud-palette-background)"
-                                      stroke-width="@(rect.Depth == 0 ? 2 : 1)" rx="4" ry="4" class="treemap-node-rect">
-                                    <title>@rect.Data.Label: @FormattingHelper.FormatSize(rect.Data.Size)</title>
-                                </rect>
-                            </g>
-                        }
-
-                        @* Pass 2: Draw labels for items that fit *@
-                        @foreach (var rect in _rects)
-                        {
-                            @if (rect.Width > 30 && rect.Height > 18)
-                            {
-                                <foreignObject x="@rect.X" y="@rect.Y" width="@rect.Width" height="@(rect.IsLeaf? rect.Height: 25)"
-                                               style="pointer-events: none;">
-                                    <div
-                                        style="color: white; padding: 2px 4px; font-family: var(--mud-typography-default-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 1px 2px 3px rgba(0,0,0,0.8); background: @(rect.IsLeaf ? "transparent" : "rgba(0,0,0,0.15)"); border-radius: 4px;">
-                                        <div
-                                            style="font-size: @(rect.IsLeaf ? "11px" : "13px"); font-weight: @(rect.IsLeaf ? "400" : "700"); display: inline-block;">
-                                            @rect.Data.Label
-                                        </div>
-                                        @if (rect.IsLeaf && rect.Width > 80)
-                                        {
-                                            <span style="font-size: 10px; opacity: 0.8; margin-left: 4px;">
-                                                @FormattingHelper.FormatSize(rect.Data.Size)
-                                            </span>
-                                        }
-                                    </div>
-                                </foreignObject>
-                            }
-                        }
-                    </svg>
-                }
-                else if (IsLoading)
-                {
-                    <div class="d-flex align-center justify-center pa-8">
-                        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                    </div>
-                }
-                else
-                {
-                    <div class="d-flex align-center justify-center pa-8">
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No breakdown data available.</MudText>
-                    </div>
-                }
-            </div>
-        </MudItem>
-        <MudItem xs="12" lg="5">
-            <MudTable Items="@_displayChildren" Dense="true" Hover="true" Bordered="true" Striped="true" Elevation="0"
-                      Class="mud-border-lines-default" Height="600px" FixedHeader="true">
-                <HeaderContent>
-                    <MudTh Style="width: 50%;">Name</MudTh>
-                    <MudTh>Size</MudTh>
-                    <MudTh>%</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Name" Style="cursor: pointer;" @onclick="@(() => DrillDown(context))">
+    <MudStack Spacing="4" Class="flex-grow-1 mt-2">
+        <MudTable Items="@_displayChildren" Dense="true" Hover="true" Bordered="true" Striped="true" Elevation="0"
+                  Class="mud-border-lines-default" Height="300px" FixedHeader="true">
+            <HeaderContent>
+                <MudTh Style="width: 50%;">Name</MudTh>
+                <MudTh>Size</MudTh>
+                <MudTh>%</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Name" Style="cursor: pointer;" @onclick="@(() => DrillDown(context))">
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                        <MudIcon
+                        Icon="@(context.Children.Any() ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
+                        Size="Size.Small" Color="@GetIconColor(context)" />
+                        <MudText Typo="Typo.body2" Class="text-truncate">
+                            @context.Label</MudText>
+                        </MudStack>
+                    </MudTd>
+                    <MudTd DataLabel="Size">@FormattingHelper.FormatSize(context.Size)</MudTd>
+                    <MudTd DataLabel="%">
                         <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
-                            <MudIcon
-                            Icon="@(context.Children.Any() ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
-                            Size="Size.Small" Color="@GetIconColor(context)" />
-                            <MudText Typo="Typo.body2" Class="text-truncate">
-                                @context.Label</MudText>
+                            <MudProgressLinear Color="@GetIconColor(context)" Value="@GetPercentage(context)"
+                                               Class="flex-grow-1" />
+                            <MudText Typo="Typo.caption" Style="min-width: 35px; text-align: right;">
+                                @($"{GetPercentage(context):F1}%")</MudText>
                             </MudStack>
                         </MudTd>
-                        <MudTd DataLabel="Size">@FormattingHelper.FormatSize(context.Size)</MudTd>
-                        <MudTd DataLabel="%">
-                            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
-                                <MudProgressLinear Color="@GetIconColor(context)" Value="@GetPercentage(context)"
-                                                   Class="flex-grow-1" />
-                                <MudText Typo="Typo.caption" Style="min-width: 35px; text-align: right;">
-                                    @($"{GetPercentage(context):F1}%")</MudText>
-                                </MudStack>
-                            </MudTd>
-                        </RowTemplate>
-                    </MudTable>
-                </MudItem>
-            </MudGrid>
+                    </RowTemplate>
+                </MudTable>
+
+                <div class="treemap-container" style="position: relative; min-height: 700px; width: 100%;">
+                    @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
+                    {
+                        <svg width="100%" height="800px" viewBox="0 0 1850 800" preserveAspectRatio="none">
+                            @* Pass 1: Draw all rectangles *@
+                            @foreach (var rect in _rects)
+                            {
+                                <g class="treemap-node" @onclick="@(() => DrillDown(rect.Data))" style="cursor: pointer;">
+                                    <rect x="@rect.X" y="@rect.Y" width="@rect.Width" height="@rect.Height" fill="@GetColor(rect)"
+                                          fill-opacity="@(rect.IsLeaf ? 1.0 : 0.3)" stroke="var(--mud-palette-background)"
+                                          stroke-width="@(rect.Depth == 0 ? 2 : 1)" rx="4" ry="4" class="treemap-node-rect">
+                                        <title>@rect.Data.Label: @FormattingHelper.FormatSize(rect.Data.Size)</title>
+                                    </rect>
+                                </g>
+                            }
+
+                            @* Pass 2: Draw labels for items that fit *@
+                            @foreach (var rect in _rects)
+                            {
+                                @if (rect.Width > 30 && rect.Height > 18)
+                                {
+                                    <foreignObject x="@rect.X" y="@rect.Y" width="@rect.Width" height="@(rect.IsLeaf? rect.Height: 25)"
+                                                   style="pointer-events: none;">
+                                        <div
+                                            style="display: flex; flex-direction: column; color: white; padding: 2px 4px; font-family: var(--mud-typography-default-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 1px 2px 3px rgba(0,0,0,0.8); background: @(rect.IsLeaf ? "transparent" : "rgba(0,0,0,0.15)"); border-radius: 4px;">
+                                            <div
+                                                style="font-size: @(rect.IsLeaf ? "11px" : "13px"); font-weight: @(rect.IsLeaf ? "400" : "700"); display: inline-block;">
+                                                @(rect.IsLeaf ? rect.Data.Label : rect.Data.Label + " - " +
+                                    FormattingHelper.FormatSize(rect.Data.Size))
+                                            </div>
+                                            @if (rect.IsLeaf && rect.Height > 30)
+                                            {
+                                                <span style="font-size: 10px; opacity: 0.8;">
+                                                    @FormattingHelper.FormatSize(rect.Data.Size)
+                                                </span>
+                                            }
+                                        </div>
+                                    </foreignObject>
+                                }
+                            }
+                        </svg>
+                    }
+                    else if (IsLoading)
+                    {
+                        <div class="d-flex align-center justify-center pa-8">
+                            <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex align-center justify-center pa-8">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">No breakdown data available.</MudText>
+                        </div>
+                    }
+                </div>
+            </MudStack>
         </MudCard>
 
         <style>
@@ -218,7 +216,7 @@
         double totalSize = _displayChildren.Sum(c => (double)c.Size);
         if (totalSize == 0) return;
 
-        RecursiveSplit(0, 0, 1300, 600, _displayChildren.ToList(), 0);
+        RecursiveSplit(0, 0, 1850, 800, _displayChildren.ToList(), 0);
     }
 
     private void RecursiveSplit(double x, double y, double w, double h, List<MediaDonutDataPoint> items, int depth)
@@ -248,17 +246,17 @@
 
             if (canRecurse)
             {
-                // reserve space for parent label (header) and some padding
+                // only reserve the padding if we know we have the correct width to print the label
                 double headerHeight = 22;
                 double padding = 2;
 
-                if (h > headerHeight + padding * 2 && w > padding * 2)
+                if (w > 30 && h > headerHeight + padding * 2 && w > padding * 2)
                 {
                     RecursiveSplit(x + padding, y + headerHeight, w - padding * 2, h - headerHeight - padding, item.Children, depth + 1);
                 }
                 else
                 {
-                    // If not enough height for header, just recurse with minimal margin
+                    // If not enough space OR label won't be shown, just recurse with minimal margin
                     RecursiveSplit(x + 1, y + 1, w - 2, h - 2, item.Children, depth + 1);
                 }
             }
@@ -304,16 +302,17 @@
         string category = rect.Data.Category ?? "";
         string baseColor = ColorHelper.GetBaseColor(category);
 
-        // Use GroupKey for consistent shading across the entire instance/group
-        if (!string.IsNullOrEmpty(rect.Data.GroupKey))
+        // Use InstanceIndex for consistent shading across the entire instance/group
+        if (rect.Data.InstanceIndex.HasValue)
         {
-            return ColorHelper.GetShade(baseColor, rect.Data.GroupKey, rect.Data.Category ?? "");
+            return ColorHelper.GetShade(baseColor, rect.Data.InstanceIndex, rect.Data.Category ?? "");
         }
 
         // Standard depth-based lightening for non-grouped items (containers like "Services")
         // Use much smaller amounts to keep them closer to the base colors
         if (rect.Depth == 1) return ColorHelper.Lighten(baseColor, 0.05);
         if (rect.Depth == 2) return ColorHelper.Lighten(baseColor, 0.1);
+        if (rect.Depth == 3) return ColorHelper.Lighten(baseColor, 0.15);
 
         return baseColor;
     }

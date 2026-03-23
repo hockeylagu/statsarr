@@ -17,11 +17,12 @@ public class StorageEfficiencyService : IStorageEfficiencyService
         {
             string instance = entry.RadarrMovie?.RadarrInstance?.Name ?? "Plex (No Radarr)";
             string category = entry.RadarrMovie != null ? "Radarr" : "NotMatched";
+            int? instanceIndex = entry.RadarrMovie?.RadarrInstanceId - 1;
             string title = entry.RadarrMovie?.Title ?? entry.PlexMovie?.Title ?? "Unknown";
 
             // Hierarchy (Instance -> Title)
-            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instance);
-            var titleNode = GetOrCreate(instanceNode.Children, title);
+            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instanceIndex);
+            var titleNode = GetOrCreate(instanceNode.Children, title, category, instanceIndex);
 
             long size = entry.TotalSize;
             titleNode.Size += size;
@@ -59,16 +60,20 @@ public class StorageEfficiencyService : IStorageEfficiencyService
             var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
             string instance = series?.SonarrInstance?.Name ?? "Plex (No Sonarr)";
             string category = series != null ? "Sonarr" : "NotMatched";
+            int? instanceIndex = series?.SonarrInstanceId - 1;
             string seriesTitle = series?.Title ?? entry.PlexEpisode?.Title ?? "Unknown Show";
             string epTitle = entry.IsSeasonGroup ? entry.FileName : (entry.SonarrEpisode?.Title ?? entry.PlexEpisode?.Title ?? entry.FileName);
 
-            // Hierarchy (Instance -> Series -> Episode)
-            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instance);
-            var seriesNode = GetOrCreate(instanceNode.Children, seriesTitle);
-            var epNode = GetOrCreate(seriesNode.Children, epTitle);
+            // Hierarchy (Instance -> Series -> Season -> Episode)
+            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instanceIndex);
+            var seriesNode = GetOrCreate(instanceNode.Children, seriesTitle, category, instanceIndex);
+            var seasonTitle = $"Season {entry.SeasonNumber ?? 0}";
+            var seasonNode = GetOrCreate(seriesNode.Children, seasonTitle, category, instanceIndex);
+            var epNode = GetOrCreate(seasonNode.Children, epTitle, category, instanceIndex);
 
             long size = entry.TotalSize;
             epNode.Size += size;
+            seasonNode.Size += size;
             seriesNode.Size += size;
             instanceNode.Size += size;
         }
@@ -110,6 +115,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
             MediaDonutDataPoint? targetBranch = null;
             string instance = "Default";
             string category = "Other";
+            int? instanceIndex = null;
             string itemLabel = entry.ArrTitle;
             if (string.IsNullOrEmpty(itemLabel)) itemLabel = entry.PlexTitle;
             if (string.IsNullOrEmpty(itemLabel)) itemLabel = entry.FileName;
@@ -119,6 +125,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
                 targetBranch = servicesNode;
                 instance = entry.RadarrMovie.RadarrInstance?.Name ?? "Radarr (Unknown)";
                 category = "Radarr";
+                instanceIndex = entry.RadarrMovie.RadarrInstanceId - 1;
             }
             else if (entry.SonarrSeries != null || entry.SonarrEpisode != null)
             {
@@ -126,6 +133,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
                 var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
                 instance = series?.SonarrInstance?.Name ?? "Sonarr (Unknown)";
                 category = "Sonarr";
+                instanceIndex = series?.SonarrInstanceId - 1;
 
                 if (entry.IsSeasonGroup)
                 {
@@ -156,16 +164,62 @@ public class StorageEfficiencyService : IStorageEfficiencyService
                 // For Services and Not Matched, keep the instance layer
                 if (targetBranch != orphanNode)
                 {
-                    parentNode = GetOrCreate(targetBranch.Children, instance, category, instance);
+                    parentNode = GetOrCreate(targetBranch.Children, instance, category, instanceIndex);
                 }
 
                 // If Orphan, the group is just the category name (Orphan/Downloads)
                 string? groupKey = targetBranch == orphanNode ? targetBranch.Label : instance;
-                var itemNode = GetOrCreate(parentNode.Children, itemLabel, category, groupKey);
+                
+                if (category == "Sonarr")
+                {
+                    var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
+                    string showTitle = series?.Title ?? "Unknown Show";
+                    string seasonTitle = $"Season {entry.SeasonNumber ?? 0}";
+                    
+                    var showNode = GetOrCreate(parentNode.Children, showTitle, category, instanceIndex);
+                    var seasonNode = GetOrCreate(showNode.Children, seasonTitle, category, instanceIndex);
 
-                itemNode.Size += size;
-                if (parentNode != targetBranch) parentNode.Size += size;
-                targetBranch.Size += size;
+                    if (entry.IsSeasonGroup || entry.IsTorrentGroup)
+                    {
+                        foreach (var subEntry in entry.GroupedEntries)
+                        {
+                            var subFileNode = GetOrCreate(seasonNode.Children, subEntry.FileName, category, instanceIndex);
+                            subFileNode.Size += subEntry.TotalSize;
+                        }
+                    }
+                    else
+                    {
+                        var fileNode = GetOrCreate(seasonNode.Children, entry.FileName, category, instanceIndex);
+                        fileNode.Size += size;
+                    }
+
+                    seasonNode.Size += size;
+                    showNode.Size += size;
+                    if (parentNode != targetBranch) parentNode.Size += size;
+                    targetBranch.Size += size;
+                }
+                else
+                {
+                    var itemNode = GetOrCreate(parentNode.Children, itemLabel, category, instanceIndex);
+
+                    if (entry.IsSeasonGroup || entry.IsTorrentGroup)
+                    {
+                        foreach (var subEntry in entry.GroupedEntries)
+                        {
+                            var subFileNode = GetOrCreate(itemNode.Children, subEntry.FileName, category, instanceIndex);
+                            subFileNode.Size += subEntry.TotalSize;
+                        }
+                    }
+                    else
+                    {
+                        var fileNode = GetOrCreate(itemNode.Children, entry.FileName, category, instanceIndex);
+                        fileNode.Size += size;
+                    }
+
+                    itemNode.Size += size;
+                    if (parentNode != targetBranch) parentNode.Size += size;
+                    targetBranch.Size += size;
+                }
             }
         }
 
@@ -208,8 +262,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
             {
                 Label = g.Key,
                 Size = g.Sum(m => m.TotalSize),
-                Category = g.Key,
-                GroupKey = g.Key
+                Category = g.Key
             })
             .OrderByDescending(dp => Enum.TryParse<DeletionPriority>(dp.Label, out var p) ? (int)p : 0)
             .ThenByDescending(dp => dp.Size)
@@ -224,12 +277,12 @@ public class StorageEfficiencyService : IStorageEfficiencyService
         return model;
     }
 
-    private MediaDonutDataPoint GetOrCreate(List<MediaDonutDataPoint> list, string label, string? category = null, string? groupKey = null)
+    private MediaDonutDataPoint GetOrCreate(List<MediaDonutDataPoint> list, string label, string? category = null, int? instanceIndex = null)
     {
         var dp = list.FirstOrDefault(x => x.Label == label);
         if (dp == null)
         {
-            dp = new MediaDonutDataPoint { Label = label, Category = category, GroupKey = groupKey };
+            dp = new MediaDonutDataPoint { Label = label, Category = category, InstanceIndex = instanceIndex };
             list.Add(dp);
         }
         return dp;

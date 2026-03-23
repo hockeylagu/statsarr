@@ -17,24 +17,48 @@ public static class ColorHelper
         };
     }
 
-    public static string GetShade(string baseColor, string? groupKey, string? category)
+    private static readonly string[] RadarrShades = new[]
     {
-        groupKey ??= "";
+        "#FF9800", // Base
+        "#E65100", // Darkest
+        "#FFCC80", // Lightest
+        "#EF6C00", // Rich Dark
+        "#FFB74D"  // Medium Light
+    };
+
+    private static readonly string[] SonarrShades = new[]
+    {
+        "#2979FF", // Base
+        "#0D47A1", // Darkest
+        "#BBDEFB", // Lightest
+        "#1565C0", // Rich Dark
+        "#82B1FF"  // Medium Light
+    };
+
+    public static string GetShade(string baseColor, int? instanceIndex, string? category)
+    {
         category ??= "";
 
-        // If the groupKey starts with or matches the category (e.g. "sonarr" in "Sonarr"), it's the base
-        if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase) ||
-            (groupKey.Length > category.Length && groupKey.StartsWith(category, StringComparison.OrdinalIgnoreCase)))
+        string[]? pregeneratedShades = category switch
         {
-            // Only use base color if it's the "principal" instance (shortest name usually)
-            // For now, if they are equal, it's the base.
-            if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase))
-                return baseColor;
+            "Radarr" => RadarrShades,
+            "Sonarr" => SonarrShades,
+            _ => null
+        };
+
+        if (pregeneratedShades != null)
+        {
+            // If index is 0 or null, return the first one (base)
+            if (instanceIndex == null || instanceIndex == 0)
+                return pregeneratedShades[0];
+
+            int index = Math.Abs(instanceIndex.Value % pregeneratedShades.Length);
+            return pregeneratedShades[index];
         }
 
-        // Deterministic offset for others, but larger range to make it obvious
-        int hash = Math.Abs(groupKey.GetHashCode() % 6) + 1; // 1-6
-        double offset = (hash * 0.12); // Steps: 0.12, 0.24, 0.36, 0.48, 0.60, 0.72
+        // Deterministic offset for others
+        int hashVal = Math.Abs((instanceIndex?.ToString() ?? category).GetHashCode() % 6) + 1;
+        double offset = (hashVal * 0.12);
         return Lighten(baseColor, offset);
     }
 

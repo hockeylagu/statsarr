@@ -12,7 +12,7 @@ public static class FormattingHelper
             size /= 1024;
             unitIndex++;
         }
-        return $"{size:N2} {units[unitIndex]}";
+        return $"{size:N2}\u00A0{units[unitIndex]}";
     }
 
     public static (double Value, string Unit) GetSizeParts(long bytes)

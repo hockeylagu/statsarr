@@ -33,7 +33,7 @@ public class MediaMatchingServiceTests
         _options = new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
-        
+
         using (var db = CreateContext())
         {
             db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
@@ -818,7 +818,7 @@ public class MediaMatchingServiceTests
         // 1. Sonarr Setup
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
         db.SonarrSeriesRecords.Add(series);
-        
+
         var ep17 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1017, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 17, Title = "Ep 17", Monitored = true };
         var ep18 = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1018, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 18, Title = "Ep 18", Monitored = true };
         var ep19 = new SonarrEpisodeRecord { Id = 3, SonarrEpisodeId = 1019, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 19, Title = "Ep 19", Monitored = true };
@@ -828,11 +828,23 @@ public class MediaMatchingServiceTests
         // History links BOTH episodes to the same file
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
         {
-            SonarrHistoryId = 1, SonarrInstanceId = 1, EpisodeId = 1017, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 1
+            SonarrHistoryId = 1,
+            SonarrInstanceId = 1,
+            EpisodeId = 1017,
+            EventType = "downloadFolderImported",
+            ImportedPath = fileName,
+            SourcePath = fileName,
+            SonarrEpisodeRecordId = 1
         });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
         {
-            SonarrHistoryId = 2, SonarrInstanceId = 1, EpisodeId = 1018, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 2
+            SonarrHistoryId = 2,
+            SonarrInstanceId = 1,
+            EpisodeId = 1018,
+            EventType = "downloadFolderImported",
+            ImportedPath = fileName,
+            SourcePath = fileName,
+            SonarrEpisodeRecordId = 2
         });
 
         await db.SaveChangesAsync();
@@ -858,7 +870,7 @@ public class MediaMatchingServiceTests
         // 1. Sonarr Setup
         var series = new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 101, SonarrInstanceId = 1, Title = "Show" };
         db.SonarrSeriesRecords.Add(series);
-        
+
         var ep19 = new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 1019, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 19, Title = "Ep 19", Monitored = true };
         var ep20 = new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 1020, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 20, Title = "Ep 20", Monitored = true };
         var ep21 = new SonarrEpisodeRecord { Id = 3, SonarrEpisodeId = 1021, SonarrSeriesRecordId = 1, SeasonNumber = 2, EpisodeNumber = 21, Title = "Ep 21", Monitored = true };
@@ -868,7 +880,13 @@ public class MediaMatchingServiceTests
         // History ONLY links the first episode
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
         {
-            SonarrHistoryId = 1, SonarrInstanceId = 1, EpisodeId = 1019, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, SonarrEpisodeRecordId = 1
+            SonarrHistoryId = 1,
+            SonarrInstanceId = 1,
+            EpisodeId = 1019,
+            EventType = "downloadFolderImported",
+            ImportedPath = fileName,
+            SourcePath = fileName,
+            SonarrEpisodeRecordId = 1
         });
 
         await db.SaveChangesAsync();
@@ -959,7 +977,7 @@ public class MediaMatchingServiceTests
         // making the season "Complete" for the purpose of grouping (all SonarrOnly or all Matched)
         // Wait, if E1/E2 are PlexAndSonarr and E3 is SonarrOnly, it's MIXED and NOT grouped.
         // Let's just find the entry regardless of grouping for this test.
-        var match = results.FirstOrDefault(r => r.FileName == fileName) 
+        var match = results.FirstOrDefault(r => r.FileName == fileName)
                     ?? results.FirstOrDefault(r => r.IsSeasonGroup && r.GroupedEntries.Any(ge => ge.FileName == fileName))?.GroupedEntries.First(ge => ge.FileName == fileName);
 
         Assert.NotNull(match);
@@ -1019,12 +1037,12 @@ public class MediaMatchingServiceTests
         db.SonarrEpisodeRecords.Add(ep1);
 
         // Add history to create the bridge: torrentFileName -> importedName
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord 
-        { 
-            SonarrInstanceId = 1, 
-            SonarrEpisodeRecordId = 1, 
-            EventType = "downloadFolderImported", 
-            SourcePath = torrentFileName, 
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+        {
+            SonarrInstanceId = 1,
+            SonarrEpisodeRecordId = 1,
+            EventType = "downloadFolderImported",
+            SourcePath = torrentFileName,
             ImportedPath = importedName,
             Date = DateTime.UtcNow
         });
@@ -1083,11 +1101,12 @@ public class MediaMatchingServiceTests
         // Assert
         // Should have 2 entries (not grouped)
         Assert.Equal(2, results.Count);
-        Assert.All(results, entry => {
+        Assert.All(results, entry =>
+        {
             Assert.True(entry.IncompleteSeason);
             Assert.False(entry.IsSeasonGroup);
         });
-        
+
         Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 1 && r.Status == MatchStatus.PlexAndSonarr);
         Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 2 && r.Status == MatchStatus.SonarrOnly);
     }
@@ -1122,7 +1141,7 @@ public class MediaMatchingServiceTests
         Assert.True(match.IsSeasonGroup);
         Assert.Equal(MatchStatus.SonarrOnly, match.Status);
         Assert.Equal(2, match.EpisodeCount);
-        
+
         // Ensure no "Series Only" row if episodes are present
         Assert.DoesNotContain(results, r => r.SonarrSeries != null && r.SonarrEpisode == null && !r.IsSeasonGroup);
     }
@@ -1146,5 +1165,45 @@ public class MediaMatchingServiceTests
 
         // Assert: results should NOT contain a row for the orphan file
         Assert.DoesNotContain(results, r => r.FileName == fileName);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_IncompleteSeason_PopulatesSeasonNumber()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var seriesId = 1;
+        var seasonNum = 5;
+
+        // 1. Sonarr Setup: A series with 2 episodes in Season 5
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = seriesId, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Repro Show" });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1", Monitored = true });
+        db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2", Monitored = true });
+
+        // Only Episode 1 is matched in Plex
+        var file1 = "Repro.Show.S05E01.mkv";
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { Title = "E1", SeasonNumber = seasonNum, ShowPlexKey = "key1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
+
+        await db.SaveChangesAsync();
+        var service = CreateService();
+
+        // Act
+        var results = await service.GetMatchedMediaAsync();
+
+        // Assert
+        // We expect 2 entries (not grouped because the season is incomplete)
+        Assert.Equal(2, results.Count);
+
+        var matchedEntry = results.FirstOrDefault(r => r.FileName == file1);
+        Assert.NotNull(matchedEntry);
+        Assert.Equal(MatchStatus.PlexAndSonarr, matchedEntry.Status);
+
+        // This is the core of the issue: SeasonNumber should be set!
+        Assert.Equal(seasonNum, matchedEntry.SeasonNumber);
+
+        var unmatchedEntry = results.FirstOrDefault(r => r.Status == MatchStatus.SonarrOnly);
+        Assert.NotNull(unmatchedEntry);
+        Assert.Equal(seasonNum, unmatchedEntry.SeasonNumber);
     }
 }

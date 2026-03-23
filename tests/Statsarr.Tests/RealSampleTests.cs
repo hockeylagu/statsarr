@@ -227,7 +227,7 @@ public class RealSampleTests
             RadarrMovieId = 275,
             Title = "Alvin and the Chipmunks: The Road Chip",
             Year = 2015,
-            RadarrInstanceId = 3
+            RadarrInstanceId = 1
         };
         db.RadarrMovieRecords.Add(radarrMovie);
 
@@ -238,7 +238,7 @@ public class RealSampleTests
             EventType = "downloadFolderImported",
             SourcePath = sourcePath,
             ImportedPath = importedPath,
-            RadarrInstanceId = 3,
+            RadarrInstanceId = 1,
             Date = DateTime.Now
         });
 
@@ -738,6 +738,7 @@ public class RealSampleTests
 
         // 1. Configure Sonarr Instance with Path Mapping
         var instance = db.SonarrInstances.Find(1);
+        Assert.NotNull(instance);
         instance.RemotePath = "/data/torrents_2/";
         instance.LocalPath = "/data/torrents/";
         db.SaveChanges();
@@ -864,6 +865,7 @@ public class RealSampleTests
 
         // 1. Configure Sonarr Instance with Path Mapping
         var instance = db.SonarrInstances.Find(1);
+        Assert.NotNull(instance);
         instance.RemotePath = "/data/torrents_2/";
         instance.LocalPath = "/data/torrents/";
         db.SaveChanges();
