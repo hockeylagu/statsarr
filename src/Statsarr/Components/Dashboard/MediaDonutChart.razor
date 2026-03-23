@@ -41,11 +41,12 @@
         @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
         {
             <MudItem xs="12" sm="7" Class="d-flex align-center justify-center">
-                <MudChart T="double" ChartType="ChartType.Donut" ChartSeries="@_series" ChartLabels="@_labels"
-                          ChartOptions="@_chartOptions" Width="100%" Height="250px" SelectedIndexChanged="OnSelectedIndexChanged">
+                <MudChart @key="@($"chart-{_navigationStack.Count}-{_viewMode}")" T="double" ChartType="ChartType.Donut"
+                          ChartSeries="@_series" ChartLabels="@_labels" ChartOptions="@_chartOptions" Width="100%" Height="250px"
+                          SelectedIndexChanged="OnSelectedIndexChanged">
                     <CustomGraphics>
                         <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="currentColor"
-                              style="font-weight: bold; font-size: 36px;">
+                              style="font-weight: bold; font-size: 36px; pointer-events: none;">
                             @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model.TotalSize)
                         </text>
                     </CustomGraphics>
@@ -119,15 +120,21 @@
     {
         if (dp.Label == "Others")
         {
-            return "var(--mud-palette-grey-default)";
+            return "var(--mud-palette-gray-light)";
         }
 
-        // First layer and ColorSelector provided
-        if (!_navigationStack.Any() && ColorSelector != null)
+        // First layer and Category provided
+        if (!_navigationStack.Any() && !string.IsNullOrEmpty(dp.Category))
+        {
+            string baseColor = ColorHelper.GetBaseColor(dp.Category);
+            return ColorHelper.GetShade(baseColor, dp.GroupKey, dp.Category);
+        }
+
+        // ColorSelector provided (fallback or override)
+        if (ColorSelector != null)
         {
             var color = ColorSelector(dp);
-            // If it's not the default grey, use it
-            if (!string.IsNullOrEmpty(color) && !color.Contains("grey-default"))
+            if (!string.IsNullOrEmpty(color) && !color.Contains("gray-light"))
             {
                 return color;
             }

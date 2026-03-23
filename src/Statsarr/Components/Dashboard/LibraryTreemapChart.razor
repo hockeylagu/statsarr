@@ -302,74 +302,20 @@
     private string GetColor(TreemapRect rect)
     {
         string category = rect.Data.Category ?? "";
-        string baseColor = category switch
-        {
-            "Services" => "#2979FF", // Blue
-            "Radarr" => "#FF9800", // Orange
-            "Sonarr" => "#2979FF", // Blue
-            "NotMatched" => "#E5A00D", // Plex Gold
-            "Orphan" => "#4CAF50", // Download Green
-            _ => "#E0E0E0" // Neutral light grey for containers
-        };
+        string baseColor = ColorHelper.GetBaseColor(category);
 
         // Use GroupKey for consistent shading across the entire instance/group
         if (!string.IsNullOrEmpty(rect.Data.GroupKey))
         {
-            return GetShade(baseColor, rect.Data);
+            return ColorHelper.GetShade(baseColor, rect.Data.GroupKey, rect.Data.Category ?? "");
         }
 
         // Standard depth-based lightening for non-grouped items (containers like "Services")
         // Use much smaller amounts to keep them closer to the base colors
-        if (rect.Depth == 1) return Lighten(baseColor, 0.05);
-        if (rect.Depth == 2) return Lighten(baseColor, 0.1);
+        if (rect.Depth == 1) return ColorHelper.Lighten(baseColor, 0.05);
+        if (rect.Depth == 2) return ColorHelper.Lighten(baseColor, 0.1);
 
         return baseColor;
-    }
-
-    private string GetShade(string baseColor, MediaDonutDataPoint node)
-    {
-        string groupKey = node.GroupKey ?? "";
-        string category = node.Category ?? "";
-
-        // If the groupKey starts with or matches the category (e.g. "sonarr" in "Sonarr"), it's the base
-        if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase) ||
-            (groupKey.Length > category.Length && groupKey.StartsWith(category, StringComparison.OrdinalIgnoreCase)))
-        {
-            // Only use base color if it's the "principal" instance (shortest name usually)
-            // For now, if they are equal, it's the base.
-            if (groupKey.Equals(category, StringComparison.OrdinalIgnoreCase))
-                return baseColor;
-        }
-
-        // Deterministic offset for others, but smaller range (0.08 to 0.24)
-        int hash = Math.Abs(groupKey.GetHashCode() % 3) + 1; // 1, 2, 3
-        double offset = (hash * 0.08);
-        return Lighten(baseColor, offset);
-    }
-
-    private string Lighten(string hexColor, double amount)
-    {
-        // Simple hex lightening for demonstration
-        try
-        {
-            if (hexColor.StartsWith("#")) hexColor = hexColor.Substring(1);
-            if (hexColor.Length == 3) hexColor = new string(new[] { hexColor[0], hexColor[0], hexColor[1], hexColor[1], hexColor[2],
-hexColor[2] });
-            
-            int r = int.Parse(hexColor.Substring(0, 2), System.Globalization.NumberStyles.HexNumber);
-            int g = int.Parse(hexColor.Substring(2, 2), System.Globalization.NumberStyles.HexNumber);
-            int b = int.Parse(hexColor.Substring(4, 2), System.Globalization.NumberStyles.HexNumber);
-
-            r = (int)Math.Min(255, r + (255 - r) * amount);
-            g = (int)Math.Min(255, g + (255 - g) * amount);
-            b = (int)Math.Min(255, b + (255 - b) * amount);
-
-            return $"#{r:X2}{g:X2}{b:X2}";
-        }
-        catch
-        {
-            return hexColor;
-        }
     }
 
     private bool IsDescendant(MediaDonutDataPoint ancestor, MediaDonutDataPoint target)

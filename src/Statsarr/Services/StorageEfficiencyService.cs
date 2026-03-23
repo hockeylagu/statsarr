@@ -16,10 +16,11 @@ public class StorageEfficiencyService : IStorageEfficiencyService
         foreach (var entry in movies)
         {
             string instance = entry.RadarrMovie?.RadarrInstance?.Name ?? "Plex (No Radarr)";
+            string category = entry.RadarrMovie != null ? "Radarr" : "NotMatched";
             string title = entry.RadarrMovie?.Title ?? entry.PlexMovie?.Title ?? "Unknown";
 
             // Hierarchy (Instance -> Title)
-            var instanceNode = GetOrCreate(model.DataPoints, instance);
+            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instance);
             var titleNode = GetOrCreate(instanceNode.Children, title);
 
             long size = entry.TotalSize;
@@ -57,11 +58,12 @@ public class StorageEfficiencyService : IStorageEfficiencyService
         {
             var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
             string instance = series?.SonarrInstance?.Name ?? "Plex (No Sonarr)";
+            string category = series != null ? "Sonarr" : "NotMatched";
             string seriesTitle = series?.Title ?? entry.PlexEpisode?.Title ?? "Unknown Show";
             string epTitle = entry.IsSeasonGroup ? entry.FileName : (entry.SonarrEpisode?.Title ?? entry.PlexEpisode?.Title ?? entry.FileName);
 
             // Hierarchy (Instance -> Series -> Episode)
-            var instanceNode = GetOrCreate(model.DataPoints, instance);
+            var instanceNode = GetOrCreate(model.DataPoints, instance, category, instance);
             var seriesNode = GetOrCreate(instanceNode.Children, seriesTitle);
             var epNode = GetOrCreate(seriesNode.Children, epTitle);
 
@@ -150,7 +152,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
             if (targetBranch != null)
             {
                 MediaDonutDataPoint? parentNode = targetBranch;
-                
+
                 // For Services and Not Matched, keep the instance layer
                 if (targetBranch != orphanNode)
                 {
@@ -191,8 +193,8 @@ public class StorageEfficiencyService : IStorageEfficiencyService
             if (string.IsNullOrEmpty(itemLabel)) itemLabel = entry.FileName;
 
             // Hierarchy (Priority -> Item)
-            var priorityNode = GetOrCreate(model.DataPoints, priority, priority, priority);
-            var itemNode = GetOrCreate(priorityNode.Children, itemLabel, priority, priority);
+            var priorityNode = GetOrCreate(model.DataPoints, priority);
+            var itemNode = GetOrCreate(priorityNode.Children, itemLabel);
 
             long size = entry.TotalSize;
             itemNode.Size += size;
