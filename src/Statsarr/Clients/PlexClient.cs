@@ -146,7 +146,7 @@ public class PlexClient : IPlexClient
     {
         url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
+        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?sort=addedAt:desc";
 
         _logger.LogInformation("Fetching movies from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 
@@ -216,7 +216,7 @@ public class PlexClient : IPlexClient
     {
         url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all";
+        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?sort=addedAt:desc";
 
         _logger.LogInformation("Fetching shows from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 
@@ -257,12 +257,16 @@ public class PlexClient : IPlexClient
         }
     }
 
-    public async Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    public async Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, int start = 0, int size = 0, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
         var baseUrl = url.TrimEnd('/');
         // type=4 is for episodes
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4";
+        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4&sort=addedAt:desc";
+        if (size > 0)
+        {
+            requestUrl += $"&X-Plex-Container-Start={start}&X-Plex-Container-Size={size}";
+        }
 
         _logger.LogInformation("Fetching episodes from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
 

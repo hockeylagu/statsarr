@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Serilog.Core;
 using Serilog.Events;
 
-namespace Statsarr.Services;
+namespace Statsarr.Infrastructure;
 
 public class LogEntry
 {
@@ -27,7 +27,7 @@ public class MemorySink : ILogEventSink
     public void Emit(LogEvent logEvent)
     {
         // Suppress noisy Blazor framework logs in the UI tracker
-        if (logEvent.Properties.TryGetValue("SourceContext", out var sourceContext) && 
+        if (logEvent.Properties.TryGetValue("SourceContext", out var sourceContext) &&
             sourceContext.ToString().Contains("Microsoft.AspNetCore.Components.Server"))
         {
             return;

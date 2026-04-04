@@ -22,7 +22,7 @@ public class RadarrService : IRadarrService
         _logger = logger;
     }
 
-    public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting synchronization for all Radarr instances...");
         var instances = await GetInstancesAsync(ct);
@@ -31,11 +31,11 @@ public class RadarrService : IRadarrService
         {
             var instance = instances[i];
             progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
-            await SyncInstanceAsync(instance.Id, progress, ct);
+            await SyncInstanceAsync(instance.Id, forceFullSync, progress, ct);
         }
     }
 
-    public async Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.RadarrInstances.FindAsync(new object[] { instanceId }, ct);
@@ -107,6 +107,7 @@ public class RadarrService : IRadarrService
             int totalSynced = 0;
             bool hasMore = true;
 
+            var thresholdDate = (forceFullSync ? DateTime.MinValue : instance.LastSync?.AddHours(-1)) ?? DateTime.MinValue;
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
             while (hasMore)
             {
@@ -154,6 +155,11 @@ public class RadarrService : IRadarrService
                             LastUpdated = now,
                             RadarrMovieRecordId = movieRecord?.Id
                         });
+                    }
+
+                    if (h.Date < thresholdDate && existingHistory.ContainsKey(h.Id))
+                    {
+                        hasMore = false;
                     }
                 }
 

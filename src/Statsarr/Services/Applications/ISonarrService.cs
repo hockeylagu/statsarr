@@ -5,8 +5,8 @@ namespace Statsarr.Services;
 
 public interface ISonarrService
 {
-    Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
-    Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<SonarrInstance>> GetInstancesAsync(CancellationToken ct = default);
     Task<List<SonarrSeriesRecord>> GetSeriesRecordsAsync(CancellationToken ct = default);
     Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsForSeriesAsync(int instanceId, int seriesId, CancellationToken ct = default);

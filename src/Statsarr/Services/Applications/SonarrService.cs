@@ -22,7 +22,7 @@ public class SonarrService : ISonarrService
         _logger = logger;
     }
 
-    public async Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting synchronization for all Sonarr instances...");
         var instances = await GetInstancesAsync(ct);
@@ -31,11 +31,11 @@ public class SonarrService : ISonarrService
         {
             var instance = instances[i];
             progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
-            await SyncInstanceAsync(instance.Id, progress, ct);
+            await SyncInstanceAsync(instance.Id, forceFullSync, progress, ct);
         }
     }
 
-    public async Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.SonarrInstances.FindAsync(new object[] { instanceId }, ct);
@@ -155,6 +155,7 @@ public class SonarrService : ISonarrService
             int historyPageSize = 1000;
             bool historyHasMore = true;
 
+            var thresholdDate = (forceFullSync ? DateTime.MinValue : instance.LastSync?.AddHours(-1)) ?? DateTime.MinValue;
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
             while (historyHasMore)
             {
@@ -215,6 +216,12 @@ public class SonarrService : ISonarrService
                             LastUpdated = now,
                             SonarrEpisodeRecordId = epRecord?.Id
                         });
+                    }
+
+                    // Check for delta sync early exit
+                    if (h.Date < thresholdDate && existingHistory.ContainsKey(h.Id))
+                    {
+                        historyHasMore = false;
                     }
                 }
                 

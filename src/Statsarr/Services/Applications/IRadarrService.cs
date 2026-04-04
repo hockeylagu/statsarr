@@ -5,8 +5,8 @@ namespace Statsarr.Services;
 
 public interface IRadarrService
 {
-    Task SyncAllInstancesAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
-    Task SyncInstanceAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<RadarrInstance>> GetInstancesAsync(CancellationToken ct = default);
     Task<List<RadarrMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
     Task<List<RadarrHistoryRecord>> GetHistoryRecordsForMovieAsync(int instanceId, int movieId, CancellationToken ct = default);

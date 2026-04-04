@@ -37,7 +37,7 @@ public class PlexService : IPlexService
         return await _client.CheckOAuthPinAsync(pinId, clientIdentifier, ct);
     }
 
-    public async Task SyncPlexDataAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting synchronization for Plex...");
 
@@ -228,29 +228,67 @@ public class PlexService : IPlexService
                 }
 
                 // Sync Episodes for the library
-                progress?.Report(new SyncProgress { Operation = $"Fetching episodes from {lib.Title}...", Detail = lib.Title });
-                var episodes = await _client.GetEpisodesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
-                var episodeKeys = episodes.Select(e => e.PlexKey).ToHashSet();
+                progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Detail = "Fetching..." });
+                
+                var thresholdDate = (forceFullSync ? DateTime.MinValue : config.PlexLastSync?.AddHours(-1)) ?? DateTime.MinValue;
+                var allFetchedEpisodes = new List<PlexEpisode>();
+                int start = 0;
+                const int pageSize = 500;
+                bool hasMoreEpisodes = true;
+                bool fullEpisodesScan = false;
 
-                progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Total = episodes.Count, Detail = lib.Title });
+                while (hasMoreEpisodes)
+                {
+                    progress?.Report(new SyncProgress { Operation = $"Fetching episodes from {lib.Title}...", Detail = $"Offset: {start}" });
+                    var chunk = await _client.GetEpisodesAsync(config.PlexUrl, config.PlexToken, lib.Id, start, pageSize, ct);
+                    if (chunk == null || !chunk.Any())
+                    {
+                        fullEpisodesScan = true;
+                        break;
+                    }
 
-                await db.PlexEpisodeRecords
-                    .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
-                    .ExecuteDeleteAsync(ct);
+                    allFetchedEpisodes.AddRange(chunk);
+                    
+                    if (chunk.Any(e => e.AddedAt < thresholdDate))
+                    {
+                        // We found old items, we can stop fetching since it's sorted by AddedAt DESC
+                        hasMoreEpisodes = false;
+                        fullEpisodesScan = false; 
+                    }
+                    else if (chunk.Count < pageSize)
+                    {
+                        hasMoreEpisodes = false;
+                        fullEpisodesScan = true;
+                    }
+                    else
+                    {
+                        start += pageSize;
+                    }
+                }
+
+                var episodeKeys = allFetchedEpisodes.Select(e => e.PlexKey).ToHashSet();
+
+                if (fullEpisodesScan)
+                {
+                    progress?.Report(new SyncProgress { Operation = $"Cleaning up deleted episodes from {lib.Title}..." });
+                    await db.PlexEpisodeRecords
+                        .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
+                        .ExecuteDeleteAsync(ct);
+                }
 
                 var existingEpisodeKeys = await db.PlexEpisodeRecords
-                    .Where(e => e.LibraryKey == lib.Id)
+                    .Where(e => e.LibraryKey == lib.Id && episodeKeys.Contains(e.PlexKey))
                     .Select(e => e.PlexKey)
                     .ToHashSetAsync(ct);
 
-                var epsToInsert = episodes.Where(e => !existingEpisodeKeys.Contains(e.PlexKey)).ToList();
-                var epsToUpdate = episodes.Where(e => existingEpisodeKeys.Contains(e.PlexKey)).ToList();
+                var epsToInsert = allFetchedEpisodes.Where(e => !existingEpisodeKeys.Contains(e.PlexKey)).ToList();
+                var epsToUpdate = allFetchedEpisodes.Where(e => existingEpisodeKeys.Contains(e.PlexKey)).ToList();
 
                 int epsProcessed = 0;
                 foreach (var chunk in epsToInsert.Chunk(1000))
                 {
                     epsProcessed += chunk.Length;
-                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = episodes.Count, Detail = $"Inserting {lib.Title}" });
+                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = allFetchedEpisodes.Count, Detail = $"Inserting {lib.Title}" });
                     var newRecords = chunk.Select(e => new PlexEpisodeRecord
                     {
                         PlexKey = e.PlexKey, ShowPlexKey = e.ShowPlexKey, Title = e.Title,
@@ -271,7 +309,7 @@ public class PlexService : IPlexService
                 foreach (var chunk in epsToUpdate.Chunk(500))
                 {
                     epsProcessed += chunk.Length;
-                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = episodes.Count, Detail = $"Updating {lib.Title}" });
+                    progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Current = epsProcessed, Total = allFetchedEpisodes.Count, Detail = $"Updating {lib.Title}" });
                     var chunkKeys = chunk.Select(e => e.PlexKey).ToHashSet();
                     var existingRecords = await db.PlexEpisodeRecords
                         .Include(e => e.MediaFiles)

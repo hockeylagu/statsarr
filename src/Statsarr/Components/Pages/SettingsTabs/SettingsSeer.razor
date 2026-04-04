@@ -15,17 +15,20 @@
             }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
-                @if (_syncLoading)
-                {
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Syncing...</MudText>
-                }
-                else
-                {
-                    <MudText>Sync Requests</MudText>
-                }
-            </MudButton>
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                    @if (_syncLoading)
+                    {
+                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                        <MudText Class="ms-2">Syncing...</MudText>
+                    }
+                    else
+                    {
+                        <MudText>Sync Requests</MudText>
+                    }
+                </MudButton>
+            </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
     <SyncProgressIndicator Progress="_syncProgress" />
@@ -64,6 +67,7 @@
 
     private bool _testLoading = false;
     private bool _syncLoading = false;
+    private bool _forceFullSync = false;
     private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
@@ -110,7 +114,7 @@
         try
         {
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await SeerService.SyncRequestsAsync(progress);
+            await SeerService.SyncRequestsAsync(_forceFullSync, progress);
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
         }
         catch (Exception ex)

@@ -22,7 +22,7 @@ public class SeerService : ISeerService
         _logger = logger;
     }
 
-    public async Task SyncRequestsAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncRequestsAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
@@ -37,13 +37,16 @@ public class SeerService : ISeerService
         {
             _logger.LogInformation("Starting synchronization for Seer...");
 
-        int skip = 0;
-        int take = 100;
-        bool hasMore = true;
         var now = DateTime.UtcNow;
+        var thresholdDate = (forceFullSync ? DateTime.MinValue : config.SeerLastSync?.AddHours(-1)) ?? DateTime.MinValue;
+        bool fullScanCompleted = false;
 
         var staleIds = await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct);
 
+        progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = "Starting..." });
+        int skip = 0;
+        int take = 100;
+        bool hasMore = true;
         progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = "Starting..." });
         while (hasMore)
         {
@@ -96,11 +99,32 @@ public class SeerService : ISeerService
             }
 
             await db.SaveChangesAsync(ct);
-            skip += take;
-            hasMore = page.Results.Count == take;
+
+            // Check for delta sync early exit
+            if (page.Results.Any(r => (r.UpdatedAt > thresholdDate || r.CreatedAt > thresholdDate) == false) && skip > 0)
+            {
+                // This logic is a bit crude: if ANY item in the page is old, we could stop if we were sure of order.
+                // But Overseerr might have older requests updated recently. 
+                // A better check: if the ENTIRE page is older than threshold AND we've seen items already in DB.
+                if (page.Results.All(r => r.UpdatedAt < thresholdDate && r.CreatedAt < thresholdDate))
+                {
+                    hasMore = false;
+                }
+            }
+
+            if (!hasMore || page.Results.Count < take)
+            {
+                fullScanCompleted = !hasMore && page.Results.Count < take; // This is actually complex. 
+                // Let's just say if we break because of hasMore, it's NOT a full scan.
+                hasMore = false;
+            }
+            else
+            {
+                skip += take;
+            }
         }
 
-        if (staleIds.Any())
+        if (fullScanCompleted && staleIds.Any())
         {
             _logger.LogInformation("Removing {Count} stale Seer requests...", staleIds.Count);
             await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);

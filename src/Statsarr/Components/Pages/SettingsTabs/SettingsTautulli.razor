@@ -15,17 +15,20 @@
             }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
-                @if (_syncLoading)
-                {
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Syncing...</MudText>
-                }
-                else
-                {
-                    <MudText>Sync History</MudText>
-                }
-            </MudButton>
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudCheckBox @bind-Value="_fullSync" Label="Force Full Sync" Color="Color.Primary" Dense="true" Disabled="@_syncLoading" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                    @if (_syncLoading)
+                    {
+                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                        <MudText Class="ms-2">Syncing...</MudText>
+                    }
+                    else
+                    {
+                        <MudText>Sync History</MudText>
+                    }
+                </MudButton>
+            </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
     <SyncProgressIndicator Progress="_syncProgress" />
@@ -33,7 +36,7 @@
         <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
 
-        <div class="d-flex align-center gap-4 mt-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4" Spacing="4">
             @if (_testLoading)
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
@@ -45,9 +48,7 @@
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
             }
-            
-            <MudCheckBox @bind-Value="_fullSync" Label="Full Sync (Fetch all history)" Color="Color.Primary" Dense="true" Disabled="@_syncLoading" />
-        </div>
+        </MudStack>
 
 
         <MudDivider Class="my-4" />

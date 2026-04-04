@@ -18,17 +18,20 @@
             }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
-                @if (_syncLoading)
-                {
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Syncing...</MudText>
-                }
-                else
-                {
-                    <MudText>Sync Now</MudText>
-                }
-            </MudButton>
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
+                    @if (_syncLoading)
+                    {
+                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                        <MudText Class="ms-2">Syncing...</MudText>
+                    }
+                    else
+                    {
+                        <MudText>Sync Now</MudText>
+                    }
+                </MudButton>
+            </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
     <SyncProgressIndicator Progress="_syncProgress" />
@@ -63,6 +66,7 @@
 
     private bool _pinLoading = false;
     private bool _syncLoading = false;
+    private bool _forceFullSync = false;
     private SyncProgress? _syncProgress;
     private CancellationTokenSource? _plexCts;
 
@@ -99,7 +103,7 @@
         try
         {
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await PlexService.SyncPlexDataAsync(progress);
+            await PlexService.SyncPlexDataAsync(_forceFullSync, progress);
             Snackbar.Add("Plex sync completed successfully!", Severity.Success);
         }
         catch (Exception ex)

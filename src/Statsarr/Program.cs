@@ -6,6 +6,7 @@ using Statsarr.Services;
 using Statsarr.Clients;
 using MudBlazor.Services;
 using Serilog;
+using Statsarr.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
