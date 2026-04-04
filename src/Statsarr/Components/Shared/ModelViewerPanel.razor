@@ -70,12 +70,6 @@ string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? Cust
     {
         if (Entry == null) yield break;
 
-        // Seer
-        if (Entry.SeerRequest != null)
-        {
-            yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
-        }
-        
         // Tautulli
         if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
         {
@@ -85,6 +79,12 @@ string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? Cust
                 builder.AddAttribute(1, "History", Entry.TautulliHistory);
                 builder.CloseComponent();
             });
+        }
+
+        // Seer
+        if (Entry.SeerRequest != null)
+        {
+            yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
         }
 
         // Plex

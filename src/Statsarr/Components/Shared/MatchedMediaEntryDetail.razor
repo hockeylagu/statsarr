@@ -83,6 +83,24 @@
 
     private void AddRowsForEntry(MatchedMediaEntry entry)
     {
+        // Tautulli
+        if (entry.TautulliHistory.Any())
+        {
+            var lastView = entry.TautulliHistory.OrderByDescending(h => h.WatchedAt).First();
+            var totalViews = entry.TautulliHistory.Count;
+            var uniqueUsers = entry.TautulliHistory.Select(h => h.User).Distinct().Count();
+            
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "Tautulli",
+                $"{totalViews} Views ({uniqueUsers} Users)",
+                $"Last: {lastView.User} at {lastView.WatchedAt:g}\n{lastView.Duration / 60}m monitored, {lastView.PercentComplete}%",
+                "—",
+                Color.Secondary,
+                ServiceIcons.Tautulli
+            ));
+        }
+
         // Plex
         if (entry.PlexFile != null || entry.PlexEpisodeFile != null)
         {
