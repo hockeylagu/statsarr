@@ -373,7 +373,7 @@ else
         {
             Logger.LogInformation("Starting Plex media refresh...");
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await PlexService.SyncPlexDataAsync(progress);
+            await PlexService.SyncPlexDataAsync(progress: progress);
             await LoadCachedMedia();
         }
         catch (Exception ex)

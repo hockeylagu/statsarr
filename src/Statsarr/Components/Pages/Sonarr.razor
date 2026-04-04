@@ -134,7 +134,7 @@ else
         try
         {
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await SonarrService.SyncAllInstancesAsync(progress);
+            await SonarrService.SyncAllInstancesAsync(progress: progress);
             await LoadData();
         }
         finally
@@ -152,7 +152,7 @@ else
         try
         {
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await SonarrService.SyncInstanceAsync(id, progress);
+            await SonarrService.SyncInstanceAsync(id, progress: progress);
             await LoadData();
         }
         finally

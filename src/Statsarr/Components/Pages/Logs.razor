@@ -1,5 +1,6 @@
 @page "/logs"
-@inject Statsarr.Services.MemorySink LogStore
+@using Statsarr.Infrastructure
+@inject MemorySink LogStore
 @implements IDisposable
 @rendermode InteractiveServer
 
@@ -8,7 +9,8 @@
 <MudText Typo="Typo.h3" Class="mb-4">Live Application Logs</MudText>
 
 <MudToolBar Class="mb-4">
-    <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Filter Level" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mr-4" Style="max-width: 250px;">
+    <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Filter Level"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mr-4" Style="max-width: 250px;">
         <MudSelectItem T="string" Value="@null">All Levels</MudSelectItem>
         <MudSelectItem T="string" Value="@("Information")">Information</MudSelectItem>
         <MudSelectItem T="string" Value="@("Warning")">Warning</MudSelectItem>
@@ -45,12 +47,12 @@
 </MudPaper>
 
 @code {
-    private IEnumerable<Statsarr.Services.LogEntry> _logs = Array.Empty<Statsarr.Services.LogEntry>();
+    private IEnumerable<LogEntry> _logs = Array.Empty<LogEntry>();
     private string? _selectedLevel = null;
 
-    private IEnumerable<Statsarr.Services.LogEntry> FilteredLogs => 
-        string.IsNullOrEmpty(_selectedLevel) 
-            ? _logs 
+    private IEnumerable<LogEntry> FilteredLogs =>
+        string.IsNullOrEmpty(_selectedLevel)
+            ? _logs
             : _logs.Where(l => GetLevelWeight(l.LogLevel) >= GetLevelWeight(_selectedLevel));
 
     private void OnLevelChanged(string newLevel)

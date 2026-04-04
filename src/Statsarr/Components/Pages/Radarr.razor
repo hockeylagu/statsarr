@@ -213,7 +213,7 @@ else
         {
             Logger.LogInformation("Starting LoadMovies (Manual Refresh)...");
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            await RadarrService.SyncAllInstancesAsync(progress);
+            await RadarrService.SyncAllInstancesAsync(progress: progress);
             await LoadCachedMovies();
         }
         catch (Exception ex)
