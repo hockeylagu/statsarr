@@ -141,7 +141,14 @@ public class SonarrService : ISonarrService
                         episodeRecords.Add(newE);
                     }
                 }
-                if (existingEpisodes.Any()) db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                if (existingEpisodes.Any())
+                {
+                    var epIds = existingEpisodes.Values.Select(e => e.Id).ToList();
+                    await db.SonarrHistoryRecords
+                        .Where(h => h.SonarrEpisodeRecordId != null && epIds.Contains(h.SonarrEpisodeRecordId.Value))
+                        .ExecuteUpdateAsync(s => s.SetProperty(h => h.SonarrEpisodeRecordId, (int?)null), ct);
+                    db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                }
                 await db.SaveChangesAsync(ct);
             }
 

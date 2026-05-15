@@ -95,6 +95,10 @@ public class RadarrService : IRadarrService
             // Remove movies no longer in Radarr
             if (existingMovies.Any())
             {
+                var movieIds = existingMovies.Values.Select(m => m.Id).ToList();
+                await db.RadarrHistoryRecords
+                    .Where(h => h.RadarrMovieRecordId != null && movieIds.Contains(h.RadarrMovieRecordId.Value))
+                    .ExecuteUpdateAsync(s => s.SetProperty(h => h.RadarrMovieRecordId, (int?)null), ct);
                 db.RadarrMovieRecords.RemoveRange(existingMovies.Values);
             }
 
