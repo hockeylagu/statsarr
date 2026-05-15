@@ -1,7 +1,6 @@
 @page "/radarr"
 @inject Statsarr.Services.IRadarrService RadarrService
 @inject ILogger<Radarr> Logger
-@using Microsoft.EntityFrameworkCore
 @using Microsoft.Extensions.Logging
 @using Statsarr.Data
 @rendermode InteractiveServer
@@ -13,12 +12,21 @@
 <SyncProgressIndicator Progress="_syncProgress" />
 
 <MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Movies" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
+    <MudTextField @bind-Value="_searchQuery" Label="Search Movies" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                  Style="max-width: 300px;" />
+    <MudSelect T="int" Label="Instances" MultiSelection="true" @bind-SelectedValues="_selectedInstanceIds"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 300px;" Clearable="true">
+        @foreach (var instance in _instances)
+        {
+            <MudSelectItem Value="@instance.Id">@instance.Name</MudSelectItem>
+        }
+    </MudSelect>
     <MudSpacer />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadMovies" Disabled="@_isLoading">
         @if (_isLoading)
         {
-            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
             <MudText Class="ms-2">Loading...</MudText>
         }
         else
@@ -39,110 +47,198 @@ else if (!_instances.Any())
 else
 {
     <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
-        @foreach (var instance in _instances)
-        {
-            <MudTabPanel Text="@instance.Name">
-                @{
-                    var movies = _moviesByInstance.ContainsKey(instance.Id) ? _moviesByInstance[instance.Id] : new List<RadarrMovieRecord>();
-                    if (!string.IsNullOrEmpty(_searchQuery))
-                    {
-                        movies = movies.Where(m => m.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
-                    }
-                }
-                
-                @if (movies.Any())
-                {
-                    <MudDataGrid Items="@movies" T="RadarrMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
-                        <Columns>
-                            <HierarchyColumn T="RadarrMovieRecord" EnableHeaderToggle="true" />
-                            <PropertyColumn Property="x => x.Title" Title="Title">
-                                <CellTemplate>
-                                    <strong>@context.Item.Title</strong> (@context.Item.Year)
-                                </CellTemplate>
-                            </PropertyColumn>
-                            <PropertyColumn Property="x => x.Path" Title="Path">
-                                <CellTemplate>
-                                    <div class="text-break" style="max-width: 400px; font-size: 0.8rem;">@context.Item.Path</div>
-                                </CellTemplate>
-                            </PropertyColumn>
-                            <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated">
-                                <CellTemplate>
-                                    @context.Item.LastUpdated.ToLocalTime().ToString("g")
-                                </CellTemplate>
-                            </PropertyColumn>
-                        </Columns>
-                        <ChildRowContent>
-                            @{
-                                var instanceId = context.Item.RadarrInstanceId;
-                                var recordId = context.Item.Id;
-                                if (!_historyByMovie.ContainsKey(recordId))
+        <MudTabPanel Text="All Movies">
+            <MudDataGrid Items="@_combinedMovies" T="CombinedMovie" Hover="true" Striped="true" Elevation="0"
+                         QuickFilter="@QuickFilterCombinedMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                <Columns>
+                    <HierarchyColumn T="CombinedMovie" EnableHeaderToggle="true" />
+                    <PropertyColumn Property="x => x.Title" Title="Title">
+                        <CellTemplate>
+                            <strong>@context.Item.Title</strong> (@context.Item.Year)
+                        </CellTemplate>
+                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.TmdbId" Title="TMDB ID" />
+                    <TemplateColumn Title="Instances">
+                        <CellTemplate>
+                            <div class="d-flex gap-1 flex-wrap">
+                                @foreach (var record in context.Item.MovieRecords)
                                 {
-                                    _ = LoadHistory(instanceId, context.Item.RadarrMovieId, recordId);
-                                }
-                            }
-                            <MudCard Elevation="0" Class="ma-4">
-                                <MudCardContent>
-                                    <MudText Typo="Typo.h6" Class="mb-4">Movie History</MudText>
-                                    @if (_historyByMovie.ContainsKey(context.Item.Id))
-                                    {
-                                        var history = _historyByMovie[context.Item.Id];
-                                        if (history.Any())
-                                        {
-                                            <MudTable Items="@history" Context="h" Dense="true" Hover="true" Elevation="0">
-                                                <HeaderContent>
-                                                    <MudTh>Date</MudTh>
-                                                    <MudTh>Event Type</MudTh>
-                                                    <MudTh>Source Path</MudTh>
-                                                    <MudTh>Imported Path</MudTh>
-                                                </HeaderContent>
-                                                <RowTemplate>
-                                                    <MudTd DataLabel="Date">@h.Date.ToLocalTime().ToString("g")</MudTd>
-                                                    <MudTd DataLabel="Event Type">
-                                                        <MudChip T="string" Size="Size.Small" Color="@GetEventColor(h.EventType)">@h.EventType</MudChip>
-                                                    </MudTd>
-                                                    <MudTd DataLabel="Source Path">
-                                                        <div class="text-break" style="max-width: 250px; font-size: 0.75rem;">@h.SourcePath</div>
-                                                    </MudTd>
-                                                    <MudTd DataLabel="Imported Path">
-                                                        <div class="text-break" style="max-width: 250px; font-size: 0.75rem;">@h.ImportedPath</div>
-                                                    </MudTd>
-                                                </RowTemplate>
-                                            </MudTable>
-                                        }
-                                        else
-                                        {
-                                            <MudText Typo="Typo.body2">No history records found for this movie.</MudText>
-                                        }
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">
+                                        @record.RadarrInstance?.Name</MudChip>
                                     }
-                                    else
-                                    {
-                                        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
-                                    }
-                                </MudCardContent>
-                            </MudCard>
-                        </ChildRowContent>
-                        <PagerContent>
-                            <MudDataGridPager T="RadarrMovieRecord" />
-                        </PagerContent>
-                    </MudDataGrid>
-                }
-                else
-                {
-                    <MudText Class="mt-4">No movies found in this instance or it could not be reached.</MudText>
-                }
+                                </div>
+                            </CellTemplate>
+                        </TemplateColumn>
+                    </Columns>
+                    <ChildRowContent>
+                        <MudCard Elevation="0" Class="ma-4">
+                            <MudCardContent>
+                                <MudText Typo="Typo.h6" Class="mb-2">Instance Details</MudText>
+                                <MudTable Items="@context.Item.MovieRecords" Context="record" Dense="true" Hover="true"
+                                          Elevation="0">
+                                    <HeaderContent>
+                                        <MudTh>Instance</MudTh>
+                                        <MudTh>Path</MudTh>
+                                        <MudTh>Monitored</MudTh>
+                                        <MudTh>Last Updated</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd DataLabel="Instance">@record.RadarrInstance?.Name</MudTd>
+                                        <MudTd DataLabel="Path">
+                                            <div class="text-break" style="max-width: 400px; font-size: 0.8rem;">@record.Path
+                                            </div>
+                                        </MudTd>
+                                        <MudTd DataLabel="Monitored">
+                                            <MudCheckBox T="bool" Value="@record.Monitored" ReadOnly="true" Dense="true" />
+                                        </MudTd>
+                                        <MudTd DataLabel="Last Updated">@record.LastUpdated.ToLocalTime().ToString("g")</MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+                            </MudCardContent>
+                        </MudCard>
+                    </ChildRowContent>
+                    <PagerContent>
+                        <MudDataGridPager T="CombinedMovie" />
+                    </PagerContent>
+                </MudDataGrid>
             </MudTabPanel>
-        }
-    </MudTabs>
-}
+
+            @foreach (var instance in _instances)
+            {
+                <MudTabPanel Text="@instance.Name">
+                    @{
+                        var movies = _moviesByInstance.ContainsKey(instance.Id) ? _moviesByInstance[instance.Id] : new
+            List<RadarrMovieRecord>();
+                        if (!string.IsNullOrEmpty(_searchQuery))
+                        {
+                            movies = movies.Where(m => m.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+                        }
+                    }
+
+                    @if (movies.Any())
+                    {
+                        <MudDataGrid Items="@movies" T="RadarrMovieRecord" Hover="true" Striped="true" Elevation="0"
+                                     QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                            <Columns>
+                                <HierarchyColumn T="RadarrMovieRecord" EnableHeaderToggle="true" />
+                                <PropertyColumn Property="x => x.Title" Title="Title">
+                                    <CellTemplate>
+                                        <strong>@context.Item.Title</strong> (@context.Item.Year)
+                                    </CellTemplate>
+                                </PropertyColumn>
+                                <PropertyColumn Property="x => x.Path" Title="Path">
+                                    <CellTemplate>
+                                        <div class="text-break" style="max-width: 400px; font-size: 0.8rem;">@context.Item.Path</div>
+                                    </CellTemplate>
+                                </PropertyColumn>
+                                <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated">
+                                    <CellTemplate>
+                                        @context.Item.LastUpdated.ToLocalTime().ToString("g")
+                                    </CellTemplate>
+                                </PropertyColumn>
+                            </Columns>
+                            <ChildRowContent>
+                                @{
+                                    var instanceId = context.Item.RadarrInstanceId;
+                                    var recordId = context.Item.Id;
+                                    if (!_historyByMovie.ContainsKey(recordId))
+                                    {
+                                        _ = LoadHistory(instanceId, context.Item.RadarrMovieId, recordId);
+                                    }
+                                }
+                                <MudCard Elevation="0" Class="ma-4">
+                                    <MudCardContent>
+                                        <MudText Typo="Typo.h6" Class="mb-4">Movie History</MudText>
+                                        @if (_historyByMovie.ContainsKey(context.Item.Id))
+                                        {
+                                            var history = _historyByMovie[context.Item.Id];
+                                            if (history.Any())
+                                            {
+                                                <MudTable Items="@history" Context="h" Dense="true" Hover="true" Elevation="0">
+                                                    <HeaderContent>
+                                                        <MudTh>Date</MudTh>
+                                                        <MudTh>Event Type</MudTh>
+                                                        <MudTh>Source Path</MudTh>
+                                                        <MudTh>Imported Path</MudTh>
+                                                    </HeaderContent>
+                                                    <RowTemplate>
+                                                        <MudTd DataLabel="Date">@h.Date.ToLocalTime().ToString("g")</MudTd>
+                                                        <MudTd DataLabel="Event Type">
+                                                            <MudChip T="string" Size="Size.Small" Color="@GetEventColor(h.EventType)">
+                                                                @h.EventType</MudChip>
+                                                            </MudTd>
+                                                            <MudTd DataLabel="Source Path">
+                                                                <div class="text-break" style="max-width: 250px; font-size: 0.75rem;">@h.SourcePath
+                                                                </div>
+                                                            </MudTd>
+                                                            <MudTd DataLabel="Imported Path">
+                                                                <div class="text-break" style="max-width: 250px; font-size: 0.75rem;">
+                                                                    @h.ImportedPath</div>
+                                                                </MudTd>
+                                                            </RowTemplate>
+                                                        </MudTable>
+                                                    }
+                                        else
+                                                    {
+                                                        <MudText Typo="Typo.body2">No history records found for this movie.</MudText>
+                                                    }
+                                                }
+                                    else
+                                                {
+                                                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+                                                }
+                                            </MudCardContent>
+                                        </MudCard>
+                                    </ChildRowContent>
+                                    <PagerContent>
+                                        <MudDataGridPager T="RadarrMovieRecord" />
+                                    </PagerContent>
+                                </MudDataGrid>
+                            }
+                else
+                            {
+                                <MudText Class="mt-4">No movies found in this instance or it could not be reached.</MudText>
+                            }
+                        </MudTabPanel>
+                    }
+                </MudTabs>
+            }
 
 @code {
     private List<RadarrInstance> _instances = new();
     private Dictionary<int, List<RadarrMovieRecord>> _moviesByInstance = new();
+    private List<CombinedMovie> _combinedMovies = new();
     private Dictionary<int, List<RadarrHistoryRecord>> _historyByMovie = new(); // Keyed by Record.Id (DB ID)
     private HashSet<int> _loadedHistoryRecordIds = new(); // Keyed by Record.Id (DB ID)
     private bool _isLoading;
     private string _searchQuery = "";
+    private IReadOnlyCollection<int> _selectedInstanceIds { get; set; } = new HashSet<int>();
     private SyncProgress? _syncProgress;
+
+    private class CombinedMovie
+    {
+        public string Title { get; set; } = string.Empty;
+        public int Year { get; set; }
+        public int TmdbId { get; set; }
+        public List<RadarrMovieRecord> MovieRecords { get; set; } = new();
+    }
+
+    private Func<CombinedMovie, bool> QuickFilterCombinedMovies => x =>
+    {
+        if (_selectedInstanceIds != null && _selectedInstanceIds.Count > 0)
+        {
+            if (!_selectedInstanceIds.All(id => x.MovieRecords.Any(m => m.RadarrInstanceId == id)))
+                return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+            return true;
+        if (x.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (x.MovieRecords.Any(m => m.Path.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return false;
+    };
 
     private Func<RadarrMovieRecord, bool> QuickFilterMovies => x =>
     {
@@ -166,10 +262,22 @@ else
         {
             _instances = await RadarrService.GetInstancesAsync();
             var allCached = await RadarrService.GetMovieRecordsAsync();
-            
+
             _moviesByInstance = allCached
-                .GroupBy(m => m.RadarrInstanceId)
-                .ToDictionary(g => g.Key, g => g.ToList());
+                            .GroupBy(m => m.RadarrInstanceId)
+                            .ToDictionary(g => g.Key, g => g.ToList());
+
+            _combinedMovies = allCached
+                .GroupBy(m => m.TmdbId > 0 ? $"tmdb_{m.TmdbId}" : $"title_{m.Title}_{m.Year}")
+                .Select(g => new CombinedMovie
+                {
+                    Title = g.First().Title,
+                    Year = g.First().Year,
+                    TmdbId = g.First().TmdbId,
+                    MovieRecords = g.OrderBy(m => m.RadarrInstance?.Name).ToList()
+                })
+                .OrderBy(m => m.Title)
+                .ToList();
 
             _historyByMovie.Clear();
             _loadedHistoryRecordIds.Clear();
@@ -202,11 +310,11 @@ else
     private async Task LoadMovies()
     {
         if (_isLoading) return;
-        
+
         _isLoading = true;
         _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         StateHasChanged();
-        
+
         await Task.Yield();
 
         try
