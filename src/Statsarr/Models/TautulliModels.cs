@@ -45,25 +45,31 @@ public class TautulliHistoryData
 public class TautulliHistoryEntry
 {
     [JsonPropertyName("row_id")]
-    public long RowId { get; set; }
+    [JsonConverter(typeof(NullableLongConverter))]
+    public long? RowId { get; set; }
 
     [JsonPropertyName("rating_key")]
-    public int RatingKey { get; set; }
+    [JsonConverter(typeof(NullableIntConverter))]
+    public int? RatingKey { get; set; }
 
     [JsonPropertyName("user")]
     public string User { get; set; } = string.Empty;
 
     [JsonPropertyName("user_id")]
-    public int UserId { get; set; }
+    [JsonConverter(typeof(NullableIntConverter))]
+    public int? UserId { get; set; }
 
     [JsonPropertyName("date")]
-    public long Date { get; set; } // Unix timestamp
+    [JsonConverter(typeof(NullableLongConverter))]
+    public long? Date { get; set; } // Unix timestamp
 
     [JsonPropertyName("duration")]
-    public int Duration { get; set; }
+    [JsonConverter(typeof(NullableIntConverter))]
+    public int? Duration { get; set; }
 
     [JsonPropertyName("percent_complete")]
-    public int PercentComplete { get; set; }
+    [JsonConverter(typeof(NullableIntConverter))]
+    public int? PercentComplete { get; set; }
 
     [JsonPropertyName("media_type")]
     public string MediaType { get; set; } = string.Empty;
@@ -157,7 +163,8 @@ public class TautulliHistoryEntry
     public int? Secure { get; set; }
 
     [JsonPropertyName("session_key")]
-    public string? SessionKey { get; set; }
+    [JsonConverter(typeof(NullableIntConverter))]
+    public int? SessionKey { get; set; }
 
     [JsonPropertyName("started")]
     public long? Started { get; set; }
@@ -218,6 +225,51 @@ public class NullableIntConverter : JsonConverter<int?>
     }
 
     public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
+    {
+        if (value.HasValue)
+        {
+            writer.WriteNumberValue(value.Value);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+}
+
+public class NullableLongConverter : JsonConverter<long?>
+{
+    public override long? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            string stringValue = reader.GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(stringValue))
+            {
+                return null;
+            }
+
+            if (long.TryParse(stringValue, out long value))
+            {
+                return value;
+            }
+        }
+        else if (reader.TokenType == JsonTokenType.Number)
+        {
+            if (reader.TryGetInt64(out long value))
+            {
+                return value;
+            }
+        }
+        else if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, long? value, JsonSerializerOptions options)
     {
         if (value.HasValue)
         {

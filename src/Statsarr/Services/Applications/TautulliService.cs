@@ -63,25 +63,31 @@ public class TautulliService : ITautulliService
                     break;
                 }
 
-                var rowIds = historyData.Data.Select(h => h.RowId).ToList();
+                var validEntries = historyData.Data.Where(h => h.RowId.HasValue && h.Date.HasValue).ToList();
+                var rowIds = validEntries.Select(h => h.RowId!.Value).ToList();
+
                 var existingRecords = await db.TautulliHistoryRecords
                     .Where(r => rowIds.Contains(r.TautulliRowId))
                     .ToDictionaryAsync(r => r.TautulliRowId, cancellationToken);
 
-                foreach (var entry in historyData.Data)
+                foreach (var entry in validEntries)
                 {
-                    if (existingRecords.TryGetValue(entry.RowId, out var existing))
+                    long rowId = entry.RowId!.Value;
+                    int percentComplete = entry.PercentComplete ?? 0;
+                    int duration = entry.Duration ?? 0;
+
+                    if (existingRecords.TryGetValue(rowId, out var existing))
                     {
                         // Update existing if needed
                         bool modified = false;
-                        if (existing.PercentComplete != entry.PercentComplete)
+                        if (existing.PercentComplete != percentComplete)
                         {
-                            existing.PercentComplete = entry.PercentComplete;
+                            existing.PercentComplete = percentComplete;
                             modified = true;
                         }
-                        if (existing.Duration != entry.Duration)
+                        if (existing.Duration != duration)
                         {
-                            existing.Duration = entry.Duration;
+                            existing.Duration = duration;
                             modified = true;
                         }
 
@@ -94,13 +100,13 @@ public class TautulliService : ITautulliService
                     {
                         db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
                         {
-                            TautulliRowId = entry.RowId,
-                            PlexKey = entry.RatingKey.ToString(),
+                            TautulliRowId = rowId,
+                            PlexKey = (entry.RatingKey ?? 0).ToString(),
                             User = entry.User,
-                            UserId = entry.UserId,
-                            WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date).UtcDateTime,
-                            Duration = entry.Duration,
-                            PercentComplete = entry.PercentComplete,
+                            UserId = entry.UserId ?? 0,
+                            WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date!.Value).UtcDateTime,
+                            Duration = duration,
+                            PercentComplete = percentComplete,
                             MediaType = entry.MediaType
                         });
                         upsertedCount++;

@@ -63,7 +63,9 @@ else
                             <div class="d-flex gap-1 flex-wrap">
                                 @foreach (var record in context.Item.MovieRecords)
                                 {
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text"
+                                             Href="@($"http://{record.RadarrInstance?.Url?.TrimEnd('/')}/movie/{record.TmdbId}")"
+                                             Target="_blank">
                                         @record.RadarrInstance?.Name</MudChip>
                                     }
                                 </div>
@@ -83,7 +85,11 @@ else
                                         <MudTh>Last Updated</MudTh>
                                     </HeaderContent>
                                     <RowTemplate>
-                                        <MudTd DataLabel="Instance">@record.RadarrInstance?.Name</MudTd>
+                                        <MudTd DataLabel="Instance">
+                                            <MudLink
+                                            Href="@($"http://{record.RadarrInstance?.Url?.TrimEnd('/')}/movie/{record.TmdbId}")"
+                                            Target="_blank">@record.RadarrInstance?.Name</MudLink>
+                                        </MudTd>
                                         <MudTd DataLabel="Path">
                                             <div class="text-break" style="max-width: 400px; font-size: 0.8rem;">@record.Path
                                             </div>
