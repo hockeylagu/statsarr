@@ -164,11 +164,7 @@
         try
         {
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-            var instances = await QbittorrentService.GetInstancesAsync();
-            foreach (var instance in instances)
-            {
-                await QbittorrentService.SyncInstanceTorrentsAsync(instance.Id, progress);
-            }
+            await QbittorrentService.SyncAllInstancesAsync(progress: progress);
             Snackbar.Add("Sync completed successfully!", Severity.Success);
             await LoadInstances();
         }

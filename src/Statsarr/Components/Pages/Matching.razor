@@ -2,6 +2,7 @@
 @using Statsarr.Components.Pages.MatchingComponents
 @inject Statsarr.Services.IMediaMatchingService MatchingService
 @inject ILogger<Matching> Logger
+@inject Statsarr.Services.ISynchronizationService SyncService
 @inject NavigationManager NavigationManager
 @using Statsarr.Models
 @using Statsarr.Data
@@ -14,7 +15,7 @@
 
 <MatchingFilterHeader SearchQuery="@_searchQuery" OnSearchChanged="s => _searchQuery = s" Plex="@Plex" Radarr="@Radarr"
                       Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IncompleteSeason="@Incomplete" IsLoading="@_isLoading" OnToggleService="ToggleService"
-                      OnClearAll="ClearAllToggles" OnRefresh="LoadMatches" />
+                      OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
     <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outlined="true" Delimiters="true"
@@ -25,6 +26,8 @@
 </MudStack>
 
 <MatchingStatusChips Matches="@_matches" OnApplyPreset="ApplyStatusPreset" OnClear="ClearAllToggles" />
+
+<SyncProgressIndicator Progress="_syncProgress" />
 
 @if (_isLoading && !_matches.Any())
 {
@@ -39,7 +42,7 @@ else if (!_matches.Any())
 else
 {
     <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="_viewMode"
-                      OnShowDetails="ShowAllDetails" OnRefresh="LoadMatches" />
+                      OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
 }
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />
@@ -53,6 +56,7 @@ else
     private MatchedMediaEntry? _selectedEntry;
     private string _detailsTitle = "";
     private MatchViewMode _viewMode = MatchViewMode.Status;
+    private SyncProgress? _syncProgress;
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Radarr { get; set; }
@@ -92,20 +96,30 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadMatches();
+        await LoadMatches(false);
     }
 
-    private async Task LoadMatches()
+    private async Task LoadMatches(bool sync = false)
     {
         if (_isLoading) return;
 
         _isLoading = true;
+        _syncProgress = sync ? new SyncProgress { Operation = "Starting global sync..." } : null;
         StateHasChanged();
 
         await Task.Yield();
 
         try
         {
+            if (sync)
+            {
+                var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+                await SyncService.SyncAllAsync(false, progress);
+                
+                _syncProgress = new SyncProgress { Operation = "Matching media..." };
+                StateHasChanged();
+            }
+
             _matches = await MatchingService.GetMatchedMediaAsync();
         }
         catch (Exception ex)
@@ -115,6 +129,7 @@ else
         finally
         {
             _isLoading = false;
+            _syncProgress = null;
             StateHasChanged();
         }
     }

@@ -7,8 +7,9 @@ namespace Statsarr.Services;
 
 public interface IQbittorrentService
 {
-    Task SyncInstanceTorrentsAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task SyncInstanceTorrentsAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<Statsarr.Data.QbittorrentInstance>> GetInstancesAsync(CancellationToken ct = default);
+    Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task AddInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default);
     Task UpdateInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default);
     Task DeleteInstanceAsync(int id, CancellationToken ct = default);

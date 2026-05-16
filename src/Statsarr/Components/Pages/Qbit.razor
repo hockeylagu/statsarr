@@ -238,26 +238,9 @@ else
 
         try
         {
-            Logger.LogInformation("Starting LoadTorrents (Manual Refresh)...");
-            _instances = await QbitService.GetInstancesAsync();
-
             var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
-
-            foreach (var instance in _instances)
-            {
-                try 
-                {
-                    Logger.LogInformation("Triggering sync for instance: {Name}", instance.Name);
-                    await QbitService.SyncInstanceTorrentsAsync(instance.Id, progress);
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError(ex, "Error refreshing torrents for instance {Name}", instance.Name);
-                }
-                
-                // Refresh local UI state from DB after each instance sync
-                await LoadCachedTorrents();
-            }
+            await QbitService.SyncAllInstancesAsync(progress: progress);
+            await LoadCachedTorrents();
         }
         catch (Exception ex)
         {

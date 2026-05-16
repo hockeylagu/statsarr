@@ -74,7 +74,20 @@ public class QbittorrentService : IQbittorrentService
         _logger.LogInformation("Successfully cleared all qBittorrent torrents and files from the database.");
     }
 
-    public async Task SyncInstanceTorrentsAsync(int instanceId, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    {
+        var instances = await GetInstancesAsync(ct);
+        progress?.Report(new SyncProgress { Operation = "Syncing all qBittorrent instances...", Total = instances.Count });
+
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var instance = instances[i];
+            progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
+            await SyncInstanceTorrentsAsync(instance.Id, forceFullSync, progress, ct);
+        }
+    }
+
+    public async Task SyncInstanceTorrentsAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         _logger.LogInformation("Starting synchronization for qBittorrent instance ID: {InstanceId}", instanceId);
 
@@ -184,8 +197,8 @@ public class QbittorrentService : IQbittorrentService
             {
                 bool hasFiles = torrentIdsWithFiles.Contains(torrentRecord.Id);
 
-                // We ONLY fetch API files for torrents that are FINISHED downloading AND do not already have files synced.
-                if (torrentRecord.IsFinished && !hasFiles)
+                // We ONLY fetch API files for torrents that are FINISHED downloading AND (do not already have files synced OR it's a full sync).
+                if (torrentRecord.IsFinished && (forceFullSync || !hasFiles))
                 {
                     torrentsToFetchFiles.Add(torrentRecord);
                 }
@@ -193,7 +206,16 @@ public class QbittorrentService : IQbittorrentService
 
             if (torrentsToFetchFiles.Any())
             {
-                _logger.LogInformation("Syncing files for {Count} newly finished torrents.", torrentsToFetchFiles.Count);
+                if (forceFullSync)
+                {
+                    // Clear existing files for the torrents we are about to re-fetch
+                    var idsToClear = torrentsToFetchFiles.Select(t => t.Id).ToList();
+                    await db.TorrentFileRecords
+                        .Where(f => idsToClear.Contains(f.TorrentRecordId))
+                        .ExecuteDeleteAsync(ct);
+                }
+
+                _logger.LogInformation("Syncing files for {Count} torrents (ForceFullSync: {Force}).", torrentsToFetchFiles.Count, forceFullSync);
                 progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching files for new torrents...", Total = torrentsToFetchFiles.Count, Detail = instance.Name });
                 
                 var semaphore = new SemaphoreSlim(10);
