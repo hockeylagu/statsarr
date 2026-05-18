@@ -51,12 +51,12 @@ public class AppDbContext : DbContext
             .HasOne(h => h.EpisodeRecord)
             .WithMany(e => e.HistoryRecords)
             .HasForeignKey(h => h.SonarrEpisodeRecordId)
-            .OnDelete(DeleteBehavior.SetNull);
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<RadarrHistoryRecord>()
             .HasOne(h => h.RadarrMovieRecord)
             .WithMany(m => m.HistoryRecords)
             .HasForeignKey(h => h.RadarrMovieRecordId)
-            .OnDelete(DeleteBehavior.SetNull);
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

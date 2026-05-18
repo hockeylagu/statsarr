@@ -70,6 +70,43 @@ public class RadarrClient : IRadarrClient
             return new List<RadarrHistoryResource>();
         }
     }
+
+    public async Task<List<RadarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default)
+    {
+        url = UrlHelper.EnsureScheme(url);
+        var dateStr = sinceDate.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/since?apiKey={apiKey}&date={Uri.EscapeDataString(dateStr)}";
+
+        try
+        {
+            _logger.LogInformation("Fetching history since {SinceDate} from Radarr at {Url}", dateStr, url);
+            var history = await _httpClient.GetFromJsonAsync<List<RadarrHistoryResource>>(requestUrl, cancellationToken);
+            return history ?? new List<RadarrHistoryResource>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching history since {SinceDate} from Radarr at {Url}", dateStr, url);
+            return new List<RadarrHistoryResource>();
+        }
+    }
+
+    public async Task<RadarrMovieResource?> GetMovieByIdAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default)
+    {
+        url = UrlHelper.EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/movie/{movieId}?apiKey={apiKey}";
+
+        try
+        {
+            _logger.LogInformation("Fetching movie ID {MovieId} from Radarr at {Url}", movieId, url);
+            return await _httpClient.GetFromJsonAsync<RadarrMovieResource>(requestUrl, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching movie {MovieId} from Radarr at {Url}", movieId, url);
+            return null;
+        }
+    }
+
     public async Task<RadarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);

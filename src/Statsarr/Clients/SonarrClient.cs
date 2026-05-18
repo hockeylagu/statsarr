@@ -88,6 +88,43 @@ public class SonarrClient : ISonarrClient
             return new List<SonarrHistoryResource>();
         }
     }
+
+    public async Task<List<SonarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default)
+    {
+        url = UrlHelper.EnsureScheme(url);
+        var dateStr = sinceDate.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/since?apiKey={apiKey}&date={Uri.EscapeDataString(dateStr)}";
+
+        try
+        {
+            _logger.LogInformation("Fetching history since {SinceDate} from Sonarr at {Url}", dateStr, url);
+            var history = await _httpClient.GetFromJsonAsync<List<SonarrHistoryResource>>(requestUrl, cancellationToken);
+            return history ?? new List<SonarrHistoryResource>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching history since {SinceDate} from Sonarr at {Url}", dateStr, url);
+            return new List<SonarrHistoryResource>();
+        }
+    }
+
+    public async Task<SonarrSeriesResource?> GetSeriesByIdAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
+    {
+        url = UrlHelper.EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series/{seriesId}?apiKey={apiKey}";
+
+        try
+        {
+            _logger.LogInformation("Fetching series ID {SeriesId} from Sonarr at {Url}", seriesId, url);
+            return await _httpClient.GetFromJsonAsync<SonarrSeriesResource>(requestUrl, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching series {SeriesId} from Sonarr at {Url}", seriesId, url);
+            return null;
+        }
+    }
+
     public async Task<SonarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);

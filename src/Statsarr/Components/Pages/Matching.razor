@@ -14,7 +14,7 @@
 <MudText Typo="Typo.h3" Class="mb-4">Media Matching</MudText>
 
 <MatchingFilterHeader SearchQuery="@_searchQuery" OnSearchChanged="s => _searchQuery = s" Plex="@Plex" Radarr="@Radarr"
-                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IncompleteSeason="@Incomplete" IsLoading="@_isLoading" OnToggleService="ToggleService"
+                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IncompleteSeason="@Incomplete" Downloaded="@Downloaded" IsLoading="@_isLoading" OnToggleService="ToggleService"
                       OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
@@ -64,10 +64,12 @@ else
     [Parameter, SupplyParameterFromQuery] public bool? Qbit { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Candidates { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Incomplete { get; set; }
+    [Parameter, SupplyParameterFromQuery] public bool? Downloaded { get; set; }
     private IEnumerable<MatchedMediaEntry> FilteredMatches =>
         _matches
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m => Incomplete == null || m.IncompleteSeason == Incomplete)
+            .Where(m => Downloaded == null || m.IsDownloaded == Downloaded)
             .Where(m =>
                 (Plex == null || (m.PlexMovie != null || m.PlexEpisode != null) == Plex) &&
                 (Radarr == null || m.RadarrMovie != null == Radarr) &&
@@ -144,6 +146,7 @@ else
             case "qbit": Qbit = Cycle(Qbit); break;
             case "candidates": Candidates = Cycle(Candidates); break;
             case "incomplete": Incomplete = Cycle(Incomplete); break;
+            case "downloaded": Downloaded = Cycle(Downloaded); break;
         }
         UpdateUrl();
     }
@@ -157,7 +160,7 @@ else
 
     private void ClearAllToggles()
     {
-        Plex = Radarr = Sonarr = Qbit = Candidates = Incomplete = null;
+        Plex = Radarr = Sonarr = Qbit = Candidates = Incomplete = Downloaded = null;
         UpdateUrl();
     }
 
@@ -211,6 +214,7 @@ else
         if (Qbit.HasValue) query.Add($"qbit={Qbit.Value.ToString().ToLower()}");
         if (Candidates.HasValue) query.Add($"candidates={Candidates.Value.ToString().ToLower()}");
         if (Incomplete.HasValue) query.Add($"incomplete={Incomplete.Value.ToString().ToLower()}");
+        if (Downloaded.HasValue) query.Add($"downloaded={Downloaded.Value.ToString().ToLower()}");
 
         var url = "/matching" + (query.Any() ? "?" + string.Join("&", query) : "");
         NavigationManager.NavigateTo(url, false);

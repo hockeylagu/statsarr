@@ -103,8 +103,8 @@ public class SyncUpsertTests : IDisposable
             { 
                 Data = new List<TautulliHistoryEntry> 
                 { 
-                    new TautulliHistoryEntry { RowId = 123, RatingKey = 1, User = "user" },
-                    new TautulliHistoryEntry { RowId = 456, RatingKey = 2, User = "user" }
+                    new TautulliHistoryEntry { RowId = 123, RatingKey = 1, User = "user", Date = 1234567890 },
+                    new TautulliHistoryEntry { RowId = 456, RatingKey = 2, User = "user", Date = 1234567890 }
                 } 
             });
 
@@ -223,9 +223,8 @@ public class SyncUpsertTests : IDisposable
         clientMock.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SonarrEpisodeResource>());
         
-        // Sonarr history call (to be updated in refactor)
-        clientMock.Setup(c => c.GetSeriesHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SonarrHistoryResource>());
+        clientMock.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SonarrHistoryResponse { Records = new List<SonarrHistoryResource>() });
 
         // Act
         await service.SyncInstanceAsync(1);
@@ -238,6 +237,118 @@ public class SyncUpsertTests : IDisposable
         Assert.Equal(s1Id, remainingSeries[0].Id); // ID stability
         Assert.True(remainingSeries[0].Monitored);
         Assert.DoesNotContain(remainingSeries, s => s.SonarrSeriesId == 2);
+    }
+
+    [Fact]
+    public async Task SonarrService_SyncInstanceAsync_DeltaSyncOnlyFetchesRelevantItems()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ISonarrClient>();
+        var loggerMock = new Mock<ILogger<SonarrService>>();
+        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        // We set LastSync so Delta Sync is triggered!
+        var instance = new SonarrInstance { Id = 1, Name = "S1", Url = "u", ApiKey = "k", LastSync = DateTime.UtcNow.AddHours(-2) };
+        db.SonarrInstances.Add(instance);
+        
+        var s1 = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Series 1", SonarrInstanceId = 1 };
+        db.SonarrSeriesRecords.Add(s1);
+        await db.SaveChangesAsync();
+
+        // 1. History returns events referencing Series ID 1
+        var historyEvent = new SonarrHistoryResource 
+        { 
+            Id = 100, 
+            SeriesId = 1, 
+            EpisodeId = 10, 
+            EventType = "downloadFolderImported", 
+            Date = DateTime.UtcNow,
+            Data = new Dictionary<string, string>()
+        };
+        clientMock.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SonarrHistoryResource> { historyEvent });
+
+        // 2. Mock GetSeriesByIdAsync for ID 1
+        clientMock.Setup(c => c.GetSeriesByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SonarrSeriesResource { Id = 1, Title = "Series 1 Updated", Path = "/p1", Year = 2024, TvdbId = 123, Monitored = true });
+
+        // 3. Mock GetEpisodesAsync for ID 1
+        clientMock.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SonarrEpisodeResource> 
+            { 
+                new SonarrEpisodeResource { Id = 10, SeriesId = 1, SeasonNumber = 1, EpisodeNumber = 1, Title = "Ep 1", Monitored = true } 
+            });
+
+        // Act
+        await service.SyncInstanceAsync(1);
+
+        // Assert
+        db.ChangeTracker.Clear();
+        // Verify GetSeriesAsync was NEVER called (since it's a delta sync)
+        clientMock.Verify(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        // Verify GetSeriesByIdAsync was called for series 1
+        clientMock.Verify(c => c.GetSeriesByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
+
+        var series = await db.SonarrSeriesRecords.SingleAsync(s => s.SonarrSeriesId == 1);
+        Assert.Equal("Series 1 Updated", series.Title);
+
+        var episode = await db.SonarrEpisodeRecords.SingleAsync(e => e.SonarrEpisodeId == 10);
+        Assert.Equal("Ep 1", episode.Title);
+
+        var history = await db.SonarrHistoryRecords.SingleAsync(h => h.SonarrHistoryId == 100);
+        Assert.Equal(10, history.EpisodeId);
+        Assert.Equal(episode.Id, history.SonarrEpisodeRecordId);
+    }
+
+    [Fact]
+    public async Task RadarrService_SyncInstanceAsync_DeltaSyncOnlyFetchesRelevantItems()
+    {
+        // Arrange
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<IRadarrClient>();
+        var loggerMock = new Mock<ILogger<RadarrService>>();
+        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+
+        // We set LastSync so Delta Sync is triggered!
+        var instance = new RadarrInstance { Id = 1, Name = "R1", Url = "u", ApiKey = "k", LastSync = DateTime.UtcNow.AddHours(-2) };
+        db.RadarrInstances.Add(instance);
+        
+        var m1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1", RadarrInstanceId = 1 };
+        db.RadarrMovieRecords.Add(m1);
+        await db.SaveChangesAsync();
+
+        // 1. History returns events referencing Movie ID 1
+        var historyEvent = new RadarrHistoryResource 
+        { 
+            Id = 200, 
+            MovieId = 1, 
+            EventType = "downloadFolderImported", 
+            Date = DateTime.UtcNow,
+            Data = new Dictionary<string, string>()
+        };
+        clientMock.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<RadarrHistoryResource> { historyEvent });
+
+        // 2. Mock GetMovieByIdAsync for ID 1
+        clientMock.Setup(c => c.GetMovieByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RadarrMovieResource { Id = 1, Title = "Movie 1 Updated", Path = "/p2", Year = 2024, TmdbId = 456, Monitored = true });
+
+        // Act
+        await service.SyncInstanceAsync(1);
+
+        // Assert
+        db.ChangeTracker.Clear();
+        // Verify GetMoviesAsync was NEVER called (since it's a delta sync)
+        clientMock.Verify(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        // Verify GetMovieByIdAsync was called for movie 1
+        clientMock.Verify(c => c.GetMovieByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
+
+        var movie = await db.RadarrMovieRecords.SingleAsync(m => m.RadarrMovieId == 1);
+        Assert.Equal("Movie 1 Updated", movie.Title);
+
+        var history = await db.RadarrHistoryRecords.SingleAsync(h => h.RadarrHistoryId == 200);
+        Assert.Equal(movie.Id, history.RadarrMovieRecordId);
     }
 
     [Fact]

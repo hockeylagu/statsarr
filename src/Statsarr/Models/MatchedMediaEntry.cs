@@ -77,6 +77,7 @@ public class MatchedMediaEntry
     public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));
     
     public bool IsSeeding => Torrent != null && Torrent.IsActive;
+    public bool IsDownloaded => PlexFile != null || PlexEpisodeFile != null || (Torrent != null && Torrent.IsFinished) || (IsSeasonGroup && GroupedEntries.Any(e => e.IsDownloaded));
 
     public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
     public string DeletionRule { get; set; } = string.Empty;

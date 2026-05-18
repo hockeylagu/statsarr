@@ -946,7 +946,7 @@ namespace Statsarr.Migrations
                     b.HasOne("Statsarr.Data.RadarrMovieRecord", "RadarrMovieRecord")
                         .WithMany("HistoryRecords")
                         .HasForeignKey("RadarrMovieRecordId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("RadarrInstance");
 
@@ -980,7 +980,7 @@ namespace Statsarr.Migrations
                     b.HasOne("Statsarr.Data.SonarrEpisodeRecord", "EpisodeRecord")
                         .WithMany("HistoryRecords")
                         .HasForeignKey("SonarrEpisodeRecordId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Statsarr.Data.SonarrInstance", "SonarrInstance")
                         .WithMany("HistoryRecords")

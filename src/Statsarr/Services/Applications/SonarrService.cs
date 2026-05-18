@@ -49,192 +49,351 @@ public class SonarrService : ISonarrService
         try
         {
             _logger.LogInformation("Starting synchronization for Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
-            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series...", Detail = instance.Name });
-
-            var series = await _client.GetSeriesAsync(instance.Url, instance.ApiKey, ct);
             var now = DateTime.UtcNow;
 
-            // Upsert Series
-            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing series...", Total = series.Count, Detail = instance.Name });
-            var existingSeries = await db.SonarrSeriesRecords
-                .Where(s => s.SonarrInstanceId == instance.Id)
-                .ToDictionaryAsync(s => s.SonarrSeriesId, ct);
-
-            var seriesRecords = new List<SonarrSeriesRecord>();
-            foreach (var s in series)
+            if (forceFullSync || instance.LastSync == null)
             {
-                if (existingSeries.TryGetValue(s.Id, out var existing))
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series...", Detail = instance.Name });
+
+                var series = await _client.GetSeriesAsync(instance.Url, instance.ApiKey, ct);
+
+                // Upsert Series
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing series...", Total = series.Count, Detail = instance.Name });
+                var existingSeries = await db.SonarrSeriesRecords
+                    .Where(s => s.SonarrInstanceId == instance.Id)
+                    .ToDictionaryAsync(s => s.SonarrSeriesId, ct);
+
+                var seriesRecords = new List<SonarrSeriesRecord>();
+                foreach (var s in series)
                 {
-                    existing.Title = s.Title;
-                    existing.Year = s.Year;
-                    existing.Path = s.Path;
-                    existing.TvdbId = s.TvdbId;
-                    existing.Monitored = s.Monitored;
-                    existing.LastUpdated = now;
-                    seriesRecords.Add(existing);
-                    existingSeries.Remove(s.Id);
-                }
-                else
-                {
-                    var @new = new SonarrSeriesRecord
+                    if (existingSeries.TryGetValue(s.Id, out var existing))
                     {
-                        SonarrSeriesId = s.Id,
-                        Title = s.Title,
-                        Year = s.Year,
-                        Path = s.Path,
-                        TvdbId = s.TvdbId,
-                        Monitored = s.Monitored,
-                        SonarrInstanceId = instance.Id,
-                        LastUpdated = now
-                    };
-                    db.SonarrSeriesRecords.Add(@new);
-                    seriesRecords.Add(@new);
-                }
-            }
-
-            // Remove series no longer in Sonarr
-            if (existingSeries.Any())
-            {
-                db.SonarrSeriesRecords.RemoveRange(existingSeries.Values);
-            }
-
-            await db.SaveChangesAsync(ct);
-
-            // Fetch and Upsert Episodes per Series (keeping per-series as there's no efficient global episodes API)
-            var episodeRecords = new List<SonarrEpisodeRecord>();
-            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Total = seriesRecords.Count, Detail = instance.Name });
-            for (int i = 0; i < seriesRecords.Count; i++)
-            {
-                var sRecord = seriesRecords[i];
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Current = i + 1, Total = seriesRecords.Count, Detail = sRecord.Title });
-                var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sRecord.SonarrSeriesId, ct);
-                var existingEpisodes = await db.SonarrEpisodeRecords
-                    .Where(e => e.SonarrSeriesRecordId == sRecord.Id)
-                    .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
-
-                foreach (var er in episodeResources)
-                {
-                    if (existingEpisodes.TryGetValue(er.Id, out var existingE))
-                    {
-                        existingE.Title = er.Title;
-                        existingE.SeasonNumber = er.SeasonNumber;
-                        existingE.EpisodeNumber = er.EpisodeNumber;
-                        existingE.Monitored = er.Monitored;
-                        existingE.LastUpdated = now;
-                        episodeRecords.Add(existingE);
-                        existingEpisodes.Remove(er.Id);
+                        existing.Title = s.Title;
+                        existing.Year = s.Year;
+                        existing.Path = s.Path;
+                        existing.TvdbId = s.TvdbId;
+                        existing.Monitored = s.Monitored;
+                        existing.LastUpdated = now;
+                        seriesRecords.Add(existing);
+                        existingSeries.Remove(s.Id);
                     }
                     else
                     {
-                        var newE = new SonarrEpisodeRecord
+                        var @new = new SonarrSeriesRecord
                         {
-                            SonarrEpisodeId = er.Id,
-                            SeriesId = er.SeriesId,
-                            SeasonNumber = er.SeasonNumber,
-                            EpisodeNumber = er.EpisodeNumber,
-                            Title = er.Title,
-                            Monitored = er.Monitored,
-                            SonarrSeriesRecordId = sRecord.Id,
+                            SonarrSeriesId = s.Id,
+                            Title = s.Title,
+                            Year = s.Year,
+                            Path = s.Path,
+                            TvdbId = s.TvdbId,
+                            Monitored = s.Monitored,
+                            SonarrInstanceId = instance.Id,
                             LastUpdated = now
                         };
-                        db.SonarrEpisodeRecords.Add(newE);
-                        episodeRecords.Add(newE);
+                        db.SonarrSeriesRecords.Add(@new);
+                        seriesRecords.Add(@new);
                     }
                 }
-                if (existingEpisodes.Any())
+
+                // Remove series no longer in Sonarr
+                if (existingSeries.Any())
                 {
-                    var epIds = existingEpisodes.Values.Select(e => e.Id).ToList();
-                    await db.SonarrHistoryRecords
-                        .Where(h => h.SonarrEpisodeRecordId != null && epIds.Contains(h.SonarrEpisodeRecordId.Value))
-                        .ExecuteUpdateAsync(s => s.SetProperty(h => h.SonarrEpisodeRecordId, (int?)null), ct);
-                    db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                    db.SonarrSeriesRecords.RemoveRange(existingSeries.Values);
                 }
+
                 await db.SaveChangesAsync(ct);
-            }
 
-            // Fetch and Upsert History (Global Paginated)
-            var episodeLookup = await db.SonarrEpisodeRecords
-                .Include(e => e.Series)
-                .Where(e => e.Series != null && e.Series.SonarrInstanceId == instance.Id)
-                .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
-
-            int historyPage = 1;
-            int historyPageSize = 1000;
-            bool historyHasMore = true;
-
-            var thresholdDate = (forceFullSync ? DateTime.MinValue : instance.LastSync?.AddHours(-1)) ?? DateTime.MinValue;
-            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
-            while (historyHasMore)
-            {
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = $"Page {historyPage}" });
-                var historyResponse = await _client.GetHistoryAsync(instance.Url, instance.ApiKey, historyPage, historyPageSize, ct);
-                if (historyResponse?.Records == null || !historyResponse.Records.Any())
+                // Fetch and Upsert Episodes per Series (keeping per-series as there's no efficient global episodes API)
+                var episodeRecords = new List<SonarrEpisodeRecord>();
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Total = seriesRecords.Count, Detail = instance.Name });
+                for (int i = 0; i < seriesRecords.Count; i++)
                 {
-                    break;
-                }
+                    var sRecord = seriesRecords[i];
+                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Current = i + 1, Total = seriesRecords.Count, Detail = sRecord.Title });
+                    var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sRecord.SonarrSeriesId, ct);
+                    var existingEpisodes = await db.SonarrEpisodeRecords
+                        .Where(e => e.SonarrSeriesRecordId == sRecord.Id)
+                        .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
 
-                var historyIds = historyResponse.Records.Select(h => h.Id).ToList();
-                var existingHistory = await db.SonarrHistoryRecords
-                    .Where(h => h.SonarrInstanceId == instance.Id && historyIds.Contains(h.SonarrHistoryId))
-                    .ToDictionaryAsync(h => h.SonarrHistoryId, ct);
-
-                foreach (var h in historyResponse.Records)
-                {
-                    string sourcePath = string.Empty;
-                    string importedPath = string.Empty;
-
-                    if (h.EventType == "episodeFileRenamed")
+                    foreach (var er in episodeResources)
                     {
-                        sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
-                        importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
-                    }
-                    else
-                    {
-                        sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
-                            ? dp
-                            : (h.SourceTitle ?? string.Empty);
-                        importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
-                    }
-
-                    episodeLookup.TryGetValue(h.EpisodeId, out var epRecord);
-
-                    if (existingHistory.TryGetValue(h.Id, out var existing))
-                    {
-                        existing.EpisodeId = h.EpisodeId;
-                        existing.EventType = h.EventType;
-                        existing.SourcePath = sourcePath;
-                        existing.ImportedPath = importedPath;
-                        existing.Date = h.Date;
-                        existing.LastUpdated = now;
-                        existing.SonarrEpisodeRecordId = epRecord?.Id;
-                        existingHistory.Remove(h.Id);
-                    }
-                    else
-                    {
-                        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+                        if (existingEpisodes.TryGetValue(er.Id, out var existingE))
                         {
-                            SonarrHistoryId = h.Id,
-                            EpisodeId = h.EpisodeId,
-                            EventType = h.EventType,
-                            SourcePath = sourcePath,
-                            ImportedPath = importedPath,
-                            Date = h.Date,
-                            SonarrInstanceId = instance.Id,
-                            LastUpdated = now,
-                            SonarrEpisodeRecordId = epRecord?.Id
-                        });
+                            existingE.Title = er.Title;
+                            existingE.SeasonNumber = er.SeasonNumber;
+                            existingE.EpisodeNumber = er.EpisodeNumber;
+                            existingE.Monitored = er.Monitored;
+                            existingE.LastUpdated = now;
+                            episodeRecords.Add(existingE);
+                            existingEpisodes.Remove(er.Id);
+                        }
+                        else
+                        {
+                            var newE = new SonarrEpisodeRecord
+                            {
+                                SonarrEpisodeId = er.Id,
+                                SeriesId = er.SeriesId,
+                                SeasonNumber = er.SeasonNumber,
+                                EpisodeNumber = er.EpisodeNumber,
+                                Title = er.Title,
+                                Monitored = er.Monitored,
+                                SonarrSeriesRecordId = sRecord.Id,
+                                LastUpdated = now
+                            };
+                            db.SonarrEpisodeRecords.Add(newE);
+                            episodeRecords.Add(newE);
+                        }
+                    }
+                    if (existingEpisodes.Any())
+                    {
+                        var epIds = existingEpisodes.Values.Select(e => e.Id).ToList();
+                        await db.SonarrHistoryRecords
+                            .Where(h => h.SonarrEpisodeRecordId != null && epIds.Contains(h.SonarrEpisodeRecordId.Value))
+                            .ExecuteDeleteAsync(ct);
+                        db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                    }
+                    await db.SaveChangesAsync(ct);
+                }
+
+                // Fetch and Upsert History (Global Paginated)
+                var episodeLookup = await db.SonarrEpisodeRecords
+                    .Include(e => e.Series)
+                    .Where(e => e.Series != null && e.Series.SonarrInstanceId == instance.Id)
+                    .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
+
+                int historyPage = 1;
+                int historyPageSize = 1000;
+                bool historyHasMore = true;
+
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = "Fetching pages..." });
+                while (historyHasMore)
+                {
+                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = $"Page {historyPage}" });
+                    var historyResponse = await _client.GetHistoryAsync(instance.Url, instance.ApiKey, historyPage, historyPageSize, ct);
+                    if (historyResponse?.Records == null || !historyResponse.Records.Any())
+                    {
+                        break;
                     }
 
-                    // Check for delta sync early exit
-                    if (h.Date < thresholdDate && existingHistory.ContainsKey(h.Id))
+                    var historyIds = historyResponse.Records.Select(h => h.Id).ToList();
+                    var existingHistory = await db.SonarrHistoryRecords
+                        .Where(h => h.SonarrInstanceId == instance.Id && historyIds.Contains(h.SonarrHistoryId))
+                        .ToDictionaryAsync(h => h.SonarrHistoryId, ct);
+
+                    foreach (var h in historyResponse.Records)
                     {
-                        historyHasMore = false;
+                        string sourcePath = string.Empty;
+                        string importedPath = string.Empty;
+
+                        if (h.EventType == "episodeFileRenamed")
+                        {
+                            sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                            importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                        }
+                        else
+                        {
+                            sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                                ? dp
+                                : (h.SourceTitle ?? string.Empty);
+                            importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                        }
+
+                        episodeLookup.TryGetValue(h.EpisodeId, out var epRecord);
+
+                        if (existingHistory.TryGetValue(h.Id, out var existing))
+                        {
+                            existing.EpisodeId = h.EpisodeId;
+                            existing.EventType = h.EventType;
+                            existing.SourcePath = sourcePath;
+                            existing.ImportedPath = importedPath;
+                            existing.Date = h.Date;
+                            existing.LastUpdated = now;
+                            existing.SonarrEpisodeRecordId = epRecord?.Id;
+                            existingHistory.Remove(h.Id);
+                        }
+                        else
+                        {
+                            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+                            {
+                                SonarrHistoryId = h.Id,
+                                EpisodeId = h.EpisodeId,
+                                EventType = h.EventType,
+                                SourcePath = sourcePath,
+                                ImportedPath = importedPath,
+                                Date = h.Date,
+                                SonarrInstanceId = instance.Id,
+                                LastUpdated = now,
+                                SonarrEpisodeRecordId = epRecord?.Id
+                            });
+                        }
                     }
+
+                    await db.SaveChangesAsync(ct);
+                    historyPage++;
+                    historyHasMore = historyResponse.Records.Count == historyPageSize;
                 }
+            }
+            else
+            {
+                // Delta Sync using GET /api/v3/history/since
+                var thresholdDate = instance.LastSync?.AddHours(-1) ?? DateTime.MinValue;
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing new history...", Detail = "Polling new events..." });
                 
-                await db.SaveChangesAsync(ct);
-                historyPage++;
-                historyHasMore = historyResponse.Records.Count == historyPageSize;
+                var newHistory = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, thresholdDate, ct);
+                if (newHistory.Any())
+                {
+                    // Find unique series ID from the new history records
+                    var uniqueSeriesIds = newHistory.Select(h => h.SeriesId).Distinct().ToList();
+                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching referenced series...", Total = uniqueSeriesIds.Count, Detail = instance.Name });
+                    
+                    int currentIdx = 0;
+                    foreach (var sId in uniqueSeriesIds)
+                    {
+                        currentIdx++;
+                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series details...", Current = currentIdx, Total = uniqueSeriesIds.Count, Detail = $"Series ID {sId}" });
+                        
+                        var s = await _client.GetSeriesByIdAsync(instance.Url, instance.ApiKey, sId, ct);
+                        if (s == null) continue;
+
+                        var existingS = await db.SonarrSeriesRecords
+                            .FirstOrDefaultAsync(x => x.SonarrInstanceId == instance.Id && x.SonarrSeriesId == sId, ct);
+
+                        SonarrSeriesRecord seriesRecord;
+                        if (existingS != null)
+                        {
+                            existingS.Title = s.Title;
+                            existingS.Year = s.Year;
+                            existingS.Path = s.Path;
+                            existingS.TvdbId = s.TvdbId;
+                            existingS.Monitored = s.Monitored;
+                            existingS.LastUpdated = now;
+                            seriesRecord = existingS;
+                        }
+                        else
+                        {
+                            seriesRecord = new SonarrSeriesRecord
+                            {
+                                SonarrSeriesId = s.Id,
+                                Title = s.Title,
+                                Year = s.Year,
+                                Path = s.Path,
+                                TvdbId = s.TvdbId,
+                                Monitored = s.Monitored,
+                                SonarrInstanceId = instance.Id,
+                                LastUpdated = now
+                            };
+                            db.SonarrSeriesRecords.Add(seriesRecord);
+                        }
+
+                        // We must save series to obtain its PK in case it's a new series before syncing episodes
+                        await db.SaveChangesAsync(ct);
+
+                        var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sId, ct);
+                        var existingEpisodes = await db.SonarrEpisodeRecords
+                            .Where(e => e.SonarrSeriesRecordId == seriesRecord.Id)
+                            .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
+
+                        foreach (var er in episodeResources)
+                        {
+                            if (existingEpisodes.TryGetValue(er.Id, out var existingE))
+                            {
+                                existingE.Title = er.Title;
+                                existingE.SeasonNumber = er.SeasonNumber;
+                                existingE.EpisodeNumber = er.EpisodeNumber;
+                                existingE.Monitored = er.Monitored;
+                                existingE.LastUpdated = now;
+                                existingEpisodes.Remove(er.Id);
+                            }
+                            else
+                            {
+                                var newE = new SonarrEpisodeRecord
+                                {
+                                    SonarrEpisodeId = er.Id,
+                                    SeriesId = er.SeriesId,
+                                    SeasonNumber = er.SeasonNumber,
+                                    EpisodeNumber = er.EpisodeNumber,
+                                    Title = er.Title,
+                                    Monitored = er.Monitored,
+                                    SonarrSeriesRecordId = seriesRecord.Id,
+                                    LastUpdated = now
+                                };
+                                db.SonarrEpisodeRecords.Add(newE);
+                            }
+                        }
+
+                        if (existingEpisodes.Any())
+                        {
+                            var epIds = existingEpisodes.Values.Select(e => e.Id).ToList();
+                            await db.SonarrHistoryRecords
+                                .Where(h => h.SonarrEpisodeRecordId != null && epIds.Contains(h.SonarrEpisodeRecordId.Value))
+                                .ExecuteDeleteAsync(ct);
+                            db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                        }
+
+                        await db.SaveChangesAsync(ct);
+                    }
+
+                    // Pre-fetch all episode records for this instance so we can quickly link them
+                    var episodeLookup = await db.SonarrEpisodeRecords
+                        .Include(e => e.Series)
+                        .Where(e => e.Series != null && e.Series.SonarrInstanceId == instance.Id)
+                        .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
+
+                    // Insert or update history records
+                    var historyIds = newHistory.Select(h => h.Id).ToList();
+                    var existingHistory = await db.SonarrHistoryRecords
+                        .Where(h => h.SonarrInstanceId == instance.Id && historyIds.Contains(h.SonarrHistoryId))
+                        .ToDictionaryAsync(h => h.SonarrHistoryId, ct);
+
+                    foreach (var h in newHistory)
+                    {
+                        string sourcePath = string.Empty;
+                        string importedPath = string.Empty;
+
+                        if (h.EventType == "episodeFileRenamed")
+                        {
+                            sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                            importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                        }
+                        else
+                        {
+                            sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                                ? dp
+                                : (h.SourceTitle ?? string.Empty);
+                            importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                        }
+
+                        episodeLookup.TryGetValue(h.EpisodeId, out var epRecord);
+
+                        if (existingHistory.TryGetValue(h.Id, out var existing))
+                        {
+                            existing.EpisodeId = h.EpisodeId;
+                            existing.EventType = h.EventType;
+                            existing.SourcePath = sourcePath;
+                            existing.ImportedPath = importedPath;
+                            existing.Date = h.Date;
+                            existing.LastUpdated = now;
+                            existing.SonarrEpisodeRecordId = epRecord?.Id;
+                        }
+                        else
+                        {
+                            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+                            {
+                                SonarrHistoryId = h.Id,
+                                EpisodeId = h.EpisodeId,
+                                EventType = h.EventType,
+                                SourcePath = sourcePath,
+                                ImportedPath = importedPath,
+                                Date = h.Date,
+                                SonarrInstanceId = instance.Id,
+                                LastUpdated = now,
+                                SonarrEpisodeRecordId = epRecord?.Id
+                            });
+                        }
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                }
             }
 
             instance.LastSync = now;
@@ -509,7 +668,7 @@ public class SonarrService : ISonarrService
             .Include(h => h.EpisodeRecord)
                 .ThenInclude(e => e!.Series)
             .Include(h => h.SonarrInstance)
-            .Where(h => h.EventType == "downloadFolderImported" || h.EventType == "episodeFileRenamed")
+            .Where(h => h.SonarrEpisodeRecordId != null && (h.EventType == "downloadFolderImported" || h.EventType == "episodeFileRenamed"))
             .OrderByDescending(h => h.Date)
             .ToListAsync(ct);
 

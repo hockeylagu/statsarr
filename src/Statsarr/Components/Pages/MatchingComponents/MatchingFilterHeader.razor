@@ -56,6 +56,14 @@
                 <MudIcon Icon="@GetServiceIcon(IncompleteSeason)" Size="Size.Small" />
             </MudButton>
         </MudButtonGroup>
+        <MudButtonGroup Color="@GetServiceColor(Downloaded)" Variant="Variant.Outlined" Size="Size.Small">
+            <MudButton StartIcon="@Icons.Material.Filled.DownloadDone"
+                       Style="@GetIconStyle(Downloaded, "width: 135px; pointer-events: none;")">Downloaded
+            </MudButton>
+            <MudButton OnClick='() => OnToggleService.InvokeAsync("downloaded")' Style="width: 40px;">
+                <MudIcon Icon="@GetServiceIcon(Downloaded)" Size="Size.Small" />
+            </MudButton>
+        </MudButtonGroup>
         <MudTooltip Text="Clear All">
             <MudButton OnClick="OnClearAll" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
                 <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
@@ -87,6 +95,7 @@
     [Parameter] public bool? Qbit { get; set; }
     [Parameter] public bool? Candidates { get; set; }
     [Parameter] public bool? IncompleteSeason { get; set; }
+    [Parameter] public bool? Downloaded { get; set; }
     
     [Parameter] public bool IsLoading { get; set; }
     
