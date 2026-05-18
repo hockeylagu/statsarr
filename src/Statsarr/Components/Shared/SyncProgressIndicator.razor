@@ -1,32 +1,123 @@
 @using Statsarr.Models
 @using MudBlazor
+@implements IDisposable
 
-@if (Progress != null)
+@if (Progress != null && !_isHidden)
 {
-    <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-primary);">
-        <div class="d-flex align-center mb-2">
-            <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="@(Progress.Total == 0)" Value="@Progress.Percentage" Class="mr-3" />
-            <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
-            <MudSpacer />
-            @if (Progress.Total > 0)
+    @if (Progress.IsFailed)
+    {
+        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-error); transition: all 0.3s ease;">
+            <div class="d-flex align-center mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Class="mr-3" Size="Size.Medium" />
+                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
+                <MudSpacer />
+                <MudChip T="string" Color="Color.Error" Variant="Variant.Text" Size="Size.Small">Sync Failed</MudChip>
+            </div>
+            
+            <MudProgressLinear Color="Color.Error" Value="100" Class="my-2" />
+            
+            @if (!string.IsNullOrEmpty(Progress.Detail))
             {
-                <MudText Typo="Typo.body2" Color="Color.Secondary">
-                    @Progress.Current / @Progress.Total (@Progress.Percentage.ToString("F0")%) - @Progress.Remaining remaining
+                <MudText Typo="Typo.caption" Class="mt-1 d-block" Color="Color.Error" Style="opacity: 0.9;">
+                    @Progress.Detail
                 </MudText>
             }
-        </div>
-        
-        <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" />
-        
-        @if (!string.IsNullOrEmpty(Progress.Detail))
-        {
-            <MudText Typo="Typo.caption" Class="mt-1 d-block" Style="opacity: 0.7;">
-                @Progress.Detail
-            </MudText>
-        }
-    </MudPaper>
+        </MudPaper>
+    }
+    else if (Progress.IsCompleted)
+    {
+        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-success); transition: all 0.3s ease;">
+            <div class="d-flex align-center mb-2">
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-3" Size="Size.Medium" />
+                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
+                <MudSpacer />
+                <MudChip T="string" Color="Color.Success" Variant="Variant.Text" Size="Size.Small">Completed</MudChip>
+            </div>
+            
+            <MudProgressLinear Color="Color.Success" Value="100" Class="my-2" />
+            
+            @if (!string.IsNullOrEmpty(Progress.Detail))
+            {
+                <MudText Typo="Typo.caption" Class="mt-1 d-block font-weight-medium" Color="Color.Success" Style="opacity: 0.9;">
+                    @Progress.Detail
+                </MudText>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-primary); transition: all 0.3s ease;">
+            <div class="d-flex align-center mb-2">
+                <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="@(Progress.Total == 0)" Value="@Progress.Percentage" Class="mr-3" />
+                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
+                <MudSpacer />
+                @if (Progress.Total > 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        @Progress.Current / @Progress.Total (@Progress.Percentage.ToString("F0")%) - @Progress.Remaining remaining
+                    </MudText>
+                }
+            </div>
+            
+            <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" />
+            
+            @if (!string.IsNullOrEmpty(Progress.Detail))
+            {
+                <MudText Typo="Typo.caption" Class="mt-1 d-block" Style="opacity: 0.7;">
+                    @Progress.Detail
+                </MudText>
+            }
+        </MudPaper>
+    }
 }
 
 @code {
     [Parameter] public SyncProgress? Progress { get; set; }
+
+    private bool _isHidden;
+    private SyncProgress? _lastProgress;
+    private System.Threading.Timer? _timer;
+
+    protected override void OnParametersSet()
+    {
+        if (Progress != null)
+        {
+            // Reset hide state if the progress details change, or if we go from completed/failed back to an active state
+            if (_lastProgress == null || 
+                Progress.Operation != _lastProgress.Operation || 
+                (!Progress.IsCompleted && !Progress.IsFailed && (_lastProgress.IsCompleted || _lastProgress.IsFailed)))
+            {
+                _isHidden = false;
+                _timer?.Dispose();
+                _timer = null;
+            }
+
+            _lastProgress = Progress;
+
+            // Trigger the automatic hide after 3 seconds when entering completed/failed status
+            if ((Progress.IsCompleted || Progress.IsFailed) && _timer == null && !_isHidden)
+            {
+                _timer = new System.Threading.Timer(_ => 
+                {
+                    InvokeAsync(() => 
+                    {
+                        _isHidden = true;
+                        StateHasChanged();
+                    });
+                }, null, 3000, System.Threading.Timeout.Infinite);
+            }
+        }
+        else
+        {
+            _isHidden = true;
+            _timer?.Dispose();
+            _timer = null;
+            _lastProgress = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
 }

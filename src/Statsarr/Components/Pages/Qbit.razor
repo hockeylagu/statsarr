@@ -238,18 +238,31 @@ else
 
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await QbitService.SyncAllInstancesAsync(progress: progress);
+            syncDone = true;
             await LoadCachedTorrents();
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "qBittorrent Sync", 
+                Detail = "All qBittorrent torrents synchronized successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Global error in manual refresh");
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "qBittorrent Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _isLoading = false;
-            _syncProgress = null;
             Logger.LogInformation("Manual refresh complete.");
             StateHasChanged();
         }

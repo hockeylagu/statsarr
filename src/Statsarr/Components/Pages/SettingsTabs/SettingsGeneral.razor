@@ -77,18 +77,31 @@
         _syncProgress = new SyncProgress { Operation = "Starting scan..." };
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await FileScanner.ScanFromConfigAsync(progress);
+            syncDone = true;
             Snackbar.Add("Scan completed successfully!", Severity.Success);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "File Scan", 
+                Detail = "File and hardlink scan completed successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error during scan: {ex.Message}", Severity.Error);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "File Scan Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _scanLoading = false;
-            _syncProgress = null;
         }
     }
 }

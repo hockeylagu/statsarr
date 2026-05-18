@@ -169,19 +169,32 @@
         _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await RadarrService.SyncAllInstancesAsync(_forceFullSync, progress);
+            syncDone = true;
             Snackbar.Add("Sync completed successfully!", Severity.Success);
             await LoadInstances();
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Radarr Sync", 
+                Detail = "All Radarr instances synchronized successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Radarr Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _syncLoading = false;
-            _syncProgress = null;
         }
     }
 

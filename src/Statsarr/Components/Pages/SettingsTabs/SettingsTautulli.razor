@@ -112,19 +112,32 @@
         _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await TautulliService.SyncHistoryAsync(_fullSync, progress);
+            syncDone = true;
             Snackbar.Add("History sync completed successfully!", Severity.Success);
             _fullSync = false; // Reset after successful full sync
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Tautulli Sync", 
+                Detail = "Tautulli watch history synchronized successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error syncing history: {ex.Message}", Severity.Error);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Tautulli Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _syncLoading = false;
-            _syncProgress = null;
         }
     }
 

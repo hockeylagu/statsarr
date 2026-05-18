@@ -113,18 +113,31 @@
         _syncProgress = new SyncProgress { Operation = "Starting sync..." };
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SeerService.SyncRequestsAsync(_forceFullSync, progress);
+            syncDone = true;
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Seer Sync", 
+                Detail = "All Seer requests synchronized successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error syncing requests: {ex.Message}", Severity.Error);
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Seer Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _syncLoading = false;
-            _syncProgress = null;
         }
     }
 

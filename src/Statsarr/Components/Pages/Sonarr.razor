@@ -133,14 +133,31 @@ else
         StateHasChanged();
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SonarrService.SyncAllInstancesAsync(progress: progress);
+            syncDone = true;
             await LoadData();
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Sonarr Sync", 
+                Detail = "All Sonarr instances synchronized successfully.", 
+                IsCompleted = true 
+            };
+        }
+        catch (Exception ex)
+        {
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Sonarr Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _syncing = false;
-            _syncProgress = null;
+            StateHasChanged();
         }
     }
 
@@ -151,14 +168,31 @@ else
         StateHasChanged();
         try
         {
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SonarrService.SyncInstanceAsync(id, progress: progress);
+            syncDone = true;
             await LoadData();
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Sonarr Instance Sync", 
+                Detail = "Instance synchronized successfully.", 
+                IsCompleted = true 
+            };
+        }
+        catch (Exception ex)
+        {
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Sonarr Instance Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _syncing = false;
-            _syncProgress = null;
+            StateHasChanged();
         }
     }
 }

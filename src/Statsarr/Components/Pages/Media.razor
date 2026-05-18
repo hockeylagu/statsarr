@@ -372,18 +372,31 @@ else
         try
         {
             Logger.LogInformation("Starting Plex media refresh...");
-            var progress = new Progress<SyncProgress>(p => { _syncProgress = p; StateHasChanged(); });
+            bool syncDone = false;
+            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await PlexService.SyncPlexDataAsync(progress: progress);
+            syncDone = true;
             await LoadCachedMedia();
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Plex Sync", 
+                Detail = "Plex libraries and media synchronized successfully.", 
+                IsCompleted = true 
+            };
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error refreshing Plex media");
+            _syncProgress = new SyncProgress 
+            { 
+                Operation = "Plex Sync Failed", 
+                Detail = ex.Message, 
+                IsFailed = true 
+            };
         }
         finally
         {
             _isLoading = false;
-            _syncProgress = null;
             Logger.LogInformation("Plex media refresh complete.");
             StateHasChanged();
         }
