@@ -33,7 +33,7 @@
             </GroupHeaderTemplate>
             <RowTemplate>
                 <MudTd DataLabel="Service">
-                    <MudChip T="string" Size="Size.Small" Color="@row.RowColor" Variant="Variant.Text" Icon="@row.Icon">@row.Service</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Style="@GetChipStyle(row.Service)" Icon="@row.Icon">@row.Service</MudChip>
                 </MudTd>
                 <MudTd DataLabel="Details">@row.Details</MudTd>
                 <MudTd DataLabel="Info">
@@ -179,6 +179,22 @@
                 ServiceIcons.Seer
             ));
         }
+    }
+
+    private string GetChipStyle(string service)
+    {
+        var (color, bg) = service switch
+        {
+            "Tautulli" => ("#ff5c5c", "rgba(255, 92, 92, 0.15)"),
+            "Plex" => ("#e5a00d", "rgba(229, 160, 13, 0.15)"),
+            "Radarr" => ("#ffc230", "rgba(255, 194, 48, 0.15)"),
+            "Sonarr" => ("#00c0f0", "rgba(0, 192, 240, 0.15)"),
+            "qBit" => ("#3a86f5", "rgba(58, 134, 245, 0.15)"),
+            "Seer" => ("#c395fc", "rgba(195, 149, 252, 0.15)"),
+            _ => ("var(--mud-palette-text-primary)", "var(--mud-palette-background-grey)")
+        };
+
+        return $"color: {color} !important; background-color: {bg} !important; font-weight: 500;";
     }
 
     private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor, string Icon);
