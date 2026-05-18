@@ -124,30 +124,54 @@ public class QbittorrentService : IQbittorrentService
             var activeTorrentRecords = new List<TorrentRecord>();
 
             // 2. Upsert Torrents
+            int updatedCount = 0;
             for (int i = 0; i < torrentItems.Count; i++)
             {
                 var t = torrentItems[i];
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing torrents...", Current = i + 1, Total = torrentItems.Count, Detail = t.Name });
                 seenHashes.Add(t.Hash);
                 if (existingTorrents.TryGetValue(t.Hash, out var existing))
                 {
-                    existing.Name = t.Name;
-                    existing.SavePath = t.SavePath;
-                    existing.State = t.State;
-                    existing.Size = t.Size;
-                    existing.Ratio = t.Ratio;
-                    existing.Downloaded = t.Downloaded;
-                    existing.Uploaded = t.Uploaded;
-                    existing.AddedOn = t.AddedOn;
-                    existing.CompletionOn = t.CompletionOn;
-                    existing.Category = t.Category;
-                    existing.Tags = t.Tags;
-                    existing.ContentPath = t.ContentPath;
-                    existing.LastUpdated = now;
+                    bool skipUpdate = false;
+                    if (instance.LastSync.HasValue)
+                    {
+                        var lastSyncUtc = DateTime.SpecifyKind(instance.LastSync.Value, DateTimeKind.Utc);
+                        var lastSyncUnix = new DateTimeOffset(lastSyncUtc).ToUnixTimeSeconds();
+
+                        // Optimization: If the torrent was added before our last sync and is already finished,
+                        // we can skip updating it entirely as its core matching metadata remains unchanged.
+                        // Since LastUpdated is not a necessity to refresh, this avoids DB updates and EF change tracking overhead.
+                        if (t.AddedOn < lastSyncUnix && existing.IsFinished)
+                        {
+                            skipUpdate = true;
+                        }
+                    }
+
+                    if (!skipUpdate)
+                    {
+                        updatedCount++;
+                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing torrents...", Current = updatedCount, Total = torrentItems.Count, Detail = t.Name });
+
+                        existing.Name = t.Name;
+                        existing.SavePath = t.SavePath;
+                        existing.State = t.State;
+                        existing.Size = t.Size;
+                        existing.Ratio = t.Ratio;
+                        existing.Downloaded = t.Downloaded;
+                        existing.Uploaded = t.Uploaded;
+                        existing.AddedOn = t.AddedOn;
+                        existing.CompletionOn = t.CompletionOn;
+                        existing.Category = t.Category;
+                        existing.Tags = t.Tags;
+                        existing.ContentPath = t.ContentPath;
+                        existing.LastUpdated = now;
+                    }
                     activeTorrentRecords.Add(existing);
                 }
                 else
                 {
+                    updatedCount++;
+                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing torrents...", Current = updatedCount, Total = torrentItems.Count, Detail = t.Name });
+
                     var newTorrent = new TorrentRecord
                     {
                         Hash = t.Hash,
@@ -183,7 +207,7 @@ public class QbittorrentService : IQbittorrentService
 
             // 4. Sync Files for each active torrent
             var activeIds = activeTorrentRecords.Select(t => t.Id).ToList();
-            
+
             // Chunk activeIds for SQLite parameter limits if necessary, though typical limits are 1000. We will assume <1000 or EF core handles parameterized lists securely via temp tables or batching.
             // To be safe, we will fetch grouped by instance id.
             var torrentIdsWithFiles = await db.TorrentFileRecords
@@ -217,7 +241,7 @@ public class QbittorrentService : IQbittorrentService
 
                 _logger.LogInformation("Syncing files for {Count} torrents (ForceFullSync: {Force}).", torrentsToFetchFiles.Count, forceFullSync);
                 progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching files for new torrents...", Total = torrentsToFetchFiles.Count, Detail = instance.Name });
-                
+
                 var semaphore = new SemaphoreSlim(10);
                 var newFileRecords = new System.Collections.Concurrent.ConcurrentBag<TorrentFileRecord>();
 
