@@ -15,12 +15,22 @@
 @inject IStorageEfficiencyService EfficiencyService
 @inject IServiceHealthService ServiceHealthService
 @inject IStorageVolumeService StorageVolumeService
+@inject ISynchronizationService SyncService
 @inject DashboardInsights Insights
+@using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard</PageTitle>
 
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-6">Dashboard</MudText>
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1">Dashboard</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
+               OnClick="SyncAllAsync" Disabled="@_isSyncing">
+        @(_isSyncing ? "Syncing..." : "Sync all")
+    </MudButton>
+</MudStack>
+
+<SyncProgressIndicator Progress="_syncProgress" />
 
 @if (_panels.Any(p => p.Busy))
 {
@@ -297,7 +307,8 @@ else if (_storage.Busy)
     private ActivitySnapshot? _activitySnapshot;
     private AppConfig? _config;
     private int _days = 30;
-    private bool _expanded, _live;
+    private bool _expanded, _live, _isSyncing;
+    private SyncProgress? _syncProgress;
     private int _downloads;
     private List<MatchedMediaEntry> _remaining = [];
     private long _matchedBytes;
@@ -376,6 +387,45 @@ else if (_storage.Busy)
         _live = true;
         await Refresh(_storage);
         _live = _storage.Error != null;
+    }
+
+    private async Task SyncAllAsync()
+    {
+        if (_isSyncing) return;
+        _isSyncing = true;
+        _syncProgress = new SyncProgress { Operation = "Starting global sync..." };
+        StateHasChanged();
+
+        try
+        {
+            var progress = new Progress<SyncProgress>(p =>
+            {
+                _syncProgress = p;
+                _ = InvokeAsync(StateHasChanged);
+            });
+
+            var result = await SyncService.SyncAllAsync(false, progress);
+            _syncProgress = result.AllSucceeded
+                ? new SyncProgress { Operation = "Global Sync", Detail = "All services synchronized.", IsCompleted = true }
+                : new SyncProgress
+                {
+                    Operation = "Global Sync Completed with Errors",
+                    Detail = string.Join("; ", result.FailedServices.Select(s => $"{s.ServiceName}: {s.ErrorMessage}")),
+                    IsFailed = true
+                };
+
+            await Task.WhenAll(_panels.Select(Refresh));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Global sync failed from Dashboard");
+            _syncProgress = new SyncProgress { Operation = "Global Sync Failed", Detail = ex.Message, IsFailed = true };
+        }
+        finally
+        {
+            _isSyncing = false;
+            StateHasChanged();
+        }
     }
 
     private async Task LoadLibrary()
