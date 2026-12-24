@@ -181,4 +181,24 @@ public class SonarrClient : ISonarrClient
             throw;
         }
     }
+
+    public async Task<List<DiskSpaceResource>> GetDiskSpaceAsync(string url, string apiKey, CancellationToken cancellationToken = default)
+    {
+        url = UrlHelper.EnsureScheme(url);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/diskspace";
+
+        try
+        {
+            return await SendGetAsync<List<DiskSpaceResource>>(requestUrl, apiKey, cancellationToken) ?? new List<DiskSpaceResource>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching disk space from Sonarr at {Url}", url);
+            throw;
+        }
+    }
 }

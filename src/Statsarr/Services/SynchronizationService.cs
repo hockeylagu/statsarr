@@ -13,6 +13,7 @@ public class SynchronizationService : ISynchronizationService
     private readonly ISeerService _seerService;
     private readonly ILogger<SynchronizationService> _logger;
     private readonly IMediaMatchCache? _matchCache;
+    private readonly IStorageVolumeService? _storageVolumeService;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -22,7 +23,8 @@ public class SynchronizationService : ISynchronizationService
         ITautulliService tautulliService,
         ISeerService seerService,
         ILogger<SynchronizationService> logger,
-        IMediaMatchCache? matchCache = null)
+        IMediaMatchCache? matchCache = null,
+        IStorageVolumeService? storageVolumeService = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -32,6 +34,7 @@ public class SynchronizationService : ISynchronizationService
         _seerService = seerService;
         _logger = logger;
         _matchCache = matchCache;
+        _storageVolumeService = storageVolumeService;
     }
 
     public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
@@ -61,6 +64,18 @@ public class SynchronizationService : ISynchronizationService
         finally
         {
             _matchCache?.Invalidate();
+        }
+
+        if (_storageVolumeService != null)
+        {
+            try
+            {
+                await _storageVolumeService.CaptureDailySnapshotsAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to capture daily storage snapshots after sync.");
+            }
         }
 
         totalSw.Stop();

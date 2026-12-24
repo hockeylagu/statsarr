@@ -59,8 +59,11 @@ try
     builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
     builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
     builder.Services.AddScoped<IUserMappingService, UserMappingService>();
+    builder.Services.AddScoped<IRetentionPolicyService, RetentionPolicyService>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<IStorageEfficiencyService, StorageEfficiencyService>();
+    builder.Services.AddScoped<IStorageVolumeService, StorageVolumeService>();
+    builder.Services.AddScoped<IServiceHealthService, ServiceHealthService>();
     builder.Services.AddScoped<ISynchronizationService, SynchronizationService>();
 
     var memorySink = new MemorySink();

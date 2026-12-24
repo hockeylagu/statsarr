@@ -11,4 +11,5 @@ public interface ISonarrClient
     Task<List<SonarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default);
     Task<SonarrSeriesResource?> GetSeriesByIdAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default);
     Task<SonarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default);
+    Task<List<DiskSpaceResource>> GetDiskSpaceAsync(string url, string apiKey, CancellationToken cancellationToken = default);
 }

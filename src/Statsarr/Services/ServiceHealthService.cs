@@ -1,0 +1,92 @@
+using Microsoft.EntityFrameworkCore;
+using Statsarr.Data;
+using Statsarr.Models;
+
+namespace Statsarr.Services;
+
+public class ServiceHealthService : IServiceHealthService
+{
+    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly DeletionRuleOptions _options;
+
+    public ServiceHealthService(IDbContextFactory<AppDbContext> dbContextFactory, DeletionRuleOptions? options = null)
+    {
+        _dbContextFactory = dbContextFactory;
+        _options = options ?? new DeletionRuleOptions();
+    }
+
+    public async Task<ServiceHealthSummary> GetHealthSummaryAsync(CancellationToken ct = default)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
+        var radarrInstances = await db.RadarrInstances.AsNoTracking().ToListAsync(ct);
+        var sonarrInstances = await db.SonarrInstances.AsNoTracking().ToListAsync(ct);
+        var qbitInstances = await db.QbittorrentInstances.AsNoTracking().ToListAsync(ct);
+
+        var now = DateTime.UtcNow;
+        var items = new List<ServiceHealthItem>();
+
+        if (config != null)
+        {
+            if (!string.IsNullOrWhiteSpace(config.PlexUrl) && !string.IsNullOrWhiteSpace(config.PlexToken))
+            {
+                items.Add(BuildItem("Plex", "plex", config.PlexLastSync, config.PlexLastAttempt, config.PlexLastError, now));
+            }
+            if (!string.IsNullOrWhiteSpace(config.TautulliUrl) && !string.IsNullOrWhiteSpace(config.TautulliApiKey))
+            {
+                items.Add(BuildItem("Tautulli", "tautulli", config.TautulliLastSync, config.TautulliLastAttempt, config.TautulliLastError, now));
+            }
+            if (!string.IsNullOrWhiteSpace(config.SeerUrl) && !string.IsNullOrWhiteSpace(config.SeerApiKey))
+            {
+                items.Add(BuildItem("Seer", "seer", config.SeerLastSync, config.SeerLastAttempt, config.SeerLastError, now));
+            }
+        }
+
+        foreach (var r in radarrInstances)
+            items.Add(BuildItem($"Radarr ({r.Name})", "radarr", r.LastSync, r.LastSyncAttempt, r.LastSyncError, now));
+        foreach (var s in sonarrInstances)
+            items.Add(BuildItem($"Sonarr ({s.Name})", "sonarr", s.LastSync, s.LastSyncAttempt, s.LastSyncError, now));
+        foreach (var q in qbitInstances)
+            items.Add(BuildItem($"qBittorrent ({q.Name})", "qbit", q.LastSync, q.LastSyncAttempt, q.LastSyncError, now));
+
+        int healthyCount = items.Count(i => i.State == SourceHealthState.Healthy);
+        var tautulli = items.FirstOrDefault(i => i.Name == "Tautulli");
+        bool isTautulliStale = tautulli != null && tautulli.State != SourceHealthState.Healthy;
+        string? tautulliWarning = isTautulliStale
+            ? (tautulli!.LastSuccessUtc.HasValue
+                ? $"Tautulli last synced {tautulli.LastSuccessUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm}. Watch-based cleanup recommendations are paused."
+                : "Tautulli has never synced. Watch-based cleanup recommendations are paused.")
+            : null;
+
+        return new ServiceHealthSummary(items, healthyCount, items.Count, isTautulliStale, tautulliWarning);
+    }
+
+    private ServiceHealthItem BuildItem(
+        string name,
+        string tab,
+        DateTime? lastSuccess,
+        DateTime? lastAttempt,
+        string? lastError,
+        DateTime now)
+    {
+        SourceHealthState state;
+        if (!string.IsNullOrWhiteSpace(lastError))
+        {
+            state = SourceHealthState.Failed;
+        }
+        else if (!lastSuccess.HasValue)
+        {
+            state = SourceHealthState.NeverSynced;
+        }
+        else if ((now - lastSuccess.Value).TotalDays > _options.StaleSyncThresholdDays)
+        {
+            state = SourceHealthState.Overdue;
+        }
+        else
+        {
+            state = SourceHealthState.Healthy;
+        }
+
+        return new ServiceHealthItem(name, tab, state, lastSuccess, lastAttempt, lastError);
+    }
+}
