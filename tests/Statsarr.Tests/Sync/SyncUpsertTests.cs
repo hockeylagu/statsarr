@@ -117,6 +117,72 @@ public class SyncUpsertTests : IDisposable
     }
 
     [Fact]
+    public async Task TautulliService_SyncHistoryAsync_PaginatesAllPagesAndMarksHistoryImported()
+    {
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ITautulliClient>();
+        var service = new TautulliService(clientMock.Object, _dbFactory.Object, Mock.Of<ILogger<TautulliService>>());
+
+        var config = await db.AppConfigs.FirstAsync();
+        config.TautulliUrl = "http://tautulli";
+        config.TautulliApiKey = "key";
+        config.HistoryImported = false;
+        await db.SaveChangesAsync();
+
+        var page1 = Enumerable.Range(1, 100)
+            .Select(i => new TautulliHistoryEntry { RowId = i, RatingKey = i, User = "alice", Date = 1700000000 + i })
+            .ToList();
+        var page2 = new List<TautulliHistoryEntry>
+        {
+            new() { RowId = 101, RatingKey = 101, User = "bob", Date = 1700000200 }
+        };
+
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 100, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after")), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TautulliHistoryData { Data = page1 });
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 100, 100, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after")), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TautulliHistoryData { Data = page2 });
+
+        await service.SyncHistoryAsync();
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(101, await db.TautulliHistoryRecords.CountAsync());
+        var updatedConfig = await db.AppConfigs.SingleAsync();
+        Assert.True(updatedConfig.HistoryImported);
+        Assert.NotNull(updatedConfig.TautulliLastSync);
+        Assert.Null(updatedConfig.TautulliLastError);
+    }
+
+    [Fact]
+    public async Task TautulliService_SyncHistoryAsync_DeltaUsesAfterFilterOnlyWhenImportedAndNotFullSync()
+    {
+        var (db, _) = CreateDb();
+        var clientMock = new Mock<ITautulliClient>();
+        var service = new TautulliService(clientMock.Object, _dbFactory.Object, Mock.Of<ILogger<TautulliService>>());
+
+        var lastSync = new DateTime(2026, 6, 15, 8, 0, 0, DateTimeKind.Utc);
+        var config = await db.AppConfigs.FirstAsync();
+        config.TautulliUrl = "http://tautulli";
+        config.TautulliApiKey = "key";
+        config.HistoryImported = true;
+        config.TautulliLastSync = lastSync;
+        await db.SaveChangesAsync();
+
+        var capturedParams = new List<Dictionary<string, string>>();
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 100, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, int, int, Dictionary<string, string>?, CancellationToken>((_, _, _, _, p, _) =>
+                capturedParams.Add(new Dictionary<string, string>(p ?? [])))
+            .ReturnsAsync(new TautulliHistoryData { Data = [] });
+
+        // Delta sync -> sends after=2026-06-15
+        await service.SyncHistoryAsync(fullSync: false);
+        Assert.Equal("2026-06-15", capturedParams[0]["after"]);
+
+        // Full sync -> omits after filter
+        await service.SyncHistoryAsync(fullSync: true);
+        Assert.DoesNotContain("after", capturedParams[1].Keys);
+    }
+
+    [Fact]
     public async Task SeerService_SyncRequestsAsync_RemovesDeletedRequests()
     {
         // Arrange
