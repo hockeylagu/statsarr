@@ -121,7 +121,7 @@ public class PlexService : IPlexService
                     progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Current = processedInLib, Total = movies.Count, Detail = $"Inserting {lib.Title}" });
                     var newRecords = chunk.Select(m => new PlexMovieRecord
                     {
-                        PlexKey = m.PlexKey, Title = m.Title, Year = m.Year, AddedAt = m.AddedAt,
+                        PlexKey = m.PlexKey, Title = m.Title, Year = m.Year, TmdbId = m.TmdbId, ImdbId = m.ImdbId, AddedAt = m.AddedAt,
                         LibraryKey = lib.Id, LastUpdated = now,
                         MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
                         {
@@ -152,6 +152,8 @@ public class PlexService : IPlexService
                         var m = lookup[existing.PlexKey];
                         existing.Title = m.Title;
                         existing.Year = m.Year;
+                        existing.TmdbId = m.TmdbId;
+                        existing.ImdbId = m.ImdbId;
                         existing.AddedAt = m.AddedAt;
                         existing.LastUpdated = now;
 
@@ -197,7 +199,7 @@ public class PlexService : IPlexService
                 {
                     db.PlexShowRecords.AddRange(chunk.Select(s => new PlexShowRecord
                     {
-                        PlexKey = s.PlexKey, Title = s.Title, Year = s.Year, AddedAt = s.AddedAt,
+                        PlexKey = s.PlexKey, Title = s.Title, Year = s.Year, TvdbId = s.TvdbId, TmdbId = s.TmdbId, ImdbId = s.ImdbId, AddedAt = s.AddedAt,
                         LibraryKey = lib.Id, LastUpdated = now
                     }));
                     await db.SaveChangesAsync(ct);
@@ -220,6 +222,9 @@ public class PlexService : IPlexService
                         var s = lookup[existing.PlexKey];
                         existing.Title = s.Title;
                         existing.Year = s.Year;
+                        existing.TvdbId = s.TvdbId;
+                        existing.TmdbId = s.TmdbId;
+                        existing.ImdbId = s.ImdbId;
                         existing.AddedAt = s.AddedAt;
                         existing.LastUpdated = now;
                     }

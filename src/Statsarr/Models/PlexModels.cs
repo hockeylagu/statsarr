@@ -27,6 +27,8 @@ public class PlexMovie
     public string PlexKey { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public int? Year { get; set; }
+    public int? TmdbId { get; set; }
+    public string? ImdbId { get; set; }
     public DateTime AddedAt { get; set; }
     public List<PlexMedia> Media { get; set; } = new();
 }
@@ -36,6 +38,9 @@ public class PlexShow
     public string PlexKey { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public int? Year { get; set; }
+    public int? TvdbId { get; set; }
+    public int? TmdbId { get; set; }
+    public string? ImdbId { get; set; }
     public DateTime AddedAt { get; set; }
 }
 
@@ -89,7 +94,13 @@ public class PlexMetadataDto
     public int? ParentIndex { get; set; }
     public int? Index { get; set; }
     public long AddedAt { get; set; }
+    public List<PlexGuidDto>? Guid { get; set; }
     public List<PlexMediaDto>? Media { get; set; }
+}
+
+public class PlexGuidDto
+{
+    public string? Id { get; set; }
 }
 
 public class PlexMediaDto

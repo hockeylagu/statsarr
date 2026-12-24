@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -11,6 +12,7 @@ public class SynchronizationService : ISynchronizationService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly ILogger<SynchronizationService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -19,7 +21,8 @@ public class SynchronizationService : ISynchronizationService
         IQbittorrentService qbitService,
         ITautulliService tautulliService,
         ISeerService seerService,
-        ILogger<SynchronizationService> logger)
+        ILogger<SynchronizationService> logger,
+        IMediaMatchCache? matchCache = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -28,49 +31,115 @@ public class SynchronizationService : ISynchronizationService
         _tautulliService = tautulliService;
         _seerService = seerService;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
-    public async Task SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         _logger.LogInformation("Starting global synchronization...");
 
-        // 1. Plex
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing Plex...", Detail = "Starting..." });
-            await _plexService.SyncPlexDataAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing Plex"); }
+        var totalSw = Stopwatch.StartNew();
+        using var semaphore = new SemaphoreSlim(3, 3);
 
-        // 2. Radarr
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing Radarr...", Detail = "Starting..." });
-            await _radarrService.SyncAllInstancesAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing Radarr"); }
+        var serviceJobs = new (string Name, Func<Task> Action)[]
+        {
+            ("Plex", () => _plexService.SyncPlexDataAsync(forceFullSync, progress, ct)),
+            ("Radarr", () => _radarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
+            ("Sonarr", () => _sonarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
+            ("qBittorrent", () => _qbitService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
+            ("Tautulli", () => _tautulliService.SyncHistoryAsync(forceFullSync, progress, ct)),
+            ("Seer", () => _seerService.SyncRequestsAsync(forceFullSync, progress, ct))
+        };
 
-        // 3. Sonarr
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing Sonarr...", Detail = "Starting..." });
-            await _sonarrService.SyncAllInstancesAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing Sonarr"); }
+        ServiceSyncResult[] results;
+        try
+        {
+            var tasks = serviceJobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)).ToArray();
+            results = await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            _matchCache?.Invalidate();
+        }
 
-        // 4. qBittorrent
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing qBittorrent...", Detail = "Starting..." });
-            await _qbitService.SyncAllInstancesAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing qBittorrent"); }
+        totalSw.Stop();
 
-        // 5. Tautulli
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing Tautulli...", Detail = "Starting..." });
-            await _tautulliService.SyncHistoryAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing Tautulli"); }
+        var syncResult = new SyncResult
+        {
+            Services = results.ToList(),
+            TotalDuration = totalSw.Elapsed
+        };
 
-        // 6. Seer
-        try {
-            progress?.Report(new SyncProgress { Operation = "Syncing Seer...", Detail = "Starting..." });
-            await _seerService.SyncRequestsAsync(forceFullSync, progress, ct);
-        } catch (Exception ex) { _logger.LogError(ex, "Error syncing Seer"); }
+        if (syncResult.AllSucceeded)
+        {
+            _logger.LogInformation("Global synchronization completed successfully in {Duration}.", syncResult.TotalDuration);
+            progress?.Report(new SyncProgress
+            {
+                Operation = "Sync Complete",
+                Detail = "All services updated.",
+                IsCompleted = true,
+                IsFailed = false
+            });
+        }
+        else
+        {
+            var failedNames = string.Join(", ", syncResult.FailedServices.Select(s => s.ServiceName));
+            _logger.LogWarning("Global synchronization completed with errors in {Duration}. Failed services: {FailedServices}", syncResult.TotalDuration, failedNames);
+            progress?.Report(new SyncProgress
+            {
+                Operation = "Sync Completed with Errors",
+                Detail = $"Failed services: {failedNames}",
+                IsCompleted = false,
+                IsFailed = true
+            });
+        }
 
-        _logger.LogInformation("Global synchronization completed.");
-        progress?.Report(new SyncProgress { Operation = "Sync Complete", Detail = "All services updated." });
+        return syncResult;
+    }
+
+    private async Task<ServiceSyncResult> RunServiceSyncAsync(
+        string serviceName,
+        Func<Task> action,
+        SemaphoreSlim semaphore,
+        IProgress<SyncProgress>? progress,
+        CancellationToken ct)
+    {
+        await semaphore.WaitAsync(ct);
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(new SyncProgress { Operation = $"Syncing {serviceName}...", Detail = "Starting..." });
+            await action();
+            sw.Stop();
+
+            return new ServiceSyncResult
+            {
+                ServiceName = serviceName,
+                Success = true,
+                Duration = sw.Elapsed
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogError(ex, "Error syncing {ServiceName}", serviceName);
+            return new ServiceSyncResult
+            {
+                ServiceName = serviceName,
+                Success = false,
+                ErrorMessage = ex.Message,
+                Duration = sw.Elapsed
+            };
+        }
+        finally
+        {
+            semaphore.Release();
+        }
     }
 }

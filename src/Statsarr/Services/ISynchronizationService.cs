@@ -4,5 +4,5 @@ namespace Statsarr.Services;
 
 public interface ISynchronizationService
 {
-    Task SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
 }

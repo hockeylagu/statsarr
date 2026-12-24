@@ -13,6 +13,8 @@ namespace Statsarr.Clients;
 
 public class QbittorrentClient : IQbittorrentClient
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private readonly HttpClient _client;
     private readonly Microsoft.Extensions.Logging.ILogger<QbittorrentClient> _logger;
 
@@ -21,7 +23,6 @@ public class QbittorrentClient : IQbittorrentClient
         _client = client;
         _logger = logger;
     }
-
 
     public async Task<string?> LoginAsync(string url, string username, string password, CancellationToken cancellationToken = default)
     {
@@ -34,11 +35,11 @@ public class QbittorrentClient : IQbittorrentClient
             if (isAnonymous)
             {
                 _logger.LogInformation("Attempting anonymous connectivity check to qBit at {Url}", url);
-                var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/app/webapiVersion"));
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/app/webapiVersion"));
                 request.Headers.Add("Referer", baseUri.ToString());
                 request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
 
-                var versionResponse = await _client.SendAsync(request, cancellationToken);
+                using var versionResponse = await _client.SendAsync(request, cancellationToken);
                 if (versionResponse.IsSuccessStatusCode)
                 {
                     var version = await versionResponse.Content.ReadAsStringAsync(cancellationToken);
@@ -49,7 +50,7 @@ public class QbittorrentClient : IQbittorrentClient
                 return null;
             }
 
-            var loginRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v2/auth/login"));
+            using var loginRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v2/auth/login"));
             loginRequest.Headers.Add("Referer", baseUri.ToString());
             loginRequest.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
             loginRequest.Content = new FormUrlEncodedContent(new[]
@@ -59,7 +60,7 @@ public class QbittorrentClient : IQbittorrentClient
             });
 
             _logger.LogInformation("Attempting login to qBit at {Url}", url);
-            var response = await _client.SendAsync(loginRequest, cancellationToken);
+            using var response = await _client.SendAsync(loginRequest, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
@@ -71,11 +72,14 @@ public class QbittorrentClient : IQbittorrentClient
                     {
                         foreach (var cookieHeader in cookieHeaders)
                         {
-                            if (cookieHeader.Contains("SID=", StringComparison.OrdinalIgnoreCase))
+                            var sidPart = cookieHeader.Split(';')
+                                .Select(p => p.Trim())
+                                .FirstOrDefault(p => p.StartsWith("SID=", StringComparison.OrdinalIgnoreCase));
+
+                            if (sidPart != null)
                             {
-                                var sid = cookieHeader.Split(';')
-                                    .FirstOrDefault(p => p.Trim().StartsWith("SID=", StringComparison.OrdinalIgnoreCase))
-                                    ?.Split('=')[1];
+                                var eqIdx = sidPart.IndexOf('=');
+                                var sid = eqIdx >= 0 ? sidPart.Substring(eqIdx + 1).Trim() : null;
 
                                 if (!string.IsNullOrEmpty(sid))
                                 {
@@ -97,6 +101,10 @@ public class QbittorrentClient : IQbittorrentClient
                 _logger.LogWarning("Login failed for qBit at {Url} with status: {StatusCode}", url, response.StatusCode);
             }
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Exception during qBit login/check at {Url}", url);
@@ -112,7 +120,7 @@ public class QbittorrentClient : IQbittorrentClient
 
         try
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/torrents/info"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/torrents/info"));
             request.Headers.Add("Referer", baseUri.ToString());
             request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
 
@@ -122,17 +130,12 @@ public class QbittorrentClient : IQbittorrentClient
             }
 
             _logger.LogInformation("Fetching torrents from qBit at {Url}", url);
-            var response = await _client.SendAsync(request, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch torrents from {Url}. Status: {StatusCode}", url, response.StatusCode);
-                return new List<QbitTorrentItem>();
-            }
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<List<QbitTorrentItem>>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
-            
+            var result = await JsonSerializer.DeserializeAsync<List<QbitTorrentItem>>(stream, JsonOptions, cancellationToken);
+
             if (result != null)
             {
                 _logger.LogInformation("Successfully retrieved {Count} torrents from {Url}", result.Count, url);
@@ -140,10 +143,14 @@ public class QbittorrentClient : IQbittorrentClient
             }
             return new List<QbitTorrentItem>();
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Exception fetching torrents from qBit at {Url}", url);
-            return new List<QbitTorrentItem>();
+            throw;
         }
     }
 
@@ -154,7 +161,7 @@ public class QbittorrentClient : IQbittorrentClient
 
         try
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"api/v2/torrents/files?hash={hash}"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"api/v2/torrents/files?hash={hash}"));
             request.Headers.Add("Referer", baseUri.ToString());
             request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
 
@@ -164,17 +171,12 @@ public class QbittorrentClient : IQbittorrentClient
             }
 
             _logger.LogInformation("Fetching files from qBit at {Url} (Hash {Hash})", url, hash);
-            var response = await _client.SendAsync(request, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Failed to fetch files for torrent {Hash} from {Url}. Status: {StatusCode}", hash, url, response.StatusCode);
-                return new List<QbitFile>();
-            }
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<List<QbitFile>>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
-            
+            var result = await JsonSerializer.DeserializeAsync<List<QbitFile>>(stream, JsonOptions, cancellationToken);
+
             if (result != null)
             {
                 _logger.LogInformation("Successfully retrieved {Count} files from {Url} (Hash {Hash})", result.Count, url, hash);
@@ -182,10 +184,14 @@ public class QbittorrentClient : IQbittorrentClient
             }
             return new List<QbitFile>();
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Exception fetching files for torrent {Hash} from qBit at {Url}", hash, url);
-            return new List<QbitFile>();
+            throw;
         }
     }
 }

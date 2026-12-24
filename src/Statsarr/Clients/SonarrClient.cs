@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
 using Statsarr.Helpers;
@@ -7,6 +7,8 @@ namespace Statsarr.Clients;
 
 public class SonarrClient : ISonarrClient
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private readonly HttpClient _httpClient;
     private readonly ILogger<SonarrClient> _logger;
 
@@ -16,118 +18,167 @@ public class SonarrClient : ISonarrClient
         _logger = logger;
     }
 
+    private async Task<T?> SendGetAsync<T>(string requestUrl, string apiKey, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        request.Headers.Add("X-Api-Key", apiKey);
+
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
+    }
 
     public async Task<List<SonarrSeriesResource>> GetSeriesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series?apiKey={apiKey}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series";
 
         try
         {
             _logger.LogInformation("Fetching series from Sonarr at {Url}", url);
-            var series = await _httpClient.GetFromJsonAsync<List<SonarrSeriesResource>>(requestUrl, cancellationToken);
+            var series = await SendGetAsync<List<SonarrSeriesResource>>(requestUrl, apiKey, cancellationToken);
             return series ?? new List<SonarrSeriesResource>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching series from Sonarr at {Url}", url);
-            return new List<SonarrSeriesResource>();
+            throw;
         }
     }
 
     public async Task<List<SonarrEpisodeResource>> GetEpisodesAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/episode?apiKey={apiKey}&seriesId={seriesId}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/episode?seriesId={seriesId}";
 
         try
         {
             _logger.LogInformation("Fetching episodes from Sonarr at {Url} (Series {SeriesId})", url, seriesId);
-            var episodes = await _httpClient.GetFromJsonAsync<List<SonarrEpisodeResource>>(requestUrl, cancellationToken);
+            var episodes = await SendGetAsync<List<SonarrEpisodeResource>>(requestUrl, apiKey, cancellationToken);
             return episodes ?? new List<SonarrEpisodeResource>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching episodes for series {SeriesId} from Sonarr at {Url}", seriesId, url);
-            return new List<SonarrEpisodeResource>();
+            throw;
         }
     }
 
     public async Task<SonarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int page = 1, int pageSize = 100, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?apiKey={apiKey}&page={page}&pageSize={pageSize}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history?page={page}&pageSize={pageSize}";
 
         try
         {
             _logger.LogInformation("Fetching history from Sonarr at {Url} (Page {Page}, Size {PageSize})", url, page, pageSize);
-            var history = await _httpClient.GetFromJsonAsync<SonarrHistoryResponse>(requestUrl, cancellationToken);
+            var history = await SendGetAsync<SonarrHistoryResponse>(requestUrl, apiKey, cancellationToken);
             return history ?? new SonarrHistoryResponse();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching history from Sonarr at {Url}", url);
-            return new SonarrHistoryResponse();
+            throw;
         }
     }
 
     public async Task<List<SonarrHistoryResource>> GetSeriesHistoryAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/series?apiKey={apiKey}&seriesId={seriesId}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/series?seriesId={seriesId}";
 
         try
         {
             _logger.LogInformation("Fetching series history from Sonarr at {Url} (Series {SeriesId})", url, seriesId);
-            var history = await _httpClient.GetFromJsonAsync<List<SonarrHistoryResource>>(requestUrl, cancellationToken);
+            var history = await SendGetAsync<List<SonarrHistoryResource>>(requestUrl, apiKey, cancellationToken);
             return history ?? new List<SonarrHistoryResource>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching history for series {SeriesId} from Sonarr at {Url}", seriesId, url);
-            return new List<SonarrHistoryResource>();
+            throw;
         }
     }
 
     public async Task<List<SonarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var dateStr = sinceDate.ToString("yyyy-MM-ddTHH:mm:ssZ");
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/since?apiKey={apiKey}&date={Uri.EscapeDataString(dateStr)}";
+        var dateStr = sinceDate.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/since?date={Uri.EscapeDataString(dateStr)}";
 
         try
         {
             _logger.LogInformation("Fetching history since {SinceDate} from Sonarr at {Url}", dateStr, url);
-            var history = await _httpClient.GetFromJsonAsync<List<SonarrHistoryResource>>(requestUrl, cancellationToken);
+            var history = await SendGetAsync<List<SonarrHistoryResource>>(requestUrl, apiKey, cancellationToken);
             return history ?? new List<SonarrHistoryResource>();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching history since {SinceDate} from Sonarr at {Url}", dateStr, url);
-            return new List<SonarrHistoryResource>();
+            throw;
         }
     }
 
     public async Task<SonarrSeriesResource?> GetSeriesByIdAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series/{seriesId}?apiKey={apiKey}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series/{seriesId}";
 
         try
         {
             _logger.LogInformation("Fetching series ID {SeriesId} from Sonarr at {Url}", seriesId, url);
-            return await _httpClient.GetFromJsonAsync<SonarrSeriesResource>(requestUrl, cancellationToken);
+            return await SendGetAsync<SonarrSeriesResource>(requestUrl, apiKey, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching series {SeriesId} from Sonarr at {Url}", seriesId, url);
-            return null;
+            throw;
         }
     }
 
     public async Task<SonarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        return await _httpClient.GetFromJsonAsync<SonarrSystemStatus>($"{url.TrimEnd('/')}/api/v3/system/status?apikey={apiKey}", cancellationToken);
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/system/status";
+
+        try
+        {
+            return await SendGetAsync<SonarrSystemStatus>(requestUrl, apiKey, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error fetching system status from Sonarr at {Url}", url);
+            throw;
+        }
     }
 }

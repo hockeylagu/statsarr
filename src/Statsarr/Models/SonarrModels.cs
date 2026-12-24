@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Statsarr.Data;
+using Statsarr.Helpers;
 
 namespace Statsarr.Models;
 
@@ -62,7 +63,11 @@ public class SonarrHistoryResource
     [JsonPropertyName("eventType")]
     public string EventType { get; set; } = string.Empty;
 
+    [JsonPropertyName("downloadId")]
+    public string? DownloadId { get; set; }
+
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(SafeStringDictionaryConverter))]
     public Dictionary<string, string> Data { get; set; } = new();
 
     [JsonPropertyName("date")]
@@ -88,6 +93,7 @@ public class SonarrLookupResult
 {
     public Dictionary<string, List<(SonarrSeriesRecord? Series, SonarrEpisodeRecord? Episode, SonarrHistoryRecord? History)>> EpisodeByImportedFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, List<string>> DownloadIdToImportedFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<SonarrSeriesRecord> AllSeries { get; set; } = new();
 }
 public class SonarrSystemStatus

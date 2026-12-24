@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -142,6 +143,7 @@ public class TautulliHistoryEntry
     public string Platform { get; set; } = string.Empty;
 
     [JsonPropertyName("play_duration")]
+    [JsonConverter(typeof(NullableIntConverter))]
     public int? PlayDuration { get; set; }
 
     [JsonPropertyName("product")]
@@ -167,12 +169,14 @@ public class TautulliHistoryEntry
     public int? SessionKey { get; set; }
 
     [JsonPropertyName("started")]
+    [JsonConverter(typeof(NullableLongConverter))]
     public long? Started { get; set; }
 
     [JsonPropertyName("state")]
     public string? State { get; set; }
 
     [JsonPropertyName("stopped")]
+    [JsonConverter(typeof(NullableLongConverter))]
     public long? Stopped { get; set; }
 
     [JsonPropertyName("thumb")]
@@ -185,6 +189,7 @@ public class TautulliHistoryEntry
     public string TranscodeDecision { get; set; } = string.Empty;
 
     [JsonPropertyName("watched_status")]
+    [JsonConverter(typeof(NullableFloatConverter))]
     public float? WatchedStatus { get; set; }
 
     [JsonPropertyName("year")]
@@ -270,6 +275,51 @@ public class NullableLongConverter : JsonConverter<long?>
     }
 
     public override void Write(Utf8JsonWriter writer, long? value, JsonSerializerOptions options)
+    {
+        if (value.HasValue)
+        {
+            writer.WriteNumberValue(value.Value);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+}
+
+public class NullableFloatConverter : JsonConverter<float?>
+{
+    public override float? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            string stringValue = reader.GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(stringValue))
+            {
+                return null;
+            }
+
+            if (float.TryParse(stringValue, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out float value))
+            {
+                return value;
+            }
+        }
+        else if (reader.TokenType == JsonTokenType.Number)
+        {
+            if (reader.TryGetSingle(out float value))
+            {
+                return value;
+            }
+        }
+        else if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, float? value, JsonSerializerOptions options)
     {
         if (value.HasValue)
         {

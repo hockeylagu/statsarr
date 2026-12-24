@@ -12,6 +12,12 @@ namespace Statsarr.Clients;
 
 public class TautulliClient : ITautulliClient
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString
+    };
+
     private readonly HttpClient _httpClient;
     private readonly ILogger<TautulliClient> _logger;
 
@@ -20,7 +26,6 @@ public class TautulliClient : ITautulliClient
         _httpClient = httpClient;
         _logger = logger;
     }
-
 
     public async Task<TautulliHistoryData?> GetHistoryAsync(string url, string apiKey, int start = 0, int length = 100, Dictionary<string, string>? extraParameters = null, CancellationToken cancellationToken = default)
     {
@@ -39,20 +44,25 @@ public class TautulliClient : ITautulliClient
 
         try
         {
-            var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var options = new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString };
-            var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, options, cancellationToken);
+            var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, JsonOptions, cancellationToken);
 
             if (result?.Response.Result == "success")
             {
                 return result.Response.Data;
             }
 
-            _logger.LogWarning("Tautulli API returned error: {Message}", result?.Response.Message);
-            return null;
+            var errorMessage = result?.Response.Message ?? "Unknown Tautulli API error";
+            _logger.LogWarning("Tautulli API returned error: {Message}", errorMessage);
+            throw new InvalidOperationException($"Tautulli API returned error: {errorMessage}");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -68,12 +78,17 @@ public class TautulliClient : ITautulliClient
 
         try
         {
-            var response = await _httpClient.GetAsync(requestUrl, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode) return false;
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, default, cancellationToken);
             return document.RootElement.GetProperty("response").GetProperty("result").GetString() == "success";
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

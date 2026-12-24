@@ -206,6 +206,7 @@ public class SonarrService : ISonarrService
                             existing.EventType = h.EventType;
                             existing.SourcePath = sourcePath;
                             existing.ImportedPath = importedPath;
+                            existing.DownloadId = h.DownloadId;
                             existing.Date = h.Date;
                             existing.LastUpdated = now;
                             existing.SonarrEpisodeRecordId = epRecord?.Id;
@@ -220,6 +221,7 @@ public class SonarrService : ISonarrService
                                 EventType = h.EventType,
                                 SourcePath = sourcePath,
                                 ImportedPath = importedPath,
+                                DownloadId = h.DownloadId,
                                 Date = h.Date,
                                 SonarrInstanceId = instance.Id,
                                 LastUpdated = now,
@@ -371,6 +373,7 @@ public class SonarrService : ISonarrService
                             existing.EventType = h.EventType;
                             existing.SourcePath = sourcePath;
                             existing.ImportedPath = importedPath;
+                            existing.DownloadId = h.DownloadId;
                             existing.Date = h.Date;
                             existing.LastUpdated = now;
                             existing.SonarrEpisodeRecordId = epRecord?.Id;
@@ -384,6 +387,7 @@ public class SonarrService : ISonarrService
                                 EventType = h.EventType,
                                 SourcePath = sourcePath,
                                 ImportedPath = importedPath,
+                                DownloadId = h.DownloadId,
                                 Date = h.Date,
                                 SonarrInstanceId = instance.Id,
                                 LastUpdated = now,
@@ -583,6 +587,7 @@ public class SonarrService : ISonarrService
                     EventType = h.EventType,
                     SourcePath = sourcePath,
                     ImportedPath = importedPath,
+                    DownloadId = h.DownloadId,
                     Date = h.Date,
                     SonarrInstanceId = instanceId,
                     LastUpdated = now,
@@ -692,6 +697,7 @@ public class SonarrService : ISonarrService
             
             string? currentOriginalFileName = null;
             string? currentImportedFileName = null;
+            string? currentDownloadId = null;
             SonarrHistoryRecord? lastImportRecord = null;
 
             foreach (var h in episodeGroup)
@@ -703,6 +709,8 @@ public class SonarrService : ISonarrService
                 {
                     currentOriginalFileName = sourceFileName;
                     currentImportedFileName = importedFileName;
+                    if (!string.IsNullOrWhiteSpace(h.DownloadId))
+                        currentDownloadId = h.DownloadId;
                     lastImportRecord = h;
                 }
                 else if (h.EventType == "episodeFileRenamed")
@@ -759,6 +767,19 @@ public class SonarrService : ISonarrService
                 if (!episodes.Any(e => e.Episode?.Id == episode?.Id))
                 {
                     episodes.Add((series, episode, lastImportRecord));
+                }
+
+                if (!string.IsNullOrWhiteSpace(currentDownloadId))
+                {
+                    if (!result.DownloadIdToImportedFiles.TryGetValue(currentDownloadId, out var files))
+                    {
+                        files = new List<string>();
+                        result.DownloadIdToImportedFiles[currentDownloadId] = files;
+                    }
+                    if (!files.Contains(currentImportedFileName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        files.Add(currentImportedFileName);
+                    }
                 }
             }
         }

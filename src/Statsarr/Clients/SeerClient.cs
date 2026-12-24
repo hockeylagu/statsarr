@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
 using Statsarr.Helpers;
@@ -7,6 +7,8 @@ namespace Statsarr.Clients;
 
 public class SeerClient : ISeerClient
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private readonly HttpClient _httpClient;
     private readonly ILogger<SeerClient> _logger;
 
@@ -15,7 +17,6 @@ public class SeerClient : ISeerClient
         _httpClient = httpClient;
         _logger = logger;
     }
-
 
     public async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default)
     {
@@ -28,14 +29,20 @@ public class SeerClient : ISeerClient
         try
         {
             _logger.LogInformation("Fetching requests from Seer at {Url} (Skip {Skip}, Take {Take})", url, skip, take);
-            var response = await _httpClient.SendAsync(request, ct);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<SeerRequestPage>(cancellationToken: ct) ?? new SeerRequestPage();
+
+            using var stream = await response.Content.ReadAsStreamAsync(ct);
+            return await JsonSerializer.DeserializeAsync<SeerRequestPage>(stream, JsonOptions, ct) ?? new SeerRequestPage();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to fetch requests from Seer at {Url}", url);
-            return new SeerRequestPage();
+            throw;
         }
     }
 
@@ -49,8 +56,12 @@ public class SeerClient : ISeerClient
 
         try
         {
-            var response = await _httpClient.SendAsync(request, ct);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

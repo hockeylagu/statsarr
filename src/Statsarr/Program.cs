@@ -1,5 +1,6 @@
 using Statsarr.Components;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
 using Statsarr.Services;
@@ -8,60 +9,75 @@ using MudBlazor.Services;
 using Serilog;
 using Statsarr.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
-
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents(options =>
-    {
-        options.DetailedErrors = builder.Environment.IsDevelopment();
-    });
-
-builder.Services.AddMudServices();
-
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
-builder.Services.AddDbContextFactory<AppDbContext>(options =>
-    options.UseSqlite(connectionString));
-
-builder.Services.AddScoped<IAppConfigService, AppConfigService>();
-builder.Services.AddScoped<IFileScannerService, FileScannerService>();
-builder.Services.AddHttpClient<IPlexClient, PlexClient>();
-builder.Services.AddScoped<IPlexService, PlexService>();
-builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>();
-builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
-builder.Services.AddHttpClient<IRadarrClient, RadarrClient>();
-builder.Services.AddScoped<IRadarrService, RadarrService>();
-builder.Services.AddHttpClient<ISonarrClient, SonarrClient>();
-builder.Services.AddScoped<ISonarrService, SonarrService>();
-builder.Services.AddHttpClient<ITautulliClient, TautulliClient>();
-builder.Services.AddScoped<ITautulliService, TautulliService>();
-builder.Services.AddHttpClient<ISeerClient, SeerClient>();
-builder.Services.AddScoped<ISeerService, SeerService>();
-builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
-builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
-builder.Services.AddScoped<IUserMappingService, UserMappingService>();
-builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
-builder.Services.AddScoped<IStorageEfficiencyService, StorageEfficiencyService>();
-builder.Services.AddScoped<ISynchronizationService, SynchronizationService>();
-
-var memorySink = new MemorySink();
-builder.Services.AddSingleton(memorySink);
-
-builder.Services.AddSerilog((services, lc) => lc
-    .ReadFrom.Configuration(builder.Configuration)
-    .Enrich.FromLogContext()
+Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
-    .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
-        rollingInterval: RollingInterval.Day,
-        fileSizeLimitBytes: 10 * 1024 * 1024,
-        rollOnFileSizeLimit: true,
-        shared: true,
-        flushToDiskInterval: TimeSpan.FromSeconds(1))
-    .WriteTo.Sink(memorySink));
+    .CreateBootstrapLogger();
 
 try
 {
+    var builder = WebApplication.CreateBuilder(args);
+
+    // Add services to the container.
+    builder.Services.AddRazorComponents()
+        .AddInteractiveServerComponents(options =>
+        {
+            options.DetailedErrors = builder.Environment.IsDevelopment();
+        });
+
+    builder.Services.AddMudServices();
+
+    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+    var csb = new SqliteConnectionStringBuilder(connectionString);
+    if (!string.IsNullOrWhiteSpace(csb.DataSource)
+        && !string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
+        && !Path.IsPathRooted(csb.DataSource))
+    {
+        csb.DataSource = Path.Combine(builder.Environment.ContentRootPath, csb.DataSource);
+    }
+    var resolvedConnectionString = csb.ToString();
+
+    builder.Services.AddDbContextFactory<AppDbContext>(options =>
+        options.UseSqlite(resolvedConnectionString)
+            .AddInterceptors(new SqlitePragmaInterceptor()));
+
+    builder.Services.AddScoped<IAppConfigService, AppConfigService>();
+    builder.Services.AddScoped<IFileScannerService, FileScannerService>();
+    builder.Services.AddHttpClient<IPlexClient, PlexClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<IPlexService, PlexService>();
+    builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
+    builder.Services.AddHttpClient<IRadarrClient, RadarrClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<IRadarrService, RadarrService>();
+    builder.Services.AddHttpClient<ISonarrClient, SonarrClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<ISonarrService, SonarrService>();
+    builder.Services.AddHttpClient<ITautulliClient, TautulliClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<ITautulliService, TautulliService>();
+    builder.Services.AddHttpClient<ISeerClient, SeerClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddScoped<ISeerService, SeerService>();
+    builder.Services.AddSingleton<IMediaMatchCache, MediaMatchCache>();
+    builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
+    builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
+    builder.Services.AddScoped<IUserMappingService, UserMappingService>();
+    builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
+    builder.Services.AddScoped<IStorageEfficiencyService, StorageEfficiencyService>();
+    builder.Services.AddScoped<ISynchronizationService, SynchronizationService>();
+
+    var memorySink = new MemorySink();
+    builder.Services.AddSingleton(memorySink);
+
+    builder.Services.AddSerilog((services, lc) => lc
+        .ReadFrom.Configuration(builder.Configuration)
+        .Enrich.FromLogContext()
+        .WriteTo.Console()
+        .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
+            rollingInterval: RollingInterval.Day,
+            fileSizeLimitBytes: 10 * 1024 * 1024,
+            rollOnFileSizeLimit: true,
+            shared: true,
+            flushToDiskInterval: TimeSpan.FromSeconds(1))
+        .WriteTo.Sink(memorySink));
+
     var app = builder.Build();
 
     using (var scope = app.Services.CreateScope())
@@ -69,6 +85,8 @@ try
         var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
         using var db = factory.CreateDbContext();
         db.Database.Migrate();
+        db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
+        app.Logger.LogInformation("SQLite database ready at {DataSource} with WAL journal mode enabled", csb.DataSource);
     }
 
     // Configure the HTTP request pipeline.
@@ -89,9 +107,15 @@ try
 
     await app.RunAsync();
 }
+catch (HostAbortedException)
+{
+    // EF tooling stops host construction after obtaining the service provider.
+    throw;
+}
 catch (Exception ex)
 {
     Log.Fatal(ex, "Application terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

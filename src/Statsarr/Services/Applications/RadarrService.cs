@@ -134,9 +134,21 @@ public class RadarrService : IRadarrService
 
                     foreach (var h in historyResponse.Records)
                     {
-                        string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
-                            ? dp
-                            : (h.SourceTitle ?? string.Empty);
+                        string sourcePath;
+                        string importedPath;
+
+                        if (h.EventType == "movieFileRenamed")
+                        {
+                            sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                            importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                        }
+                        else
+                        {
+                            sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                                ? dp
+                                : (h.SourceTitle ?? string.Empty);
+                            importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                        }
 
                         movieLookup.TryGetValue(h.MovieId, out var movieRecord);
 
@@ -145,7 +157,8 @@ public class RadarrService : IRadarrService
                             existing.MovieId = h.MovieId;
                             existing.EventType = h.EventType;
                             existing.SourcePath = sourcePath;
-                            existing.ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                            existing.ImportedPath = importedPath;
+                            existing.DownloadId = h.DownloadId;
                             existing.Date = h.Date;
                             existing.LastUpdated = now;
                             existing.RadarrMovieRecordId = movieRecord?.Id;
@@ -158,7 +171,8 @@ public class RadarrService : IRadarrService
                                 MovieId = h.MovieId,
                                 EventType = h.EventType,
                                 SourcePath = sourcePath,
-                                ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                                ImportedPath = importedPath,
+                                DownloadId = h.DownloadId,
                                 Date = h.Date,
                                 RadarrInstanceId = instance.Id,
                                 LastUpdated = now,
@@ -238,9 +252,21 @@ public class RadarrService : IRadarrService
 
                     foreach (var h in newHistory)
                     {
-                        string sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
-                            ? dp
-                            : (h.SourceTitle ?? string.Empty);
+                        string sourcePath;
+                        string importedPath;
+
+                        if (h.EventType == "movieFileRenamed")
+                        {
+                            sourcePath = h.Data.TryGetValue("sourcePath", out var sp) ? sp : string.Empty;
+                            importedPath = h.Data.TryGetValue("path", out var p) ? p : string.Empty;
+                        }
+                        else
+                        {
+                            sourcePath = h.Data.TryGetValue("droppedPath", out var dp) && !string.IsNullOrEmpty(dp)
+                                ? dp
+                                : (h.SourceTitle ?? string.Empty);
+                            importedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                        }
 
                         movieLookup.TryGetValue(h.MovieId, out var movieRecord);
 
@@ -249,7 +275,8 @@ public class RadarrService : IRadarrService
                             existing.MovieId = h.MovieId;
                             existing.EventType = h.EventType;
                             existing.SourcePath = sourcePath;
-                            existing.ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty;
+                            existing.ImportedPath = importedPath;
+                            existing.DownloadId = h.DownloadId;
                             existing.Date = h.Date;
                             existing.LastUpdated = now;
                             existing.RadarrMovieRecordId = movieRecord?.Id;
@@ -262,7 +289,8 @@ public class RadarrService : IRadarrService
                                 MovieId = h.MovieId,
                                 EventType = h.EventType,
                                 SourcePath = sourcePath,
-                                ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                                ImportedPath = importedPath,
+                                DownloadId = h.DownloadId,
                                 Date = h.Date,
                                 RadarrInstanceId = instance.Id,
                                 LastUpdated = now,
@@ -387,6 +415,7 @@ public class RadarrService : IRadarrService
                     EventType = h.EventType,
                     SourcePath = sourcePath,
                     ImportedPath = h.Data.TryGetValue("importedPath", out var ip) ? ip : string.Empty,
+                    DownloadId = h.DownloadId,
                     Date = h.Date,
                     RadarrInstanceId = instanceRecord.Id,
                     LastUpdated = now,
@@ -469,40 +498,78 @@ public class RadarrService : IRadarrService
         var history = await db.RadarrHistoryRecords.AsNoTracking()
             .Include(h => h.RadarrMovieRecord)
             .Include(h => h.RadarrInstance)
-            .Where(h => h.RadarrMovieRecordId != null && h.EventType == "downloadFolderImported")
+            .Where(h => h.RadarrMovieRecordId != null && (h.EventType == "downloadFolderImported" || h.EventType == "movieFileRenamed"))
             .OrderByDescending(h => h.Date)
             .ToListAsync(ct);
 
-        var latestImportPerMovie = history
+        var historyByMovie = history
             .GroupBy(h => (h.RadarrInstanceId, h.MovieId))
-            .Select(g => g.First())
-            .ToList();
+            .ToDictionary(g => g.Key, g => g.OrderBy(h => h.Date).ToList());
 
         var result = new RadarrLookupResult
         {
             AllMovies = allMovies
         };
 
-        foreach (var h in latestImportPerMovie)
+        foreach (var movieGroup in historyByMovie.Values)
         {
-            instances.TryGetValue(h.RadarrInstanceId, out var instance);
-            var importedFileName = Path.GetFileName(h.ImportedPath);
-            var sourceFileName = Path.GetFileName(h.SourcePath);
+            var instanceId = movieGroup.First().RadarrInstanceId;
+            instances.TryGetValue(instanceId, out var instance);
 
-            if (!string.IsNullOrEmpty(importedFileName))
+            string? currentOriginalFileName = null;
+            string? currentImportedFileName = null;
+            string? currentDownloadId = null;
+            RadarrHistoryRecord? lastRecord = null;
+
+            foreach (var h in movieGroup)
             {
-                var movie = h.RadarrMovieRecord;
-                if (movie != null) movie.RadarrInstance = h.RadarrInstance;
+                var sourceFileName = Path.GetFileName(h.SourcePath);
+                var importedFileName = Path.GetFileName(h.ImportedPath);
 
-                // Only map the source in the history record
-                h.SourcePath = ApplyPathMapping(h.SourcePath, instance);
-
-                result.MovieByImportedFile[importedFileName] = (movie, h);
-
-                // Populate the bridge map if the filenames differ
-                if (!string.IsNullOrEmpty(sourceFileName) && !sourceFileName.Equals(importedFileName, StringComparison.OrdinalIgnoreCase))
+                if (h.EventType == "downloadFolderImported")
                 {
-                    result.SourceToImportedMap[sourceFileName] = importedFileName;
+                    currentOriginalFileName = sourceFileName;
+                    currentImportedFileName = importedFileName;
+                    if (!string.IsNullOrWhiteSpace(h.DownloadId))
+                        currentDownloadId = h.DownloadId;
+                    lastRecord = h;
+                }
+                else if (h.EventType == "movieFileRenamed")
+                {
+                    if (!string.IsNullOrEmpty(importedFileName))
+                        currentImportedFileName = importedFileName;
+                    lastRecord = h;
+                }
+
+                if (!string.IsNullOrEmpty(currentOriginalFileName) && !string.IsNullOrEmpty(currentImportedFileName))
+                {
+                    if (!currentOriginalFileName.Equals(currentImportedFileName, StringComparison.OrdinalIgnoreCase))
+                        result.SourceToImportedMap[currentOriginalFileName] = currentImportedFileName;
+                    else
+                        result.SourceToImportedMap.Remove(currentOriginalFileName);
+                }
+
+                if (!string.IsNullOrEmpty(sourceFileName) && !string.IsNullOrEmpty(currentImportedFileName))
+                {
+                    if (!sourceFileName.Equals(currentImportedFileName, StringComparison.OrdinalIgnoreCase))
+                        result.SourceToImportedMap[sourceFileName] = currentImportedFileName;
+                    else
+                        result.SourceToImportedMap.Remove(sourceFileName);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(currentImportedFileName) && lastRecord != null)
+            {
+                var movie = lastRecord.RadarrMovieRecord;
+                if (movie != null) movie.RadarrInstance = lastRecord.RadarrInstance;
+
+                lastRecord.SourcePath = ApplyPathMapping(lastRecord.SourcePath, instance);
+
+                result.MovieByImportedFile[currentImportedFileName] = (movie, lastRecord);
+
+                if (!string.IsNullOrWhiteSpace(currentDownloadId))
+                {
+                    result.DownloadIdToImportedFile[currentDownloadId] = currentImportedFileName;
                 }
             }
         }
