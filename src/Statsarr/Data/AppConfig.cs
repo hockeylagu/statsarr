@@ -26,4 +26,11 @@ public class AppConfig
     public DateTime? PlexLastSync { get; set; }
     public DateTime? SeerLastSync { get; set; }
     public DateTime? FileScannerLastSync { get; set; }
+
+    public string? PlexLastError { get; set; }
+    public string? TautulliLastError { get; set; }
+    public string? SeerLastError { get; set; }
+    public DateTime? PlexLastAttempt { get; set; }
+    public DateTime? TautulliLastAttempt { get; set; }
+    public DateTime? SeerLastAttempt { get; set; }
 }

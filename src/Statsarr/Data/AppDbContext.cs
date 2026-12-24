@@ -31,6 +31,8 @@ public class AppDbContext : DbContext
     public DbSet<SeerRequestRecord> SeerRequestRecords { get; set; } = null!;
     public DbSet<UserMapping> UserMappings { get; set; }
     public DbSet<ManualMatch> ManualMatches { get; set; }
+    public DbSet<RetentionPolicyRecord> RetentionPolicies { get; set; }
+    public DbSet<StorageSnapshotRecord> StorageSnapshots { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -152,5 +154,12 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<UserMapping>()
             .HasIndex(u => u.SeerUsername)
             .IsUnique();
+
+        modelBuilder.Entity<RetentionPolicyRecord>()
+            .HasIndex(r => r.StableKey)
+            .IsUnique();
+
+        modelBuilder.Entity<StorageSnapshotRecord>()
+            .HasIndex(s => new { s.VolumePath, s.CapturedAt });
     }
 }

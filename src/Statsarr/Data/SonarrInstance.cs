@@ -20,6 +20,8 @@ public class SonarrInstance
     public string LocalPath { get; set; } = string.Empty;
 
     public DateTime? LastSync { get; set; }
+    public DateTime? LastSyncAttempt { get; set; }
+    public string? LastSyncError { get; set; }
 
     public ICollection<SonarrSeriesRecord> SeriesRecords { get; set; } = new List<SonarrSeriesRecord>();
     public ICollection<SonarrHistoryRecord> HistoryRecords { get; set; } = new List<SonarrHistoryRecord>();

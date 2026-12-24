@@ -19,9 +19,7 @@ public class DatabaseMigrationTests
 
         Assert.False(db.Database.HasPendingModelChanges());
         await db.GetService<IMigrator>().MigrateAsync("20260516190328_CascadeDeleteHistory");
-        var config = await db.AppConfigs.SingleAsync();
-        config.PlexUrl = "http://example.test";
-        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("UPDATE AppConfigs SET PlexUrl = 'http://example.test' WHERE Id = 1;");
 
         await db.Database.MigrateAsync();
         db.ChangeTracker.Clear();

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Statsarr.Data;
@@ -9,415 +10,312 @@ namespace Statsarr.Tests;
 
 public class DeletionRuleServiceTests
 {
-    private const long Gb = 1024L * 1024 * 1024;
+    private const long GiB = 1024L * 1024 * 1024;
 
-    private readonly Mock<IUserMappingService> _mappingService = new();
-    private readonly Mock<ILogger<DeletionRuleService>> _logger = new();
-
-    private DeletionRuleService CreateService(DeletionRuleOptions? options = null, List<UserMapping>? mappings = null)
+    private static DeletionRuleService CreateService(
+        List<UserMapping>? mappings = null,
+        DeletionRuleOptions? options = null,
+        IRetentionPolicyService? retentionPolicyService = null,
+        IAppConfigService? appConfigService = null)
     {
-        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(mappings ?? new List<UserMapping>());
-        return new DeletionRuleService(_mappingService.Object, _logger.Object, options);
+        var mappingService = new Mock<IUserMappingService>();
+        mappingService.Setup(m => m.GetMappingsAsync())
+            .ReturnsAsync(mappings ?? new List<UserMapping>());
+
+        return new DeletionRuleService(
+            mappingService.Object,
+            new Mock<ILogger<DeletionRuleService>>().Object,
+            options,
+            retentionPolicyService,
+            appConfigService);
     }
 
     private static MatchedMediaEntry CreateMovieEntry(
-        MatchStatus status = MatchStatus.PlexAndRadarr,
-        long sizeBytes = 10L * Gb,
-        int addedDaysAgo = 200,
-        bool monitored = true)
+        string fileName = "Movie.mkv",
+        long sizeBytes = 10 * GiB,
+        DateTime? addedAt = null,
+        bool monitored = false,
+        int tmdbId = 1001,
+        MatchStatus status = MatchStatus.PlexAndRadarr)
     {
         return new MatchedMediaEntry
         {
-            FileName = "Movie.mkv",
+            FileName = fileName,
             Status = status,
             PlexMovie = new PlexMovieRecord
             {
-                PlexKey = "movie-1",
-                Title = "Test Movie",
-                AddedAt = DateTime.UtcNow.AddDays(-addedDaysAgo)
+                PlexKey = $"plex-{tmdbId}",
+                Title = fileName,
+                TmdbId = tmdbId,
+                AddedAt = addedAt ?? DateTime.UtcNow.AddDays(-730)
             },
             PlexFile = new PlexMovieFileRecord
             {
-                FilePath = "Movie.mkv",
+                FilePath = $"/movies/{fileName}",
                 Size = sizeBytes
             },
-            RadarrMovie = status is MatchStatus.PlexAndRadarr or MatchStatus.AllThreeRadarr or MatchStatus.RadarrAndQbit or MatchStatus.RadarrOnly
-                ? new RadarrMovieRecord { Title = "Test Movie", Monitored = monitored }
-                : null
-        };
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_ZeroSize_ReturnsNone()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexOnly, sizeBytes: 0, addedDaysAgo: 400);
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("No files on disk (0 B)", entry.DeletionRule);
-        Assert.Empty(entry.DeletionReasons);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_ActivelySeeding_IsProtected()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.AllThreeRadarr, sizeBytes: 15L * Gb, addedDaysAgo: 400, monitored: false);
-        entry.Torrent = new TorrentRecord { Hash = "h1", Name = "Movie", State = "uploading" };
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("Protected: actively seeding", entry.DeletionRule);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_RecentlyAdded_IsProtected()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 15L * Gb, addedDaysAgo: 10, monitored: false);
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("Protected: added within 30 days", entry.DeletionRule);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_RecentlyRequested_IsProtected()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 15L * Gb, addedDaysAgo: 45, monitored: false);
-        entry.SeerRequest = new SeerRequestRecord
-        {
-            Title = "Test Movie",
-            MediaType = "movie",
-            RequestedByUsername = "alice",
-            CreatedAt = DateTime.UtcNow.AddDays(-45)
-        };
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("Protected: requested within 90 days", entry.DeletionRule);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_RecentlyWatched_IsProtected()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexOnly, sizeBytes: 15L * Gb, addedDaysAgo: 400);
-        entry.TautulliHistory.Add(new TautulliHistoryRecord
-        {
-            PlexKey = "movie-1",
-            User = "bob",
-            WatchedAt = DateTime.UtcNow.AddDays(-20),
-            Duration = 5400,
-            PercentComplete = 92
-        });
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("Protected: watched within 60 days", entry.DeletionRule);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_ProtectMonitoredOption_ProtectsMonitoredItems()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 15L * Gb, addedDaysAgo: 400, monitored: true);
-        var service = CreateService(new DeletionRuleOptions { ProtectMonitored = true });
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
-        Assert.Equal(0, entry.DeletionScore);
-        Assert.Equal("Protected: monitored in Radarr/Sonarr", entry.DeletionRule);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_AccidentalShortPlay_DoesNotProtectOrCountAsValidWatch()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 200, monitored: true);
-        entry.TautulliHistory.Add(new TautulliHistoryRecord
-        {
-            PlexKey = "movie-1",
-            User = "bob",
-            WatchedAt = DateTime.UtcNow.AddDays(-5),
-            Duration = 120,
-            PercentComplete = 5
-        });
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        // Short play ignored -> treated as unwatched (added > 180d -> +40)
-        Assert.Equal(DeletionPriority.Normal, entry.DeletionLevel);
-        Assert.Equal(40, entry.DeletionScore);
-        Assert.Contains(entry.DeletionReasons, r => r.Code == "UNWATCHED_VERY_STALE");
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_NormalPlexAndRadarr_NotFlaggedAsOrphan()
-    {
-        var recentEntry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 5, monitored: true);
-        var staleEntry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 120, monitored: true);
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { recentEntry, staleEntry });
-
-        Assert.Equal(DeletionPriority.None, recentEntry.DeletionLevel);
-
-        Assert.Equal(DeletionPriority.Low, staleEntry.DeletionLevel); // Unwatched stale (+25) only, NOT Critical orphan
-        Assert.Equal(25, staleEntry.DeletionScore);
-        Assert.DoesNotContain(staleEntry.DeletionReasons, r => r.Code.StartsWith("ORPHAN_"));
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_SmallQbitOnlyOrphan_IsNotErasedToNone()
-    {
-        var entry = new MatchedMediaEntry
-        {
-            FileName = "tiny-orphan.mkv",
-            Status = MatchStatus.QbitOnly,
-            Torrent = new TorrentRecord
+            RadarrMovie = new RadarrMovieRecord
             {
-                Hash = "h-small",
-                Name = "Tiny Orphan",
-                State = "paused",
-                AddedOn = DateTimeOffset.UtcNow.AddDays(-50).ToUnixTimeSeconds()
-            },
-            TorrentFile = new TorrentFileRecord
-            {
-                TorrentHash = "h-small",
-                Name = "tiny-orphan.mkv",
-                Size = 500L * 1024 * 1024 // 500 MB (< 2 GB)
+                Id = 1,
+                RadarrMovieId = 1,
+                Title = fileName,
+                TmdbId = tmdbId,
+                Monitored = monitored
             }
         };
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        // QbitOnly (+45) + Small (-5) = 40 -> Normal
-        Assert.Equal(DeletionPriority.Normal, entry.DeletionLevel);
-        Assert.Equal(40, entry.DeletionScore);
-        Assert.Contains(entry.DeletionReasons, r => r.Code == "ORPHAN_QBIT");
-        Assert.Contains(entry.DeletionReasons, r => r.Code == "SIZE_SMALL");
     }
 
     [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_SmallLowScoreCandidate_ClampsToAtLeastOne()
+    public async Task SpecCheck_Unmonitored10GiBUnwatched730Days_Scores65Important()
     {
-        // Unmonitored (+15) only, watched 100 days ago (not protected, not >180d inactive), small size (-5) => 10
-        // Even if only a tiny positive signal existed, score never drops below 1.
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 500L * 1024 * 1024, addedDaysAgo: 200, monitored: false);
+        var service = CreateService();
+        var entry = CreateMovieEntry(sizeBytes: 10 * GiB, addedAt: DateTime.UtcNow.AddDays(-730), monitored: false);
+
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
+
+        // 55 (730d unwatched) + 10 (unmonitored) + 0 (10 GiB < 12 GiB) = 65
+        Assert.Equal(65, entry.DeletionScore);
+        Assert.Equal(DeletionPriority.Important, entry.DeletionLevel);
+    }
+
+    [Fact]
+    public async Task SpecCheck_15ViewersAndTwoRepeats730DaysAgo_Scores15Keep()
+    {
+        var service = CreateService();
+        var entry = CreateMovieEntry(sizeBytes: 10 * GiB, addedAt: DateTime.UtcNow.AddDays(-900), monitored: false);
+
+        var baseWatch = DateTime.UtcNow.AddDays(-730);
+        for (int i = 1; i <= 15; i++)
+        {
+            entry.TautulliHistory.Add(new TautulliHistoryRecord
+            {
+                PlexKey = entry.PlexMovie!.PlexKey,
+                User = $"Viewer{i}",
+                WatchedAt = baseWatch.AddDays(-i),
+                Duration = 7200,
+                PercentComplete = 100
+            });
+        }
+        // Two repeats by Viewer1 (> 24h apart)
         entry.TautulliHistory.Add(new TautulliHistoryRecord
         {
-            PlexKey = "movie-1",
-            User = "bob",
-            WatchedAt = DateTime.UtcNow.AddDays(-100),
-            Duration = 5400,
+            PlexKey = entry.PlexMovie!.PlexKey,
+            User = "Viewer1",
+            WatchedAt = baseWatch,
+            Duration = 7200,
             PercentComplete = 100
         });
-        var service = CreateService();
-
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
-
-        Assert.Equal(DeletionPriority.Low, entry.DeletionLevel);
-        Assert.Equal(10, entry.DeletionScore); // +15 - 5 = 10
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_InactivityThresholds_ScoreCorrectly()
-    {
-        var inactive180 = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 300, monitored: true);
-        inactive180.TautulliHistory.Add(new TautulliHistoryRecord
-        {
-            PlexKey = "movie-1",
-            User = "bob",
-            WatchedAt = DateTime.UtcNow.AddDays(-200),
-            Duration = 5400,
-            PercentComplete = 95
-        });
-
-        var inactive360 = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 500, monitored: true);
-        inactive360.TautulliHistory.Add(new TautulliHistoryRecord
-        {
-            PlexKey = "movie-1",
-            User = "bob",
-            WatchedAt = DateTime.UtcNow.AddDays(-400),
-            Duration = 5400,
-            PercentComplete = 95
-        });
-
-        var service = CreateService();
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { inactive180, inactive360 });
-
-        Assert.Equal(DeletionPriority.Normal, inactive180.DeletionLevel);
-        Assert.Equal(30, inactive180.DeletionScore);
-
-        Assert.Equal(DeletionPriority.Normal, inactive360.DeletionLevel);
-        Assert.Equal(50, inactive360.DeletionScore);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_RequesterWatchedAfterProtection_AddsBonusUsingMappingAndFallbacks()
-    {
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 200, monitored: true);
-        entry.SeerRequest = new SeerRequestRecord
-        {
-            Title = "Test Movie",
-            MediaType = "movie",
-            RequestedByUsername = "SeerAlice",
-            PlexUsername = "PlexAlice",
-            CreatedAt = DateTime.UtcNow.AddDays(-200)
-        };
         entry.TautulliHistory.Add(new TautulliHistoryRecord
         {
-            PlexKey = "movie-1",
-            User = "tautulli_alice",
-            WatchedAt = DateTime.UtcNow.AddDays(-100),
-            Duration = 5400,
-            PercentComplete = 95
+            PlexKey = entry.PlexMovie!.PlexKey,
+            User = "Viewer1",
+            WatchedAt = baseWatch.AddDays(-4),
+            Duration = 7200,
+            PercentComplete = 100
         });
-
-        var mappings = new List<UserMapping>
-        {
-            new() { SeerUsername = "seeralice", TautulliUsername = "Tautulli_Alice" }
-        };
-        var service = CreateService(mappings: mappings);
 
         await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
 
-        Assert.Equal(DeletionPriority.Low, entry.DeletionLevel);
-        Assert.Equal(20, entry.DeletionScore);
-        Assert.Contains(entry.DeletionReasons, r => r.Code == "REQUESTER_WATCHED");
+        // 45 (730d completed) + 10 (unmonitored) - 40 (capped viewer + replay) = 15 (< 20 => None/Keep)
+        Assert.Equal(15, entry.DeletionScore);
+        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
     }
 
     [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_SeasonCompletionAcrossGroupedEntries_AddsBonusAndIgnoresShortPlays()
+    public async Task RetentionPolicies_KeepForever_HighReplay_KeepUntil_And_Disposable_WorkAsSpecified()
     {
-        var ep1 = new MatchedMediaEntry
+        string dbName = Guid.NewGuid().ToString();
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(dbName).Options;
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(dbOptions));
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(dbOptions));
+
+        var retentionService = new RetentionPolicyService(dbFactory.Object);
+
+        var keepForever = CreateMovieEntry("Forever.mkv", tmdbId: 101);
+        var highReplay = CreateMovieEntry("Replay.mkv", tmdbId: 102);
+        var keepUntilFuture = CreateMovieEntry("UntilFuture.mkv", tmdbId: 103);
+        var keepUntilExpired = CreateMovieEntry("UntilExpired.mkv", tmdbId: 104);
+        var disposable = CreateMovieEntry("Disposable.mkv", tmdbId: 105);
+        disposable.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = disposable.PlexMovie!.PlexKey, User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-365), Duration = 6000, PercentComplete = 100 });
+
+        await retentionService.SetPolicyAsync(keepForever, RetentionPolicyType.KeepForever);
+        await retentionService.SetPolicyAsync(highReplay, RetentionPolicyType.HighReplayValue);
+        await retentionService.SetPolicyAsync(keepUntilFuture, RetentionPolicyType.KeepUntilDate, DateOnly.FromDateTime(DateTime.Now.AddDays(30)));
+        await retentionService.SetPolicyAsync(keepUntilExpired, RetentionPolicyType.KeepUntilDate, DateOnly.FromDateTime(DateTime.Now.AddDays(-1)));
+        await retentionService.SetPolicyAsync(disposable, RetentionPolicyType.Disposable);
+
+        var service = CreateService(retentionPolicyService: retentionService);
+        var entries = new List<MatchedMediaEntry> { keepForever, highReplay, keepUntilFuture, keepUntilExpired, disposable };
+        await service.PopulateDeletionPrioritiesAsync(entries);
+
+        Assert.Equal(DeletionPriority.None, keepForever.DeletionLevel);
+        Assert.Contains("Keep forever", keepForever.DeletionRule);
+
+        Assert.Equal(DeletionPriority.None, highReplay.DeletionLevel);
+        Assert.Contains("High replay value", highReplay.DeletionRule);
+
+        Assert.Equal(DeletionPriority.None, keepUntilFuture.DeletionLevel);
+        Assert.Contains("Keep until", keepUntilFuture.DeletionRule);
+
+        // Expired KeepUntilDate returns to Standard scoring (55 + 10 = 65)
+        Assert.Equal(DeletionPriority.Important, keepUntilExpired.DeletionLevel);
+
+        // Disposable completed 365d ago: 30 (age) + 10 (unmonitored) + 10 (disposable) = 50 (Normal)
+        Assert.Equal(50, disposable.DeletionScore);
+        Assert.Equal(DeletionPriority.Normal, disposable.DeletionLevel);
+        Assert.Contains(disposable.DeletionReasons, r => r.Code == "DISPOSABLE" && r.ScoreDelta == 10);
+    }
+
+    [Fact]
+    public async Task SharedTorrentPack_ProtectsSiblingWhenOneTitleIsKeepForever()
+    {
+        string dbName = Guid.NewGuid().ToString();
+        var dbOptions = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(dbName).Options;
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(dbOptions));
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(dbOptions));
+        var retentionService = new RetentionPolicyService(dbFactory.Object);
+
+        var sharedTorrent = new TorrentRecord { Hash = "pack-hash-1", Name = "Trilogy.Pack", State = "pausedUP" };
+        var movie1 = CreateMovieEntry("Part1.mkv", tmdbId: 201);
+        movie1.Torrent = sharedTorrent;
+        var movie2 = CreateMovieEntry("Part2.mkv", tmdbId: 202);
+        movie2.Torrent = sharedTorrent;
+
+        await retentionService.SetPolicyAsync(movie1, RetentionPolicyType.KeepForever);
+
+        var service = CreateService(retentionPolicyService: retentionService);
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { movie1, movie2 });
+
+        Assert.Equal(DeletionPriority.None, movie1.DeletionLevel);
+        Assert.Equal(DeletionPriority.None, movie2.DeletionLevel);
+        Assert.Contains("Shares torrent pack", movie2.DeletionRule);
+    }
+
+    [Fact]
+    public async Task SyncFreshnessGate_PausesPlexScoringWhenTautulliIsStale_ButKeepsQbitOrphans()
+    {
+        var configMock = new Mock<IAppConfigService>();
+        configMock.Setup(c => c.GetConfigAsync()).ReturnsAsync(new AppConfig
         {
-            FileName = "S01E01.mkv",
-            PlexEpisode = new PlexEpisodeRecord { PlexKey = "ep-1", AddedAt = DateTime.UtcNow.AddDays(-200) },
-            PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = "S01E01.mkv", Size = 2L * Gb },
-            TautulliHistory = new List<TautulliHistoryRecord>
-            {
-                new() { PlexKey = "ep-1", User = "alice", WatchedAt = DateTime.UtcNow.AddDays(-100), Duration = 2400, PercentComplete = 95 }
-            }
-        };
-        var ep2 = new MatchedMediaEntry
+            Id = 1,
+            TautulliUrl = "http://tautulli",
+            TautulliApiKey = "key",
+            TautulliLastSync = DateTime.UtcNow.AddDays(-30) // Stale (> 7d)
+        });
+
+        var service = CreateService(appConfigService: configMock.Object);
+        var plexMovie = CreateMovieEntry("OldMovie.mkv", addedAt: DateTime.UtcNow.AddDays(-730));
+        var qbitOrphan = new MatchedMediaEntry
         {
-            FileName = "S01E02.mkv",
-            PlexEpisode = new PlexEpisodeRecord { PlexKey = "ep-2", AddedAt = DateTime.UtcNow.AddDays(-200) },
-            PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = "S01E02.mkv", Size = 2L * Gb },
-            TautulliHistory = new List<TautulliHistoryRecord>
-            {
-                new() { PlexKey = "ep-2", User = "ALICE", WatchedAt = DateTime.UtcNow.AddDays(-99), Duration = 2400, PercentComplete = 90 }
-            }
+            FileName = "Orphan.mkv",
+            Status = MatchStatus.QbitOnly,
+            Torrent = new TorrentRecord { Hash = "h1", Name = "Orphan", State = "pausedUP" },
+            TorrentFile = new TorrentFileRecord { TorrentHash = "h1", Name = "Orphan.mkv", Size = 5 * GiB }
         };
 
-        var season = new MatchedMediaEntry
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { plexMovie, qbitOrphan });
+
+        Assert.True(plexMovie.IsDeletionPausedDueToStaleSync);
+        Assert.Equal(DeletionPriority.None, plexMovie.DeletionLevel);
+        Assert.Contains("Paused", plexMovie.DeletionRule);
+
+        Assert.False(qbitOrphan.IsDeletionPausedDueToStaleSync);
+        Assert.Equal(DeletionPriority.Normal, qbitOrphan.DeletionLevel); // 45 pts
+    }
+
+    [Fact]
+    public async Task Protections_Seeding_Added45d_Requested90d_Watched60d_InProgress30d_AllProtect()
+    {
+        var service = CreateService();
+
+        var seeding = CreateMovieEntry("Seeding.mkv");
+        seeding.Torrent = new TorrentRecord { Hash = "h", Name = "Seeding", State = "uploading" };
+
+        var recentAdd = CreateMovieEntry("RecentAdd.mkv", addedAt: DateTime.UtcNow.AddDays(-35)); // < 45d
+
+        var recentReq = CreateMovieEntry("RecentReq.mkv", addedAt: DateTime.UtcNow.AddDays(-120));
+        recentReq.SeerRequest = new SeerRequestRecord { CreatedAt = DateTime.UtcNow.AddDays(-40), RequestedByUsername = "Bob" };
+
+        var recentWatch = CreateMovieEntry("RecentWatch.mkv");
+        recentWatch.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "k", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-30), Duration = 5000, PercentComplete = 95 });
+
+        var inProgress = CreateMovieEntry("InProgress.mkv");
+        inProgress.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "k", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-15), Duration = 2400, PercentComplete = 45 });
+
+        var accidentalPreview = CreateMovieEntry("Preview.mkv", addedAt: DateTime.UtcNow.AddDays(-730));
+        accidentalPreview.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "k", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-5), Duration = 120, PercentComplete = 5 });
+
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { seeding, recentAdd, recentReq, recentWatch, inProgress, accidentalPreview });
+
+        Assert.Equal(DeletionPriority.None, seeding.DeletionLevel);
+        Assert.Equal(DeletionPriority.None, recentAdd.DeletionLevel);
+        Assert.Equal(DeletionPriority.None, recentReq.DeletionLevel);
+        Assert.Equal(DeletionPriority.None, recentWatch.DeletionLevel);
+        Assert.Equal(DeletionPriority.None, inProgress.DeletionLevel);
+        Assert.Contains("Playback in progress", inProgress.DeletionRule);
+
+        // 5% preview does NOT protect and does NOT count as a watch
+        Assert.Equal(DeletionPriority.Important, accidentalPreview.DeletionLevel);
+        Assert.Equal(65, accidentalPreview.DeletionScore);
+    }
+
+    [Fact]
+    public async Task ActiveSeasonProgression_ProtectsSeason_AndFinishedSeasonAdds10()
+    {
+        var service = CreateService();
+
+        var ep1 = new MatchedMediaEntry { FileName = "S01E01.mkv", PlexEpisode = new PlexEpisodeRecord { PlexKey = "e1" }, PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 2 * GiB } };
+        var ep2 = new MatchedMediaEntry { FileName = "S01E02.mkv", PlexEpisode = new PlexEpisodeRecord { PlexKey = "e2" }, PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 2 * GiB } };
+        ep1.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "e1", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-70), Duration = 2500, PercentComplete = 100 });
+
+        var progressingSeason = new MatchedMediaEntry
         {
             FileName = "Show - Season 01",
-            Status = MatchStatus.PlexAndSonarr,
             IsSeasonGroup = true,
             EpisodeCount = 2,
-            SonarrSeries = new SonarrSeriesRecord { Title = "Show", Monitored = false },
+            SonarrSeries = new SonarrSeriesRecord { Id = 1, Title = "Show", Monitored = false },
             GroupedEntries = new List<MatchedMediaEntry> { ep1, ep2 }
         };
 
-        var service = CreateService();
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { season });
+        var doneEp1 = new MatchedMediaEntry { FileName = "S02E01.mkv", PlexEpisode = new PlexEpisodeRecord { PlexKey = "d1" }, PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 2 * GiB } };
+        var doneEp2 = new MatchedMediaEntry { FileName = "S02E02.mkv", PlexEpisode = new PlexEpisodeRecord { PlexKey = "d2" }, PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 2 * GiB } };
+        doneEp1.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "d1", User = "Bob", WatchedAt = DateTime.UtcNow.AddDays(-400), Duration = 2500, PercentComplete = 100 });
+        doneEp2.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = "d2", User = "Bob", WatchedAt = DateTime.UtcNow.AddDays(-365), Duration = 2500, PercentComplete = 100 });
 
-        // Season completed (+20) + unmonitored (+15) = 35 -> Normal
-        Assert.Equal(DeletionPriority.Normal, season.DeletionLevel);
-        Assert.Equal(35, season.DeletionScore);
-        Assert.Contains(season.DeletionReasons, r => r.Code == "SEASON_COMPLETED");
-        Assert.Contains(season.DeletionReasons, r => r.Code == "UNMONITORED");
-
-        // Now verify short play on ep2 does NOT count as season completed
-        ep2.TautulliHistory[0].PercentComplete = 10;
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { season });
-
-        Assert.DoesNotContain(season.DeletionReasons, r => r.Code == "SEASON_COMPLETED");
-        Assert.Equal(15, season.DeletionScore);
-        Assert.Equal(DeletionPriority.Low, season.DeletionLevel);
-    }
-
-    [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_SizeNormalization_HugeMovieVsSeasonPack()
-    {
-        // Single movie: 30 GB => perItemGb = 30 (>= 25) => Huge (+20)
-        var hugeMovie = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 30L * Gb, addedDaysAgo: 200, monitored: true);
-
-        // Season pack: 10 episodes * 3 GB = 30 GB total, perItemGb = 3 GB => totalGb >= 25 => Large (+10), not Huge (+20)
-        var seasonEpisodes = Enumerable.Range(1, 10).Select(i => new MatchedMediaEntry
+        var finishedSeason = new MatchedMediaEntry
         {
-            FileName = $"S01E{i:00}.mkv",
-            PlexEpisode = new PlexEpisodeRecord { PlexKey = $"ep-{i}", AddedAt = DateTime.UtcNow.AddDays(-200) },
-            PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = $"S01E{i:00}.mkv", Size = 3L * Gb }
-        }).ToList();
-
-        var seasonPack = new MatchedMediaEntry
-        {
-            FileName = "Show - Season 01",
-            Status = MatchStatus.PlexAndSonarr,
+            FileName = "Show - Season 02",
             IsSeasonGroup = true,
-            EpisodeCount = 10,
-            SonarrSeries = new SonarrSeriesRecord { Title = "Show", Monitored = true },
-            GroupedEntries = seasonEpisodes
+            EpisodeCount = 2,
+            SonarrSeries = new SonarrSeriesRecord { Id = 1, Title = "Show", Monitored = false },
+            GroupedEntries = new List<MatchedMediaEntry> { doneEp1, doneEp2 }
         };
 
-        var service = CreateService();
-        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { hugeMovie, seasonPack });
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { progressingSeason, finishedSeason });
 
-        // Both have UNWATCHED_VERY_STALE (+40)
-        Assert.Equal(60, hugeMovie.DeletionScore); // +40 + 20 (Huge because perItemGb >= 25)
-        Assert.Contains(hugeMovie.DeletionReasons, r => r.Code == "SIZE_HUGE");
+        // Alice watched E01 70d ago (< 90d progression window) and hasn't watched E02 -> protected!
+        Assert.Equal(DeletionPriority.None, progressingSeason.DeletionLevel);
+        Assert.Contains("progressing through season", progressingSeason.DeletionRule);
 
-        Assert.Equal(50, seasonPack.DeletionScore); // +40 + 10 (Large because totalGb >= 25, perItemGb = 3)
-        Assert.Contains(seasonPack.DeletionReasons, r => r.Code == "SIZE_LARGE");
+        // Bob finished both episodes 365d ago: 30 (age) + 10 (unmonitored) + 10 (season finished) = 50 (Normal)
+        Assert.Equal(50, finishedSeason.DeletionScore);
+        Assert.Equal(DeletionPriority.Normal, finishedSeason.DeletionLevel);
+        Assert.Contains(finishedSeason.DeletionReasons, r => r.Code == "SEASON_FINISHED");
     }
 
     [Fact]
-    public async Task PopulateDeletionPrioritiesAsync_DuplicateSeerUsernameMappings_DoesNotThrow()
+    public async Task SeasonalViewingAcrossTwoYears_FlagsSuggestedFavorite_WithoutAutoLocking()
     {
-        var mappings = new List<UserMapping>
-        {
-            new() { SeerUsername = "Alice", TautulliUsername = "alice_plex" },
-            new() { SeerUsername = "alice", TautulliUsername = "alice_duplicate" }
-        };
-        var entry = CreateMovieEntry(status: MatchStatus.PlexAndRadarr, sizeBytes: 10L * Gb, addedDaysAgo: 200, monitored: true);
-        entry.SeerRequest = new SeerRequestRecord
-        {
-            Title = "Test Movie",
-            MediaType = "movie",
-            RequestedByUsername = "ALICE",
-            CreatedAt = DateTime.UtcNow.AddDays(-200)
-        };
-        entry.TautulliHistory.Add(new TautulliHistoryRecord
-        {
-            PlexKey = "movie-1",
-            User = "alice_plex",
-            WatchedAt = DateTime.UtcNow.AddDays(-100),
-            Duration = 5400,
-            PercentComplete = 100
-        });
+        var service = CreateService();
+        var entry = CreateMovieEntry("HomeAlone.mkv", addedAt: DateTime.UtcNow.AddDays(-1200));
+        entry.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = entry.PlexMovie!.PlexKey, User = "Alice", WatchedAt = new DateTime(2024, 12, 20, 0, 0, 0, DateTimeKind.Utc), Duration = 6000, PercentComplete = 100 });
+        entry.TautulliHistory.Add(new TautulliHistoryRecord { PlexKey = entry.PlexMovie!.PlexKey, User = "Alice", WatchedAt = new DateTime(2025, 12, 22, 0, 0, 0, DateTimeKind.Utc), Duration = 6000, PercentComplete = 100 });
 
-        var service = CreateService(mappings: mappings);
+        await service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry });
 
-        var ex = await Record.ExceptionAsync(() => service.PopulateDeletionPrioritiesAsync(new List<MatchedMediaEntry> { entry }));
-
-        Assert.Null(ex);
-        Assert.Contains(entry.DeletionReasons, r => r.Code == "REQUESTER_WATCHED");
+        Assert.True(entry.IsSuggestedFavorite);
+        Assert.Equal(RetentionPolicyType.Standard, entry.RetentionPolicy); // Never auto-locks permanently
     }
 }

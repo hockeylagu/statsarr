@@ -26,6 +26,12 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("FileScannerLastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PlexLastAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlexLastError")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("PlexLastSync")
                         .HasColumnType("TEXT");
 
@@ -44,6 +50,12 @@ namespace Statsarr.Migrations
                     b.Property<string>("SeerApiKey")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("SeerLastAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SeerLastError")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("SeerLastSync")
                         .HasColumnType("TEXT");
 
@@ -52,6 +64,12 @@ namespace Statsarr.Migrations
 
                     b.Property<string>("TautulliApiKey")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("TautulliLastAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TautulliLastError")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("TautulliLastSync")
@@ -443,6 +461,12 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("LastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastSyncAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastSyncError")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -531,6 +555,12 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("LastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastSyncAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastSyncError")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LocalPath")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -591,6 +621,44 @@ namespace Statsarr.Migrations
                     b.HasIndex("RadarrInstanceId", "RadarrMovieId");
 
                     b.ToTable("RadarrMovieRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.RetentionPolicyRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly?>("KeepUntilDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Policy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StableKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StableKey")
+                        .IsUnique();
+
+                    b.ToTable("RetentionPolicies");
                 });
 
             modelBuilder.Entity("Statsarr.Data.SeerRequestRecord", b =>
@@ -755,6 +823,12 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("LastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastSyncAttempt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastSyncError")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LocalPath")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -815,6 +889,40 @@ namespace Statsarr.Migrations
                     b.HasIndex("SonarrInstanceId", "SonarrSeriesId");
 
                     b.ToTable("SonarrSeriesRecords");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.StorageSnapshotRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FreeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("TotalBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VolumePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VolumePath", "CapturedAt");
+
+                    b.ToTable("StorageSnapshots");
                 });
 
             modelBuilder.Entity("Statsarr.Data.TautulliHistoryRecord", b =>

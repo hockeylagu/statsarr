@@ -92,6 +92,13 @@ public class MatchedMediaEntry
     public int DeletionScore { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
     public List<DeletionReason> DeletionReasons { get; set; } = new();
+
+    public RetentionPolicyType RetentionPolicy { get; set; } = RetentionPolicyType.Standard;
+    public DateOnly? RetentionKeepUntil { get; set; }
+    public string RetentionSource { get; set; } = string.Empty;
+    public bool IsSuggestedFavorite { get; set; }
+    public bool IsDeletionPausedDueToStaleSync { get; set; }
+    public bool HasVerifiedSavings => TotalSize > 0 && !IsSeeding && RetentionPolicy is RetentionPolicyType.Standard or RetentionPolicyType.Disposable && !IsDeletionPausedDueToStaleSync;
 }
 
 public enum DeletionPriority
