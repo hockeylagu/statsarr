@@ -8,10 +8,13 @@ public record LibraryItem(string Key, DateTime Added, int? Movie, int? Show, int
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
 public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped);
 public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, Requests? Requests, bool CanMeasure, DateTime LoadedAtUtc);
+public record LibraryCounts(int MovieCount, int ShowCount, int SeasonCount, int EpisodeCount, long MovieSize, long ShowSize, long TotalSize);
+public record ServiceCounts(int TorrentCount, int ActiveTorrentCount, long TotalTorrentSize, int RadarrMovieCount, int RadarrMonitoredCount, int SonarrSeriesCount, int SonarrMonitoredCount, int SonarrEpisodeCount);
 
 public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IServiceHealthService health)
 {
-    public async Task<Activity> LoadAsync(int days)
+    public async Task<ActivitySnapshot> LoadSnapshotAsync()
     {
         var sources = (await health.GetHealthSummaryAsync()).Items;
         bool Current(string name) => sources.Any(i => i.Name == name && i.State == SourceHealthState.Healthy);
@@ -39,8 +42,52 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 canMeasure, sources.Any(i => i.SettingsTab == "sonarr") &&
                 sources.Where(i => i.SettingsTab == "sonarr").All(i => i.State == SourceHealthState.Healthy));
         }
-        return new(Summarize(movies, plays, now, days, canMeasure),
-            Summarize(episodes, plays, now, days, canMeasure), requests, canMeasure);
+        return new(movies, episodes, plays, requests, canMeasure, now);
+    }
+
+    public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
+        new(Summarize(snapshot.Movies, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
+            Summarize(snapshot.Episodes, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
+            snapshot.Requests,
+            snapshot.CanMeasure);
+
+    public async Task<Activity> LoadAsync(int days) =>
+        BuildActivity(await LoadSnapshotAsync(), days);
+
+    public async Task<LibraryCounts> LoadLibraryCountsAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var movieCount = await db.PlexMovieRecords.CountAsync();
+        var showCount = await db.PlexShowRecords.CountAsync();
+        var episodeCount = await db.PlexEpisodeRecords.CountAsync();
+        var seasonCount = await db.PlexEpisodeRecords
+            .Select(e => new { e.ShowPlexKey, e.SeasonNumber })
+            .Distinct()
+            .CountAsync();
+        var movieSize = await db.PlexMovieFileRecords.SumAsync(f => (long?)f.Size) ?? 0L;
+        var showSize = await db.PlexEpisodeFileRecords.SumAsync(f => (long?)f.Size) ?? 0L;
+        return new(movieCount, showCount, seasonCount, episodeCount, movieSize, showSize, movieSize + showSize);
+    }
+
+    public async Task<ServiceCounts> LoadServiceCountsAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var torrentStates = await db.TorrentRecords.Select(t => new { t.State, t.Size }).ToListAsync();
+        var torrentCount = torrentStates.Count;
+        var activeTorrentCount = torrentStates.Count(t => QbittorrentState.IsActive(t.State));
+        var totalTorrentSize = torrentStates.Sum(t => t.Size);
+
+        var radarrMovieCount = await db.RadarrMovieRecords.CountAsync();
+        var radarrMonitoredCount = await db.RadarrMovieRecords.CountAsync(m => m.Monitored);
+        var sonarrSeriesCount = await db.SonarrSeriesRecords.CountAsync();
+        var sonarrMonitoredCount = await db.SonarrSeriesRecords.CountAsync(s => s.Monitored);
+        var sonarrEpisodeCount = await db.SonarrEpisodeRecords.CountAsync();
+
+        return new(torrentCount, activeTorrentCount, totalTorrentSize,
+            radarrMovieCount, radarrMonitoredCount,
+            sonarrSeriesCount, sonarrMonitoredCount, sonarrEpisodeCount);
     }
 
     private static bool Known(LibraryItem item, ILookup<string, TautulliHistoryRecord> plays) =>
@@ -76,26 +123,52 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var available = records.Where(r => r.Available && r.Status != 3).ToList();
         var times = available.Where(r => r.FulfilledAt >= r.CreatedAt)
             .Select(r => (r.FulfilledAt!.Value - r.CreatedAt).TotalDays).ToList();
+
+        // O(1) indexed lookups instead of O(R x E) linear scans
+        var mappingBySeer = mappings
+            .Where(m => !string.IsNullOrWhiteSpace(m.SeerUsername))
+            .GroupBy(m => m.SeerUsername, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().TautulliUsername, StringComparer.OrdinalIgnoreCase);
+
+        var moviesByTmdb = movies
+            .Where(m => m.Movie.HasValue && m.Movie.Value > 0)
+            .ToLookup(m => m.Movie!.Value);
+
+        var episodesByShowSeason = episodes
+            .Where(e => e.Show.HasValue && e.Show.Value > 0)
+            .ToLookup(e => (e.Show!.Value, e.Season));
+
         int completed = 0, known = 0, unmapped = 0;
         foreach (var r in available)
         {
-            var user = mappings.FirstOrDefault(m => string.Equals(m.SeerUsername, r.RequestedByUsername, StringComparison.OrdinalIgnoreCase))?.TautulliUsername;
+            mappingBySeer.TryGetValue(r.RequestedByUsername ?? string.Empty, out var user);
             if (string.IsNullOrWhiteSpace(user)) user = r.PlexUsername;
             if (string.IsNullOrWhiteSpace(user)) { unmapped++; continue; }
             if (!canMeasure || r.FulfilledAt == null || r.FulfilledAt < r.CreatedAt) continue;
             List<LibraryItem> required;
             if (r.MediaType == "movie" && r.TmdbId > 0)
             {
-                required = movies.Where(m => m.Movie == r.TmdbId).ToList();
+                required = moviesByTmdb[r.TmdbId.Value].ToList();
                 if (required.Count != 1) continue;
             }
             else if (r.MediaType == "tv" && r.TvdbId is > 0 && tvCurrent && !string.IsNullOrEmpty(r.RequestedSeasons))
             {
                 var seasons = r.RequestedSeasons.Split(',').Select(x => int.TryParse(x, out var n) ? n : -1).ToHashSet();
                 var show = r.TvdbId.Value;
-                required = episodes.Where(e => e.Show == show && seasons.Contains(e.Season)).ToList();
-                if (seasons.Any(s => !coverage.Contains((show, s)) ||
-                    !coverage[(show, s)].ToHashSet().SetEquals(required.Where(e => e.Season == s).Select(e => e.Episode)))) continue;
+                required = [];
+                bool allCovered = true;
+                foreach (var s in seasons)
+                {
+                    if (!coverage.Contains((show, s))) { allCovered = false; break; }
+                    var seasonEps = episodesByShowSeason[(show, s)].ToList();
+                    if (!coverage[(show, s)].ToHashSet().SetEquals(seasonEps.Select(e => e.Episode)))
+                    {
+                        allCovered = false;
+                        break;
+                    }
+                    required.AddRange(seasonEps);
+                }
+                if (!allCovered) continue;
             }
             else continue;
             if (required.Count == 0 || required.Any(i => !Known(i, plays))) continue;

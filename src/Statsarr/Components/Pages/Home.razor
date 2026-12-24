@@ -294,6 +294,7 @@ else if (_storage.Busy)
     private DashboardPanel _sources = null!, _storage = null!, _library = null!, _matching = null!,
         _services = null!, _scan = null!, _activity = null!;
     private Statsarr.Services.Activity? _usage;
+    private ActivitySnapshot? _activitySnapshot;
     private AppConfig? _config;
     private int _days = 30;
     private bool _expanded, _live;
@@ -332,7 +333,11 @@ else if (_storage.Busy)
                 _scannedFileCount = await ScannerService.GetTotalFileCountAsync();
             }),
             _matching = new("matching and cleanup", LoadMatches),
-            _activity = new("activity", async () => _usage = await Insights.LoadAsync(_days))
+            _activity = new("activity", async () =>
+            {
+                _activitySnapshot = await Insights.LoadSnapshotAsync();
+                _usage = DashboardInsights.BuildActivity(_activitySnapshot, _days);
+            })
         ];
     }
 
@@ -357,6 +362,12 @@ else if (_storage.Busy)
     {
         if (_activity.Busy) return;
         _days = days;
+        if (_activitySnapshot != null)
+        {
+            _usage = DashboardInsights.BuildActivity(_activitySnapshot, _days);
+            StateHasChanged();
+            return;
+        }
         await Refresh(_activity);
     }
 
@@ -369,46 +380,27 @@ else if (_storage.Busy)
 
     private async Task LoadLibrary()
     {
-        var plexMoviesTask = PlexService.GetMovieRecordsAsync();
-        var plexShowsTask = PlexService.GetShowRecordsAsync();
-        var plexEpisodesTask = PlexService.GetEpisodeRecordsAsync();
-            var plexMovies = await plexMoviesTask;
-            _movieCount = plexMovies.Count;
-            var plexShows = await plexShowsTask;
-            _showCount = plexShows.Count;
-            var plexEpisodes = await plexEpisodesTask;
-            _episodeCount = plexEpisodes.Count;
-            _plexSeasonCount = plexEpisodes.Select(e => new { e.ShowPlexKey, e.SeasonNumber }).Distinct().Count();
-            
-            _totalPlexSize = plexMovies.Sum(m => m.MediaFiles.Sum(f => f.Size)) +
-                             plexEpisodes.Sum(e => e.MediaFiles.Sum(f => f.Size));
-
-        _totalMovieSize = plexMovies.Sum(m => m.MediaFiles.Sum(f => f.Size));
-        _totalShowSize = _totalPlexSize - _totalMovieSize;
+        var counts = await Insights.LoadLibraryCountsAsync();
+        _movieCount = counts.MovieCount;
+        _showCount = counts.ShowCount;
+        _plexSeasonCount = counts.SeasonCount;
+        _episodeCount = counts.EpisodeCount;
+        _totalMovieSize = counts.MovieSize;
+        _totalShowSize = counts.ShowSize;
+        _totalPlexSize = counts.TotalSize;
     }
 
     private async Task LoadServices()
     {
-        var torrentsTask = QbitService.GetTorrentsAsync();
-        var radarrMoviesTask = RadarrService.GetMovieRecordsAsync();
-        var sonarrSeriesTask = SonarrService.GetSeriesRecordsAsync();
-        var sonarrEpisodesTask = SonarrService.GetEpisodeRecordsAsync();
-            var torrents = await torrentsTask;
-            _torrentCount = torrents.Count;
-            _activeTorrentCount = torrents.Count(t => t.IsActive);
-            _totalQbitSize = torrents.Sum(t => t.Size);
-
-            var radarrMovies = await radarrMoviesTask;
-            _radarrMovieCount = radarrMovies.Count;
-            _radarrMonitoredCount = radarrMovies.Count(m => m.Monitored);
-
-            var sonarrSeries = await sonarrSeriesTask;
-            _sonarrSeriesCount = sonarrSeries.Count;
-            _sonarrMonitoredCount = sonarrSeries.Count(s => s.Monitored);
-            
-            var sonarrEpisodes = await sonarrEpisodesTask;
-            _sonarrEpisodeCount = sonarrEpisodes.Count;
-
+        var counts = await Insights.LoadServiceCountsAsync();
+        _torrentCount = counts.TorrentCount;
+        _activeTorrentCount = counts.ActiveTorrentCount;
+        _totalQbitSize = counts.TotalTorrentSize;
+        _radarrMovieCount = counts.RadarrMovieCount;
+        _radarrMonitoredCount = counts.RadarrMonitoredCount;
+        _sonarrSeriesCount = counts.SonarrSeriesCount;
+        _sonarrMonitoredCount = counts.SonarrMonitoredCount;
+        _sonarrEpisodeCount = counts.SonarrEpisodeCount;
     }
 
     private async Task LoadMatches()

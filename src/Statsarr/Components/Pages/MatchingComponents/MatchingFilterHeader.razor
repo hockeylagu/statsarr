@@ -12,7 +12,7 @@
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
                        aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
                        OnClick="@(() => _expanded = !_expanded)">
-                Filters (@Filters.Count(f => f.Value.HasValue))
+                Filters (@(Filters.Count(f => f.Value.HasValue) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
             </MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
                        OnClick="OnRefresh" Disabled="@IsLoading">Sync all</MudButton>
@@ -36,9 +36,15 @@
     </MudGrid>
 </MudCollapse>
 
-@if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery))
+@if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery) || !string.IsNullOrWhiteSpace(ActiveGroup))
 {
     <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mt-2">
+        @if (!string.IsNullOrWhiteSpace(ActiveGroup))
+        {
+            <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined" OnClose="OnClearGroup">
+                View: @FormatGroupLabel(ActiveGroup)
+            </MudChip>
+        }
         @foreach (var filter in Filters.Where(f => f.Value.HasValue))
         {
             <MudChip T="string" @key="filter.Key" Color="Color.Primary" Variant="Variant.Outlined"
@@ -60,11 +66,29 @@
     [Parameter] public EventCallback<(string Key, bool? Value)> OnFilterChanged { get; set; }
     [Parameter] public string? SearchQuery { get; set; }
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }
+    [Parameter] public string? ActiveGroup { get; set; }
+    [Parameter] public EventCallback OnClearGroup { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
     [Parameter] public EventCallback OnClearAll { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
-    [Parameter] public bool IsLoading { get; set; }
     private bool _expanded;
 
     private Task SetFilter(Filter filter, string value) =>
         OnFilterChanged.InvokeAsync((filter.Key, value == "Any" ? null : value == filter.Positive));
+
+    private static string FormatGroupLabel(string group) => group switch
+    {
+        "matched" => "Fully Matched",
+        "missing-plex" => "Missing Plex",
+        "downloads" => "Completed Downloads Missing Plex",
+        "missing-arr" => "Missing Arr",
+        "missing-torrent" => "Managed Without Torrent",
+        "plex-only" => "Plex Only",
+        "arr-only" => "Arr Only",
+        "torrent-only" => "Torrent Only",
+        "recommended" => "Recommended Cleanup",
+        "protected" => "Protected Titles",
+        "favorites" => "Suggested Favorites",
+        _ => group
+    };
 }

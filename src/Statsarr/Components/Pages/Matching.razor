@@ -18,8 +18,8 @@
     <MudChip T="string" OnClose="ClearAllToggles">@Group.Replace("-", " ")</MudChip>
 }
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
-                      OnSearchChanged="ChangeSearch" IsLoading="_isLoading"
-                      OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
+                      OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnClearGroup="ClearGroup"
+                      IsLoading="_isLoading" OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
     <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
@@ -205,6 +205,9 @@ else if (_matches.Any())
     private void ChangeView(MatchViewMode mode) =>
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("view",
             mode == MatchViewMode.Analysis ? "analysis" : null));
+
+    private void ClearGroup() =>
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("group", (string?)null));
 
     private void ClearAllToggles()
     {

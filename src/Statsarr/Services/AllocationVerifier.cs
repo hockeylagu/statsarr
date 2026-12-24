@@ -18,11 +18,11 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         var scanned = (await db.FileRecords.AsNoTracking().Select(f => f.FilePath).ToListAsync(ct))
             .ToHashSet(PathComparer);
         // Never open arbitrary paths supplied by a remote service.
-        Assign(entries, path =>
+        await Task.Run(() => Assign(entries, path =>
         {
             ct.ThrowIfCancellationRequested();
             return scanned.Contains(path) ? Inspect(path) : null;
-        });
+        }), ct);
     }
 
     private static StringComparer PathComparer => OperatingSystem.IsWindows()
