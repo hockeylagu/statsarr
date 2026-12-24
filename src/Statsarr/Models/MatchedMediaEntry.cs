@@ -12,16 +12,21 @@ public class MatchedMediaEntry
     
     public PlexEpisodeRecord? PlexEpisode { get; set; }
     public PlexEpisodeFileRecord? PlexEpisodeFile { get; set; }
+    public List<PlexEpisodeRecord> AdditionalPlexEpisodes { get; set; } = new();
     public SonarrSeriesRecord? SonarrSeries { get; set; }
     public SonarrEpisodeRecord? SonarrEpisode { get; set; }
     public SonarrEpisodeRecord? SonarrEpisode2 { get; set; }
+    public List<SonarrEpisodeRecord> AdditionalSonarrEpisodes { get; set; } = new();
     public SonarrHistoryRecord? SonarrHistory { get; set; }
 
     public TorrentRecord? Torrent { get; set; }
     public TorrentFileRecord? TorrentFile { get; set; }
+    public List<TorrentRecord> LinkedTorrents { get; set; } = new();
     public List<TautulliHistoryRecord> TautulliHistory { get; set; } = new();
     public SeerRequestRecord? SeerRequest { get; set; }
     public MatchStatus Status { get; set; }
+    public MatchConfidence MatchConfidence { get; set; } = MatchConfidence.None;
+    public List<MatchReason> MatchReasons { get; set; } = new();
 
     public bool IsSeasonGroup { get; set; }
     public bool IsTorrentGroup { get; set; }
@@ -56,16 +61,17 @@ public class MatchedMediaEntry
     {
         get
         {
+            if ((IsSeasonGroup || IsTorrentGroup) && GroupedEntries.Count > 0)
+            {
+                var maxGroupedDate = GroupedEntries.Select(e => e.AddedDate).Where(d => d.HasValue).Max();
+                if (maxGroupedDate.HasValue) return maxGroupedDate;
+            }
+
             if (PlexMovie != null) return PlexMovie.AddedAt;
             if (PlexEpisode != null) return PlexEpisode.AddedAt;
             if (Torrent != null && Torrent.AddedOn > 0) return DateTimeOffset.FromUnixTimeSeconds(Torrent.AddedOn).DateTime;
             if (SonarrHistory != null) return SonarrHistory.Date;
             if (RadarrHistory != null) return RadarrHistory.Date;
-            
-            if (IsSeasonGroup || IsTorrentGroup)
-            {
-                return GroupedEntries.Select(e => e.AddedDate).Where(d => d.HasValue).Max();
-            }
 
             return null;
         }
@@ -76,11 +82,16 @@ public class MatchedMediaEntry
     public string QbitName => Torrent?.Name ?? string.Empty;
     public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));
     
-    public bool IsSeeding => Torrent != null && Torrent.IsActive;
+    public bool IsSeeding =>
+        (Torrent != null && Torrent.IsActive) ||
+        (LinkedTorrents.Count > 0 && LinkedTorrents.Any(t => t.IsActive)) ||
+        (GroupedEntries.Count > 0 && GroupedEntries.Any(e => e.IsSeeding));
     public bool IsDownloaded => PlexFile != null || PlexEpisodeFile != null || (Torrent != null && Torrent.IsFinished) || (IsSeasonGroup && GroupedEntries.Any(e => e.IsDownloaded));
 
     public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
+    public int DeletionScore { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
+    public List<DeletionReason> DeletionReasons { get; set; } = new();
 }
 
 public enum DeletionPriority
@@ -114,3 +125,28 @@ public enum MatchViewMode
     Analysis,
     Status
 }
+
+public enum MatchConfidence
+{
+    None,
+    Heuristic,
+    High,
+    Exact,
+    Manual
+}
+
+public enum MatchMethod
+{
+    None,
+    Manual,
+    ExactFilename,
+    HistoryBridge,
+    DownloadHash,
+    ExternalId,
+    FolderPath,
+    ExactSize,
+    CrossSeed,
+    MultiEpisode
+}
+
+public record MatchReason(string Link, MatchMethod Method, string Detail);

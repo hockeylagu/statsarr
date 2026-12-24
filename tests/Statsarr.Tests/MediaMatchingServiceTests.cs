@@ -433,8 +433,14 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var plexKey = "inactive-key";
 
-        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Inactive Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv" } } });
-        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400) });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Inactive Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-500),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 10L * 1024 * 1024 * 1024 } }
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400), Duration = 7200, PercentComplete = 100 });
 
         await db.SaveChangesAsync();
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
@@ -445,8 +451,9 @@ public class MediaMatchingServiceTests
 
         // Assert
         var entry = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Important, entry.DeletionLevel); // > 360 days
-        Assert.Equal("Last watched more than 360 days ago", entry.DeletionRule);
+        Assert.Equal(DeletionPriority.Critical, entry.DeletionLevel); // PlexOnly (+30) + >360d inactive (+50) = 80
+        Assert.Equal(80, entry.DeletionScore);
+        Assert.Contains("Last watched > 360 days ago", entry.DeletionRule);
     }
 
     [Fact]
@@ -456,12 +463,19 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var fileName = "RequestedMovie.mkv";
         var tmdbId = 12345;
+        var plexKey = "requested-key";
 
-        // Radarr Match
-
+        // Radarr & Plex Match
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Requested Movie", TmdbId = tmdbId, Monitored = false };
         db.RadarrMovieRecords.Add(radarrMovie);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-100), RadarrMovieRecord = radarrMovie });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Requested Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-100),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
+        });
 
         // Seer Request (Old)
         db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-100), Title = "Requested Movie" });
@@ -475,7 +489,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel);
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // Unwatched old request (+45) + unmonitored (+15) = 60
     }
 
     [Fact]
@@ -487,15 +501,20 @@ public class MediaMatchingServiceTests
         var plexKey = "seeding-key";
 
         // Plex, Radarr & Torrent Match
-
         var radarrMovie = new RadarrMovieRecord { Id = 1, RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Seeding Movie" };
         db.RadarrMovieRecords.Add(radarrMovie);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, RadarrMovieRecord = radarrMovie });
-        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Seeding Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrInstanceId = 1, MovieId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-200), RadarrMovieRecord = radarrMovie });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Seeding Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-200),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
+        });
 
         // Active Torrent
         db.TorrentRecords.Add(new TorrentRecord { Hash = "seeding-hash", Name = "Seeding Movie", State = "uploading", QbittorrentInstanceId = 1 });
-        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "seeding-hash", Name = fileName });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "seeding-hash", Name = fileName, Size = 10L * 1024 * 1024 * 1024 });
 
         // Tautulli History (Watched but seeding)
         db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-1) });
@@ -544,8 +563,14 @@ public class MediaMatchingServiceTests
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-30) });
         db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-30), RequestedByUsername = username });
-        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Grace Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
-        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-1) });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Grace Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-30),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-1), Duration = 5400, PercentComplete = 95 });
 
         await db.SaveChangesAsync();
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
@@ -556,7 +581,7 @@ public class MediaMatchingServiceTests
         var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
 
         // Assert
-        // Should be excluded because it's only 30 days old (grace is 180)
+        // Protected by request grace (90 days) and recent watch protection (60 days)
         Assert.Empty(results);
     }
 
@@ -574,8 +599,14 @@ public class MediaMatchingServiceTests
         db.RadarrMovieRecords.Add(radarrMovie);
         db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-190) });
         db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-190), RequestedByUsername = username });
-        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Old Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName } } });
-        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-1) });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Old Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-190),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-100), Duration = 5400, PercentComplete = 100 });
 
         await db.SaveChangesAsync();
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
@@ -587,7 +618,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel); // Requester watched (+20) + unmonitored (+15) = 35
     }
 
     [Fact]
@@ -595,9 +626,113 @@ public class MediaMatchingServiceTests
     {
         // Arrange
         using var db = CreateContext();
+        var fileName = "inactive-file.mkv";
         var plexKey = "inactive-key";
 
-        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = plexKey, Title = "Inactive Movie", MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv" } } });
+        var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, RadarrInstanceId = 1, Title = "Inactive Movie", Monitored = false };
+        db.RadarrMovieRecords.Add(radarrMovie);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-500) });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Inactive Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-500),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400), Duration = 7200, PercentComplete = 100 });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // > 360 days (+50) + unmonitored (+15) = 65
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_VerySmallSize_DecreasesPriority()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var plexKey = "inactive-key";
+
+        // PlexOnly (+30) + inactive > 360d (+50) = 80 (Critical), minus Small (<2 GB, -5) = 75 (Important)
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Very Small Inactive Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-500),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 1L * 1024 * 1024 * 1024 } } // 1 GB (Small)
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400), Duration = 5400, PercentComplete = 100 });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel);
+        Assert.Equal(75, candidate.DeletionScore);
+        Assert.Contains("Small", candidate.DeletionRule);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_HugeSize_IncreasesPriority()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var plexKey = "inactive-key";
+
+        // PlexOnly (+30) + inactive > 180d (+30) + Huge (60 GB, +20) = 80 (Critical)
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Huge Inactive Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-300),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 60L * 1024 * 1024 * 1024 } } // 60 GB (Huge)
+        });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-200), Duration = 7200, PercentComplete = 100 });
+
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var service = CreateService();
+
+        // Act
+        var allMatches = await service.GetMatchedMediaAsync();
+        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+
+        // Assert
+        var candidate = Assert.Single(results);
+        Assert.Equal(DeletionPriority.Critical, candidate.DeletionLevel);
+        Assert.Equal(80, candidate.DeletionScore);
+        Assert.Contains("Huge", candidate.DeletionRule);
+    }
+
+    [Fact]
+    public async Task GetDeletionCandidatesAsync_ZeroSize_SetsPriorityToNone()
+    {
+        // Arrange
+        using var db = CreateContext();
+        var plexKey = "inactive-key";
+
+        // An inactive movie with size = 0
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = plexKey,
+            Title = "Zero Size Inactive Movie",
+            AddedAt = DateTime.UtcNow.AddDays(-500),
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 0 } }
+        });
         db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400) });
 
         await db.SaveChangesAsync();
@@ -606,11 +741,11 @@ public class MediaMatchingServiceTests
 
         // Act
         var allMatches = await service.GetMatchedMediaAsync();
-        var results = allMatches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
+        var entry = Assert.Single(allMatches);
 
         // Assert
-        var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // > 360 days
+        Assert.Equal(DeletionPriority.None, entry.DeletionLevel);
+        Assert.Equal("No files on disk (0 B)", entry.DeletionRule);
     }
 
     [Fact]
@@ -620,8 +755,15 @@ public class MediaMatchingServiceTests
         using var db = CreateContext();
         var torrentHash = "qbit-only-hash";
 
-        db.TorrentRecords.Add(new TorrentRecord { Hash = torrentHash, Name = "Torrent Only", QbittorrentInstanceId = 1, State = "paused" });
-        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "file.mkv", Size = 1000 });
+        db.TorrentRecords.Add(new TorrentRecord
+        {
+            Hash = torrentHash,
+            Name = "Torrent Only",
+            QbittorrentInstanceId = 1,
+            State = "paused",
+            AddedOn = DateTimeOffset.UtcNow.AddDays(-50).ToUnixTimeSeconds()
+        });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = torrentHash, Name = "file.mkv", Size = 5L * 1024 * 1024 * 1024 });
 
         await db.SaveChangesAsync();
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
@@ -633,7 +775,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel); // QbitOnly (+45)
         Assert.Equal(MatchStatus.QbitOnly, candidate.Status);
     }
 
