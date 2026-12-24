@@ -6,10 +6,6 @@
 @using Statsarr.Components.Dashboard
 @inject IAppConfigService ConfigService
 @inject ILogger<Home> Logger
-@inject IPlexService PlexService
-@inject IQbittorrentService QbitService
-@inject IRadarrService RadarrService
-@inject ISonarrService SonarrService
 @inject IFileScannerService ScannerService
 @inject IMediaMatchingService MatchingService
 @inject IStorageEfficiencyService EfficiencyService
@@ -101,15 +97,12 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
 @if (_library.Ready)
 {
     <StatsSummaryCards TotalSizeBytes="@_totalPlexSize" TotalFileCount="@_scannedFileCount"
+                       RootScanFolder="@(_scan.Ready ? _config?.RootScanFolder : null)"
+                       LastScanUtc="@(_scan.Ready ? _config?.FileScannerLastSync : null)"
                        MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
                        PlexSeasonCount="@_plexSeasonCount"
                        RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
                        SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
-
-    @if (_scan.Ready && _config?.FileScannerLastSync is DateTime scanned)
-    {
-        <MudText Typo="Typo.caption">Scanned @_scannedFileCount paths under @_config.RootScanFolder on @scanned.ToLocalTime().ToString("g")</MudText>
-    }
 }
 else if (_library.Busy)
 {
@@ -132,17 +125,24 @@ else if (_library.Busy)
             <MudLink Href="matching?group=protected">@_protectedCount protected titles</MudLink>
             <MudLink Href="matching?group=favorites">@_suggestedFavoriteCount suggested favorites</MudLink>
         </MudStack>
-        @if (_health?.IsTautulliStale == true && _remaining.Count > 0)
+        @if (_health?.IsTautulliStale == true)
         {
-            <MudText Class="mb-2">These downloads have no Plex match. Only structural rules apply. Viewing history is excluded.</MudText>
-            <MudExpansionPanels Dense="true" Elevation="0" Class="mb-2">
-                @foreach (var e in _remaining)
-                {
-                    <MudExpansionPanel Text="@e.FileName">
-                        <MudText Typo="Typo.body2">@e.DeletionRule</MudText>
-                    </MudExpansionPanel>
-                }
-            </MudExpansionPanels>
+            var remainingUnique = _remaining.Where(r => !_recommended.Contains(r)).ToList();
+            if (remainingUnique.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    @remainingUnique.Count downloads have no Plex match (structural rules only; viewing history is paused).
+                    <MudLink Href="matching?group=torrent-only" Class="ml-1">View all in Matching</MudLink>
+                </MudText>
+                <MudExpansionPanels Dense="true" Elevation="0" Class="mb-2">
+                    @foreach (var e in remainingUnique.Take(5))
+                    {
+                        <MudExpansionPanel Text="@e.FileName">
+                            <MudText Typo="Typo.body2">@e.DeletionRule</MudText>
+                        </MudExpansionPanel>
+                    }
+                </MudExpansionPanels>
+            }
         }
         @if (_recommended.Count > 0)
         {
@@ -331,13 +331,35 @@ else if (_storage.Busy)
         {
             var list = new List<(string, string)>();
             if (_storage.Ready)
-                foreach (var v in _volumes.Where(v => v.IsStale || v.UsedPercent >= 90 || v.EstimatedDaysRemaining <= 14))
+            {
+                var urgentVols = _volumes.Where(v => v.IsStale || v.UsedPercent >= 90 || v.EstimatedDaysRemaining <= 14).ToList();
+                foreach (var v in urgentVols.Take(2))
                     list.Add(($"{v.Label} ({v.Source}) · {(v.IsStale ? "Reading overdue" : $"{v.UsedPercent:N1}% used")}", "#volumes"));
+                if (urgentVols.Count > 2)
+                    list.Add(($"{urgentVols.Count - 2} more storage volume warnings", "#volumes"));
+            }
+
             if (_sources.Ready && _health != null)
-                foreach (var source in _health.Items.Where(i => i.State != SourceHealthState.Healthy).OrderByDescending(i => i.State))
-                    list.Add(($"{source.Name} · {source.State} · {(source.SettingsTab == "general" ? "File counts may be stale" : "Affected recommendations paused")} · Open settings", $"settings?tab={source.SettingsTab}"));
+            {
+                var failed = _health.Items.Where(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected).ToList();
+                if (failed.Count > 0)
+                {
+                    var names = string.Join(", ", failed.Take(3).Select(f => f.Name));
+                    var suffix = failed.Count > 3 ? $" +{failed.Count - 3} more" : "";
+                    list.Add(($"{failed.Count} failed {(failed.Count == 1 ? "source" : "sources")} ({names}{suffix}) · Affected recommendations paused · Open settings", $"settings?tab={failed[0].SettingsTab}"));
+                }
+
+                var overdue = _health.Items.Where(i => i.State is SourceHealthState.Overdue or SourceHealthState.NeverSynced).ToList();
+                if (overdue.Count > 0)
+                {
+                    var names = overdue.Count <= 3 ? $" ({string.Join(", ", overdue.Select(o => o.Name))})" : "";
+                    list.Add(($"{overdue.Count} {(overdue.Count == 1 ? "source" : "sources")} overdue or never synced{names} · Use Sync all above or check settings", $"settings?tab={overdue[0].SettingsTab}"));
+                }
+            }
+
             if (_matching.Ready && _downloads > 0 && _health?.Items.Any(i => i.Name == "Plex" && i.State == SourceHealthState.Healthy) == true)
                 list.Add(($"{_downloads} completed downloads without a Plex match", "matching?group=downloads"));
+
             return list;
         }
     }
