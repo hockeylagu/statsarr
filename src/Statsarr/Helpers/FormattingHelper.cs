@@ -4,7 +4,7 @@ public static class FormattingHelper
 {
     public static string FormatSize(long bytes)
     {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        string[] units = { "B", "KiB", "MiB", "GiB", "TiB" };
         double size = bytes;
         int unitIndex = 0;
         while (size >= 1024 && unitIndex < units.Length - 1)
@@ -17,7 +17,7 @@ public static class FormattingHelper
 
     public static (double Value, string Unit) GetSizeParts(long bytes)
     {
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
+        string[] units = { "B", "KiB", "MiB", "GiB", "TiB" };
         double size = bytes;
         int unitIndex = 0;
         while (size >= 1024 && unitIndex < units.Length - 1)
