@@ -1,44 +1,43 @@
 @using Statsarr.Models
 @using Statsarr.Helpers
 
-<div class="mt-4" style="overflow-wrap:anywhere">
+<div style="overflow-wrap:anywhere">
     <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" Spacing="1">
-        <strong>@Volume.Label (@Volume.Source)</strong>
-        <span>@FormattingHelper.FormatSize(Volume.FreeBytes) free of @FormattingHelper.FormatSize(Volume.TotalBytes)</span>
+        <MudText Typo="Typo.body2"><strong>@Volume.Label</strong> <span class="mud-text-secondary">(@Volume.Source)</span></MudText>
+        <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(Volume.FreeBytes) free / @FormattingHelper.FormatSize(Volume.TotalBytes)</MudText>
     </MudStack>
-    <MudProgressLinear Value="Volume.UsedPercent" Class="my-2" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
-    <MudText Typo="Typo.body2">
-        @Volume.CapturedAt.ToLocalTime().ToString("g") (@Math.Max(0, (int)(DateTime.UtcNow - Volume.CapturedAt).TotalHours) h ago) ·
-        @if (Volume.IsStale) { <span>Reading overdue. Forecast paused.</span> }
+    <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
+    <MudText Typo="Typo.caption" Color="Color.Secondary">
+        @Volume.CapturedAt.ToLocalTime().ToString("g") ·
+        @if (Volume.IsStale) { <span>Reading overdue · forecast paused</span> }
         else if (Volume.EstimatedDaysRemaining is int remaining && Volume.DailyGrowthBytes is double growth)
         {
-            <span>About @remaining days left at @FormattingHelper.FormatSize((long)growth)/day over 30 daily readings.</span>
+            <span>~@remaining days left at @FormattingHelper.FormatSize((long)growth)/day</span>
         }
         else if (Volume.SnapshotDaysCount < 30)
         {
-            <span>@(30 - Volume.SnapshotDaysCount) more consecutive daily readings needed for a forecast.</span>
+            <span>@(30 - Volume.SnapshotDaysCount) more daily readings needed for forecast</span>
         }
-        else { <span>No positive growth over 30 readings.</span> }
+        else { <span>No positive growth over 30 readings</span> }
     </MudText>
     @if (Volume.History.Count > 0)
     {
         var start = DateTime.UtcNow.Date.AddDays(1 - Days);
         var peak = Math.Max(1L, Volume.History.Values.Max());
-        <svg viewBox="@($"0 0 {Days} 54")" preserveAspectRatio="none" role="img"
+        <svg viewBox="@($"0 0 {Days} 32")" preserveAspectRatio="none" role="img"
              aria-label="Daily used space. Grey ticks indicate missing readings."
-             style="width:100%;height:54px;display:block" class="mt-2">
+             style="width:100%;height:32px;display:block" class="mt-1">
             @for (var n = 0; n < Days; n++)
             {
                 var day = start.AddDays(n);
                 var known = Volume.History.TryGetValue(day, out var used);
-                var height = known ? Math.Max(2, (int)Math.Round(used * 54d / peak)) : 3;
+                var height = known ? Math.Max(2, (int)Math.Round(used * 32d / peak)) : 2;
                 var color = known ? "var(--mud-palette-info)" : "var(--mud-palette-text-disabled)";
-                <rect x="@n" y="@(54 - height)" width="0.92" height="@height" fill="@color">
+                <rect x="@n" y="@(32 - height)" width="0.92" height="@height" fill="@color">
                     <title>@($"{day:MMM d} · {(known ? FormattingHelper.FormatSize(used) : "Missing")}")</title>
                 </rect>
             }
         </svg>
-        <MudText Typo="Typo.caption">Daily used space since @start.ToString("MMM d, yyyy") · Grey ticks indicate gaps</MudText>
     }
 </div>
 

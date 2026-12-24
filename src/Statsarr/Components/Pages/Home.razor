@@ -200,14 +200,32 @@ else if (_matching.Busy)
 @if (_storage.Ready || _volumes.Count > 0)
 {
     <MudPaper Class="pa-4 mb-4" id="volumes">
-        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-            <MudText Typo="Typo.h6" HtmlTag="h3">Storage volumes</MudText>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="RefreshVolumes" Disabled="_storage.Busy">Refresh disk space</MudButton>
+        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h6" HtmlTag="h3">Storage volumes (@_volumes.Count)</MudText>
+            <MudStack Row="true" Spacing="2">
+                @if (_volumes.Count > 2)
+                {
+                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => _showAllVolumes = !_showAllVolumes">
+                        @(_showAllVolumes ? "Show fewer" : $"Show all ({_volumes.Count})")
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="RefreshVolumes" Disabled="_storage.Busy">Refresh disk space</MudButton>
+            </MudStack>
         </MudStack>
-        @if (_volumes.Count == 0) { <MudText>No volume readings available.</MudText> }
-        @foreach (var vol in _volumes)
+        @if (_volumes.Count == 0)
         {
-            <VolumeTrend Volume="vol" Days="_days" />
+            <MudText Typo="Typo.body2">No volume readings available.</MudText>
+        }
+        else
+        {
+            <MudGrid Spacing="3">
+                @foreach (var vol in _volumes.Take(_showAllVolumes ? int.MaxValue : 2))
+                {
+                    <MudItem xs="12" md="6">
+                        <VolumeTrend Volume="vol" Days="_days" />
+                    </MudItem>
+                }
+            </MudGrid>
         }
     </MudPaper>
 }
@@ -307,7 +325,7 @@ else if (_storage.Busy)
     private ActivitySnapshot? _activitySnapshot;
     private AppConfig? _config;
     private int _days = 30;
-    private bool _expanded, _live, _isSyncing;
+    private bool _expanded, _live, _isSyncing, _showAllVolumes;
     private SyncProgress? _syncProgress;
     private int _downloads;
     private List<MatchedMediaEntry> _remaining = [];

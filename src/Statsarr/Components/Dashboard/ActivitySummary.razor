@@ -1,38 +1,39 @@
 @using Statsarr.Services
-<MudGrid Class="mb-4">
+<MudGrid Class="mb-4" Spacing="3">
     <MudItem xs="12" md="7">
         <MudPaper Class="pa-4" Style="height:100%">
-            <MudText Typo="Typo.h6" HtmlTag="h3">Added and first watched · @Days days</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h3" Class="mb-2">Added and first watched · @Days days</MudText>
             @if (!Value.CanMeasure)
             {
-                <MudText Color="Color.Warning">Viewing data unavailable. Check Plex and Tautulli syncs.</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Warning" Class="mb-2 d-block">Viewing data unavailable. Check Plex and Tautulli syncs.</MudText>
             }
-            @foreach (var (name, row) in new[] { ("Movies", Value.Movies), ("Episodes", Value.Episodes) })
-            {
-                var max = Math.Max(1, Math.Max(row.Added, row.FirstWatched));
-                <MudText Typo="Typo.subtitle1" Class="mt-3"><strong>@name</strong></MudText>
-                <MudText Typo="Typo.body2">@row.Added added</MudText>
-                <MudProgressLinear Value="@(100d * row.Added / max)" Color="Color.Primary" Class="my-1" />
-                @if (Value.CanMeasure)
+            <MudGrid Spacing="3">
+                @foreach (var (name, row) in new[] { ("Movies", Value.Movies), ("Episodes", Value.Episodes) })
                 {
-                    <MudText Typo="Typo.body2">@row.FirstWatched first watched, including older titles</MudText>
-                    <MudProgressLinear Value="@(100d * row.FirstWatched / max)" Color="Color.Info" Class="my-1" />
-                    <MudText Typo="Typo.body2">@row.NewWatched of @row.Added additions watched</MudText>
+                    var max = Math.Max(1, Math.Max(row.Added, row.FirstWatched));
+                    <MudItem xs="12" sm="6">
+                        <MudText Typo="Typo.subtitle2"><strong>@name</strong></MudText>
+                        <MudText Typo="Typo.caption">@row.Added added</MudText>
+                        <MudProgressLinear Value="@(100d * row.Added / max)" Color="Color.Primary" Class="my-1" />
+                        @if (Value.CanMeasure)
+                        {
+                            <MudText Typo="Typo.caption">@row.FirstWatched first watched · @row.NewWatched/@row.Added new watched</MudText>
+                            <MudProgressLinear Value="@(100d * row.FirstWatched / max)" Color="Color.Info" Class="my-1" />
+                        }
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">All time · @Ratio(row.Watched, row.Known) · @row.Unknown unknown</MudText>
+                    </MudItem>
                 }
-                <MudText Typo="Typo.caption">All time · @Ratio(row.Watched, row.Known) watched · @row.Unknown unknown</MudText>
-            }
+            </MudGrid>
         </MudPaper>
     </MudItem>
     <MudItem xs="12" md="5">
         <MudPaper Class="pa-4" Style="height:100%">
-            <MudText Typo="Typo.h6" HtmlTag="h3">Requests · All time</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h3" Class="mb-2">Requests · All time</MudText>
             @if (Value.Requests is { } requests)
             {
-                <MudText Class="mt-3">@Ratio(requests.Available, requests.Total) fulfilled</MudText>
-                <MudText Typo="Typo.body2">@(requests.AverageDays is double avg ? $"{avg:N1} days on average across {requests.Timed} timed requests" : "Fulfillment dates unavailable")</MudText>
-                <MudText Class="mt-4">@Ratio(requests.Completed, requests.Known) completed by requester</MudText>
-                <MudText Typo="Typo.body2">@requests.Unmapped unmapped · @(requests.Available - requests.Known - requests.Unmapped) with incomplete data</MudText>
-                <MudText Typo="Typo.caption">Requires a known fulfillment date and mapped viewing history. TV requires every requested episode.</MudText>
+                <MudText Typo="Typo.body2"><strong>@Ratio(requests.Available, requests.Total)</strong> fulfilled · @(requests.AverageDays is double avg ? $"{avg:N1}d avg ({requests.Timed} timed)" : "fulfillment dates unavailable")</MudText>
+                <MudText Typo="Typo.body2" Class="mt-2"><strong>@Ratio(requests.Completed, requests.Known)</strong> completed by requester</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@requests.Unmapped unmapped · @(requests.Available - requests.Known - requests.Unmapped) incomplete data</MudText>
             }
             else { <MudLink Href="settings?tab=seer">Check Seer connection and sync</MudLink> }
         </MudPaper>
