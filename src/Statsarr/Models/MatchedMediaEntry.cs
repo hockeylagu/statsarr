@@ -98,7 +98,11 @@ public class MatchedMediaEntry
     public string RetentionSource { get; set; } = string.Empty;
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }
-    public bool HasVerifiedSavings => TotalSize > 0 && !IsSeeding && RetentionPolicy is RetentionPolicyType.Standard or RetentionPolicyType.Disposable && !IsDeletionPausedDueToStaleSync;
+    public long? VerifiedBytes { get; set; }
+    public bool HasVerifiedSavings => VerifiedBytes > 0;
+    public int? PlexShowTvdbId { get; set; }
+    public bool IsPolicyProtected => RetentionPolicy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate;
+    public MatchedMediaEntry CopyForScoring() => (MatchedMediaEntry)MemberwiseClone();
 }
 
 public enum DeletionPriority

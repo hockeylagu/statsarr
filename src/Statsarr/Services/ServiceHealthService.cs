@@ -32,28 +32,37 @@ public class ServiceHealthService : IServiceHealthService
             {
                 items.Add(BuildItem("Plex", "plex", config.PlexLastSync, config.PlexLastAttempt, config.PlexLastError, now));
             }
+            else if (!string.IsNullOrWhiteSpace(config.PlexUrl) || config.PlexLastSync.HasValue)
+                items.Add(new("Plex", "plex", SourceHealthState.Disconnected, config.PlexLastSync, config.PlexLastAttempt, null));
             if (!string.IsNullOrWhiteSpace(config.TautulliUrl) && !string.IsNullOrWhiteSpace(config.TautulliApiKey))
             {
-                items.Add(BuildItem("Tautulli", "tautulli", config.TautulliLastSync, config.TautulliLastAttempt, config.TautulliLastError, now));
+                items.Add(BuildItem("Tautulli", "tautulli", config.TautulliLastSync, config.TautulliLastAttempt, config.TautulliLastError ?? (!config.HistoryImported ? "History import required" : null), now));
             }
+            else if (!string.IsNullOrWhiteSpace(config.TautulliUrl) || config.TautulliLastSync.HasValue)
+                items.Add(new("Tautulli", "tautulli", SourceHealthState.Disconnected, config.TautulliLastSync, config.TautulliLastAttempt, null));
             if (!string.IsNullOrWhiteSpace(config.SeerUrl) && !string.IsNullOrWhiteSpace(config.SeerApiKey))
             {
                 items.Add(BuildItem("Seer", "seer", config.SeerLastSync, config.SeerLastAttempt, config.SeerLastError, now));
             }
+            else if (!string.IsNullOrWhiteSpace(config.SeerUrl) || config.SeerLastSync.HasValue)
+                items.Add(new("Seer", "seer", SourceHealthState.Disconnected, config.SeerLastSync, config.SeerLastAttempt, null));
         }
+
+        if (!string.IsNullOrWhiteSpace(config?.RootScanFolder))
+            items.Add(BuildItem("Files", "general", config.FileScannerLastSync, null, null, now));
 
         foreach (var r in radarrInstances)
             items.Add(BuildItem($"Radarr ({r.Name})", "radarr", r.LastSync, r.LastSyncAttempt, r.LastSyncError, now));
         foreach (var s in sonarrInstances)
             items.Add(BuildItem($"Sonarr ({s.Name})", "sonarr", s.LastSync, s.LastSyncAttempt, s.LastSyncError, now));
         foreach (var q in qbitInstances)
-            items.Add(BuildItem($"qBittorrent ({q.Name})", "qbit", q.LastSync, q.LastSyncAttempt, q.LastSyncError, now));
+            items.Add(BuildItem($"qBittorrent ({q.Name})", "qbittorrent", q.LastSync, q.LastSyncAttempt, q.LastSyncError, now));
 
         int healthyCount = items.Count(i => i.State == SourceHealthState.Healthy);
         var tautulli = items.FirstOrDefault(i => i.Name == "Tautulli");
-        bool isTautulliStale = tautulli != null && tautulli.State != SourceHealthState.Healthy;
+        bool isTautulliStale = tautulli?.State != SourceHealthState.Healthy && (tautulli != null || items.Any(i => i.Name == "Plex"));
         string? tautulliWarning = isTautulliStale
-            ? (tautulli!.LastSuccessUtc.HasValue
+            ? tautulli == null ? "Viewing history unavailable. Watch-based recommendations are paused." : (tautulli.LastSuccessUtc.HasValue
                 ? $"Tautulli last synced {tautulli.LastSuccessUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm}. Watch-based cleanup recommendations are paused."
                 : "Tautulli has never synced. Watch-based cleanup recommendations are paused.")
             : null;
@@ -78,7 +87,7 @@ public class ServiceHealthService : IServiceHealthService
         {
             state = SourceHealthState.NeverSynced;
         }
-        else if ((now - lastSuccess.Value).TotalDays > _options.StaleSyncThresholdDays)
+        else if ((now - lastSuccess.Value).TotalHours > _options.Hours(name))
         {
             state = SourceHealthState.Overdue;
         }

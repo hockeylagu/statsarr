@@ -10,6 +10,8 @@ public class DeletionRuleService : IDeletionRuleService
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
     private readonly IRetentionPolicyService? _retentionPolicyService;
+    private readonly IServiceHealthService? _health;
+    private readonly AllocationVerifier? _verifier;
     private readonly IAppConfigService? _appConfigService;
 
     private static readonly (double Days, double Score)[] UnwatchedCurve =
@@ -27,13 +29,17 @@ public class DeletionRuleService : IDeletionRuleService
         ILogger<DeletionRuleService> logger,
         DeletionRuleOptions? options = null,
         IRetentionPolicyService? retentionPolicyService = null,
-        IAppConfigService? appConfigService = null)
+        IAppConfigService? appConfigService = null,
+        IServiceHealthService? health = null,
+        AllocationVerifier? verifier = null)
     {
         _mappingService = mappingService;
         _logger = logger;
         _options = options ?? new DeletionRuleOptions();
         _retentionPolicyService = retentionPolicyService;
         _appConfigService = appConfigService;
+        _health = health;
+        _verifier = verifier;
     }
 
     public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
@@ -49,39 +55,27 @@ public class DeletionRuleService : IDeletionRuleService
             .GroupBy(m => m.SeerUsername, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().TautulliUsername, StringComparer.OrdinalIgnoreCase);
 
-        // Load manual retention policies
-        var policyDict = new Dictionary<string, RetentionPolicyRecord>(StringComparer.OrdinalIgnoreCase);
+        var policies = new List<RetentionPolicyRecord>();
         if (_retentionPolicyService != null)
         {
-            var policies = await _retentionPolicyService.GetPoliciesAsync(ct);
-            foreach (var p in policies)
-            {
-                policyDict[p.StableKey] = p;
-            }
+            await _retentionPolicyService.RememberAliasesAsync(entries, ct);
+            policies = await _retentionPolicyService.GetPoliciesAsync(ct);
         }
+        var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
+            .ToLookup(x => x.Key, x => x.Policy, StringComparer.OrdinalIgnoreCase);
 
-        // Check Tautulli sync freshness gate
+        var health = _health == null ? null : await _health.GetHealthSummaryAsync(ct);
+        var failures = health?.Items.Where(i => i.State != SourceHealthState.Healthy).ToList() ?? [];
         bool tautulliStale = false;
-        string tautulliStaleDetail = string.Empty;
         if (_options.EnableSyncFreshnessGate && _appConfigService != null)
         {
-            var config = await _appConfigService.GetConfigAsync();
-            if (!string.IsNullOrWhiteSpace(config.TautulliUrl))
-            {
-                if (!config.TautulliLastSync.HasValue)
-                {
-                    tautulliStale = true;
-                    tautulliStaleDetail = "Tautulli has never synced";
-                }
-                else if ((now - config.TautulliLastSync.Value).TotalDays > _options.StaleSyncThresholdDays)
-                {
-                    tautulliStale = true;
-                    tautulliStaleDetail = $"Tautulli last synced {config.TautulliLastSync.Value:yyyy-MM-dd} (>{_options.StaleSyncThresholdDays}d ago)";
-                }
-            }
+            var config = await _appConfigService.GetConfigAsync(ct);
+            tautulliStale = string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey)
+                || !config.HistoryImported || config.TautulliLastError != null || !config.TautulliLastSync.HasValue
+                || (now - config.TautulliLastSync.Value).TotalHours > _options.Hours("Tautulli");
         }
 
-        // Pass 1: Resolve retention policies & collect torrent hashes belonging to protected entries (shared-pack safety)
+        if (_verifier != null) await _verifier.VerifyAsync(entries, ct);
         var protectedTorrentHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
@@ -90,25 +84,30 @@ public class DeletionRuleService : IDeletionRuleService
             entry.RetentionSource = string.Empty;
             entry.IsSuggestedFavorite = false;
             entry.IsDeletionPausedDueToStaleSync = false;
-
-            if (_retentionPolicyService != null && policyDict.Count > 0)
+            var matches = RetentionPolicyService.Identities(entry).SelectMany(k => policyDict[k]).Distinct();
+            foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
             {
-                var key = _retentionPolicyService.ResolveStableKey(entry);
-                if (policyDict.TryGetValue(key, out var rec))
+                if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < todayLocal) continue;
+                if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
+                entry.RetentionPolicy = rec.Policy;
+                entry.RetentionKeepUntil = rec.KeepUntilDate;
+                entry.RetentionSource = $"Manual ({rec.MediaType})";
+            }
+            var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
+            var source = entry.RadarrMovie is { } movie ? $"Radarr-{movie.RadarrInstanceId}" : $"Sonarr-{series?.SonarrInstanceId}";
+            var tags = entry.RadarrMovie?.TagIds ?? series?.TagIds;
+            foreach (var tag in (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (_options.RetentionTags.TryGetValue($"{source}-{tag}", out var label)
+                    && Enum.TryParse<RetentionPolicyType>(label, true, out var policy)
+                    && policy != RetentionPolicyType.KeepUntilDate && Strength(policy) > Strength(entry.RetentionPolicy))
                 {
-                    entry.RetentionPolicy = rec.Policy;
-                    entry.RetentionKeepUntil = rec.KeepUntilDate;
-                    entry.RetentionSource = $"Manual ({rec.MediaType})";
-
-                    bool isProtectedPolicy = rec.Policy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue
-                        || (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate.HasValue && todayLocal <= rec.KeepUntilDate.Value);
-
-                    if (isProtectedPolicy)
-                    {
-                        CollectTorrentHashes(entry, protectedTorrentHashes);
-                    }
+                    entry.RetentionPolicy = policy;
+                    entry.RetentionSource = $"{source} tag {tag}";
                 }
             }
+            if (entry.IsPolicyProtected || RetentionPolicyService.IsAmbiguous(entry))
+                CollectTorrentHashes(entry, protectedTorrentHashes);
         }
 
         // Pass 2: Evaluate every entry
@@ -118,6 +117,8 @@ public class DeletionRuleService : IDeletionRuleService
 
             entry.DeletionLevel = DeletionPriority.None;
             entry.DeletionScore = 0;
+            var verifiedBytes = entry.VerifiedBytes;
+            entry.VerifiedBytes = null;
             entry.DeletionRule = string.Empty;
             entry.DeletionReasons = new List<DeletionReason>();
 
@@ -150,6 +151,12 @@ public class DeletionRuleService : IDeletionRuleService
             }
 
             // Shared torrent/pack protection
+            if (RetentionPolicyService.IsAmbiguous(entry) ||
+                (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate && !entry.RetentionKeepUntil.HasValue))
+            {
+                entry.DeletionRule = "Review required: uncertain identity or retention date";
+                continue;
+            }
             if (SharesProtectedTorrent(entry, protectedTorrentHashes))
             {
                 entry.DeletionRule = "Protected: Shares torrent pack with a protected title";
@@ -189,10 +196,18 @@ public class DeletionRuleService : IDeletionRuleService
             // Sync freshness gate for Plex-backed items
             bool hasPlexIdentity = entry.PlexMovie != null || entry.PlexEpisode != null ||
                                    (entry.IsSeasonGroup && entry.GroupedEntries.Any(c => c.PlexEpisode != null));
-            if (tautulliStale && hasPlexIdentity)
+            var blocker = failures.FirstOrDefault(i => i.SettingsTab switch
+            {
+                "tautulli" => hasPlexIdentity,
+                "seer" => hasPlexIdentity || entry.SeerRequest != null,
+                "general" => false,
+                _ => true
+            });
+            if ((tautulliStale && hasPlexIdentity) || blocker != null ||
+                (hasPlexIdentity && historySource.Any(h => h.PercentComplete == 0 && h.Duration == 0)))
             {
                 entry.IsDeletionPausedDueToStaleSync = true;
-                entry.DeletionRule = $"Paused: {tautulliStaleDetail}";
+                entry.DeletionRule = blocker != null ? $"Paused: {blocker.Name} is {blocker.State}" : "Paused: Tautulli viewing history is incomplete or stale";
                 continue;
             }
 
@@ -240,6 +255,7 @@ public class DeletionRuleService : IDeletionRuleService
                 continue;
             }
 
+            entry.VerifiedBytes = verifiedBytes;
             // Stage 2 — Additive Scoring
             var reasons = new List<DeletionReason>();
             double rawScore = 0;
@@ -359,7 +375,11 @@ public class DeletionRuleService : IDeletionRuleService
             // 2E. Request adjustment (apply at most one)
             if (entry.SeerRequest != null)
             {
-                bool requesterCompleted = HasRequesterCompleted(entry.SeerRequest, completedWatches, mappingDict);
+                var request = entry.SeerRequest;
+                var user = mappingDict.GetValueOrDefault(request.RequestedByUsername);
+                if (string.IsNullOrWhiteSpace(user)) user = string.IsNullOrWhiteSpace(request.PlexUsername) ? request.RequestedByUsername : request.PlexUsername;
+                var since = request.FulfilledAt ?? request.CreatedAt;
+                bool requesterCompleted = !string.IsNullOrWhiteSpace(user) && CompletedTitle(entry, completedWatches, user, since);
                 if (requesterCompleted)
                 {
                     reasons.Add(new DeletionReason("REQUESTER_COMPLETED", $"Requester ({entry.SeerRequest.RequestedByUsername}) completed", 5));
@@ -390,7 +410,7 @@ public class DeletionRuleService : IDeletionRuleService
             }
 
             // 2G. Disposable policy bonus (+10 after completion)
-            if (entry.RetentionPolicy == RetentionPolicyType.Disposable && completedWatches.Count > 0)
+            if (entry.RetentionPolicy == RetentionPolicyType.Disposable && CompletedTitle(entry, completedWatches))
             {
                 reasons.Add(new DeletionReason("DISPOSABLE", "Marked Disposable & completed", 10));
                 rawScore += 10;
@@ -399,15 +419,15 @@ public class DeletionRuleService : IDeletionRuleService
             // 2H. Verified recoverable space bonus (only when score > 0 and space is verified recoverable)
             if (rawScore > 0 && entry.HasVerifiedSavings)
             {
-                double sizeGiB = entry.TotalSize / (1024.0 * 1024.0 * 1024.0);
+                double sizeGiB = entry.VerifiedBytes.GetValueOrDefault() / (1024.0 * 1024.0 * 1024.0);
                 if (sizeGiB >= 25.0)
                 {
-                    reasons.Add(new DeletionReason("SIZE_LARGE", $"Verified recoverable space ≥ 25 GiB ({FormattingHelper.FormatSize(entry.TotalSize)})", 10));
+                    reasons.Add(new DeletionReason("SIZE_LARGE", $"Verified recoverable space ≥ 25 GiB ({FormattingHelper.FormatSize(entry.VerifiedBytes.GetValueOrDefault())})", 10));
                     rawScore += 10;
                 }
                 else if (sizeGiB >= 12.0)
                 {
-                    reasons.Add(new DeletionReason("SIZE_MEDIUM", $"Verified recoverable space ≥ 12 GiB ({FormattingHelper.FormatSize(entry.TotalSize)})", 5));
+                    reasons.Add(new DeletionReason("SIZE_MEDIUM", $"Verified recoverable space ≥ 12 GiB ({FormattingHelper.FormatSize(entry.VerifiedBytes.GetValueOrDefault())})", 5));
                     rawScore += 5;
                 }
             }
@@ -444,8 +464,7 @@ public class DeletionRuleService : IDeletionRuleService
 
     private bool IsCompletedWatch(TautulliHistoryRecord h)
     {
-        return h.PercentComplete >= _options.MinWatchPercentComplete ||
-               (h.PercentComplete == 0 && h.Duration == 0);
+        return h.PercentComplete >= _options.MinWatchPercentComplete;
     }
 
     private bool IsInProgressWatch(TautulliHistoryRecord h)
@@ -494,87 +513,49 @@ public class DeletionRuleService : IDeletionRuleService
 
     private bool IsAnyViewerProgressingThroughSeason(MatchedMediaEntry seasonEntry, DateTime now)
     {
-        int totalEpisodes = seasonEntry.GroupedEntries.Count;
-        if (totalEpisodes <= 1) return false;
-
+        var keys = EpisodeKeys(seasonEntry);
         var cutoff = now.AddDays(-_options.ActiveSeasonProgressionDays);
-        var episodesByUser = new Dictionary<string, (HashSet<int> CompletedIndices, DateTime LatestWatch)>(StringComparer.OrdinalIgnoreCase);
-
-        for (int idx = 0; idx < totalEpisodes; idx++)
-        {
-            var ep = seasonEntry.GroupedEntries[idx];
-            foreach (var h in ep.TautulliHistory)
-            {
-                if (string.IsNullOrWhiteSpace(h.User)) continue;
-                if (!IsCompletedWatch(h) && !IsInProgressWatch(h)) continue;
-
-                if (!episodesByUser.TryGetValue(h.User, out var state))
-                {
-                    state = (new HashSet<int>(), h.WatchedAt);
-                }
-
-                if (IsCompletedWatch(h))
-                {
-                    state.CompletedIndices.Add(idx);
-                }
-                if (h.WatchedAt > state.LatestWatch)
-                {
-                    state.LatestWatch = h.WatchedAt;
-                }
-                episodesByUser[h.User] = state;
-            }
-        }
-
-        return episodesByUser.Values.Any(s =>
-            s.LatestWatch > cutoff &&
-            s.CompletedIndices.Count < totalEpisodes);
+        return Viewers(seasonEntry).Any(g => g.Any(h => h.WatchedAt > cutoff) &&
+            !keys.IsSubsetOf(g.Where(IsCompletedWatch).Select(h => h.PlexKey)));
     }
+
+    private IEnumerable<IGrouping<string, TautulliHistoryRecord>> Viewers(MatchedMediaEntry season) =>
+        season.GroupedEntries.SelectMany(e => e.TautulliHistory)
+            .Where(h => !string.IsNullOrWhiteSpace(h.User) && (IsCompletedWatch(h) || IsInProgressWatch(h)))
+            .GroupBy(h => h.User, StringComparer.OrdinalIgnoreCase);
 
     private bool HaveAllViewersFinishedSeason(MatchedMediaEntry seasonEntry)
     {
-        int totalEpisodes = seasonEntry.GroupedEntries.Count;
-        if (totalEpisodes <= 1) return false;
-
-        var episodesByUser = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
-        for (int idx = 0; idx < totalEpisodes; idx++)
-        {
-            var ep = seasonEntry.GroupedEntries[idx];
-            foreach (var h in ep.TautulliHistory.Where(IsCompletedWatch))
-            {
-                if (string.IsNullOrWhiteSpace(h.User)) continue;
-                if (!episodesByUser.TryGetValue(h.User, out var set))
-                {
-                    set = new HashSet<int>();
-                    episodesByUser[h.User] = set;
-                }
-                set.Add(idx);
-            }
-        }
-
-        return episodesByUser.Count > 0 &&
-               episodesByUser.Values.All(set => set.Count >= totalEpisodes);
+        var keys = EpisodeKeys(seasonEntry);
+        var viewers = Viewers(seasonEntry).ToList();
+        return keys.Count >= Math.Max(2, seasonEntry.EpisodeCount) && viewers.Count > 0 &&
+            viewers.All(g => keys.IsSubsetOf(g.Where(IsCompletedWatch).Select(h => h.PlexKey)));
     }
 
-    private static bool HasRequesterCompleted(
-        SeerRequestRecord request,
-        List<TautulliHistoryRecord> completedWatches,
-        Dictionary<string, string> mappingDict)
+    private static int Strength(RetentionPolicyType policy) => policy switch
     {
-        if (completedWatches.Count == 0) return false;
+        RetentionPolicyType.KeepForever => 5,
+        RetentionPolicyType.HighReplayValue => 4,
+        RetentionPolicyType.KeepUntilDate => 3,
+        RetentionPolicyType.Disposable => 2,
+        _ => 1
+    };
 
-        string? mappedUser = null;
-        if (!string.IsNullOrWhiteSpace(request.RequestedByUsername))
-        {
-            mappingDict.TryGetValue(request.RequestedByUsername, out mappedUser);
-        }
-
-        var candidateUsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(mappedUser)) candidateUsers.Add(mappedUser);
-        if (!string.IsNullOrWhiteSpace(request.PlexUsername)) candidateUsers.Add(request.PlexUsername);
-        if (!string.IsNullOrWhiteSpace(request.RequestedByUsername)) candidateUsers.Add(request.RequestedByUsername);
-
-        return completedWatches.Any(h => !string.IsNullOrWhiteSpace(h.User) && candidateUsers.Contains(h.User));
+    private static bool CompletedTitle(MatchedMediaEntry entry, List<TautulliHistoryRecord> watches,
+        string? user = null, DateTime since = default)
+    {
+        var eligible = watches.Where(w => w.WatchedAt >= since &&
+            (user == null || string.Equals(user, w.User, StringComparison.OrdinalIgnoreCase)));
+        if (!entry.IsSeasonGroup) return eligible.Any();
+        var keys = EpisodeKeys(entry);
+        return keys.Count >= Math.Max(1, entry.EpisodeCount) &&
+            eligible.Where(w => !string.IsNullOrWhiteSpace(w.User)).GroupBy(w => w.User, StringComparer.OrdinalIgnoreCase)
+                .Any(g => keys.IsSubsetOf(g.Select(w => w.PlexKey)));
     }
+
+    private static HashSet<string> EpisodeKeys(MatchedMediaEntry entry) => entry.GroupedEntries
+        .SelectMany(e => e.AdditionalPlexEpisodes.Select(ep => ep.PlexKey).Append(e.PlexEpisode?.PlexKey ?? ""))
+        .Where(k => k.Length > 0).ToHashSet();
 
     internal static double InterpolateCurve(double days, (double Days, double Score)[] curve)
     {

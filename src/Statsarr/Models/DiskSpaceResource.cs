@@ -28,6 +28,8 @@ public record VolumeSpaceInfo(
     double? DailyGrowthBytes = null,
     int? EstimatedDaysRemaining = null)
 {
+    public Dictionary<DateTime, long> History { get; init; } = [];
+    public bool IsStale => DateTime.UtcNow - CapturedAt > TimeSpan.FromHours(48);
     public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
     public double UsedPercent => TotalBytes > 0 ? (double)UsedBytes / TotalBytes * 100.0 : 0;
 }

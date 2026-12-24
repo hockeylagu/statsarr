@@ -235,7 +235,7 @@ public class StorageEfficiencyService : IStorageEfficiencyService
         var candidates = entries.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
         var model = new MediaDonutModel
         {
-            Title = "Potential Savings",
+            Title = "Candidate size",
             TotalSize = candidates.Sum(m => m.TotalSize)
         };
 

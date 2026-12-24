@@ -1,4 +1,5 @@
 using Statsarr.Components;
+using Statsarr.Models;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -60,9 +61,14 @@ try
     builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
     builder.Services.AddScoped<IUserMappingService, UserMappingService>();
     builder.Services.AddScoped<IRetentionPolicyService, RetentionPolicyService>();
+    builder.Services.AddScoped<AllocationVerifier>();
+    builder.Services.AddScoped<DashboardInsights>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<IStorageEfficiencyService, StorageEfficiencyService>();
+    if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
+        builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddScoped<IStorageVolumeService, StorageVolumeService>();
+    builder.Services.AddSingleton(builder.Configuration.GetSection("Deletion").Get<DeletionRuleOptions>() ?? new DeletionRuleOptions());
     builder.Services.AddScoped<IServiceHealthService, ServiceHealthService>();
     builder.Services.AddScoped<ISynchronizationService, SynchronizationService>();
 

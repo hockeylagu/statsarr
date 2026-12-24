@@ -5,6 +5,7 @@ public enum SourceHealthState
     Healthy,
     Overdue,
     NeverSynced,
+    Disconnected,
     Failed
 }
 

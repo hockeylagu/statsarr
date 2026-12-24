@@ -33,7 +33,14 @@ public class RetentionPolicyService : IRetentionPolicyService
         var title = ResolveDisplayTitle(entry);
 
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var existing = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == stableKey, ct);
+        if (policy == RetentionPolicyType.KeepUntilDate && !keepUntilDate.HasValue)
+            throw new ArgumentException("Select a retention date.");
+        var keys = Identities(entry);
+        var related = (await db.RetentionPolicies.ToListAsync(ct))
+            .Where(p => PolicyKeys(p).Intersect(keys).Any()).ToList();
+        if (related.Count > 1 || IsAmbiguous(entry))
+            throw new InvalidOperationException("Resolve conflicting matches before changing retention.");
+        var existing = related.SingleOrDefault();
 
         if (policy == RetentionPolicyType.Standard && string.IsNullOrWhiteSpace(notes))
         {
@@ -60,6 +67,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             db.RetentionPolicies.Add(new RetentionPolicyRecord
             {
                 StableKey = stableKey,
+                Aliases = string.Join(",", keys.Skip(1)),
                 MediaType = mediaType,
                 Title = title,
                 Policy = policy,
@@ -85,29 +93,57 @@ public class RetentionPolicyService : IRetentionPolicyService
         }
     }
 
-    public string ResolveStableKey(MatchedMediaEntry entry)
+    public string ResolveStableKey(MatchedMediaEntry entry) => Keys(entry).First();
+
+    public static IEnumerable<string> Keys(MatchedMediaEntry entry)
     {
-        // Series-level identity covers all existing & future seasons and specials
         var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
-        if (series != null && series.TvdbId > 0)
-            return $"tvdb:{series.TvdbId}";
+        if (series?.TvdbId > 0) yield return $"tvdb:{series.TvdbId}";
+        if (entry.PlexShowTvdbId > 0) yield return $"tvdb:{entry.PlexShowTvdbId}";
+        if (!string.IsNullOrWhiteSpace(entry.PlexEpisode?.ShowPlexKey))
+            yield return $"plex-show:{entry.PlexEpisode.ShowPlexKey}";
+        if (entry.RadarrMovie?.TmdbId > 0) yield return $"tmdb:{entry.RadarrMovie.TmdbId}";
+        if (entry.PlexMovie?.TmdbId > 0) yield return $"tmdb:{entry.PlexMovie.TmdbId}";
+        if (!string.IsNullOrWhiteSpace(entry.PlexMovie?.PlexKey))
+            yield return $"plex-movie:{entry.PlexMovie.PlexKey}";
+        if (series?.SonarrSeriesId > 0) yield return $"sonarr:{series.SonarrInstanceId}:{series.SonarrSeriesId}";
+        if (entry.RadarrMovie is { RadarrMovieId: > 0 } movie && movie.TmdbId <= 0) yield return $"radarr:{movie.RadarrInstanceId}:{movie.RadarrMovieId}";
+        if (series == null && entry.RadarrMovie == null && entry.PlexMovie == null && entry.PlexEpisode == null
+            && !string.IsNullOrWhiteSpace(entry.Torrent?.Hash))
+            yield return $"torrent:{entry.Torrent.Hash.ToLowerInvariant()}";
+        yield return $"file:{entry.FileName.ToLowerInvariant()}";
+    }
 
-        if (entry.PlexEpisode != null && !string.IsNullOrWhiteSpace(entry.PlexEpisode.ShowPlexKey))
-            return $"plex-show:{entry.PlexEpisode.ShowPlexKey}";
+    public static string[] Identities(MatchedMediaEntry entry)
+    {
+        var keys = Keys(entry).Distinct().ToArray();
+        return keys.Length == 1 ? keys : keys[..^1];
+    }
 
-        if (entry.RadarrMovie != null && entry.RadarrMovie.TmdbId > 0)
-            return $"tmdb:{entry.RadarrMovie.TmdbId}";
+    public static IEnumerable<string> PolicyKeys(RetentionPolicyRecord p) =>
+        (p.Aliases ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Prepend(p.StableKey);
 
-        if (entry.PlexMovie != null && entry.PlexMovie.TmdbId.HasValue && entry.PlexMovie.TmdbId.Value > 0)
-            return $"tmdb:{entry.PlexMovie.TmdbId.Value}";
+    public static bool IsAmbiguous(MatchedMediaEntry e) =>
+        e.MatchConfidence == MatchConfidence.Heuristic ||
+        (e.RadarrMovie?.TmdbId > 0 && e.PlexMovie?.TmdbId > 0 && e.RadarrMovie.TmdbId != e.PlexMovie.TmdbId) ||
+        (e.SonarrSeries?.TvdbId > 0 && e.PlexShowTvdbId > 0 && e.SonarrSeries.TvdbId != e.PlexShowTvdbId) ||
+        e.GroupedEntries.Any(IsAmbiguous);
 
-        if (entry.PlexMovie != null && !string.IsNullOrWhiteSpace(entry.PlexMovie.PlexKey))
-            return $"plex-movie:{entry.PlexMovie.PlexKey}";
-
-        if (entry.Torrent != null && !string.IsNullOrWhiteSpace(entry.Torrent.Hash))
-            return $"torrent:{entry.Torrent.Hash.ToLowerInvariant()}";
-
-        return $"file:{entry.FileName.ToLowerInvariant()}";
+    // Persist newly learned identifiers while both systems can still see the same title.
+    public async Task RememberAliasesAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var policies = await db.RetentionPolicies.ToListAsync(ct);
+        if (policies.Count == 0) return;
+        var byKey = policies.SelectMany(p => PolicyKeys(p).Select(k => (Key: k, Policy: p)))
+            .ToLookup(x => x.Key, x => x.Policy);
+        foreach (var entry in entries.Where(e => !IsAmbiguous(e)))
+        {
+            var keys = Identities(entry);
+            foreach (var record in keys.SelectMany(k => byKey[k]).Distinct())
+                record.Aliases = string.Join(",", PolicyKeys(record).Concat(keys).Distinct().Where(k => k != record.StableKey));
+        }
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
     }
 
     public string ResolveMediaType(MatchedMediaEntry entry)

@@ -91,7 +91,9 @@ public class MediaMatchingService : IMediaMatchingService
         if (_matchCache != null && _matchCache.TryGet(out var cached))
         {
             _logger.LogDebug("Returning {Count} cached media match entries.", cached.Count);
-            return cached;
+            var refreshed = cached.Select(entry => entry.CopyForScoring()).ToList();
+            await _deletionRuleService.PopulateDeletionPrioritiesAsync(refreshed, ct);
+            return refreshed;
         }
 
         _logger.LogInformation("Starting media matching...");
@@ -130,7 +132,8 @@ public class MediaMatchingService : IMediaMatchingService
             sonarrLookup.DownloadIdToImportedFiles);
 
         // 5. Map Seer requests
-        var seerRequests = await _seerService.GetRequestRecordsAsync(ct);
+        var seerRequests = (await _seerService.GetRequestRecordsAsync(ct))
+            .Where(r => r.Status != 3).OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ExternalId);
         var requestsByTmdbId = seerRequests
             .Where(r => r.TmdbId.HasValue && r.MediaType == "movie")
             .GroupBy(r => r.TmdbId!.Value)
@@ -138,7 +141,7 @@ public class MediaMatchingService : IMediaMatchingService
         var requestsByTvdbId = seerRequests
             .Where(r => r.TvdbId.HasValue && r.MediaType == "tv")
             .GroupBy(r => r.TvdbId!.Value)
-            .ToDictionary(g => g.Key, g => g.First());
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         // 5.5. Get manual matches and extra data
         var manualMatches = await _manualMatchService.GetManualMatchesAsync(ct);
@@ -562,6 +565,7 @@ public class MediaMatchingService : IMediaMatchingService
         // 10. Group qBit-only torrents by torrent hash
         results = GroupQbitTorrents(results);
 
+        var showIds = plexShows.GroupBy(show => show.PlexKey).ToDictionary(g => g.Key, g => g.First().TvdbId);
         // 11. Match Seer requests and Tautulli history for ALL entries (including grouped children & multi-episode Plex keys)
         foreach (var entry in results)
         {
@@ -584,15 +588,19 @@ public class MediaMatchingService : IMediaMatchingService
                 entry.TautulliHistory = CollectTautulliHistory(entry, tautulliByPlexKey);
             }
 
+            if (entry.PlexEpisode != null)
+                entry.PlexShowTvdbId = showIds.GetValueOrDefault(entry.PlexEpisode.ShowPlexKey);
             // Match Seer Request (prefer Radarr/Sonarr IDs, fallback to Plex external IDs)
             int? movieTmdbId = entry.RadarrMovie?.TmdbId ?? entry.PlexMovie?.TmdbId;
             if (movieTmdbId.HasValue && movieTmdbId > 0 && requestsByTmdbId.TryGetValue(movieTmdbId.Value, out var movieRequest))
             {
                 entry.SeerRequest = movieRequest;
             }
-            else if (entry.SonarrSeries != null && requestsByTvdbId.TryGetValue(entry.SonarrSeries.TvdbId, out var tvRequest))
+            else if ((entry.SonarrSeries?.TvdbId ?? entry.PlexShowTvdbId) is int tvdb && requestsByTvdbId.TryGetValue(tvdb, out var tvRequest))
             {
-                entry.SeerRequest = tvRequest;
+                var season = entry.SeasonNumber ?? entry.PlexEpisode?.SeasonNumber ?? entry.SonarrEpisode?.SeasonNumber;
+                entry.SeerRequest = tvRequest.FirstOrDefault(r => !season.HasValue || string.IsNullOrEmpty(r.RequestedSeasons)
+                    || r.RequestedSeasons.Split(',').Contains(season.Value.ToString()));
             }
         }
 
