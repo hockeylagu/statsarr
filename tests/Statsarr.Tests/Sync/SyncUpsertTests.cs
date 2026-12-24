@@ -13,7 +13,7 @@ using Statsarr.Clients;
 using Xunit;
 using Microsoft.Data.Sqlite;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Sync;
 
 public class SyncUpsertTests : IDisposable
 {

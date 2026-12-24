@@ -5,7 +5,7 @@ using Statsarr.Data;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Storage;
 
 public class StorageEfficiencyServiceTests
 {

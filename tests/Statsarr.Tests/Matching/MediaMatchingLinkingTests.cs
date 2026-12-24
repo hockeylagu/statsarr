@@ -7,7 +7,7 @@ using Statsarr.Models;
 using Statsarr.Services;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Matching;
 
 public class MediaMatchingLinkingTests
 {

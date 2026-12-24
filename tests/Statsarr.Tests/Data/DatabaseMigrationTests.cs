@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Statsarr.Data;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Data;
 
 public class DatabaseMigrationTests
 {

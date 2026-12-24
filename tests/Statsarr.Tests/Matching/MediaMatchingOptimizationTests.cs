@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Statsarr.Clients;
 using Statsarr.Data;
@@ -7,7 +8,7 @@ using Statsarr.Models;
 using Statsarr.Services;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Matching;
 
 public class MediaMatchingOptimizationTests
 {
@@ -233,5 +234,49 @@ public class MediaMatchingOptimizationTests
         cache.Invalidate();
         var afterInvalidate = await service.GetMatchedMediaAsync();
         Assert.Equal(2, afterInvalidate.Count);
+    }
+
+    [Fact]
+    public async Task CachedScoreRechecksTimeAndFailure()
+    {
+        var app = new Mock<IAppConfigService>();
+        var config = new AppConfig
+        {
+            TautulliUrl = "url",
+            TautulliApiKey = "key",
+            HistoryImported = true,
+            TautulliLastSync = DateTime.UtcNow
+        };
+        app.Setup(x => x.GetConfigAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
+
+        var deletionService = new DeletionRuleService(
+            _mappingService.Object,
+            NullLogger<DeletionRuleService>.Instance,
+            appConfigService: app.Object);
+
+        var cache = new MediaMatchCache();
+        cache.Set([new MatchedMediaEntry
+        {
+            FileName = "a",
+            Status = MatchStatus.PlexOnly,
+            PlexMovie = new PlexMovieRecord { PlexKey = "a", AddedAt = DateTime.UtcNow.AddYears(-3) },
+            PlexFile = new PlexMovieFileRecord { FilePath = "a", Size = 100 }
+        }]);
+
+        var service = new MediaMatchingService(
+            null!, null!, null!, null!, null!, null!,
+            deletionService,
+            null!,
+            NullLogger<MediaMatchingService>.Instance,
+            cache);
+
+        Assert.True((await service.GetMatchedMediaAsync()).Single().DeletionScore > 0);
+
+        config.TautulliLastSync = DateTime.UtcNow.AddHours(-49);
+        Assert.True((await service.GetMatchedMediaAsync()).Single().IsDeletionPausedDueToStaleSync);
+
+        config.TautulliLastSync = DateTime.UtcNow;
+        config.TautulliLastError = "Failed";
+        Assert.True((await service.GetMatchedMediaAsync()).Single().IsDeletionPausedDueToStaleSync);
     }
 }

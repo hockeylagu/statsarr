@@ -1,0 +1,134 @@
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Xunit;
+
+namespace Statsarr.Tests.Dashboard;
+
+public class DashboardInsightsTests
+{
+    [Fact]
+    public async Task FailedPanelCanRetryWhileOtherPanelsStayReady()
+    {
+        int attempts = 0;
+        var failed = new DashboardPanel("test", () => ++attempts == 1 ? throw new IOException() : Task.CompletedTask);
+        var healthy = new DashboardPanel("other", () => Task.CompletedTask);
+
+        await Task.WhenAll(failed.RefreshAsync(), healthy.RefreshAsync());
+        Assert.True(healthy.Ready);
+        Assert.NotNull(failed.Error);
+
+        await failed.RefreshAsync();
+        Assert.True(failed.Ready);
+    }
+
+    [Fact]
+    public void RequestAndActivityDenominatorsExcludeUnknowns()
+    {
+        var now = DateTime.UtcNow;
+        var plays = new[]
+        {
+            new TautulliHistoryRecord { PlexKey = "one", User = "alice", WatchedAt = now, PercentComplete = 90 }
+        }.ToLookup(h => h.PlexKey);
+
+        var movie = new LibraryItem("one", now.AddYears(-1), 1, null, 0, 0);
+        var usage = DashboardInsights.Summarize([movie, new LibraryItem("", now, 2, null, 0, 0)], plays, now, 30, true);
+        Assert.Equal(new Usage(1, 1, 0, 1, 1, 1), usage);
+
+        var request = new SeerRequestRecord
+        {
+            Available = true,
+            MediaType = "movie",
+            TmdbId = 1,
+            PlexUsername = "alice",
+            FulfilledAt = now.AddHours(-2),
+            CreatedAt = now.AddDays(-1)
+        };
+        var stats = DashboardInsights.SummarizeRequests(
+            [request, new SeerRequestRecord { Available = true }],
+            [],
+            [movie],
+            [],
+            plays,
+            Array.Empty<int>().ToLookup(i => (i, i)),
+            true,
+            true);
+
+        Assert.Equal((1, 1, 1), (stats.Known, stats.Completed, stats.Unmapped));
+    }
+
+    [Fact]
+    public void SummarizeRequests_TvSeasonRequiresFullCoverageAndMappedUserCompletion()
+    {
+        var now = DateTime.UtcNow;
+        var fulfilledAt = now.AddDays(-2);
+
+        var episodes = new List<LibraryItem>
+        {
+            new("ep1", now.AddDays(-3), null, 500, 1, 1),
+            new("ep2", now.AddDays(-3), null, 500, 1, 2)
+        };
+
+        var coverage = new[] { (500, 1, 1), (500, 1, 2) }
+            .ToLookup(x => (x.Item1, x.Item2), x => x.Item3);
+
+        var mappings = new List<UserMapping>
+        {
+            new() { SeerUsername = "seer_bob", TautulliUsername = "plex_bob" }
+        };
+
+        var request = new SeerRequestRecord
+        {
+            Available = true,
+            Status = 2,
+            MediaType = "tv",
+            TvdbId = 500,
+            RequestedSeasons = "1",
+            RequestedByUsername = "seer_bob",
+            CreatedAt = now.AddDays(-5),
+            FulfilledAt = fulfilledAt
+        };
+
+        // Only 1 of 2 episodes watched -> Known = 1, Completed = 0
+        var partialPlays = new[]
+        {
+            new TautulliHistoryRecord { PlexKey = "ep1", User = "plex_bob", WatchedAt = now.AddDays(-1), PercentComplete = 95, Duration = 2400 }
+        }.ToLookup(h => h.PlexKey);
+
+        var partial = DashboardInsights.SummarizeRequests([request], mappings, [], episodes, partialPlays, coverage, canMeasure: true, tvCurrent: true);
+        Assert.Equal(1, partial.Known);
+        Assert.Equal(0, partial.Completed);
+
+        // Both episodes watched >= 80% after FulfilledAt -> Completed = 1
+        var completePlays = new[]
+        {
+            new TautulliHistoryRecord { PlexKey = "ep1", User = "plex_bob", WatchedAt = now.AddDays(-1), PercentComplete = 95, Duration = 2400 },
+            new TautulliHistoryRecord { PlexKey = "ep2", User = "plex_bob", WatchedAt = now.AddHours(-6), PercentComplete = 85, Duration = 2400 }
+        }.ToLookup(h => h.PlexKey);
+
+        var complete = DashboardInsights.SummarizeRequests([request], mappings, [], episodes, completePlays, coverage, canMeasure: true, tvCurrent: true);
+        Assert.Equal(1, complete.Known);
+        Assert.Equal(1, complete.Completed);
+    }
+
+    [Fact]
+    public void MatchingCategoriesPartitionRecordsAndAcceptEitherManager()
+    {
+        var rows = Enumerable.Repeat(MatchStatus.PlexAndRadarr, 7)
+            .Concat(Enumerable.Repeat(MatchStatus.PlexAndSonarr, 69))
+            .Concat(new[]
+            {
+                MatchStatus.AllThreeRadarr, MatchStatus.AllThreeSonarr, MatchStatus.PlexAndQbit,
+                MatchStatus.RadarrOnly, MatchStatus.SonarrOnly, MatchStatus.QbitOnly, MatchStatus.PlexOnly,
+                MatchStatus.RadarrAndQbit, MatchStatus.SonarrAndQbit
+            })
+            .Select((s, i) => new MatchedMediaEntry { Status = s, FileName = i.ToString() })
+            .ToList();
+
+        string[] groups = ["matched", "missing-plex", "missing-arr", "missing-torrent", "plex-only", "arr-only", "torrent-only"];
+
+        Assert.All(rows, row => Assert.Single(groups, g => DashboardFilter.Includes(row, g)));
+        Assert.Equal(rows.Take(76), rows.Where(r => DashboardFilter.Includes(r, "missing-torrent")));
+        Assert.Equal(rows.Skip(76).Take(2), rows.Where(r => DashboardFilter.Includes(r, "matched")));
+    }
+}

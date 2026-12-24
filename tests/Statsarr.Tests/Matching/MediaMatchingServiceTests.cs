@@ -7,7 +7,7 @@ using Statsarr.Services;
 using Statsarr.Clients;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Matching;
 
 public class MediaMatchingServiceTests
 {

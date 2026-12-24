@@ -4,9 +4,10 @@ using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Retention;
 
 public class DeletionRuleServiceTests
 {
@@ -317,5 +318,42 @@ public class DeletionRuleServiceTests
 
         Assert.True(entry.IsSuggestedFavorite);
         Assert.Equal(RetentionPolicyType.Standard, entry.RetentionPolicy); // Never auto-locks permanently
+    }
+
+    [Theory]
+    [InlineData("forcedUP")]
+    [InlineData("forcedDL")]
+    public async Task ForcedCrossSeedProtectsTitle(string state)
+    {
+        var movie = CreateMovieEntry("CrossSeed.mkv");
+        movie.LinkedTorrents.Add(new TorrentRecord { State = state });
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal(0, movie.DeletionScore);
+    }
+
+    [Fact]
+    public async Task OneEpisodeCannotCompleteSeasonOrRequest()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+
+        var first = new MatchedMediaEntry { PlexEpisode = new() { PlexKey = "1", ShowPlexKey = "s" }, PlexEpisodeFile = new() { Size = 100 } };
+        first.TautulliHistory.Add(new() { PlexKey = "1", User = "viewer", PercentComplete = 100, WatchedAt = DateTime.UtcNow.AddYears(-1) });
+        var second = new MatchedMediaEntry { PlexEpisode = new() { PlexKey = "2", ShowPlexKey = "s" }, PlexEpisodeFile = new() { Size = 100 } };
+        var season = new MatchedMediaEntry
+        {
+            IsSeasonGroup = true,
+            EpisodeCount = 2,
+            GroupedEntries = [first, second],
+            PlexEpisode = first.PlexEpisode,
+            SeerRequest = new() { RequestedByUsername = "viewer", CreatedAt = DateTime.UtcNow.AddYears(-2) }
+        };
+
+        await policies.SetPolicyAsync(season, RetentionPolicyType.Disposable);
+        await CreateService(retentionPolicyService: policies).PopulateDeletionPrioritiesAsync([season]);
+
+        Assert.DoesNotContain(season.DeletionReasons, r => r.Code.Contains("DISPOSABLE") || r.Code is "REQUESTER_COMPLETED" or "SEASON_FINISHED");
     }
 }

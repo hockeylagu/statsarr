@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Matching;
 
 public class ManualMatchServiceTests
 {

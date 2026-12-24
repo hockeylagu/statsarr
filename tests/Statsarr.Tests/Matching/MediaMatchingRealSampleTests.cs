@@ -12,9 +12,9 @@ using Statsarr.Services;
 using Statsarr.Clients;
 using Xunit;
 
-namespace Statsarr.Tests;
+namespace Statsarr.Tests.Matching;
 
-public class RealSampleTests
+public class MediaMatchingRealSampleTests
 {
     private readonly Mock<IPlexClient> _plexClient = new();
     private readonly Mock<ILogger<PlexService>> _plexLogger = new();
