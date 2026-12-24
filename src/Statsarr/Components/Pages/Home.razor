@@ -72,13 +72,6 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
     }
     else
     {
-        @if (_health.IsTautulliStale && !string.IsNullOrEmpty(_health.TautulliWarning))
-        {
-            <MudAlert Severity="Severity.Warning" Class="mb-4">
-                @_health.TautulliWarning <MudLink Href="settings?tab=tautulli" Class="ml-1">Open Tautulli settings</MudLink>
-            </MudAlert>
-        }
-
         <MudExpansionPanels Class="mb-4" Elevation="1">
             <MudExpansionPanel Text="@($"{_health.HealthyCount} of {_health.TotalConfiguredCount} sources current")">
                 <MudList T="string" Dense>
