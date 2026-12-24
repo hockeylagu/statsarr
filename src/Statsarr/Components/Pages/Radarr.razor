@@ -7,13 +7,13 @@
 
 <PageTitle>Radarr</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">Radarr</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Radarr</MudText>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
 <MudToolBar Class="mb-4 gap-4">
     <MudTextField @bind-Value="_searchQuery" Label="Search Movies" Variant="Variant.Outlined" Margin="Margin.Dense"
-                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                  Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
                   Style="max-width: 300px;" />
     <MudSelect T="int" Label="Instances" MultiSelection="true" @bind-SelectedValues="_selectedInstanceIds"
                Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 300px;" Clearable="true">
@@ -36,13 +36,23 @@
     </MudButton>
 </MudToolBar>
 
-@if (_isLoading && !_instances.Any())
+@if (_loadFailed)
+{
+    <LoadError Resource="Radarr movies" Retry="LoadCachedMovies" />
+}
+else if (_isLoading && !_instances.Any())
 {
     <MudText><em>Loading instances...</em></MudText>
 }
 else if (!_instances.Any())
 {
-    <MudAlert Severity="Severity.Info">No Radarr instances configured. Add them in Settings.</MudAlert>
+    <MudAlert Severity="Severity.Info"><MudLink Href="settings?tab=radarr">Configure Radarr</MudLink> to load your movies.</MudAlert>
+}
+else if (!_combinedMovies.Any())
+{
+    <MudAlert Severity="Severity.Info">
+        @(_instances.All(i => i.LastSync == null) ? "Select Refresh Movies to start your first sync." : "The last sync returned no movies.")
+    </MudAlert>
 }
 else
 {
@@ -211,6 +221,7 @@ else
             }
 
 @code {
+    private bool _loadFailed;
     private List<RadarrInstance> _instances = new();
     private Dictionary<int, List<RadarrMovieRecord>> _moviesByInstance = new();
     private List<CombinedMovie> _combinedMovies = new();
@@ -264,6 +275,7 @@ else
 
     private async Task LoadCachedMovies()
     {
+        _loadFailed = false;
         try
         {
             _instances = await RadarrService.GetInstancesAsync();
@@ -291,6 +303,7 @@ else
         }
         catch (Exception ex)
         {
+            _loadFailed = true;
             Logger.LogError(ex, "Error loading cached movies");
         }
     }

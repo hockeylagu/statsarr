@@ -4,6 +4,8 @@
 @using Statsarr.Models
 @using Statsarr.Helpers
 @using Statsarr.Components.Dashboard
+@inject IAppConfigService ConfigService
+@inject ILogger<Home> Logger
 @inject IPlexService PlexService
 @inject IQbittorrentService QbitService
 @inject IRadarrService RadarrService
@@ -11,55 +13,168 @@
 @inject IFileScannerService ScannerService
 @inject IMediaMatchingService MatchingService
 @inject IStorageEfficiencyService EfficiencyService
+@inject IServiceHealthService ServiceHealthService
+@inject IStorageVolumeService StorageVolumeService
 @inject NavigationManager NavigationManager
 @rendermode InteractiveServer
 
 <PageTitle>Dashboard</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-6">Dashboard</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-6">Dashboard</MudText>
 
 @if (_isLoading)
 {
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
 }
 
-<StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" TotalFileCount="@_totalFileCount"
-                   MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
-                   PlexSeasonCount="@_plexSeasonCount"
-                   RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
-                   SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
+@if (_loadFailed)
+{
+    <LoadError Resource="dashboard data" Retry="LoadDashboardData" />
+}
+else if (!_isLoading)
+{
+    @if (_health == null || _health.TotalConfiguredCount == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            <MudLink Href="settings">Connect a service</MudLink> or configure a scan folder to start tracking your library.
+        </MudAlert>
+    }
+    else
+    {
+        @if (_health.IsTautulliStale && !string.IsNullOrEmpty(_health.TautulliWarning))
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-4">
+                @_health.TautulliWarning <MudLink Href="settings?tab=tautulli" Class="ml-1">Open Tautulli settings</MudLink>
+            </MudAlert>
+        }
 
-<MudGrid Class="mb-8" Spacing="4" Style="align-items: stretch;">
-    <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <MediaDonutChart Title="Storage Insights" Icon="@Icons.Material.Filled.DeleteSweep" IconColor="Color.Error"
-                             BorderColor="var(--mud-palette-error)" Model="@_savingsDonut" IsLoading="@_isLoading"
-                             ColorSelector="@GetPriorityColor" />
-    </MudItem>
-    <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <MediaDonutChart Title="Movies Breakdown" Model="@_movieDonut" BorderColor="#FF9800"
-                             IsLoading="@_isLoading" />
-    </MudItem>
-    <MudItem xs="12" md="4" Class="d-flex flex-column">
-        <MediaDonutChart Title="TV Shows Breakdown" Model="@_showDonut" BorderColor="#2196F3"
-                             IsLoading="@_isLoading" />
-    </MudItem>
+        <MudExpansionPanels Class="mb-4" Elevation="1">
+            <MudExpansionPanel Text="@($"{_health.HealthyCount} of {_health.TotalConfiguredCount} sources current")">
+                <MudList T="string" Dense>
+                    @foreach (var item in _health.Items)
+                    {
+                        <MudListItem Href="@($"settings?tab={item.SettingsTab}")">
+                            <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                                <span>
+                                    <strong>@item.Name</strong> ·
+                                    @(item.LastSuccessUtc.HasValue ? item.LastSuccessUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "Never synced")
+                                    @if (!string.IsNullOrWhiteSpace(item.LastError))
+                                    {
+                                        <span class="ml-2" style="color: var(--mud-palette-error);">(@item.LastError)</span>
+                                    }
+                                </span>
+                                <MudChip T="string" Size="Size.Small" Color="@GetHealthColor(item.State)" Variant="Variant.Outlined">@item.State</MudChip>
+                            </div>
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+    }
 
-    <MudItem xs="12" Class="d-flex flex-column">
-        <LibraryTreemapChart Title="Total Library Breakdown" Model="@_totalBreakdown" IsLoading="@_isLoading" />
-    </MudItem>
-</MudGrid>
+    @if (_volumes.Count > 0)
+    {
+        <MudPaper Elevation="1" Class="pa-4 mb-4">
+            <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+                <MudText Typo="Typo.subtitle1"><strong>Storage Volumes</strong></MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="RefreshVolumesAsync" Disabled="@_isRefreshingVolumes">
+                    @(_isRefreshingVolumes ? "Refreshing..." : "Refresh disk space")
+                </MudButton>
+            </div>
+            <MudGrid Spacing="3">
+                @foreach (var vol in _volumes)
+                {
+                    <MudItem xs="12" md="6">
+                        <div class="d-flex justify-space-between">
+                            <MudText Typo="Typo.body2"><strong>@vol.Label</strong> (@vol.Source)</MudText>
+                            <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(vol.FreeBytes) free of @FormattingHelper.FormatSize(vol.TotalBytes)</MudText>
+                        </div>
+                        <MudProgressLinear Value="@vol.UsedPercent" Color="@(vol.UsedPercent >= 90 ? Color.Error : vol.UsedPercent >= 80 ? Color.Warning : Color.Primary)" Class="my-1" />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            @if (vol.EstimatedDaysRemaining.HasValue && vol.DailyGrowthBytes.HasValue)
+                            {
+                                @($"~{vol.EstimatedDaysRemaining.Value} days remaining at {FormattingHelper.FormatSize((long)vol.DailyGrowthBytes.Value)}/day")
+                            }
+                            else
+                            {
+                                @($"Growth estimates need {Math.Max(0, 30 - vol.SnapshotDaysCount)} more daily snapshots ({vol.SnapshotDaysCount}/30)")
+                            }
+                        </MudText>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudPaper>
+    }
 
-<MatchingSummary FullyMatchedCount="@_fullyMatchedCount" MissingPlexCount="@_missingPlexCount"
-                 MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount" PlexOnlyCount="@_plexOnlyCount"
-                 ArrOnlyCount="@_arrOnlyCount" TorrentOnlyCount="@_torrentOnlyCount" />
+    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mb-4">
+        @if (_deletionCandidateCount > 0)
+        {
+            <MudButton Href="matching?candidates=true" Color="Color.Primary" Variant="Variant.Outlined">
+                Review candidates (@_deletionCandidateCount · Verified: @FormattingHelper.FormatSize(_verifiedSavingsBytes))
+            </MudButton>
+        }
+        @if (_protectedCount > 0)
+        {
+            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Shield">
+                @_protectedCount protected titles
+            </MudChip>
+        }
+        @if (_suggestedFavoriteCount > 0)
+        {
+            <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Star">
+                @_suggestedFavoriteCount suggested favorites
+            </MudChip>
+        }
+    </MudStack>
+}
 
-<ServicesOverview MovieCount="@_movieCount" ShowCount="@_showCount" TotalPlexSize="@_totalPlexSize"
-                  TorrentCount="@_torrentCount" ActiveTorrentCount="@_activeTorrentCount" TotalQbitSize="@_totalQbitSize"
-                  RadarrMovieCount="@_radarrMovieCount" RadarrMonitoredCount="@_radarrMonitoredCount"
-                  SonarrSeriesCount="@_sonarrSeriesCount" SonarrMonitoredCount="@_sonarrMonitoredCount"
-                  SonarrEpisodeCount="@_sonarrEpisodeCount" ScannedFileCount="@_scannedFileCount" />
+@if (!_loadFailed)
+{
+    <StatsSummaryCards TotalSizeBytes="@_totalLibrarySize" TotalFileCount="@_totalFileCount"
+                       MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
+                       PlexSeasonCount="@_plexSeasonCount"
+                       RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
+                       SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
 
+    <MudGrid Class="mb-8" Spacing="4" Style="align-items: stretch;">
+        <MudItem xs="12" md="4" Class="d-flex flex-column">
+            <MediaDonutChart Title="Candidate Size by Priority" Icon="@Icons.Material.Filled.DeleteSweep" IconColor="Color.Error"
+                                 BorderColor="var(--mud-palette-error)" Model="@_savingsDonut" IsLoading="@_isLoading"
+                                 ColorSelector="@GetPriorityColor" />
+        </MudItem>
+        <MudItem xs="12" md="4" Class="d-flex flex-column">
+            <MediaDonutChart Title="Movies Breakdown" Model="@_movieDonut" BorderColor="var(--mud-palette-warning)"
+                                 IsLoading="@_isLoading" />
+        </MudItem>
+        <MudItem xs="12" md="4" Class="d-flex flex-column">
+            <MediaDonutChart Title="TV Shows Breakdown" Model="@_showDonut" BorderColor="var(--mud-palette-info)"
+                                 IsLoading="@_isLoading" />
+        </MudItem>
+
+        <MudItem xs="12" Class="d-flex flex-column">
+            <LibraryTreemapChart Title="Total Library Breakdown" Model="@_totalBreakdown" IsLoading="@_isLoading" />
+        </MudItem>
+    </MudGrid>
+
+    <MatchingSummary FullyMatchedCount="@_fullyMatchedCount" MissingPlexCount="@_missingPlexCount"
+                     MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount" PlexOnlyCount="@_plexOnlyCount"
+                     ArrOnlyCount="@_arrOnlyCount" TorrentOnlyCount="@_torrentOnlyCount" />
+
+    <ServicesOverview MovieCount="@_movieCount" ShowCount="@_showCount" TotalPlexSize="@_totalPlexSize"
+                      TorrentCount="@_torrentCount" ActiveTorrentCount="@_activeTorrentCount" TotalQbitSize="@_totalQbitSize"
+                      RadarrMovieCount="@_radarrMovieCount" RadarrMonitoredCount="@_radarrMonitoredCount"
+                      SonarrSeriesCount="@_sonarrSeriesCount" SonarrMonitoredCount="@_sonarrMonitoredCount"
+                      SonarrEpisodeCount="@_sonarrEpisodeCount" ScannedFileCount="@_scannedFileCount" />
+}
 @code {
+    private bool _loadFailed;
+    private ServiceHealthSummary? _health;
+    private List<VolumeSpaceInfo> _volumes = new();
+    private bool _isRefreshingVolumes;
+    private long _verifiedSavingsBytes;
+    private int _protectedCount;
+    private int _suggestedFavoriteCount;
+
     private int _movieCount;
     private int _showCount;
     private int _plexSeasonCount;
@@ -86,7 +201,7 @@
     private int _torrentOnlyCount;
 
     private int _deletionCandidateCount;
-    private long _potentialSavings;
+
     private long _totalPlexSize;
     private long _totalQbitSize;
     private int _radarrMonitoredCount;
@@ -111,11 +226,14 @@
 
     private async Task LoadDashboardData()
     {
+        _loadFailed = false;
         _isLoading = true;
         StateHasChanged();
 
         try
         {
+            var healthTask = ServiceHealthService.GetHealthSummaryAsync();
+            var volumesTask = StorageVolumeService.GetVolumesAsync(refreshLive: false);
             var plexMoviesTask = PlexService.GetMovieRecordsAsync();
             var plexShowsTask = PlexService.GetShowRecordsAsync();
             var plexEpisodesTask = PlexService.GetEpisodeRecordsAsync();
@@ -126,8 +244,11 @@
             var scannedFilesTask = ScannerService.GetTotalFileCountAsync();
             var matchesTask = MatchingService.GetMatchedMediaAsync();
 
-            await Task.WhenAll(plexMoviesTask, plexShowsTask, plexEpisodesTask, torrentsTask, radarrMoviesTask, sonarrSeriesTask,
+            await Task.WhenAll(healthTask, volumesTask, plexMoviesTask, plexShowsTask, plexEpisodesTask, torrentsTask, radarrMoviesTask, sonarrSeriesTask,
 sonarrEpisodesTask, scannedFilesTask, matchesTask);
+
+            _health = await healthTask;
+            _volumes = await volumesTask;
 
             var plexMovies = await plexMoviesTask;
             _movieCount = plexMovies.Count;
@@ -207,9 +328,15 @@ MatchStatus.PlexAndSonarr);
                 _missingTorrentCount, _plexOnlyCount, _arrOnlyCount, _torrentOnlyCount
             };
 
-            var deletionCandidates = matches.Where(m => m.DeletionLevel != DeletionPriority.None).ToList();
-            _deletionCandidateCount = deletionCandidates.Count;
-            _potentialSavings = deletionCandidates.Sum(c => c.TotalSize);
+            _deletionCandidateCount = matches.Count(m => m.DeletionLevel != DeletionPriority.None);
+            _verifiedSavingsBytes = matches.Where(m => m.DeletionLevel != DeletionPriority.None && m.HasVerifiedSavings).Sum(m => m.TotalSize);
+            _protectedCount = matches.Count(m => m.RetentionPolicy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate);
+            _suggestedFavoriteCount = matches.Count(m => m.IsSuggestedFavorite && m.RetentionPolicy == RetentionPolicyType.Standard);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load dashboard");
+            _loadFailed = true;
         }
         finally
         {
@@ -217,6 +344,34 @@ MatchStatus.PlexAndSonarr);
             StateHasChanged();
         }
     }
+
+    private async Task RefreshVolumesAsync()
+    {
+        _isRefreshingVolumes = true;
+        StateHasChanged();
+        try
+        {
+            _volumes = await StorageVolumeService.CaptureDailySnapshotsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not refresh storage volumes");
+        }
+        finally
+        {
+            _isRefreshingVolumes = false;
+            StateHasChanged();
+        }
+    }
+
+    private static Color GetHealthColor(SourceHealthState state) => state switch
+    {
+        SourceHealthState.Healthy => Color.Success,
+        SourceHealthState.Overdue => Color.Warning,
+        SourceHealthState.NeverSynced => Color.Info,
+        SourceHealthState.Failed => Color.Error,
+        _ => Color.Default
+    };
 
     private string GetPriorityColor(MediaDonutDataPoint dp)
     {

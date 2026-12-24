@@ -1,0 +1,11 @@
+<MudAlert Severity="Severity.Error" Class="mb-4">
+    Couldn’t load @Resource. @ChildContent
+    <MudButton OnClick="Retry" Disabled="Busy">Retry</MudButton>
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired] public string Resource { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback Retry { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

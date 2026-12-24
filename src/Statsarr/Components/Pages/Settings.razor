@@ -2,20 +2,26 @@
 @using Statsarr.Components.Pages.SettingsTabs
 @using Statsarr.Services
 @using Statsarr.Helpers
+@inject ILogger<Settings> Logger
+@inject NavigationManager Navigation
 @inject IAppConfigService ConfigService
 @rendermode InteractiveServer
 
 <PageTitle>Settings</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">Settings</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Settings</MudText>
 
-@if (_config == null)
+@if (_failed)
+{
+    <LoadError Resource="settings" Retry="LoadSettings" />
+}
+else if (_config == null)
 {
     <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
 }
 else
 {
-    <MudTabs Elevation="2" Rounded="true">
+    <MudTabs ActivePanelIndex="ActiveTab" ActivePanelIndexChanged="ChangeTab" Elevation="2" Rounded="true">
         <MudTabPanel Text="General" Icon="@Icons.Material.Filled.Settings">
             <SettingsGeneral Config="_config" />
         </MudTabPanel>
@@ -46,8 +52,30 @@ else
 @code {
     private AppConfig? _config;
 
-    protected override async Task OnInitializedAsync()
+    private bool _failed;
+    private static readonly string[] Tabs = ["general", "plex", "radarr", "sonarr", "qbittorrent", "tautulli", "seer", "users"];
+    [SupplyParameterFromQuery] public string? Tab { get; set; }
+    private int ActiveTab => Math.Max(0, Array.IndexOf(Tabs, Tab?.ToLowerInvariant()));
+
+    private void ChangeTab(int index)
     {
-        _config = await ConfigService.GetConfigAsync();
+        if (index >= 0 && index < Tabs.Length && index != ActiveTab)
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", Tabs[index]));
+    }
+
+    protected override Task OnInitializedAsync() => LoadSettings();
+
+    private async Task LoadSettings()
+    {
+        _failed = false;
+        try
+        {
+            _config = await ConfigService.GetConfigAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load settings");
+            _failed = true;
+        }
     }
 }

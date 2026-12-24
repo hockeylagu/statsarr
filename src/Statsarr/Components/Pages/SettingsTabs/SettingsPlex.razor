@@ -9,7 +9,7 @@
 @inject IJSRuntime JSRuntime
 
 <MudCard Elevation="2" Class="mb-4">
-    <MudCardHeader>
+    <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Plex Integration (SSO)</MudText>
             @if (Config.PlexLastSync.HasValue)
@@ -18,7 +18,7 @@
             }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
                     @if (_syncLoading)
@@ -36,9 +36,9 @@
     </MudCardHeader>
     <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
-        <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
+        <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.PlexToken" Label="Plex Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Normal" InputType="InputType.Password" Placeholder="Authenticate to fetch token..." />
-        
+
 
         <div class="mt-4">
             @if (_pinLoading)
@@ -55,7 +55,7 @@
         </div>
 
     </MudCardContent>
-    <MudCardActions Class="justify-end">
+    <MudCardActions Class="justify-end flex-wrap gap-2">
         <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData" Class="mr-2">Clear Plex Data</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
     </MudCardActions>
@@ -72,6 +72,11 @@
 
     private async Task SaveConfig()
     {
+        if (ServiceUrl.Validate(Config.PlexUrl) is string error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
         await ConfigService.UpdateConfigAsync(Config);
         Snackbar.Add("Plex configuration saved.", Severity.Success);
     }
@@ -107,21 +112,21 @@
             await PlexService.SyncPlexDataAsync(_forceFullSync, progress);
             syncDone = true;
             Snackbar.Add("Plex sync completed successfully!", Severity.Success);
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Plex Sync", 
-                Detail = "Plex libraries and media synchronized successfully.", 
-                IsCompleted = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Plex Sync",
+                Detail = "Plex libraries and media synchronized successfully.",
+                IsCompleted = true
             };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Plex Sync Failed", 
-                Detail = ex.Message, 
-                IsFailed = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Plex Sync Failed",
+                Detail = ex.Message,
+                IsFailed = true
             };
         }
         finally
@@ -133,21 +138,23 @@
     private async Task LoginWithPlex()
     {
         _pinLoading = true;
+        _plexCts?.Cancel();
+        _plexCts?.Dispose();
         _plexCts = new CancellationTokenSource();
 
         try
         {
             var (pinId, code, clientIdentifier) = await PlexService.GetOAuthPinAsync();
             var authUrl = $"https://app.plex.tv/auth/#!?clientID={clientIdentifier}&code={code}&context[device][product]=Statsarr&context[device][device]=Statsarr Web&forwardUrl={Uri.EscapeDataString("https://app.plex.tv/auth/#!?close=true")}";
-            
+
             await JSRuntime.InvokeVoidAsync("open", authUrl, "_blank");
 
             var isLinked = false;
-            for (int i = 0; i < 30; i++) 
+            for (int i = 0; i < 30; i++)
             {
                 if (_plexCts.Token.IsCancellationRequested) break;
-                
-                var token = await PlexService.CheckOAuthPinAsync(pinId, clientIdentifier);
+
+                var token = await PlexService.CheckOAuthPinAsync(pinId, clientIdentifier, _plexCts.Token);
                 if (!string.IsNullOrEmpty(token))
                 {
                     Config.PlexToken = token;
@@ -157,13 +164,17 @@
                     break;
                 }
 
-                await Task.Delay(2000);
+                await Task.Delay(2000, _plexCts.Token);
             }
 
             if (!isLinked)
             {
                 Snackbar.Add("Plex authentication timed out. Please try again.", Severity.Error);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Authentication polling cancelled (e.g., component disposed)
         }
         catch (Exception ex)
         {

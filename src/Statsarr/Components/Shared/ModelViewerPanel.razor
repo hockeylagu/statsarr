@@ -1,15 +1,121 @@
+@using Statsarr.Data
 @using Statsarr.Helpers
+@using Statsarr.Models
+@using Statsarr.Services
+@inject IRetentionPolicyService RetentionPolicyService
+@inject ISnackbar Snackbar
+
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
     <MudDrawerHeader>
         <MudText Typo="Typo.h6">@Title</MudText>
         <MudSpacer />
-        <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
+        <MudIconButton aria-label="Close details" Icon="@Icons.Material.Filled.Close" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
     </MudDrawerHeader>
     <MudDrawerContainer>
         @if (Entry != null)
         {
+            <MudPaper Elevation="0" Class="pa-4 mb-2" Outlined="true">
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
+                    <MudText Typo="Typo.subtitle1"><strong>Retention Policy</strong></MudText>
+                    @if (Entry.IsSuggestedFavorite)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested Favorite</MudChip>
+                    }
+                </div>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudSelect T="RetentionPolicyType" Label="Policy" @bind-Value="_selectedPolicy" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px;">
+                        <MudSelectItem Value="RetentionPolicyType.Standard">Standard</MudSelectItem>
+                        <MudSelectItem Value="RetentionPolicyType.KeepForever">Keep forever</MudSelectItem>
+                        <MudSelectItem Value="RetentionPolicyType.HighReplayValue">High replay value (manual review)</MudSelectItem>
+                        <MudSelectItem Value="RetentionPolicyType.KeepUntilDate">Keep until date</MudSelectItem>
+                        <MudSelectItem Value="RetentionPolicyType.Disposable">Disposable (+10 after completion)</MudSelectItem>
+                    </MudSelect>
+                    @if (_selectedPolicy == RetentionPolicyType.KeepUntilDate)
+                    {
+                        <MudDatePicker Label="Protect until" @bind-Date="_keepUntilDateTime" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 190px;" />
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SavePolicyAsync" Disabled="@_isSavingPolicy">
+                        @(_isSavingPolicy ? "Saving..." : "Save policy")
+                    </MudButton>
+                </MudStack>
+                @if (!string.IsNullOrEmpty(Entry.RetentionSource))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">
+                        Source: @Entry.RetentionSource · Identity: <code>@RetentionPolicyService.ResolveStableKey(Entry)</code>
+                    </MudText>
+                }
+            </MudPaper>
+
             <MudExpansionPanels MultiExpansion="true">
+                <MudExpansionPanel Expanded="true">
+                    <TitleContent>
+                        <div class="d-flex align-center gap-2">
+                            <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
+                            <MudText Typo="Typo.subtitle1">Match Trace</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@GetConfidenceColor(Entry.MatchConfidence)" Variant="Variant.Outlined">@Entry.MatchConfidence</MudChip>
+                        </div>
+                    </TitleContent>
+                    <ChildContent>
+                        @if (Entry.MatchReasons.Count > 0)
+                        {
+                            <MudList T="string" Dense="true">
+                                @foreach (var reason in Entry.MatchReasons)
+                                {
+                                    <MudListItem>
+                                        <strong>@reason.Link</strong> (@reason.Method): @reason.Detail
+                                    </MudListItem>
+                                }
+                            </MudList>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Unmatched single-source record.</MudText>
+                        }
+                        @if (Entry.LinkedTorrents.Count > 1)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
+                                Linked torrents (@Entry.LinkedTorrents.Count): @string.Join(", ", Entry.LinkedTorrents.Select(t => $"{t.Name} [{t.State}]"))
+                            </MudText>
+                        }
+                    </ChildContent>
+                </MudExpansionPanel>
+
+                <MudExpansionPanel Expanded="true">
+                    <TitleContent>
+                        <div class="d-flex align-center gap-2">
+                            <MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Size="Size.Small" />
+                            <MudText Typo="Typo.subtitle1">Deletion Score Breakdown</MudText>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Entry.DeletionLevel (@Entry.DeletionScore/100)</MudChip>
+                        </div>
+                    </TitleContent>
+                    <ChildContent>
+                        @if (Entry.DeletionReasons.Count > 0)
+                        {
+                            <MudList T="string" Dense="true">
+                                @foreach (var reason in Entry.DeletionReasons)
+                                {
+                                    <MudListItem>
+                                        <span>@reason.Description</span>
+                                        <strong class="ml-2">@((reason.ScoreDelta >= 0 ? "+" : "") + reason.ScoreDelta)</strong>
+                                    </MudListItem>
+                                }
+                            </MudList>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
+                                Verified recoverable space: @(Entry.HasVerifiedSavings ? FormattingHelper.FormatSize(Entry.TotalSize) : "Not verified (seeding, protected, or stale sync)")
+                            </MudText>
+                        }
+                        else if (!string.IsNullOrEmpty(Entry.DeletionRule))
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true">@Entry.DeletionRule</MudAlert>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">No deletion signals triggered.</MudText>
+                        }
+                    </ChildContent>
+                </MudExpansionPanel>
+
                 @foreach (var panel in GetSections())
                 {
                     <MudExpansionPanel Expanded="true">
@@ -31,7 +137,7 @@
                                 }
                                 <PropertyTable Object="@panel.PrimaryObj" />
                             }
-                            
+
                             @if (panel.SecondaryObj != null)
                             {
                                 @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
@@ -62,15 +168,65 @@
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
     [Parameter] public MatchedMediaEntry? Entry { get; set; }
     [Parameter] public string Title { get; set; } = "Media Details";
+    [Parameter] public EventCallback OnPolicyChanged { get; set; }
+
+    private MatchedMediaEntry? _lastEntry;
+    private RetentionPolicyType _selectedPolicy = RetentionPolicyType.Standard;
+    private DateTime? _keepUntilDateTime;
+    private bool _isSavingPolicy;
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(Entry, _lastEntry))
+        {
+            _lastEntry = Entry;
+            if (Entry != null)
+            {
+                _selectedPolicy = Entry.RetentionPolicy;
+                _keepUntilDateTime = Entry.RetentionKeepUntil?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddMonths(3);
+            }
+        }
+    }
+
+    private async Task SavePolicyAsync()
+    {
+        if (Entry == null) return;
+        _isSavingPolicy = true;
+        try
+        {
+            DateOnly? keepUntil = _selectedPolicy == RetentionPolicyType.KeepUntilDate && _keepUntilDateTime.HasValue
+                ? DateOnly.FromDateTime(_keepUntilDateTime.Value)
+                : null;
+            await RetentionPolicyService.SetPolicyAsync(Entry, _selectedPolicy, keepUntil);
+            Snackbar.Add($"Saved retention policy: {_selectedPolicy}", Severity.Success);
+            await OnPolicyChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to save policy: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSavingPolicy = false;
+        }
+    }
+
+    private static Color GetConfidenceColor(MatchConfidence confidence) => confidence switch
+    {
+        MatchConfidence.Manual => Color.Secondary,
+        MatchConfidence.Exact => Color.Success,
+        MatchConfidence.High => Color.Info,
+        MatchConfidence.Heuristic => Color.Warning,
+        _ => Color.Default
+    };
 
     private record PanelSection(string Title, string? Icon = null, object? PrimaryObj = null, object? SecondaryObj = null,
-string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
+        string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
 
     private IEnumerable<PanelSection> GetSections()
     {
         if (Entry == null) yield break;
 
-        // Tautulli
         if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
         {
             yield return new PanelSection("Watch History (Tautulli)", ServiceIcons.Tautulli, CustomContent: builder =>
@@ -81,13 +237,11 @@ string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? Cust
             });
         }
 
-        // Seer
         if (Entry.SeerRequest != null)
         {
             yield return new PanelSection("Seer Request", ServiceIcons.Seer, Entry.SeerRequest);
         }
 
-        // Plex
         if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
         {
             yield return new PanelSection("Plex Information",
@@ -97,17 +251,15 @@ string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? Cust
                 "Record", "File Metadata");
         }
 
-        // Radarr
         if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
         {
             yield return new PanelSection("Radarr Information", ServiceIcons.Radarr, Entry.RadarrMovie, Entry.RadarrHistory, "Movie Record", "History Record");
         }
 
-        // Sonarr
         if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
         {
             yield return new PanelSection("Sonarr Information", ServiceIcons.Sonarr, Entry.SonarrSeries, Entry.SonarrEpisode,
-"Series Record", "Episode Record",
+                "Series Record", "Episode Record",
                 Entry.SonarrHistory != null ? builder =>
                 {
                     builder.OpenComponent<MudText>(0);
@@ -119,14 +271,13 @@ string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? Cust
                     builder.AddAttribute(5, "Object", Entry.SonarrHistory);
                     builder.CloseComponent();
                 }
-            : null);
+                : null);
         }
 
-        // qBittorrent
         if (Entry.Torrent != null || Entry.TorrentFile != null)
         {
             yield return new PanelSection("qBittorrent Information", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile,
-"Torrent Client Record", "File Record");
+                "Torrent Client Record", "File Record");
         }
     }
 }

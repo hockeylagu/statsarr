@@ -11,15 +11,15 @@
 
 <PageTitle>Media Matching</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">Media Matching</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Media Matching</MudText>
 
-<MatchingFilterHeader SearchQuery="@_searchQuery" OnSearchChanged="s => _searchQuery = s" Plex="@Plex" Radarr="@Radarr"
-                      Sonarr="@Sonarr" Qbit="@Qbit" Candidates="@Candidates" IncompleteSeason="@Incomplete" Downloaded="@Downloaded" IsLoading="@_isLoading" OnToggleService="ToggleService"
+<MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
+                      OnSearchChanged="ChangeSearch" IsLoading="_isLoading"
                       OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
-    <MudToggleGroup T="MatchViewMode" @bind-Value="_viewMode" Color="Color.Primary" Outlined="true" Delimiters="true"
-                    Size="Size.Small" Style="width: 300px;">
+    <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
+                    Size="Size.Small" Style="width: min(100%, 300px);">
         <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
         <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
     </MudToggleGroup>
@@ -29,33 +29,42 @@
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
+@if (_loadFailed)
+{
+    <LoadError Resource="media matches" Retry="() => LoadMatches(false)" Busy="_isLoading">
+        @(_matches.Count > 0 ? "Showing the previous results." : "")
+    </LoadError>
+}
+
 @if (_isLoading && !_matches.Any())
 {
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
 }
-else if (!_matches.Any())
+else if (!_matches.Any() && !_loadFailed && _syncProgress?.IsFailed != true)
 {
     <MudAlert Severity="Severity.Info">
-        No matching data available. Make sure services are synced first, then click Refresh.
+        No media to match yet. <MudLink Href="settings">Configure your services</MudLink>, then select Sync all.
     </MudAlert>
 }
-else
+else if (_matches.Any())
 {
-    <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="_viewMode"
+    <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
                       OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
 }
 
-<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" />
+<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches(false)" />
 
 @code {
     private List<MatchedMediaEntry> _matches = new();
     private bool _isLoading;
-    private string _searchQuery = "";
-    
+    private bool _loadFailed;
+    [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    private MatchViewMode ViewMode => View == "analysis" ? MatchViewMode.Analysis : MatchViewMode.Status;
+
     private bool _detailsOpen;
     private MatchedMediaEntry? _selectedEntry;
     private string _detailsTitle = "";
-    private MatchViewMode _viewMode = MatchViewMode.Status;
     private SyncProgress? _syncProgress;
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
@@ -79,21 +88,13 @@ else
 
     private Func<MatchedMediaEntry, bool> QuickFilter => x =>
     {
-        if (string.IsNullOrWhiteSpace(_searchQuery))
+        if (string.IsNullOrWhiteSpace(Search))
             return true;
-        
-        bool match = false;
-        match |= x.FileName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase);
-        match |= x.PlexMovie?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.PlexEpisode?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.RadarrMovie?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.SonarrSeries?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.SonarrEpisode?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.Torrent?.Name?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.SeerRequest?.RequestedByUsername?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        match |= x.SeerRequest?.Title?.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase) == true;
-        
-        return match;
+
+        bool Contains(string? value) => value?.Contains(Search, StringComparison.OrdinalIgnoreCase) == true;
+        return Contains(x.FileName) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
+            || Contains(x.RadarrMovie?.Title) || Contains(x.SonarrSeries?.Title) || Contains(x.SonarrEpisode?.Title)
+            || Contains(x.Torrent?.Name) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);
     };
 
     protected override async Task OnInitializedAsync()
@@ -106,6 +107,8 @@ else
         if (_isLoading) return;
 
         _isLoading = true;
+        _loadFailed = false;
+        var syncing = sync;
         _syncProgress = sync ? new SyncProgress { Operation = "Starting global sync..." } : null;
         StateHasChanged();
 
@@ -113,131 +116,119 @@ else
 
         try
         {
+            SyncResult? syncResult = null;
             if (sync)
             {
-                bool syncDone = false;
-                var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-                await SyncService.SyncAllAsync(false, progress);
-                syncDone = true;
-                
+                var progress = new Progress<SyncProgress>(p => { if (syncing) { _syncProgress = p; StateHasChanged(); } });
+                syncResult = await SyncService.SyncAllAsync(false, progress);
+                syncing = false;
+
                 _syncProgress = new SyncProgress { Operation = "Matching media..." };
                 StateHasChanged();
             }
 
             _matches = await MatchingService.GetMatchedMediaAsync();
 
-            if (sync)
+            if (sync && syncResult != null)
             {
-                _syncProgress = new SyncProgress 
-                { 
-                    Operation = "Global Sync", 
-                    Detail = "All media services synchronized and matching completed successfully.", 
-                    IsCompleted = true 
-                };
+                if (syncResult.AllSucceeded)
+                {
+                    _syncProgress = new SyncProgress
+                    {
+                        Operation = "Global Sync",
+                        Detail = "All media services synchronized and matching completed successfully.",
+                        IsCompleted = true
+                    };
+                }
+                else
+                {
+                    var failedDetails = string.Join(", ", syncResult.FailedServices.Select(s => s.ServiceName));
+                    _syncProgress = new SyncProgress
+                    {
+                        Operation = "Global Sync Completed with Errors",
+                        Detail = $"Check settings for {failedDetails} and try Sync all again.",
+                        IsFailed = true
+                    };
+                }
             }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error loading media matches");
-            if (sync)
+            _loadFailed = !syncing;
+            _syncProgress = null;
+            if (syncing)
             {
-                _syncProgress = new SyncProgress 
-                { 
-                    Operation = "Global Sync Failed", 
-                    Detail = ex.Message, 
-                    IsFailed = true 
+                _syncProgress = new SyncProgress
+                {
+                    Operation = "Global Sync Failed",
+                    Detail = "Check service settings and try Sync all again.",
+                    IsFailed = true
                 };
             }
         }
         finally
         {
+            syncing = false;
             _isLoading = false;
             StateHasChanged();
         }
     }
 
-    private void ToggleService(string service)
-    {
-        switch (service)
-        {
-            case "plex": Plex = Cycle(Plex); break;
-            case "radarr": Radarr = Cycle(Radarr); break;
-            case "sonarr": Sonarr = Cycle(Sonarr); break;
-            case "qbit": Qbit = Cycle(Qbit); break;
-            case "candidates": Candidates = Cycle(Candidates); break;
-            case "incomplete": Incomplete = Cycle(Incomplete); break;
-            case "downloaded": Downloaded = Cycle(Downloaded); break;
-        }
-        UpdateUrl();
-    }
+    private MatchingFilterHeader.Filter[] Filters =>
+    [
+        new("plex", "Plex", Plex),
+        new("radarr", "Radarr", Radarr),
+        new("sonarr", "Sonarr", Sonarr),
+        new("qbit", "qBittorrent", Qbit),
+        new("candidates", "Deletion candidate", Candidates, "Yes", "No"),
+        new("incomplete", "Incomplete season", Incomplete, "Yes", "No"),
+        new("downloaded", "Downloaded", Downloaded, "Yes", "No")
+    ];
 
-    private bool? Cycle(bool? current) => current switch
-    {
-        null => true,
-        true => false,
-        false => null
-    };
+    private void ChangeFilter((string Key, bool? Value) change) =>
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter(change.Key, change.Value));
+
+    private void ChangeSearch(string? value) =>
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("q",
+            string.IsNullOrWhiteSpace(value) ? null : value), replace: true);
+
+    private void ChangeView(MatchViewMode mode) =>
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("view",
+            mode == MatchViewMode.Analysis ? "analysis" : null));
 
     private void ClearAllToggles()
     {
-        Plex = Radarr = Sonarr = Qbit = Candidates = Incomplete = Downloaded = null;
-        UpdateUrl();
+        var cleared = Filters.ToDictionary(f => f.Key, _ => (object?)null);
+        cleared["q"] = null;
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(cleared));
     }
 
     private void ApplyStatusPreset(MatchStatus status)
     {
-        switch (status)
+        var (plex, radarr, sonarr, qbit) = status switch
         {
-            case MatchStatus.AllThreeRadarr:
-                Plex = true; Radarr = true; Sonarr = false; Qbit = true;
-                break;
-            case MatchStatus.AllThreeSonarr:
-                Plex = true; Radarr = false; Sonarr = true; Qbit = true;
-                break;
-            case MatchStatus.PlexAndRadarr:
-                Plex = true; Radarr = true; Sonarr = false; Qbit = false;
-                break;
-            case MatchStatus.PlexAndSonarr:
-                Plex = true; Radarr = false; Sonarr = true; Qbit = false;
-                break;
-            case MatchStatus.PlexAndQbit:
-                Plex = true; Radarr = false; Sonarr = false; Qbit = true;
-                break;
-            case MatchStatus.RadarrAndQbit:
-                Plex = false; Radarr = true; Sonarr = false; Qbit = true;
-                break;
-            case MatchStatus.SonarrAndQbit:
-                Plex = false; Radarr = false; Sonarr = true; Qbit = true;
-                break;
-            case MatchStatus.PlexOnly:
-                Plex = true; Radarr = false; Sonarr = false; Qbit = false;
-                break;
-            case MatchStatus.RadarrOnly:
-                Plex = false; Radarr = true; Sonarr = false; Qbit = false;
-                break;
-            case MatchStatus.SonarrOnly:
-                Plex = false; Radarr = false; Sonarr = true; Qbit = false;
-                break;
-            case MatchStatus.QbitOnly:
-                Plex = false; Radarr = false; Sonarr = false; Qbit = true;
-                break;
-        }
-        UpdateUrl();
-    }
-
-    private void UpdateUrl()
-    {
-        var query = new List<string>();
-        if (Plex.HasValue) query.Add($"plex={Plex.Value.ToString().ToLower()}");
-        if (Radarr.HasValue) query.Add($"radarr={Radarr.Value.ToString().ToLower()}");
-        if (Sonarr.HasValue) query.Add($"sonarr={Sonarr.Value.ToString().ToLower()}");
-        if (Qbit.HasValue) query.Add($"qbit={Qbit.Value.ToString().ToLower()}");
-        if (Candidates.HasValue) query.Add($"candidates={Candidates.Value.ToString().ToLower()}");
-        if (Incomplete.HasValue) query.Add($"incomplete={Incomplete.Value.ToString().ToLower()}");
-        if (Downloaded.HasValue) query.Add($"downloaded={Downloaded.Value.ToString().ToLower()}");
-
-        var url = "/matching" + (query.Any() ? "?" + string.Join("&", query) : "");
-        NavigationManager.NavigateTo(url, false);
+            MatchStatus.AllThreeRadarr => (true, true, false, true),
+            MatchStatus.AllThreeSonarr => (true, false, true, true),
+            MatchStatus.PlexAndRadarr => (true, true, false, false),
+            MatchStatus.PlexAndSonarr => (true, false, true, false),
+            MatchStatus.PlexAndQbit => (true, false, false, true),
+            MatchStatus.RadarrAndQbit => (false, true, false, true),
+            MatchStatus.SonarrAndQbit => (false, false, true, true),
+            MatchStatus.PlexOnly => (true, false, false, false),
+            MatchStatus.RadarrOnly => (false, true, false, false),
+            MatchStatus.SonarrOnly => (false, false, true, false),
+            MatchStatus.QbitOnly => (false, false, false, true),
+            _ => throw new ArgumentOutOfRangeException(nameof(status))
+        };
+        var values = new Dictionary<string, object?>
+        {
+            ["plex"] = plex,
+            ["radarr"] = radarr,
+            ["sonarr"] = sonarr,
+            ["qbit"] = qbit
+        };
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(values));
     }
 
     private void ShowAllDetails(MatchedMediaEntry entry)

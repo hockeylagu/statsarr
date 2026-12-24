@@ -1,5 +1,6 @@
 @page "/media"
 @inject Statsarr.Services.IPlexService PlexService
+@inject Statsarr.Services.IAppConfigService ConfigService
 @inject ILogger<Media> Logger
 @using Statsarr.Models
 @using Statsarr.Data
@@ -7,12 +8,12 @@
 
 <PageTitle>Plex Media</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">Plex Media</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Plex Media</MudText>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
 <MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Title" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
+    <MudTextField @bind-Value="_searchQuery" Label="Search Title" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged" AnchorOrigin="Origin.BottomCenter" Style="max-width: 300px;">
         <MudSelectItem Value="@((string)"")">All Libraries</MudSelectItem>
         @foreach (var lib in _libraries)
@@ -35,13 +36,26 @@
     </MudButton>
 </MudToolBar>
 
-@if (_isLoading && !_libraries.Any())
+@if (_loadFailed)
+{
+    <LoadError Resource="Plex media" Retry="LoadCachedMedia" />
+}
+else if (_isLoading && !_libraries.Any())
 {
     <MudText><em>Loading media...</em></MudText>
 }
 else if (!_libraries.Any())
 {
-    <MudAlert Severity="Severity.Info">No media found or Plex is not configured. Click Refresh to sync.</MudAlert>
+    <MudAlert Severity="Severity.Info">
+        @if (string.IsNullOrWhiteSpace(_config?.PlexToken) || string.IsNullOrWhiteSpace(_config.PlexUrl))
+        {
+            <MudLink Href="settings?tab=plex">Configure Plex</MudLink><text> to load your libraries.</text>
+        }
+        else
+        {
+            @(_config.PlexLastSync == null ? "Select Refresh Media to start your first sync." : "No Plex libraries found. Check library access and refresh.")
+        }
+    </MudAlert>
 }
 else
 {
@@ -182,7 +196,7 @@ else
                                                 <RowTemplate>
                                                     <MudTd DataLabel="Episode">
                                                         <div class="d-flex align-center">
-                                                            <MudIconButton Icon="@(_expandedEpisodes.Contains(episode.PlexKey) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" 
+                                                            <MudIconButton aria-label="Toggle episode details" aria-expanded="@(_expandedEpisodes.Contains(episode.PlexKey) ? "true" : "false")" Icon="@(_expandedEpisodes.Contains(episode.PlexKey) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
                                                                            Size="Size.Small" 
                                                                            OnClick="@(() => ToggleEpisodeExpand(episode.PlexKey))" />
                                                             S@(episode.SeasonNumber.ToString("D2"))E@(episode.EpisodeNumber.ToString("D2"))
@@ -230,6 +244,7 @@ else
 }
 
 @code {
+    private bool _loadFailed;
     private List<PlexLibraryRecord> _libraries = new();
     private List<PlexMovieRecord> _movies = new();
     private List<PlexShowRecord> _shows = new();
@@ -241,6 +256,7 @@ else
     
     private string _selectedLibraryKey = "";
     private string _searchQuery = "";
+    private AppConfig? _config;
     private bool _isLoading;
     private SyncProgress? _syncProgress;
 
@@ -288,18 +304,19 @@ else
 
     private async Task LoadCachedMedia()
     {
+        _loadFailed = false;
         try
         {
+            _config = await ConfigService.GetConfigAsync();
             _libraries = await PlexService.GetLibraryRecordsAsync();
             _movies = await PlexService.GetMovieRecordsAsync();
             _shows = await PlexService.GetShowRecordsAsync();
             
             StateHasChanged();
-
-            StateHasChanged();
         }
         catch (Exception ex)
         {
+            _loadFailed = true;
             Logger.LogError(ex, "Error loading cached media");
         }
     }

@@ -1,33 +1,45 @@
 @page "/sonarr"
 @using Statsarr.Data
 @using Statsarr.Services
+@inject ILogger<Sonarr> Logger
 @inject ISonarrService SonarrService
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
 <PageTitle>Sonarr Series</PageTitle>
 
-<MudText Typo="Typo.h4" Class="mb-4">Sonarr Series</MudText>
+<MudText Typo="Typo.h4" HtmlTag="h1" tabindex="-1" Class="mb-4">Sonarr Series</MudText>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
 <MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Series" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
+    <MudTextField @bind-Value="_searchQuery" Label="Search Series" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
         @(_syncing ? "Syncing..." : "Sync All")
     </MudButton>
 </MudToolBar>
 
-@if (_seriesRecords == null)
+@if (_loadFailed)
+{
+    <LoadError Resource="Sonarr series" Retry="LoadInitialSeries" />
+}
+else if (_seriesRecords == null)
 {
     <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
 }
 else if (!_seriesRecords.Any())
 {
-    <div class="d-flex flex-column align-center justify-center mt-10">
-        <MudText Typo="Typo.h6" Color="Color.Secondary">No Sonarr series data found.</MudText>
-    </div>
+    <MudAlert Severity="Severity.Info">
+        @if (!_instances.Any())
+        {
+            <MudLink Href="settings?tab=sonarr">Configure Sonarr</MudLink><text> to load your series.</text>
+        }
+        else
+        {
+            @(_instances.All(i => i.LastSync == null) ? "Select Sync All to load your series." : "No series found in Sonarr.")
+        }
+    </MudAlert>
 }
 else
 {
@@ -92,6 +104,7 @@ else
 }
 
 @code {
+    private bool _loadFailed;
     private List<SonarrSeriesRecord>? _seriesRecords;
     private List<SonarrInstance> _instances = new();
     private bool _syncing = false;
@@ -117,7 +130,21 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadData();
+        await LoadInitialSeries();
+    }
+
+    private async Task LoadInitialSeries()
+    {
+        _loadFailed = false;
+        try
+        {
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading series");
+            _loadFailed = true;
+        }
     }
 
     private async Task LoadData()

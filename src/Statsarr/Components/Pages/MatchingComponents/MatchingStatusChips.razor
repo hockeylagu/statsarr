@@ -3,11 +3,11 @@
 @if (Matches.Any())
 {
     <MudStack Row="true" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
-        @foreach (var preset in _presets)
+        @foreach (var preset in _presets.Where(p => _counts.ContainsKey(p.Status)))
         {
             <MudChip T="string" Color="@GetStatusColor(preset.Status)" Size="Size.Small"
                      OnClick="@(() => OnApplyPreset.InvokeAsync(preset.Status))">
-                @preset.Label: @CountByStatus(preset.Status)
+                @preset.Label: @_counts[preset.Status]
             </MudChip>
         }
         <MudChip T="string" Color="Color.Default" Size="Size.Small" OnClick="@(() => OnClear.InvokeAsync())">
@@ -21,15 +21,25 @@
     [Parameter] public EventCallback<MatchStatus> OnApplyPreset { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
 
-    private int CountByStatus(MatchStatus status) => Matches.Count(m => m.Status == status);
+    private List<MatchedMediaEntry>? _previous;
+    private Dictionary<MatchStatus, int> _counts = [];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_previous, Matches)) return;
+        _previous = Matches;
+        _counts = Matches.CountBy(m => m.Status).ToDictionary();
+    }
 
     private readonly List<(MatchStatus Status, string Label)> _presets = new()
     {
-        (MatchStatus.AllThreeRadarr, "3R"),
-        (MatchStatus.AllThreeSonarr, "3S"),
-        (MatchStatus.PlexAndRadarr, "P+R"),
-        (MatchStatus.PlexAndSonarr, "P+S"),
-        (MatchStatus.PlexAndQbit, "P+Q"),
+        (MatchStatus.AllThreeRadarr, "Plex + Radarr + qBit"),
+        (MatchStatus.AllThreeSonarr, "Plex + Sonarr + qBit"),
+        (MatchStatus.PlexAndRadarr, "Plex + Radarr"),
+        (MatchStatus.PlexAndSonarr, "Plex + Sonarr"),
+        (MatchStatus.PlexAndQbit, "Plex + qBit"),
+        (MatchStatus.RadarrAndQbit, "Radarr + qBit"),
+        (MatchStatus.SonarrAndQbit, "Sonarr + qBit"),
         (MatchStatus.PlexOnly, "Plex Only"),
         (MatchStatus.RadarrOnly, "Radarr Only"),
         (MatchStatus.SonarrOnly, "Sonarr Only"),

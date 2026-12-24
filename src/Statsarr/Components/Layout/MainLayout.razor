@@ -1,6 +1,6 @@
 @inherits LayoutComponentBase
 
-<MudThemeProvider @rendermode="InteractiveServer" IsDarkMode="true" />
+<MudThemeProvider Theme="_theme" @rendermode="InteractiveServer" IsDarkMode="true" />
 <MudDialogProvider @rendermode="InteractiveServer" />
 <MudSnackbarProvider @rendermode="InteractiveServer" />
 <MudPopoverProvider @rendermode="InteractiveServer" />
@@ -8,8 +8,8 @@
 
 <MudLayout>
     <MudAppBar Elevation="1">
-        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
-        <MudText Typo="Typo.h5" Class="ml-3">Statsarr</MudText>
+        <MudIconButton aria-label="Toggle navigation" aria-expanded="@(_drawerOpen ? "true" : "false")" Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
+        <MudText Typo="Typo.h5" HtmlTag="span" Class="ml-3">Statsarr</MudText>
         <MudSpacer />
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always">
@@ -23,6 +23,25 @@
 </MudLayout>
 
 @code {
+    private readonly MudTheme _theme = new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#B6ADFF",
+            PrimaryContrastText = "#201B39",
+            Secondary = "#FF91B4",
+            SecondaryContrastText = "#341326",
+            Info = "#80CBFF",
+            InfoContrastText = "#0E2335",
+            Warning = "#FFB74D",
+            WarningContrastText = "#2B1900",
+            Success = "#71DAAB",
+            SuccessContrastText = "#0D2C20",
+            Error = "#FF9999",
+            ErrorContrastText = "#350F15"
+        }
+    };
+
     private bool _drawerOpen = true;
 
     private void DrawerToggle()

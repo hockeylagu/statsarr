@@ -7,12 +7,12 @@
 
 <PageTitle>qBittorrent</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">qBittorrent</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">qBittorrent</MudText>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
 <MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Torrents" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
+    <MudTextField @bind-Value="_searchQuery" Label="Search Torrents" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
     <MudSpacer />
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadTorrents" Disabled="@_isLoading">
         @if (_isLoading)
@@ -27,13 +27,23 @@
     </MudButton>
 </MudToolBar>
 
-@if (_isLoading && !_instances.Any())
+@if (_loadFailed)
+{
+    <LoadError Resource="torrents" Retry="LoadCachedTorrents" />
+}
+else if (_isLoading && !_instances.Any())
 {
     <MudText><em>Loading instances...</em></MudText>
 }
 else if (!_instances.Any())
 {
-    <MudAlert Severity="Severity.Info">No qBittorrent instances configured. Add them in Settings.</MudAlert>
+    <MudAlert Severity="Severity.Info"><MudLink Href="settings?tab=qbittorrent">Configure qBittorrent</MudLink> to load your torrents.</MudAlert>
+}
+else if (!_torrentsByInstance.Any())
+{
+    <MudAlert Severity="Severity.Info">
+        @(_instances.All(i => i.LastSync == null) ? "Select Refresh Torrents to start your first sync." : "The last sync returned no torrents.")
+    </MudAlert>
 }
 else
 {
@@ -144,6 +154,7 @@ else
     </MudTabs>
 }
 @code {
+    private bool _loadFailed;
     private List<Statsarr.Data.QbittorrentInstance> _instances = new();
     private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
     private bool _isLoading;
@@ -174,6 +185,7 @@ else
 
     private async Task LoadCachedTorrents()
     {
+        _loadFailed = false;
         try
         {
             _instances = await QbitService.GetInstancesAsync();
@@ -191,6 +203,7 @@ else
         }
         catch (Exception ex)
         {
+            _loadFailed = true;
             Logger.LogError(ex, "Error loading cached torrents");
         }
     }

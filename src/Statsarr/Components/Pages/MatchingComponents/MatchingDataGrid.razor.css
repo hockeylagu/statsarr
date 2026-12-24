@@ -1,7 +1,9 @@
-.match-icon {
-    transition: transform 0.2s ease-in-out, opacity 0.2s ease-in-out;
-}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .match-status ::deep .match-icon {
+        transition: transform 0.2s ease-out;
+    }
 
-.match-icon:hover {
-    transform: scale(1.2);
+    .match-status ::deep .match-icon:hover {
+        transform: scale(1.2);
+    }
 }

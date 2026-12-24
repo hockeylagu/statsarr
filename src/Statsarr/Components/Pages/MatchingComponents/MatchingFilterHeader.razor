@@ -1,124 +1,70 @@
 @namespace Statsarr.Components.Pages.MatchingComponents
-@using Statsarr.Helpers
 
+<MudGrid Spacing="2" Class="align-center">
+    <MudItem xs="12" sm="6" md="7" lg="8">
+        <MudTextField T="string" Value="@SearchQuery" ValueChanged="OnSearchChanged"
+                      Label="Search media" Placeholder="Title, file name or requester"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
+    </MudItem>
+    <MudItem xs="12" sm="6" md="5" lg="4">
+        <MudStack Row Wrap="Wrap.Wrap" Spacing="2" Justify="Justify.FlexEnd">
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
+                       aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
+                       OnClick="@(() => _expanded = !_expanded)">
+                Filters (@Filters.Count(f => f.Value.HasValue))
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
+                       OnClick="OnRefresh" Disabled="@IsLoading">Sync all</MudButton>
+        </MudStack>
+    </MudItem>
+</MudGrid>
 
-<MudToolBar Class="mb-4 gap-4 px-0">
-    <MudTextField Value="@SearchQuery" T="string" ValueChanged="OnSearchChanged" Label="Search"
-                  Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start"
-                  AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
-    
-    <MudStack Row="true" Spacing="2">
-        <MudButtonGroup Color="@GetServiceColor(Plex)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@ServiceIcons.Plex"
-                       Style="@GetIconStyle(Plex, "width: 105px; pointer-events: none;")">Plex
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("plex")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Plex)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Radarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@ServiceIcons.Radarr"
-                       Style="@GetIconStyle(Radarr, "width: 110px; pointer-events: none;")">Radarr
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("radarr")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Radarr)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Sonarr)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@ServiceIcons.Sonarr"
-                       Style="@GetIconStyle(Sonarr, "width: 110px; pointer-events: none;")">Sonarr
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("sonarr")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Sonarr)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Qbit)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@ServiceIcons.QBittorrent"
-                       Style="@GetIconStyle(Qbit, "width: 100px; pointer-events: none;")">qBit
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("qbit")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Qbit)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Candidates)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.DeleteSweep"
-                       Style="@GetIconStyle(Candidates, "width: 130px; pointer-events: none;")">Candidates
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("candidates")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Candidates)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(IncompleteSeason)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.FolderZip"
-                       Style="@GetIconStyle(IncompleteSeason, "width: 130px; pointer-events: none;")">Incomplete
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("incomplete")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(IncompleteSeason)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudButtonGroup Color="@GetServiceColor(Downloaded)" Variant="Variant.Outlined" Size="Size.Small">
-            <MudButton StartIcon="@Icons.Material.Filled.DownloadDone"
-                       Style="@GetIconStyle(Downloaded, "width: 135px; pointer-events: none;")">Downloaded
-            </MudButton>
-            <MudButton OnClick='() => OnToggleService.InvokeAsync("downloaded")' Style="width: 40px;">
-                <MudIcon Icon="@GetServiceIcon(Downloaded)" Size="Size.Small" />
-            </MudButton>
-        </MudButtonGroup>
-        <MudTooltip Text="Clear All">
-            <MudButton OnClick="OnClearAll" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">
-                <MudIcon Icon="@Icons.Material.Filled.ClearAll" />
-            </MudButton>
-        </MudTooltip>
+<MudCollapse Expanded="_expanded" id="matching-filters">
+    <MudGrid Spacing="2" Class="py-3">
+        @foreach (var filter in Filters)
+        {
+            <MudItem xs="12" sm="6" md="4" lg="3" @key="filter.Key">
+                <MudSelect T="string" Label="@filter.Label" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Value="@filter.Display" ValueChanged="value => SetFilter(filter, value)">
+                    <MudSelectItem Value="@("Any")">Any</MudSelectItem>
+                    <MudSelectItem Value="@filter.Positive">@filter.Positive</MudSelectItem>
+                    <MudSelectItem Value="@filter.Negative">@filter.Negative</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        }
+    </MudGrid>
+</MudCollapse>
+
+@if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery))
+{
+    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mt-2">
+        @foreach (var filter in Filters.Where(f => f.Value.HasValue))
+        {
+            <MudChip T="string" @key="filter.Key" Color="Color.Primary" Variant="Variant.Outlined"
+                     OnClose="@(() => SetFilter(filter, "Any"))">
+                @filter.Label: @filter.Display
+            </MudChip>
+        }
+        <MudButton Size="Size.Small" OnClick="OnClearAll">Clear all</MudButton>
     </MudStack>
-
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnRefresh" Disabled="@IsLoading">
-        @if (IsLoading)
-        {
-            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true" />
-            <MudText Class="ms-2">Loading...</MudText>
-        }
-        else
-        {
-            <MudText>Refresh</MudText>
-        }
-    </MudButton>
-</MudToolBar>
+}
 
 @code {
-    [Parameter] public string SearchQuery { get; set; } = "";
+    public record Filter(string Key, string Label, bool? Value, string Positive = "Present", string Negative = "Missing")
+    {
+        public string Display => Value switch { true => Positive, false => Negative, null => "Any" };
+    }
+
+    [Parameter, EditorRequired] public IReadOnlyList<Filter> Filters { get; set; } = [];
+    [Parameter] public EventCallback<(string Key, bool? Value)> OnFilterChanged { get; set; }
+    [Parameter] public string? SearchQuery { get; set; }
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }
-    
-    [Parameter] public bool? Plex { get; set; }
-    [Parameter] public bool? Radarr { get; set; }
-    [Parameter] public bool? Sonarr { get; set; }
-    [Parameter] public bool? Qbit { get; set; }
-    [Parameter] public bool? Candidates { get; set; }
-    [Parameter] public bool? IncompleteSeason { get; set; }
-    [Parameter] public bool? Downloaded { get; set; }
-    
-    [Parameter] public bool IsLoading { get; set; }
-    
-    [Parameter] public EventCallback<string> OnToggleService { get; set; }
     [Parameter] public EventCallback OnClearAll { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    private bool _expanded;
 
-    private Color GetServiceColor(bool? value) => value switch
-    {
-        true => Color.Success,
-        false => Color.Error,
-        _ => Color.Default
-    };
-
-    private string GetServiceIcon(bool? value) => value switch
-    {
-        true => Icons.Material.Filled.Check,
-        false => Icons.Material.Filled.Clear,
-        _ => Icons.Material.Filled.HorizontalRule
-    };
-
-    private string GetIconStyle(bool? value, string baseStyle)
-    {
-        return value != false ? baseStyle : baseStyle + " filter: grayscale(100%); opacity: 0.6;";
-    }
+    private Task SetFilter(Filter filter, string value) =>
+        OnFilterChanged.InvokeAsync((filter.Key, value == "Any" ? null : value == filter.Positive));
 }

@@ -6,7 +6,7 @@
 @inject IDialogService DialogService
 
 <MudCard Elevation="2" Class="mb-4">
-    <MudCardHeader>
+    <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Tautulli Integration</MudText>
             @if (Config.TautulliLastSync.HasValue)
@@ -15,7 +15,7 @@
             }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudCheckBox @bind-Value="_fullSync" Label="Force Full Sync" Color="Color.Primary" Dense="true" Disabled="@_syncLoading" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
                     @if (_syncLoading)
@@ -33,30 +33,19 @@
     </MudCardHeader>
     <SyncProgressIndicator Progress="_syncProgress" />
     <MudCardContent>
-        <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
-        <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
-
-        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4" Spacing="4">
-            @if (_testLoading)
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Testing...</MudText>
-                </MudButton>
-            }
-            else
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
-            }
-        </MudStack>
-
+        <ConnectionTest @ref="_connectionForm" Test="() => TautulliService.TestConnectionAsync(Config.TautulliUrl, Config.TautulliApiKey)">
+            <Fields>
+                <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
+                <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
+            </Fields>
+        </ConnectionTest>
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">
             <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearTautulliData">Clear All Tautulli Data</MudButton>
         </div>
     </MudCardContent>
-    <MudCardActions Class="justify-end">
+    <MudCardActions Class="justify-end flex-wrap gap-2">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
     </MudCardActions>
 </MudCard>
@@ -64,46 +53,19 @@
 @code {
     [Parameter] public AppConfig Config { get; set; } = new();
 
-    private bool _testLoading = false;
+    private ConnectionTest? _connectionForm;
     private bool _syncLoading = false;
     private bool _fullSync = false;
     private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
     {
+        if (!string.IsNullOrWhiteSpace(Config.TautulliUrl) || !string.IsNullOrWhiteSpace(Config.TautulliApiKey))
+        {
+            if (_connectionForm is null || !await _connectionForm.ValidateAsync()) return;
+        }
         await ConfigService.UpdateConfigAsync(Config);
         Snackbar.Add("Tautulli configuration saved.", Severity.Success);
-    }
-
-    private async Task TestConnection()
-    {
-        if (string.IsNullOrWhiteSpace(Config.TautulliUrl) || string.IsNullOrWhiteSpace(Config.TautulliApiKey))
-        {
-            Snackbar.Add("URL and API Key are required.", Severity.Error);
-            return;
-        }
-
-        _testLoading = true;
-        try
-        {
-            var success = await TautulliService.TestConnectionAsync(Config.TautulliUrl, Config.TautulliApiKey);
-            if (success)
-            {
-                Snackbar.Add("Connection successful!", Severity.Success);
-            }
-            else
-            {
-                Snackbar.Add("Connection failed. Please check API Key or URL.", Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Error testing connection: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _testLoading = false;
-        }
     }
 
     private async Task SyncHistory()
@@ -118,21 +80,21 @@
             syncDone = true;
             Snackbar.Add("History sync completed successfully!", Severity.Success);
             _fullSync = false; // Reset after successful full sync
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Tautulli Sync", 
-                Detail = "Tautulli watch history synchronized successfully.", 
-                IsCompleted = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Tautulli Sync",
+                Detail = "Tautulli watch history synchronized successfully.",
+                IsCompleted = true
             };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error syncing history: {ex.Message}", Severity.Error);
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Tautulli Sync Failed", 
-                Detail = ex.Message, 
-                IsFailed = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Tautulli Sync Failed",
+                Detail = ex.Message,
+                IsFailed = true
             };
         }
         finally

@@ -147,7 +147,7 @@
             </PropertyColumn>
             <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
-                    <MudIconButton Icon="@Icons.Material.Filled.Code" Size="Size.Small"
+                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Code" Size="Size.Small"
                                    OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
                 </CellTemplate>
             </TemplateColumn>
@@ -157,6 +157,7 @@
                                      OnDetailsClick="OnShowDetails" 
                                      OnFixMatchClick="OpenFixMatchDialog" />
         </ChildRowContent>
+        <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
         </PagerContent>
@@ -201,14 +202,14 @@ else
 
             <TemplateColumn Title="Matches" Resizable="true">
                 <CellTemplate>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        <MudTooltip Text="File exists">
+                    <span class="match-status d-flex align-center gap-2" role="img" aria-label="@DescribeMatch(context.Item)">
+                        <MudTooltip Text="@(HasFile(context.Item) ? "File present" : "File missing")">
                             <MudIcon Icon="@Icons.Material.Filled.FilePresent"
                                      Color="@(HasFile(context.Item) ? Color.Success : Color.Default)"
                                      Style="@(HasFile(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small"
                                      Class="match-icon" />
                         </MudTooltip>
-                        <MudTooltip Text="Plex">
+                        <MudTooltip Text="@(HasPlex(context.Item) ? "Plex present" : "Plex missing")">
                             <MudIcon Icon="@ServiceIcons.Plex"
                                      Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
@@ -224,17 +225,17 @@ else
                             Color="Color.Default" Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
                             Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
-                        <MudTooltip Text="qBittorrent">
+                        <MudTooltip Text="@(HasQbit(context.Item) ? "Torrent present" : "Torrent missing")">
                             <MudIcon Icon="@ServiceIcons.QBittorrent"
                                      Style="@(HasQbit(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
-                        <MudTooltip Text="Requested">
+                        <MudTooltip Text="@(context.Item.SeerRequest != null ? "Requested" : "No request")">
                             <MudIcon Icon="@ServiceIcons.Seer"
                                      Style="@(context.Item.SeerRequest != null ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
-                    </MudStack>
+                    </span>
                 </CellTemplate>
             </TemplateColumn>
             <PropertyColumn Property="x => x.TotalViews" Title="Views" Resizable="true">
@@ -275,7 +276,7 @@ else
             </PropertyColumn>
             <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
-                    <MudIconButton Icon="@Icons.Material.Filled.Code" Size="Size.Small"
+                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Code" Size="Size.Small"
                                    OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
                 </CellTemplate>
             </TemplateColumn>
@@ -285,6 +286,7 @@ else
                                      OnDetailsClick="OnShowDetails" 
                                      OnFixMatchClick="OpenFixMatchDialog" />
         </ChildRowContent>
+        <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
         </PagerContent>
@@ -312,6 +314,14 @@ else
             await OnRefresh.InvokeAsync();
         }
     }
+
+    private string DescribeMatch(MatchedMediaEntry item) => string.Join(", ",
+        HasFile(item) ? "File present" : "File missing",
+        HasPlex(item) ? "Plex present" : "Plex missing",
+        (IsTv(item) ? "Sonarr" : "Radarr") + (HasArrs(item) ? " present" : " missing"),
+        item.IsMonitored ? "Monitored" : "Not monitored",
+        HasQbit(item) ? "Torrent present" : "Torrent missing",
+        item.SeerRequest != null ? "Requested" : "No request");
 
     private bool HasFile(MatchedMediaEntry entry) => entry.PlexFile != null || entry.PlexEpisodeFile != null ||
 entry.TorrentFile != null || (entry.GroupedEntries.Any() && entry.GroupedEntries.Any(HasFile));

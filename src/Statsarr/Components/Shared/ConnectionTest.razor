@@ -1,0 +1,62 @@
+@inject ILogger<ConnectionTest> Logger
+
+<MudForm @ref="_form" FieldChanged="ClearResult">
+    @Fields
+</MudForm>
+<MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mt-2">
+    <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="Check" Disabled="_busy">
+        @(_busy ? "Testing…" : "Test connection")
+    </MudButton>
+    @Actions
+</MudStack>
+@if (_success.HasValue)
+{
+    <MudText role="status" Class="mt-2" Typo="Typo.body2" Color="@(_success.Value ? Color.Success : Color.Error)">
+        @(_success.Value ? "Connected. Save your changes before syncing." : "Connection failed. Check the URL and credentials.")
+    </MudText>
+}
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment Fields { get; set; } = default!;
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter, EditorRequired] public Func<Task<bool>> Test { get; set; } = default!;
+    private MudForm _form = default!;
+    private bool _busy;
+    private bool? _success;
+    private int _revision;
+
+    private void ClearResult()
+    {
+        _revision++;
+        _success = null;
+    }
+
+    public async Task<bool> ValidateAsync()
+    {
+        await _form.ValidateAsync();
+        return _form.IsValid;
+    }
+
+    private async Task Check()
+    {
+        if (_busy) return;
+        _busy = true;
+        _success = null;
+        var revision = _revision;
+        try
+        {
+            if (!await ValidateAsync() || revision != _revision) return;
+            var connected = await Test();
+            if (revision == _revision) _success = connected;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Service connection test failed");
+            if (revision == _revision) _success = false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -6,14 +6,14 @@
 @inject IDialogService DialogService
 
 <MudCard Elevation="2" Class="mb-4">
-    <MudCardHeader>
+    <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
             <MudText Typo="Typo.h6">Radarr Instances</MudText>
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SyncAll" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
                     @if (_syncLoading)
                     {
                         <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
@@ -49,8 +49,8 @@
                                 }
                             </div>
                             <div>
-                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />
-                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
+                                <MudIconButton aria-label="@($"Edit {instance.Name}")" Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />
+                                <MudIconButton aria-label="@($"Delete {instance.Name}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
                             </div>
                         </div>
                     </MudListItem>
@@ -60,35 +60,29 @@
 
         <MudDivider Class="my-4" />
         <MudText Typo="Typo.subtitle1" Class="mb-2">@(_isEditing ? "Edit Instance" : "Add New Instance")</MudText>
-        
-        <MudTextField @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Placeholder="http://localhost:7878" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API Key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="_editingInstance.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="_editingInstance.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
-        
-        <div class="d-flex gap-2 mb-2">
-            @if (_testLoading)
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" Disabled="true">
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Testing...</MudText>
-                </MudButton>
-            }
-            else
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection">Test Connection</MudButton>
-            }
-            @if (_isEditing)
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateInstance">Update Instance</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit">Cancel</MudButton>
-            }
-            else
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddInstance">Add Instance</MudButton>
-            }
-        </div>
+
+        <MudForm @ref="_nameForm">
+            <MudTextField Required="true" RequiredError="Enter an instance name." @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        </MudForm>
+        <ConnectionTest @key="_editingInstance" @ref="_connectionForm" Test="() => RadarrService.TestConnectionAsync(_editingInstance.Url, _editingInstance.ApiKey)">
+            <Fields>
+                <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:7878" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API Key" Required="true" RequiredError="Enter the API key." InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+            </Fields>
+            <Actions>
+                @if (_isEditing)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateInstance">Update Instance</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit">Cancel</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddInstance">Add Instance</MudButton>
+                }
+            </Actions>
+        </ConnectionTest>
 
         <MudDivider Class="my-4" />
         <div class="d-flex justify-end">
@@ -101,7 +95,16 @@
     private List<RadarrInstance> _instances = new();
     private RadarrInstance _editingInstance = new();
     private bool _isEditing = false;
-    private bool _testLoading = false;
+    private MudForm? _nameForm;
+
+    private async Task<bool> ValidateInstance()
+    {
+        if (_nameForm is null || _connectionForm is null) return false;
+        await _nameForm.ValidateAsync();
+        return await _connectionForm.ValidateAsync() && _nameForm.IsValid;
+    }
+
+    private ConnectionTest? _connectionForm;
     private bool _syncLoading = false;
     private bool _forceFullSync = false;
     private SyncProgress? _syncProgress;
@@ -116,47 +119,12 @@
         _instances = await RadarrService.GetInstancesAsync();
     }
 
-    private async Task TestConnection()
-    {
-        if (string.IsNullOrWhiteSpace(_editingInstance.Url))
-        {
-            Snackbar.Add("URL is required.", Severity.Error);
-            return;
-        }
-
-        _testLoading = true;
-        try
-        {
-            var success = await RadarrService.TestConnectionAsync(_editingInstance.Url, _editingInstance.ApiKey);
-            if (success)
-            {
-                Snackbar.Add("Connection successful!", Severity.Success);
-            }
-            else
-            {
-                Snackbar.Add("Connection failed. Please check API Key or URL.", Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Error testing connection: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _testLoading = false;
-        }
-    }
-
     private async Task AddInstance()
     {
-        if (string.IsNullOrEmpty(_editingInstance.Name) || string.IsNullOrEmpty(_editingInstance.Url))
-        {
-            Snackbar.Add("Name and URL are required.", Severity.Warning);
-            return;
-        }
+        if (!await ValidateInstance()) return;
 
         await RadarrService.AddInstanceAsync(_editingInstance);
-        
+
         await LoadInstances();
         _editingInstance = new RadarrInstance();
         Snackbar.Add("Instance added successfully.", Severity.Success);
@@ -175,21 +143,21 @@
             syncDone = true;
             Snackbar.Add("Sync completed successfully!", Severity.Success);
             await LoadInstances();
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Radarr Sync", 
-                Detail = "All Radarr instances synchronized successfully.", 
-                IsCompleted = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Radarr Sync",
+                Detail = "All Radarr instances synchronized successfully.",
+                IsCompleted = true
             };
         }
         catch (Exception ex)
         {
             Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Radarr Sync Failed", 
-                Detail = ex.Message, 
-                IsFailed = true 
+            _syncProgress = new SyncProgress
+            {
+                Operation = "Radarr Sync Failed",
+                Detail = ex.Message,
+                IsFailed = true
             };
         }
         finally
@@ -208,7 +176,8 @@
             Url = instance.Url,
             ApiKey = instance.ApiKey,
             RemotePath = instance.RemotePath,
-            LocalPath = instance.LocalPath
+            LocalPath = instance.LocalPath,
+            LastSync = instance.LastSync
         };
     }
 
@@ -220,11 +189,7 @@
 
     private async Task UpdateInstance()
     {
-        if (string.IsNullOrEmpty(_editingInstance.Name) || string.IsNullOrEmpty(_editingInstance.Url))
-        {
-            Snackbar.Add("Name and URL are required.", Severity.Warning);
-            return;
-        }
+        if (!await ValidateInstance()) return;
 
         await RadarrService.UpdateInstanceAsync(_editingInstance);
         await LoadInstances();

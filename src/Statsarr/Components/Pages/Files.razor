@@ -1,4 +1,6 @@
 @page "/files"
+@inject ILogger<Files> Logger
+@inject ISnackbar Snackbar
 @inject Statsarr.Services.IFileScannerService Scanner
 @using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
@@ -7,7 +9,7 @@
 
 <PageTitle>File Explorer</PageTitle>
 
-<MudText Typo="Typo.h3" Class="mb-4">Root Folder Scan</MudText>
+<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Root Folder Scan</MudText>
 
 <MudToolBar Class="mb-4">
     <MudSpacer />
@@ -24,13 +26,17 @@
     </MudButton>
 </MudToolBar>
 
-@if (_rootItems == null)
+@if (_loadFailed)
+{
+    <LoadError Resource="scanned folders" Retry="LoadData" />
+}
+else if (_rootItems == null)
 {
     <MudText><em>Loading...</em></MudText>
 }
 else if (!_rootItems.Any())
 {
-    <MudAlert Severity="Severity.Info">No files scanned yet. Please check your settings and run a scan.</MudAlert>
+    <MudAlert Severity="Severity.Info">No files scanned yet. <MudLink Href="settings?tab=general">Set the root folder</MudLink>, then run a scan.</MudAlert>
 }
 else
 {
@@ -67,6 +73,7 @@ else
     private List<TreeItemData<FileNode?>>? _rootItems;
 
     private bool _isScanning;
+    private bool _loadFailed;
 
     public class FileNode
     {
@@ -84,17 +91,26 @@ else
 
     private async Task LoadData()
     {
-        var roots = await Scanner.GetRootDirectoriesAsync();
-        _rootItems = roots.Select(r => new TreeItemData<FileNode?>
-
+        _loadFailed = false;
+        try
         {
-            Value = new FileNode { Id = r.Id, IsDirectory = true },
-            Text = r.Name,
-            Expanded = false,
-            // Add a dummy child to directories so they are expandable in the UI
-            Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
+            var roots = await Scanner.GetRootDirectoriesAsync();
+            _rootItems = roots.Select(r => new TreeItemData<FileNode?>
 
-        }).ToList();
+            {
+                Value = new FileNode { Id = r.Id, IsDirectory = true },
+                Text = r.Name,
+                Expanded = false,
+                // Add a dummy child to directories so they are expandable in the UI
+                Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
+
+            }).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load root folders");
+            _loadFailed = true;
+        }
     }
 
     private async Task OnItemExpanded(ITreeItemData<FileNode?> item, bool expanded)
@@ -133,6 +149,12 @@ else
 
             item.Value.HasLoadedChildren = true;
         }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not expand folder");
+            item.Expanded = false;
+            Snackbar.Add("Could not load this folder. Expand it to retry.", Severity.Error);
+        }
         finally
         {
             StateHasChanged();
@@ -142,8 +164,19 @@ else
     private async Task RunScan()
     {
         _isScanning = true;
-        await Scanner.ScanFromConfigAsync();
-        await LoadData();
-        _isScanning = false;
+        try
+        {
+            await Scanner.ScanFromConfigAsync();
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Folder scan failed");
+            Snackbar.Add("Scan failed. Check the root folder in Settings and retry.", Severity.Error);
+        }
+        finally
+        {
+            _isScanning = false;
+        }
     }
 }
