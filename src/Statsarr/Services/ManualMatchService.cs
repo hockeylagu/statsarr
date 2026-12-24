@@ -8,11 +8,16 @@ public class ManualMatchService : IManualMatchService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<ManualMatchService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
-    public ManualMatchService(IDbContextFactory<AppDbContext> dbContextFactory, ILogger<ManualMatchService> logger)
+    public ManualMatchService(
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        ILogger<ManualMatchService> logger,
+        IMediaMatchCache? matchCache = null)
     {
         _dbContextFactory = dbContextFactory;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
     public async Task<List<ManualMatch>> GetManualMatchesAsync(CancellationToken ct = default)
@@ -49,6 +54,7 @@ public class ManualMatchService : IManualMatchService
         }
 
         await db.SaveChangesAsync(ct);
+        _matchCache?.Invalidate();
     }
 
     public async Task DeleteManualMatchAsync(int id, CancellationToken ct = default)
@@ -60,6 +66,7 @@ public class ManualMatchService : IManualMatchService
             var fileName = match.FileName;
             db.ManualMatches.Remove(match);
             await db.SaveChangesAsync(ct);
+            _matchCache?.Invalidate();
             _logger.LogInformation("Deleted manual match for file {FileName}.", fileName);
         }
     }

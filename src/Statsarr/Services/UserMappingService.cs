@@ -8,17 +8,22 @@ public class UserMappingService : IUserMappingService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<UserMappingService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
-    public UserMappingService(IDbContextFactory<AppDbContext> dbContextFactory, ILogger<UserMappingService> logger)
+    public UserMappingService(
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        ILogger<UserMappingService> logger,
+        IMediaMatchCache? matchCache = null)
     {
         _dbContextFactory = dbContextFactory;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
     public async Task<List<UserMapping>> GetMappingsAsync()
     {
         using var db = await _dbContextFactory.CreateDbContextAsync();
-        return await db.UserMappings.OrderBy(m => m.SeerUsername).ToListAsync();
+        return await db.UserMappings.AsNoTracking().OrderBy(m => m.SeerUsername).ToListAsync();
     }
 
     public async Task AddMappingAsync(UserMapping mapping)
@@ -26,6 +31,7 @@ public class UserMappingService : IUserMappingService
         using var db = await _dbContextFactory.CreateDbContextAsync();
         db.UserMappings.Add(mapping);
         await db.SaveChangesAsync();
+        _matchCache?.Invalidate();
         _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
     }
 
@@ -38,6 +44,7 @@ public class UserMappingService : IUserMappingService
             var seerUser = mapping.SeerUsername;
             db.UserMappings.Remove(mapping);
             await db.SaveChangesAsync();
+            _matchCache?.Invalidate();
             _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }
