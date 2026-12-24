@@ -14,6 +14,13 @@ public class PlexShowRecord
     public string Title { get; set; } = string.Empty;
 
     public int? Year { get; set; }
+
+    public int? TvdbId { get; set; }
+
+    public int? TmdbId { get; set; }
+
+    public string? ImdbId { get; set; }
+
     public DateTime AddedAt { get; set; }
 
     [Required]

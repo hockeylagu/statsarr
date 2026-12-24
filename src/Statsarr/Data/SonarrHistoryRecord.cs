@@ -19,6 +19,8 @@ public class SonarrHistoryRecord
 
     public string ImportedPath { get; set; } = string.Empty;
 
+    public string? DownloadId { get; set; }
+
     public DateTime Date { get; set; }
 
     public int SonarrInstanceId { get; set; }

@@ -15,6 +15,10 @@ public class PlexMovieRecord
 
     public int? Year { get; set; }
 
+    public int? TmdbId { get; set; }
+
+    public string? ImdbId { get; set; }
+
     public DateTime AddedAt { get; set; }
 
     [Required]

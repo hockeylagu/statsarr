@@ -58,5 +58,99 @@ public class AppDbContext : DbContext
             .WithMany(m => m.HistoryRecords)
             .HasForeignKey(h => h.RadarrMovieRecordId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // High-traffic lookup, join, and deduplication indexes
+        modelBuilder.Entity<TautulliHistoryRecord>(entity =>
+        {
+            entity.HasIndex(h => h.TautulliRowId);
+            entity.HasIndex(h => h.PlexKey);
+            entity.HasIndex(h => h.WatchedAt);
+            entity.HasIndex(h => h.User);
+        });
+
+        modelBuilder.Entity<TorrentRecord>(entity =>
+        {
+            entity.HasIndex(t => t.Hash);
+            entity.HasIndex(t => t.QbittorrentInstanceId);
+        });
+
+        modelBuilder.Entity<TorrentFileRecord>()
+            .HasIndex(f => f.TorrentHash);
+
+        modelBuilder.Entity<FileRecord>()
+            .HasIndex(f => f.FilePath);
+
+        modelBuilder.Entity<DirectoryRecord>()
+            .HasIndex(d => d.FullPath);
+
+        modelBuilder.Entity<PlexMovieRecord>(entity =>
+        {
+            entity.HasIndex(m => m.PlexKey);
+            entity.HasIndex(m => m.LibraryKey);
+            entity.HasIndex(m => m.TmdbId);
+        });
+
+        modelBuilder.Entity<PlexShowRecord>(entity =>
+        {
+            entity.HasIndex(s => s.PlexKey);
+            entity.HasIndex(s => s.LibraryKey);
+            entity.HasIndex(s => s.TvdbId);
+        });
+
+        modelBuilder.Entity<PlexEpisodeRecord>(entity =>
+        {
+            entity.HasIndex(e => e.PlexKey);
+            entity.HasIndex(e => e.ShowPlexKey);
+            entity.HasIndex(e => e.LibraryKey);
+        });
+
+        modelBuilder.Entity<RadarrMovieRecord>(entity =>
+        {
+            entity.HasIndex(m => new { m.RadarrInstanceId, m.RadarrMovieId });
+            entity.HasIndex(m => m.TmdbId);
+        });
+
+        modelBuilder.Entity<RadarrHistoryRecord>(entity =>
+        {
+            entity.HasIndex(h => new { h.RadarrInstanceId, h.RadarrHistoryId });
+            entity.HasIndex(h => h.MovieId);
+            entity.HasIndex(h => h.Date);
+            entity.HasIndex(h => h.DownloadId);
+        });
+
+        modelBuilder.Entity<SonarrSeriesRecord>(entity =>
+        {
+            entity.HasIndex(s => new { s.SonarrInstanceId, s.SonarrSeriesId });
+            entity.HasIndex(s => s.TvdbId);
+        });
+
+        modelBuilder.Entity<SonarrEpisodeRecord>(entity =>
+        {
+            entity.HasIndex(e => e.SonarrEpisodeId);
+            entity.HasIndex(e => e.SeriesId);
+        });
+
+        modelBuilder.Entity<SonarrHistoryRecord>(entity =>
+        {
+            entity.HasIndex(h => new { h.SonarrInstanceId, h.SonarrHistoryId });
+            entity.HasIndex(h => h.EpisodeId);
+            entity.HasIndex(h => h.Date);
+            entity.HasIndex(h => h.DownloadId);
+        });
+
+        modelBuilder.Entity<SeerRequestRecord>(entity =>
+        {
+            entity.HasIndex(r => r.ExternalId);
+            entity.HasIndex(r => r.TmdbId);
+            entity.HasIndex(r => r.TvdbId);
+        });
+
+        modelBuilder.Entity<ManualMatch>()
+            .HasIndex(m => m.FileName)
+            .IsUnique();
+
+        modelBuilder.Entity<UserMapping>()
+            .HasIndex(u => u.SeerUsername)
+            .IsUnique();
     }
 }

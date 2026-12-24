@@ -21,6 +21,8 @@ public class RadarrHistoryRecord
     [Required]
     public string ImportedPath { get; set; } = string.Empty;
 
+    public string? DownloadId { get; set; }
+
     public DateTime Date { get; set; }
 
     public int RadarrInstanceId { get; set; }
