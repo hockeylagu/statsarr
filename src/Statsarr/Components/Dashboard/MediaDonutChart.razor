@@ -7,13 +7,13 @@
         <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
             @if (_navigationStack.Any())
             {
-                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" OnClick="NavigateUp" />
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Return to parent group" OnClick="NavigateUp" />
             }
             @if (!string.IsNullOrEmpty(Icon))
             {
                 <MudIcon Icon="@Icon" Color="@IconColor" />
             }
-            <MudText Typo="Typo.h5">@Title</MudText>
+            <MudText Typo="Typo.h5" HtmlTag="h3">@Title</MudText>
         </MudStack>
         
         <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
@@ -55,13 +55,15 @@
             <MudItem xs="12" sm="5">
                 <div style="max-height: 250px; overflow-y: auto;">
                     <MudList T="MediaDonutDataPoint">
-                        @foreach (var child in _displayChildren)
+                        @for (var i = 0; i < _displayChildren.Count; i++)
                         {
+                            var child = _displayChildren[i];
+                            var index = i;
                             <MudListItem OnClick="@(() => DrillDown(child))">
                                 <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
                                     <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
                                         <div
-                                            style="@($"width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; background-color: {GetColor(child, _displayChildren.IndexOf(child))};")">
+                                            style="@($"width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; background-color: {GetColor(child, index)};")">
                                         </div>
                                         <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 250px;"
                                                  title="@child.Label">@child.Label</MudText>
@@ -146,9 +148,15 @@
         return DefaultPalette[(index + titleHash) % DefaultPalette.Length];
     }
 
+    private MediaDonutModel? _lastModel;
+
     protected override void OnParametersSet()
     {
-        UpdateDisplay();
+        if (!ReferenceEquals(Model, _lastModel))
+        {
+            _lastModel = Model;
+            UpdateDisplay();
+        }
     }
 
     private void OnViewModeChanged(ViewMode mode)

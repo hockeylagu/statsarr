@@ -4,7 +4,7 @@
 <MudGrid Class="mb-8" Spacing="4">
     <MudItem xs="12" sm="12" md="4" Class="d-flex flex-column">
         <MudCard Elevation="1" Class="rounded-lg d-flex flex-column flex-grow-1"
-                 Style="border-top-color: var(--mud-palette-primary); background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
+                 Style="background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
             <MudCardContent Class="flex-grow-1 d-flex flex-column pa-4">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
                     <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" Size="Size.Large" />
@@ -35,12 +35,12 @@
 
     <MudItem xs="12" sm="6" md="4" Class="d-flex flex-column">
         <MudCard Elevation="1" Class="rounded-lg d-flex flex-column flex-grow-1"
-                 Style="border-top-color: #FF9800; background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
+                 Style="background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
             <MudCardContent Class="flex-grow-1 d-flex flex-column pa-4">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
                     <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Large" />
-                    <MudText Typo="Typo.subtitle1" Class="uppercase font-weight-bold"
-                             Style="letter-spacing: 1px; color: #FF9800;">MOVIES</MudText>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Warning" Class="uppercase font-weight-bold"
+                             Style="letter-spacing: 1px;">MOVIES</MudText>
                 </MudStack>
                 
                 <MudStack AlignItems="AlignItems.Center" Class="mb-4">
@@ -48,7 +48,7 @@
                         var movieSize = FormattingHelper.GetSizeParts(MovieSizeBytes);
                     }
                     <MudStack Row="true" Style="white-space:nowrap" AlignItems="AlignItems.Baseline" Spacing="2">
-                        <MudText Typo="Typo.h3" Style="color: #FF9800;"><b>@movieSize.Value.ToString("N1")</b></MudText>
+                        <MudText Typo="Typo.h3" Color="Color.Warning"><b>@movieSize.Value.ToString("N1")</b></MudText>
                         <MudText Typo="Typo.h5" Class="mud-text-secondary font-weight-light">@movieSize.Unit</MudText>
                     </MudStack>
                 </MudStack>
@@ -72,7 +72,7 @@
                                 <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" />
                                 <MudText Typo="Typo.body2">@instance.Name</MudText>
                             </MudStack>
-                            <MudText Typo="Typo.body2" Style="color: #FF9800;" Class="font-weight-bold px-2">@instance.Count
+                            <MudText Typo="Typo.body2" Color="Color.Warning" Class="font-weight-bold px-2">@instance.Count
                             </MudText>
                         </MudStack>
                     }
@@ -83,12 +83,12 @@
 
     <MudItem xs="12" sm="6" md="4" Class="d-flex flex-column">
         <MudCard Elevation="1" Class="rounded-lg d-flex flex-column flex-grow-1"
-                 Style="border-top-color: #2196F3; background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
+                 Style="background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-background-grey) 100%);">
             <MudCardContent Class="flex-grow-1 d-flex flex-column pa-4">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
                     <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Large" />
-                    <MudText Typo="Typo.subtitle1" Class="uppercase font-weight-bold"
-                             Style="letter-spacing: 1px; color: #2196F3;">SHOWS</MudText>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Info" Class="uppercase font-weight-bold"
+                             Style="letter-spacing: 1px;">SHOWS</MudText>
                 </MudStack>
                 
                 <MudStack AlignItems="AlignItems.Center" Class="mb-4">
@@ -96,7 +96,7 @@
                         var showSize = FormattingHelper.GetSizeParts(ShowSizeBytes);
                     }
                     <MudStack Row="true" Style="white-space:nowrap" AlignItems="AlignItems.Baseline" Spacing="2">
-                        <MudText Typo="Typo.h3" Style="color: #2196F3;"><b>@showSize.Value.ToString("N1")</b></MudText>
+                        <MudText Typo="Typo.h3" Color="Color.Info"><b>@showSize.Value.ToString("N1")</b></MudText>
                         <MudText Typo="Typo.h5" Class="mud-text-secondary font-weight-light">@showSize.Unit</MudText>
                     </MudStack>
                 </MudStack>
@@ -123,13 +123,13 @@
                                 <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" />
                                 <MudText Typo="Typo.body2">@instance.Name</MudText>
                             </MudStack>
-                            <MudText Typo="Typo.body2" Style="color: #2196F3;" Class="font-weight-bold px-2">
-                                @instance.Count
+                            <MudText Typo="Typo.body2" Color="Color.Info" Class="font-weight-bold px-2">
+                                @instance.Count series
                                 @if (instance.SeasonCount.HasValue || instance.EpisodeCount.HasValue)
                                 {
                                     <span
                                         style="font-weight: 300; font-size: 0.8rem; color: var(--mud-palette-text-secondary);">
-                                        / @(instance.SeasonCount ?? 0) / @(instance.EpisodeCount ?? 0)
+                                        / @(instance.SeasonCount ?? 0) seasons / @(instance.EpisodeCount ?? 0) episodes
                                     </span>
                                 }
                             </MudText>

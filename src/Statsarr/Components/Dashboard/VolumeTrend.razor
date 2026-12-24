@@ -24,17 +24,20 @@
     {
         var start = DateTime.UtcNow.Date.AddDays(1 - Days);
         var peak = Math.Max(1L, Volume.History.Values.Max());
-        <div class="d-flex align-end mt-2" role="img" aria-label="Daily used space. Grey ticks indicate missing readings." style="height:54px">
+        <svg viewBox="@($"0 0 {Days} 54")" preserveAspectRatio="none" role="img"
+             aria-label="Daily used space. Grey ticks indicate missing readings."
+             style="width:100%;height:54px;display:block" class="mt-2">
             @for (var n = 0; n < Days; n++)
             {
                 var day = start.AddDays(n);
                 var known = Volume.History.TryGetValue(day, out var used);
-                var height = known ? Math.Max(3, (int)(used * 100d / peak)) : 5;
+                var height = known ? Math.Max(2, (int)Math.Round(used * 54d / peak)) : 3;
                 var color = known ? "var(--mud-palette-info)" : "var(--mud-palette-text-disabled)";
-                <div title="@($"{day:MMM d} · {(known ? FormattingHelper.FormatSize(used) : "Missing")}")"
-                     style="flex:1;height:@(height)%;background:@color;max-width:100%"></div>
+                <rect x="@n" y="@(54 - height)" width="0.92" height="@height" fill="@color">
+                    <title>@($"{day:MMM d} · {(known ? FormattingHelper.FormatSize(used) : "Missing")}")</title>
+                </rect>
             }
-        </div>
+        </svg>
         <MudText Typo="Typo.caption">Daily used space since @start.ToString("MMM d, yyyy") · Grey ticks indicate gaps</MudText>
     }
 </div>

@@ -1,0 +1,14 @@
+.treemap-node-rect {
+    opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .treemap-node-rect {
+        transition: filter 0.2s ease, opacity 0.2s ease;
+    }
+}
+
+.treemap-node:hover .treemap-node-rect {
+    filter: brightness(1.1);
+    opacity: 1;
+}

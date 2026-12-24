@@ -1,10 +1,9 @@
 @using Statsarr.Models
-@inject NavigationManager NavigationManager
 
-<MudText Typo="Typo.h5" Class="mb-4">Matching Summary</MudText>
+<MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4">Matching Summary</MudText>
 <MudGrid Class="mb-8">
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=matched" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=matched" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -18,7 +17,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=missing-plex" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=missing-plex" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -32,7 +31,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=missing-arr" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=missing-arr" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -46,7 +45,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=missing-torrent" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=missing-torrent" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -60,7 +59,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=plex-only" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=plex-only" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -74,7 +73,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=arr-only" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=arr-only" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">
@@ -88,7 +87,7 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="3">
-        <a href="matching?group=torrent-only" style="display:block;height:100%;color:inherit">
+        <a href="matching?group=torrent-only" class="matching-card-link">
         <MudCard Elevation="1" Class="rounded-lg h-100">
             <MudCardContent>
                 <div class="d-flex align-center mb-2">

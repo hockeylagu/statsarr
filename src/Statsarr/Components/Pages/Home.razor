@@ -31,15 +31,18 @@
 {
     <LoadError Resource="@panel.Name" Retry="() => Refresh(panel)" Busy="panel.Busy" />
 }
-@if (Alerts.Count > 0)
+@{
+    var alerts = Alerts;
+}
+@if (alerts.Count > 0)
 {
     <MudPaper Class="pa-4 mb-4">
-        <MudText Typo="Typo.h6">Needs attention (@Alerts.Count)</MudText>
-        @foreach (var issue in Alerts.Take(_expanded ? int.MaxValue : 3))
+        <MudText Typo="Typo.h6" HtmlTag="h2">Needs attention (@alerts.Count)</MudText>
+        @foreach (var issue in alerts.Take(_expanded ? int.MaxValue : 3))
         {
             <div class="my-2"><MudLink Href="@issue.Link">@issue.Text</MudLink></div>
         }
-        @if (Alerts.Count > 3)
+        @if (alerts.Count > 3)
         {
             <MudButton OnClick="() => _expanded = !_expanded">@(_expanded ? "Show fewer" : "Show all issues")</MudButton>
         }
@@ -105,10 +108,21 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
         <MudText Typo="Typo.caption">Scanned @_scannedFileCount paths under @_config.RootScanFolder on @scanned.ToLocalTime().ToString("g")</MudText>
     }
 }
+else if (_library.Busy)
+{
+    <MudGrid Class="mb-8" Spacing="4">
+        @for (var i = 0; i < 3; i++)
+        {
+            <MudItem xs="12" md="4">
+                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="190px" Class="rounded-lg" />
+            </MudItem>
+        }
+    </MudGrid>
+}
 @if (_matching.Ready)
 {
     <MudPaper Class="pa-4 my-4">
-        <MudText Typo="Typo.h6">Storage review</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Storage review</MudText>
         <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3" Class="my-2">
             <MudLink Href="matching?group=recommended">@_recommended.Count recommended</MudLink>
             <MudLink Href="matching?candidates=true">@_deletionCandidateCount candidates across all priorities</MudLink>
@@ -117,19 +131,33 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
         </MudStack>
         @if (_health?.IsTautulliStale == true && _remaining.Count > 0)
         {
-            <MudText>These downloads have no Plex match. Only structural rules apply. Viewing history is excluded.</MudText>
-            @foreach (var e in _remaining)
-            {
-                <details><summary>@e.FileName</summary>@e.DeletionRule</details>
-            }
+            <MudText Class="mb-2">These downloads have no Plex match. Only structural rules apply. Viewing history is excluded.</MudText>
+            <MudExpansionPanels Dense="true" Elevation="0" Class="mb-2">
+                @foreach (var e in _remaining)
+                {
+                    <MudExpansionPanel Text="@e.FileName">
+                        <MudText Typo="Typo.body2">@e.DeletionRule</MudText>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
         }
         @if (_recommended.Count > 0)
         {
-            <MudText>@if (_verifiedSavingsBytes > 0)
+            var unverifiedCount = _recommended.Count(e => !e.HasVerifiedSavings);
+            <MudText Typo="Typo.body2" Class="mb-2">
+                @if (_verifiedSavingsBytes > 0)
                 {
-                    <strong>Verified savings among recommendations @FormattingHelper.FormatSize(_verifiedSavingsBytes)</strong>
+                    <strong>Verified savings among recommendations: @FormattingHelper.FormatSize(_verifiedSavingsBytes)</strong>
+                    if (unverifiedCount > 0)
+                    {
+                        <span> · @unverifiedCount unverified</span>
+                    }
                 }
-                 @_recommended.Count(e => !e.HasVerifiedSavings) unverified</MudText>
+                else
+                {
+                    <span>@unverifiedCount recommendations awaiting local allocation verification</span>
+                }
+            </MudText>
             @foreach (var entry in _recommended.Take(5))
             {
                 <div class="py-2" style="overflow-wrap:anywhere">
@@ -145,21 +173,26 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
         }
     </MudPaper>
 }
+else if (_matching.Busy)
+{
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="120px" Class="rounded-lg my-4" />
+}
 
-<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3">
-    <MudText Typo="Typo.h6">Library trends</MudText>
-    @foreach (var days in new[] { 7, 30, 90, 365 })
-    {
-        <MudButton Size="Size.Small" Color="Color.Primary" Variant="@(days == _days ? Variant.Filled : Variant.Text)"
-                   OnClick="() => ChangePeriod(days)">@days days</MudButton>
-    }
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-3">
+    <MudText Typo="Typo.h6" HtmlTag="h2">Library trends</MudText>
+    <MudToggleGroup T="int" Value="_days" ValueChanged="ChangePeriod" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
+        <MudToggleItem Value="7" Text="7 days" />
+        <MudToggleItem Value="30" Text="30 days" />
+        <MudToggleItem Value="90" Text="90 days" />
+        <MudToggleItem Value="365" Text="365 days" />
+    </MudToggleGroup>
 </MudStack>
 @if (_storage.Ready || _volumes.Count > 0)
 {
     <MudPaper Class="pa-4 mb-4" id="volumes">
-        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween">
-            <MudText Typo="Typo.h6">Storage volumes</MudText>
-            <MudButton OnClick="RefreshVolumes" Disabled="_storage.Busy">Refresh disk space</MudButton>
+        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.h6" HtmlTag="h3">Storage volumes</MudText>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="RefreshVolumes" Disabled="_storage.Busy">Refresh disk space</MudButton>
         </MudStack>
         @if (_volumes.Count == 0) { <MudText>No volume readings available.</MudText> }
         @foreach (var vol in _volumes)
@@ -167,6 +200,10 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
             <VolumeTrend Volume="vol" Days="_days" />
         }
     </MudPaper>
+}
+else if (_storage.Busy)
+{
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="120px" Class="rounded-lg mb-4" />
 }
 @if (_activity.Ready && _usage != null)
 {
