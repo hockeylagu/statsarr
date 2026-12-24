@@ -96,7 +96,7 @@ public class StorageEfficiencyServiceTests
         var result = _service.GetPotentialSavingsDonut(entries);
 
         // Assert
-        Assert.Equal("Potential Savings", result.Title);
+        Assert.Equal("Candidate size", result.Title);
         Assert.Equal(8000, result.TotalSize);
         Assert.Equal(3, result.DataPoints.Count);
 

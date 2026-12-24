@@ -1,0 +1,45 @@
+@using Statsarr.Models
+@using Statsarr.Helpers
+
+<div class="mt-4" style="overflow-wrap:anywhere">
+    <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" Spacing="1">
+        <strong>@Volume.Label (@Volume.Source)</strong>
+        <span>@FormattingHelper.FormatSize(Volume.FreeBytes) free of @FormattingHelper.FormatSize(Volume.TotalBytes)</span>
+    </MudStack>
+    <MudProgressLinear Value="Volume.UsedPercent" Class="my-2" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
+    <MudText Typo="Typo.body2">
+        @Volume.CapturedAt.ToLocalTime().ToString("g") (@Math.Max(0, (int)(DateTime.UtcNow - Volume.CapturedAt).TotalHours) h ago) ·
+        @if (Volume.IsStale) { <span>Reading overdue. Forecast paused.</span> }
+        else if (Volume.EstimatedDaysRemaining is int remaining && Volume.DailyGrowthBytes is double growth)
+        {
+            <span>About @remaining days left at @FormattingHelper.FormatSize((long)growth)/day over 30 daily readings.</span>
+        }
+        else if (Volume.SnapshotDaysCount < 30)
+        {
+            <span>@(30 - Volume.SnapshotDaysCount) more consecutive daily readings needed for a forecast.</span>
+        }
+        else { <span>No positive growth over 30 readings.</span> }
+    </MudText>
+    @if (Volume.History.Count > 0)
+    {
+        var start = DateTime.UtcNow.Date.AddDays(1 - Days);
+        var peak = Math.Max(1L, Volume.History.Values.Max());
+        <div class="d-flex align-end mt-2" role="img" aria-label="Daily used space. Grey ticks indicate missing readings." style="height:54px">
+            @for (var n = 0; n < Days; n++)
+            {
+                var day = start.AddDays(n);
+                var known = Volume.History.TryGetValue(day, out var used);
+                var height = known ? Math.Max(3, (int)(used * 100d / peak)) : 5;
+                var color = known ? "var(--mud-palette-info)" : "var(--mud-palette-text-disabled)";
+                <div title="@($"{day:MMM d} · {(known ? FormattingHelper.FormatSize(used) : "Missing")}")"
+                     style="flex:1;height:@(height)%;background:@color;max-width:100%"></div>
+            }
+        </div>
+        <MudText Typo="Typo.caption">Daily used space since @start.ToString("MMM d, yyyy") · Grey ticks indicate gaps</MudText>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public VolumeSpaceInfo Volume { get; set; } = default!;
+    [Parameter] public int Days { get; set; }
+}

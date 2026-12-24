@@ -3,8 +3,8 @@
 
 <MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column pa-4 border-t-4 border-solid"
          Style="@($"flex-grow: 1; border-top-color: {BorderColor};")">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
             @if (_navigationStack.Any())
             {
                 <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" OnClick="NavigateUp" />
@@ -16,7 +16,7 @@
             <MudText Typo="Typo.h5">@Title</MudText>
         </MudStack>
         
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
             @if (Model != null)
             {
                 <MudText Typo="Typo.subtitle2" Class="mud-text-secondary mr-2">

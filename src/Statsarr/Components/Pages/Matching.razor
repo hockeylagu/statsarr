@@ -13,6 +13,10 @@
 
 <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Media Matching</MudText>
 
+@if (!string.IsNullOrEmpty(Group))
+{
+    <MudChip T="string" OnClose="ClearAllToggles">@Group.Replace("-", " ")</MudChip>
+}
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
                       OnSearchChanged="ChangeSearch" IsLoading="_isLoading"
                       OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
@@ -74,8 +78,10 @@ else if (_matches.Any())
     [Parameter, SupplyParameterFromQuery] public bool? Candidates { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Incomplete { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Downloaded { get; set; }
+    [SupplyParameterFromQuery] public string? Group { get; set; }
     private IEnumerable<MatchedMediaEntry> FilteredMatches =>
         _matches
+            .Where(m => Statsarr.Services.DashboardFilter.Includes(m, Group))
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m => Incomplete == null || m.IncompleteSeason == Incomplete)
             .Where(m => Downloaded == null || m.IsDownloaded == Downloaded)
@@ -128,6 +134,9 @@ else if (_matches.Any())
             }
 
             _matches = await MatchingService.GetMatchedMediaAsync();
+            if (_selectedEntry is { } selected)
+                _selectedEntry = _matches.FirstOrDefault(m => m.FileName == selected.FileName &&
+                    Statsarr.Services.RetentionPolicyService.Keys(m).First() == Statsarr.Services.RetentionPolicyService.Keys(selected).First());
 
             if (sync && syncResult != null)
             {
@@ -201,6 +210,7 @@ else if (_matches.Any())
     {
         var cleared = Filters.ToDictionary(f => f.Key, _ => (object?)null);
         cleared["q"] = null;
+        cleared["group"] = null;
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(cleared));
     }
 
@@ -223,6 +233,7 @@ else if (_matches.Any())
         };
         var values = new Dictionary<string, object?>
         {
+            ["group"] = null,
             ["plex"] = plex,
             ["radarr"] = radarr,
             ["sonarr"] = sonarr,

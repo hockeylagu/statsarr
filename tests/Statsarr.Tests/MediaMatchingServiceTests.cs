@@ -621,7 +621,7 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetDeletionCandidatesAsync_LongInactivity_ReturnsImportant()
+    public async Task GetDeletionCandidatesAsync_LongInactivity_WithoutAllocationEvidence_ReturnsNormal()
     {
         // Arrange
         using var db = CreateContext();
@@ -650,7 +650,8 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // 45 (730d completed) + 10 (unmonitored) + 10 (>=25 GiB) = 65
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel);
+        Assert.Equal(55, candidate.DeletionScore);
     }
 
     [Fact]
@@ -684,7 +685,7 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetDeletionCandidatesAsync_HugeSize_IncreasesPriority()
+    public async Task GetDeletionCandidatesAsync_HugeSize_WithoutAllocationEvidence_AddsNothing()
     {
         // Arrange
         using var db = CreateContext();
@@ -695,7 +696,7 @@ public class MediaMatchingServiceTests
             PlexKey = plexKey,
             Title = "Huge Inactive Movie",
             AddedAt = DateTime.UtcNow.AddDays(-800),
-            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 60L * 1024 * 1024 * 1024 } } // 60 GiB (+10 verified space)
+            MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "file.mkv", Size = 60L * 1024 * 1024 * 1024 } } // 60 GiB, logical only
         });
         db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = "User1", WatchedAt = DateTime.UtcNow.AddDays(-400), Duration = 7200, PercentComplete = 100 });
 
@@ -709,8 +710,8 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel); // ~31 (400d completed) + 10 (>= 25 GiB) = 41
-        Assert.Contains("Verified recoverable space", candidate.DeletionRule);
+        Assert.Equal(DeletionPriority.Low, candidate.DeletionLevel);
+        Assert.DoesNotContain("Verified recoverable space", candidate.DeletionRule);
     }
 
     [Fact]
@@ -1342,5 +1343,23 @@ public class MediaMatchingServiceTests
         var unmatchedEntry = results.FirstOrDefault(r => r.Status == MatchStatus.SonarrOnly);
         Assert.NotNull(unmatchedEntry);
         Assert.Equal(seasonNum, unmatchedEntry.SeasonNumber);
+    }
+
+    [Fact]
+    public async Task NewestApplicableRequestProtectsMovie()
+    {
+        using var db = CreateContext();
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = "recent", TmdbId = 75, AddedAt = DateTime.UtcNow.AddYears(-2),
+            MediaFiles = [new() { FilePath = "recent.mkv", Size = 100 }]
+        });
+        foreach (int age in new[] { 500, 5 })
+            db.SeerRequestRecords.Add(new() { TmdbId = 75, MediaType = "movie", ExternalId = age, CreatedAt = DateTime.UtcNow.AddDays(-age) });
+        await db.SaveChangesAsync();
+        _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
+        var result = Assert.Single(await CreateService().GetMatchedMediaAsync());
+        Assert.Equal(5, result.SeerRequest?.ExternalId);
+        Assert.Equal(DeletionPriority.None, result.DeletionLevel);
     }
 }

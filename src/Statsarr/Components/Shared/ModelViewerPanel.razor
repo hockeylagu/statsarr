@@ -102,7 +102,7 @@
                                 }
                             </MudList>
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
-                                Verified recoverable space: @(Entry.HasVerifiedSavings ? FormattingHelper.FormatSize(Entry.TotalSize) : "Not verified (seeding, protected, or stale sync)")
+                                Verified recoverable space: @(Entry.HasVerifiedSavings ? FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault()) : "Unverified or excluded")
                             </MudText>
                         }
                         else if (!string.IsNullOrEmpty(Entry.DeletionRule))
