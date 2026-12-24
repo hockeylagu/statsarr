@@ -348,6 +348,8 @@ public class PlexService : IPlexService
             var currentConfig = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
             if (currentConfig != null)
             {
+                currentConfig.PlexLastAttempt = DateTime.UtcNow;
+                currentConfig.PlexLastError = null;
                 currentConfig.PlexLastSync = now;
                 await db.SaveChangesAsync(ct);
             }
@@ -355,9 +357,21 @@ public class PlexService : IPlexService
             _logger.LogInformation("Successfully synced Plex: {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows.",
                 libraries.Count, movieCount, showCount);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during Plex synchronization.");
+            if (!ct.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                if (failed != null)
+                {
+                    failed.PlexLastAttempt = DateTime.UtcNow;
+                    failed.PlexLastError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }

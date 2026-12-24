@@ -47,11 +47,7 @@ public class SeerService : ISeerService
             int take = 100;
             bool hasMore = true;
 
-            // Get the highest external ID currently in the database to detect new items
-            var lastSyncedId = await db.SeerRequestRecords.AnyAsync(ct) 
-                ? await db.SeerRequestRecords.MaxAsync(r => r.ExternalId, ct) 
-                : 0;
-
+            // Older requests can become available even when the newest request is unchanged.
             while (hasMore)
             {
                 progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = $"Skip: {skip}" });
@@ -61,40 +57,24 @@ public class SeerService : ISeerService
                     break;
                 }
 
-                // If not forcing a full sync, check if the newest request on this page is already synced and up-to-date
-                if (!forceFullSync && lastSyncedId > 0 && skip == 0)
-                {
-                    var newest = page.Results.First();
-                    // If the newest request ID on this page is less than or equal to our last synced ID,
-                    // and we already have it in the database with the same UpdatedAt, we can skip the rest of the sync!
-                    var existingNewest = await db.SeerRequestRecords.FirstOrDefaultAsync(r => r.ExternalId == newest.Id, ct);
-                    if (existingNewest != null && existingNewest.UpdatedAt == newest.UpdatedAt)
-                    {
-                        _logger.LogInformation("Seer is already up-to-date. No new or updated requests detected.");
-                        break;
-                    }
-                }
-
                 var externalIds = page.Results.Select(r => r.Id).ToList();
                 var existingRecords = await db.SeerRequestRecords
                     .Where(r => externalIds.Contains(r.ExternalId))
                     .ToDictionaryAsync(r => r.ExternalId, ct);
 
-                bool stopSync = false;
+
 
                 foreach (var r in page.Results)
                 {
                     staleIds.Remove(r.Id);
+                    var seasons = r.Seasons == null ? null : string.Join(",", r.Seasons.Select(x => x.SeasonNumber));
+                    var available = r.Media?.Status == 5 || (r.Seasons?.Count > 0 && r.Seasons.All(x => x.Status == 5));
+                    var fulfilled = r.Media?.MediaAddedAt is DateTime added && added >= r.CreatedAt ? added : (DateTime?)null;
                     if (existingRecords.TryGetValue(r.Id, out var existing))
                     {
-                        // If we are not forcing a full sync, and we encounter a record that is already up-to-date,
-                        // we can stop syncing because the rest of the items (older than this one) are also up-to-date.
-                        if (!forceFullSync && existing.UpdatedAt == r.UpdatedAt && existing.Status == r.Status)
-                        {
-                            stopSync = true;
-                            continue;
-                        }
-
+                        existing.RequestedSeasons = seasons;
+                        existing.Available = available;
+                        existing.FulfilledAt = available ? existing.FulfilledAt ?? fulfilled : null;
                         existing.Status = r.Status;
                         existing.UpdatedAt = r.UpdatedAt;
                         existing.RequestedByUsername = r.RequestedBy.Username;
@@ -112,6 +92,9 @@ public class SeerService : ISeerService
                         db.SeerRequestRecords.Add(new SeerRequestRecord
                         {
                             ExternalId = r.Id,
+                            RequestedSeasons = seasons,
+                            Available = available,
+                            FulfilledAt = available ? fulfilled : null,
                             Status = r.Status,
                             CreatedAt = r.CreatedAt,
                             UpdatedAt = r.UpdatedAt,
@@ -128,12 +111,7 @@ public class SeerService : ISeerService
 
                 await db.SaveChangesAsync(ct);
 
-                if (stopSync)
-                {
-                    _logger.LogInformation("Reached already-synced Seer requests. Stopping delta sync.");
-                    hasMore = false;
-                }
-                else if (page.Results.Count < take)
+                if (page.Results.Count < take)
                 {
                     hasMore = false;
                 }
@@ -149,14 +127,28 @@ public class SeerService : ISeerService
                 await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);
             }
 
+            config.SeerLastAttempt = DateTime.UtcNow;
+            config.SeerLastError = null;
             config.SeerLastSync = now;
             await db.SaveChangesAsync(ct);
 
             _logger.LogInformation("Successfully synced Seer: {RequestCount} requests.", skip);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during Seer synchronization.");
+            if (!ct.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                if (failed != null)
+                {
+                    failed.SeerLastAttempt = DateTime.UtcNow;
+                    failed.SeerLastError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }

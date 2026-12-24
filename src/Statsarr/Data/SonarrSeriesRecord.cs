@@ -20,6 +20,8 @@ public class SonarrSeriesRecord
 
     public int TvdbId { get; set; }
 
+    public string? TagIds { get; set; }
+
     public bool Monitored { get; set; }
 
     public int SonarrInstanceId { get; set; }

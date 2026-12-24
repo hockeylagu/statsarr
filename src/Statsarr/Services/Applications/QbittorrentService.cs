@@ -106,7 +106,7 @@ public class QbittorrentService : IQbittorrentService
             if (string.IsNullOrEmpty(cookie))
             {
                 _logger.LogWarning("Failed to login to qBit instance {Name} ({Url})", instance.Name, instance.Url);
-                return;
+                throw new InvalidOperationException("Torrent login failed.");
             }
 
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching torrents...", Detail = instance.Name });
@@ -284,13 +284,27 @@ public class QbittorrentService : IQbittorrentService
                 }
             }
 
+            instance.LastSyncAttempt = DateTime.UtcNow;
+            instance.LastSyncError = null;
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
             _logger.LogInformation("Successfully synced qBittorrent instance {Name}: {Count} torrents.", instance.Name, activeTorrentRecords.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during synchronization for qBittorrent instance {Name}", instance.Name);
+            if (!ct.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.QbittorrentInstances.FindAsync(instanceId);
+                if (failed != null)
+                {
+                    failed.LastSyncAttempt = DateTime.UtcNow;
+                    failed.LastSyncError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }

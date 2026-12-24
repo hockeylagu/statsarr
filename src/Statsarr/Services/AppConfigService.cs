@@ -32,7 +32,18 @@ public class AppConfigService : IAppConfigService
     public async Task UpdateConfigAsync(AppConfig config, CancellationToken ct = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        db.AppConfigs.Update(config);
+        var stored = await db.AppConfigs.FindAsync([config.Id], ct);
+        if (stored == null) db.AppConfigs.Add(config);
+        else
+        {
+            if (stored.TautulliUrl != config.TautulliUrl) { stored.HistoryImported = false; stored.TautulliLastSync = null; }
+            if (stored.PlexUrl != config.PlexUrl) stored.PlexLastSync = null;
+            if (stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
+            // Settings forms may have been open during a sync.
+            foreach (var property in db.Entry(stored).Properties)
+                if (!property.Metadata.Name.Contains("Last") && property.Metadata.Name != "HistoryImported" && property.Metadata.Name != "Id")
+                    property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
+        }
         await db.SaveChangesAsync(ct);
         _logger.LogInformation("Application configuration updated.");
     }

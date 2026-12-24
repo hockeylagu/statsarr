@@ -40,6 +40,7 @@ public class SeerMedia
     public int? TmdbId { get; set; }
     public int? TvdbId { get; set; }
     public string MediaType { get; set; } = string.Empty; // "movie" or "tv"
+    public DateTime? MediaAddedAt { get; set; }
     public int Status { get; set; } // Availability status
 }
 

@@ -44,7 +44,7 @@ public class TautulliService : ITautulliService
             bool keepFetching = true;
 
             var extraParams = new Dictionary<string, string>();
-            if (!fullSync && config.TautulliLastSync.HasValue)
+            if (!fullSync && config.HistoryImported && config.TautulliLastSync.HasValue)
             {
                 // Tautulli 'after' is inclusive YYYY-MM-DD. 
                 // To be safe, we fetch from the last sync date. 
@@ -58,7 +58,8 @@ public class TautulliService : ITautulliService
                 progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = $"Start: {start}" });
                 var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, start, length, extraParams, cancellationToken);
 
-                if (historyData == null || !historyData.Data.Any())
+                if (historyData == null) throw new InvalidDataException("Missing history response.");
+                if (!historyData.Data.Any())
                 {
                     break;
                 }
@@ -129,8 +130,11 @@ public class TautulliService : ITautulliService
                 // We'll just continue until the API returns fewer than 'length' records or no records.
             }
 
+            config.HistoryImported = true;
+            config.TautulliLastAttempt = DateTime.UtcNow;
+            config.TautulliLastError = null;
             config.TautulliLastSync = DateTime.UtcNow;
-            db.AppConfigs.Update(config);
+
             await db.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation("Successfully synced Tautulli: {Count} records updated.", upsertedCount);
@@ -138,6 +142,18 @@ public class TautulliService : ITautulliService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error during Tautulli synchronization.");
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                if (failed != null)
+                {
+                    failed.TautulliLastAttempt = DateTime.UtcNow;
+                    failed.TautulliLastError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }
@@ -166,6 +182,8 @@ public class TautulliService : ITautulliService
     public async Task ClearAllHistoryAsync(CancellationToken cancellationToken = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.HistoryImported, false)
+            .SetProperty(c => c.TautulliLastSync, (DateTime?)null), cancellationToken);
         await db.TautulliHistoryRecords.ExecuteDeleteAsync(cancellationToken);
         _logger.LogInformation("Successfully cleared all Tautulli history from the database.");
     }

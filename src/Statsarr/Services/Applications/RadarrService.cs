@@ -75,6 +75,7 @@ public class RadarrService : IRadarrService
                         existing.Year = m.Year;
                         existing.Path = m.Path;
                         existing.TmdbId = m.TmdbId;
+                        existing.TagIds = m.Tags == null ? existing.TagIds : string.Join(",", m.Tags);
                         existing.Monitored = m.Monitored;
                         existing.LastUpdated = now;
                         movieRecords.Add(existing);
@@ -89,6 +90,7 @@ public class RadarrService : IRadarrService
                             Year = m.Year,
                             Path = m.Path,
                             TmdbId = m.TmdbId,
+                            TagIds = m.Tags == null ? null : string.Join(",", m.Tags),
                             Monitored = m.Monitored,
                             RadarrInstanceId = instance.Id,
                             LastUpdated = now
@@ -218,6 +220,7 @@ public class RadarrService : IRadarrService
                             existingM.Year = m.Year;
                             existingM.Path = m.Path;
                             existingM.TmdbId = m.TmdbId;
+                            existingM.TagIds = m.Tags == null ? existingM.TagIds : string.Join(",", m.Tags);
                             existingM.Monitored = m.Monitored;
                             existingM.LastUpdated = now;
                         }
@@ -230,6 +233,7 @@ public class RadarrService : IRadarrService
                                 Year = m.Year,
                                 Path = m.Path,
                                 TmdbId = m.TmdbId,
+                                TagIds = m.Tags == null ? null : string.Join(",", m.Tags),
                                 Monitored = m.Monitored,
                                 RadarrInstanceId = instance.Id,
                                 LastUpdated = now
@@ -306,15 +310,29 @@ public class RadarrService : IRadarrService
                 movieRecordsCount = await db.RadarrMovieRecords.CountAsync(m => m.RadarrInstanceId == instance.Id, ct);
             }
 
+            instance.LastSyncAttempt = DateTime.UtcNow;
+            instance.LastSyncError = null;
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
 
             _logger.LogInformation("Successfully synced Radarr instance {Name}: {MovieCount} movies, {HistoryCount} history records.",
                 instance.Name, movieRecordsCount, totalSynced);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during synchronization for Radarr instance {Name}", instance.Name);
+            if (!ct.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.RadarrInstances.FindAsync(instanceId);
+                if (failed != null)
+                {
+                    failed.LastSyncAttempt = DateTime.UtcNow;
+                    failed.LastSyncError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }

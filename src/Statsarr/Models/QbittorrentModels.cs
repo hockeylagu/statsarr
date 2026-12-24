@@ -45,7 +45,7 @@ public static class QbittorrentState
     public static bool IsActive(string state)
     {
         if (string.IsNullOrEmpty(state)) return false;
-        return state == Downloading || state == Uploading || 
+        return state is ForcedUpload or ForcedDownload || state == Downloading || state == Uploading ||
                state.StartsWith("stalled") || state.Contains("checking") || 
                state.Contains("queued") || state == MetadataDownload || 
                state == Allocating || state == Moving;

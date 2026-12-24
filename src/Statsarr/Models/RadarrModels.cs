@@ -21,6 +21,9 @@ public class RadarrMovieResource
     [JsonPropertyName("tmdbId")]
     public int TmdbId { get; set; }
 
+    [JsonPropertyName("tags")]
+    public List<int>? Tags { get; set; }
+
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
 }

@@ -8,6 +8,10 @@ public class SeerRequestRecord
     [Key]
     public int Id { get; set; }
 
+    public bool Available { get; set; }
+    public DateTime? FulfilledAt { get; set; }
+    public string? RequestedSeasons { get; set; }
+
     public int ExternalId { get; set; }
 
     public int Status { get; set; }

@@ -72,6 +72,7 @@ public class SonarrService : ISonarrService
                         existing.Year = s.Year;
                         existing.Path = s.Path;
                         existing.TvdbId = s.TvdbId;
+                        existing.TagIds = s.Tags == null ? existing.TagIds : string.Join(",", s.Tags);
                         existing.Monitored = s.Monitored;
                         existing.LastUpdated = now;
                         seriesRecords.Add(existing);
@@ -86,6 +87,7 @@ public class SonarrService : ISonarrService
                             Year = s.Year,
                             Path = s.Path,
                             TvdbId = s.TvdbId,
+                            TagIds = s.Tags == null ? null : string.Join(",", s.Tags),
                             Monitored = s.Monitored,
                             SonarrInstanceId = instance.Id,
                             LastUpdated = now
@@ -267,6 +269,7 @@ public class SonarrService : ISonarrService
                             existingS.Year = s.Year;
                             existingS.Path = s.Path;
                             existingS.TvdbId = s.TvdbId;
+                            existingS.TagIds = s.Tags == null ? existingS.TagIds : string.Join(",", s.Tags);
                             existingS.Monitored = s.Monitored;
                             existingS.LastUpdated = now;
                             seriesRecord = existingS;
@@ -280,6 +283,7 @@ public class SonarrService : ISonarrService
                                 Year = s.Year,
                                 Path = s.Path,
                                 TvdbId = s.TvdbId,
+                                TagIds = s.Tags == null ? null : string.Join(",", s.Tags),
                                 Monitored = s.Monitored,
                                 SonarrInstanceId = instance.Id,
                                 LastUpdated = now
@@ -400,14 +404,28 @@ public class SonarrService : ISonarrService
                 }
             }
 
+            instance.LastSyncAttempt = DateTime.UtcNow;
+            instance.LastSyncError = null;
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
 
             _logger.LogInformation("Successfully synced Sonarr instance {Name}.", instance.Name);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during synchronization for Sonarr instance {Name}", instance.Name);
+            if (!ct.IsCancellationRequested)
+            {
+                // Persist failure independently of any uncommitted, partially imported data.
+                using var failedDb = _dbContextFactory.CreateDbContext();
+                var failed = await failedDb.SonarrInstances.FindAsync(instanceId);
+                if (failed != null)
+                {
+                    failed.LastSyncAttempt = DateTime.UtcNow;
+                    failed.LastSyncError = ex.GetType().Name;
+                    await failedDb.SaveChangesAsync();
+                }
+            }
             throw;
         }
     }

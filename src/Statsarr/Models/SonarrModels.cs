@@ -21,6 +21,9 @@ public class SonarrSeriesResource
     [JsonPropertyName("tvdbId")]
     public int TvdbId { get; set; }
 
+    [JsonPropertyName("tags")]
+    public List<int>? Tags { get; set; }
+
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
 }

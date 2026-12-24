@@ -22,6 +22,7 @@ public class AppConfig
     public string? SeerUrl { get; set; }
     public string? SeerApiKey { get; set; }
 
+    public bool HistoryImported { get; set; }
     public DateTime? TautulliLastSync { get; set; }
     public DateTime? PlexLastSync { get; set; }
     public DateTime? SeerLastSync { get; set; }

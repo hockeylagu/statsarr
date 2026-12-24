@@ -26,6 +26,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("FileScannerLastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("HistoryImported")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("PlexLastAttempt")
                         .HasColumnType("TEXT");
 
@@ -87,6 +90,7 @@ namespace Statsarr.Migrations
                         new
                         {
                             Id = 1,
+                            HistoryImported = false,
                             PlexToken = "",
                             PlexUrl = "",
                             RootScanFolder = "",
@@ -604,6 +608,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("RadarrMovieId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("TagIds")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -628,6 +635,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Aliases")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateOnly?>("KeepUntilDate")
                         .HasColumnType("TEXT");
@@ -667,11 +677,17 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("Available")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ExternalId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FulfilledAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
@@ -685,6 +701,9 @@ namespace Statsarr.Migrations
 
                     b.Property<string>("RequestedByUsername")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedSeasons")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Status")
@@ -871,6 +890,9 @@ namespace Statsarr.Migrations
 
                     b.Property<int>("SonarrSeriesId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("TagIds")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
                         .IsRequired()

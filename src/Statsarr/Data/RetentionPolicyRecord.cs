@@ -19,6 +19,7 @@ public class RetentionPolicyRecord
     /// <summary>
     /// Stable cross-rename/upgrade identity: e.g. "tmdb:12345", "tvdb:67890", "plex:13196", or "file:name.mkv".
     /// </summary>
+    public string? Aliases { get; set; }
     [Required]
     public string StableKey { get; set; } = string.Empty;
 
