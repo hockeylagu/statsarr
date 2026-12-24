@@ -483,5 +483,26 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Custom ignore
-statsarr.db
+# Local service credentials and SQLite files, including backups and journals
+*.db
+*.db-*
+*.db.*
+*.sqlite
+*.sqlite-*
+*.sqlite.*
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.*
+*.bak
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.Local.json
+secrets.json
+*.pem
+*.key
+*.p12
+
+# Private review drafts include local library statistics
+/DASHBOARD-REVIEW.*
+/DELETION-REVIEW.*

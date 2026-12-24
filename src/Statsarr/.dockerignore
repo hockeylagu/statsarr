@@ -1,0 +1,16 @@
+bin/
+obj/
+**/*.db
+**/*.db-*
+**/*.db.*
+**/*.sqlite*
+**/*.bak
+**/*.log
+**/.env*
+**/secrets.json
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
