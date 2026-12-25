@@ -85,7 +85,8 @@ public class ServiceHealthServiceTests
         var summary = await new ServiceHealthService(factory).GetHealthSummaryAsync();
 
         Assert.Equal(SourceHealthState.Healthy, summary.Items.Single(i => i.Name == "Plex").State);
-        Assert.Equal(SourceHealthState.Failed, summary.Items.Single(i => i.Name == "Tautulli").State);
+        Assert.Equal(SourceHealthState.Overdue, summary.Items.Single(i => i.Name == "Tautulli").State);
+        Assert.Equal("History import required", summary.Items.Single(i => i.Name == "Tautulli").LastError);
         Assert.Equal(SourceHealthState.Disconnected, summary.Items.Single(i => i.Name == "Seer").State);
         Assert.Equal(SourceHealthState.Overdue, summary.Items.Single(i => i.Name == "Radarr (Movies)").State);
         Assert.Equal(SourceHealthState.NeverSynced, summary.Items.Single(i => i.Name == "Sonarr (TV)").State);

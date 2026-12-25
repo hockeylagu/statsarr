@@ -78,6 +78,7 @@
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SeerService.SyncRequestsAsync(_forceFullSync, progress);
             syncDone = true;
+            _forceFullSync = false;
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {

@@ -36,7 +36,16 @@ public class ServiceHealthService : IServiceHealthService
                 items.Add(new("Plex", "plex", SourceHealthState.Disconnected, config.PlexLastSync, config.PlexLastAttempt, null));
             if (!string.IsNullOrWhiteSpace(config.TautulliUrl) && !string.IsNullOrWhiteSpace(config.TautulliApiKey))
             {
-                items.Add(BuildItem("Tautulli", "tautulli", config.TautulliLastSync, config.TautulliLastAttempt, config.TautulliLastError ?? (!config.HistoryImported ? "History import required" : null), now));
+                var tautulliItem = BuildItem("Tautulli", "tautulli", config.TautulliLastSync, config.TautulliLastAttempt, config.TautulliLastError, now);
+                if (!config.HistoryImported && tautulliItem.State == SourceHealthState.Healthy)
+                {
+                    tautulliItem = tautulliItem with { State = SourceHealthState.Overdue, LastError = "History import required" };
+                }
+                else if (!config.HistoryImported && string.IsNullOrWhiteSpace(tautulliItem.LastError))
+                {
+                    tautulliItem = tautulliItem with { LastError = "History import required" };
+                }
+                items.Add(tautulliItem);
             }
             else if (!string.IsNullOrWhiteSpace(config.TautulliUrl) || config.TautulliLastSync.HasValue)
                 items.Add(new("Tautulli", "tautulli", SourceHealthState.Disconnected, config.TautulliLastSync, config.TautulliLastAttempt, null));

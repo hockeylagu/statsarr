@@ -139,7 +139,7 @@ public class TautulliService : ITautulliService
 
             _logger.LogInformation("Successfully synced Tautulli: {Count} records updated.", upsertedCount);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error during Tautulli synchronization.");
             if (!cancellationToken.IsCancellationRequested)
