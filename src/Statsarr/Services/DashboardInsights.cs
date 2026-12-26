@@ -7,13 +7,14 @@ namespace Statsarr.Services;
 public record LibraryItem(string Key, DateTime Added, int? Movie, int? Show, int Season, int Episode);
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
 public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped);
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, Requests? Requests, bool CanMeasure, DateTime LoadedAtUtc);
-public record LibraryCounts(int MovieCount, int ShowCount, int SeasonCount, int EpisodeCount, long MovieSize, long ShowSize, long TotalSize);
-public record ServiceCounts(int TorrentCount, int ActiveTorrentCount, long TotalTorrentSize, int RadarrMovieCount, int RadarrMonitoredCount, int SonarrSeriesCount, int SonarrMonitoredCount, int SonarrEpisodeCount);
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
+public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
 
 public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IServiceHealthService health)
 {
+    public static readonly int[] Periods = [7, 30, 90, 365];
+
     public async Task<ActivitySnapshot> LoadSnapshotAsync()
     {
         var sources = (await health.GetHealthSummaryAsync()).Items;
@@ -29,7 +30,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         List<TautulliHistoryRecord> history = canMeasure ? await db.TautulliHistoryRecords.ToListAsync() : [];
         var plays = history.ToLookup(h => h.PlexKey);
         var now = DateTime.UtcNow;
-        Requests? requests = null;
+        Dictionary<int, Requests>? requests = null;
         if (Current("Seer"))
         {
             var records = await db.SeerRequestRecords.ToListAsync();
@@ -38,18 +39,23 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 join series in db.SonarrSeriesRecords on episode.SonarrSeriesRecordId equals series.Id
                 select new { series.TvdbId, episode.SeasonNumber, episode.EpisodeNumber }).ToListAsync();
             var coverage = expected.ToLookup(x => (x.TvdbId, x.SeasonNumber), x => x.EpisodeNumber);
-            requests = SummarizeRequests(records, mappings, movies, episodes, plays, coverage,
-                canMeasure, sources.Any(i => i.SettingsTab == "sonarr") &&
-                sources.Where(i => i.SettingsTab == "sonarr").All(i => i.State == SourceHealthState.Healthy));
+            var tvCurrent = sources.Any(i => i.SettingsTab == "sonarr") &&
+                sources.Where(i => i.SettingsTab == "sonarr").All(i => i.State == SourceHealthState.Healthy);
+            requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
+                RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent));
         }
-        return new(movies, episodes, plays, requests, canMeasure, now);
+        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
         new(Summarize(snapshot.Movies, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
             Summarize(snapshot.Episodes, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
-            snapshot.Requests,
-            snapshot.CanMeasure);
+            snapshot.Requests?.GetValueOrDefault(days),
+            snapshot.CanMeasure,
+            snapshot.PlexCurrent);
+
+    public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
+        records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();
 
     public async Task<Activity> LoadAsync(int days) =>
         BuildActivity(await LoadSnapshotAsync(), days);
@@ -58,36 +64,16 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     {
         using var db = await factory.CreateDbContextAsync();
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-        var movieCount = await db.PlexMovieRecords.CountAsync();
-        var showCount = await db.PlexShowRecords.CountAsync();
-        var episodeCount = await db.PlexEpisodeRecords.CountAsync();
-        var seasonCount = await db.PlexEpisodeRecords
-            .Select(e => new { e.ShowPlexKey, e.SeasonNumber })
-            .Distinct()
-            .CountAsync();
-        var movieSize = await db.PlexMovieFileRecords.SumAsync(f => (long?)f.Size) ?? 0L;
-        var showSize = await db.PlexEpisodeFileRecords.SumAsync(f => (long?)f.Size) ?? 0L;
-        return new(movieCount, showCount, seasonCount, episodeCount, movieSize, showSize, movieSize + showSize);
-    }
-
-    public async Task<ServiceCounts> LoadServiceCountsAsync()
-    {
-        using var db = await factory.CreateDbContextAsync();
-        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-        var torrentStates = await db.TorrentRecords.Select(t => new { t.State, t.Size }).ToListAsync();
-        var torrentCount = torrentStates.Count;
-        var activeTorrentCount = torrentStates.Count(t => QbittorrentState.IsActive(t.State));
-        var totalTorrentSize = torrentStates.Sum(t => t.Size);
-
-        var radarrMovieCount = await db.RadarrMovieRecords.CountAsync();
-        var radarrMonitoredCount = await db.RadarrMovieRecords.CountAsync(m => m.Monitored);
-        var sonarrSeriesCount = await db.SonarrSeriesRecords.CountAsync();
-        var sonarrMonitoredCount = await db.SonarrSeriesRecords.CountAsync(s => s.Monitored);
-        var sonarrEpisodeCount = await db.SonarrEpisodeRecords.CountAsync();
-
-        return new(torrentCount, activeTorrentCount, totalTorrentSize,
-            radarrMovieCount, radarrMonitoredCount,
-            sonarrSeriesCount, sonarrMonitoredCount, sonarrEpisodeCount);
+        // The same title can sit in several Plex libraries. Titles without an external id count individually.
+        var movieIds = await db.PlexMovieRecords.Select(m => new { m.PlexKey, m.TmdbId }).ToListAsync();
+        var showIds = await db.PlexShowRecords.Select(s => new { s.PlexKey, s.TvdbId }).ToListAsync();
+        var movieFiles = await db.PlexMovieFileRecords.Select(f => new MediaFile(f.FilePath, f.Size, true)).ToListAsync();
+        var showFiles = await db.PlexEpisodeFileRecords.Select(f => new MediaFile(f.FilePath, f.Size, false)).ToListAsync();
+        return new(
+            movieIds.DistinctBy(m => m.TmdbId > 0 ? m.TmdbId.ToString() : "key:" + m.PlexKey).Count(),
+            showIds.DistinctBy(s => s.TvdbId > 0 ? s.TvdbId.ToString() : "key:" + s.PlexKey).Count(),
+            // Multi-episode files are listed once per episode.
+            movieFiles.Concat(showFiles).DistinctBy(f => f.Path).ToList());
     }
 
     private static bool Known(LibraryItem item, ILookup<string, TautulliHistoryRecord> plays) =>
@@ -190,6 +176,7 @@ public static class DashboardFilter
         "missing-arr" => m.Status == MatchStatus.PlexAndQbit,
         "missing-torrent" => m.Status is MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr,
         "plex-only" => m.Status == MatchStatus.PlexOnly,
+        "unmanaged" => m.Status is MatchStatus.PlexAndQbit or MatchStatus.PlexOnly,
         "arr-only" => m.Status is MatchStatus.RadarrOnly or MatchStatus.SonarrOnly,
         "torrent-only" => m.Status == MatchStatus.QbitOnly,
         "recommended" => m.DeletionScore >= 60,

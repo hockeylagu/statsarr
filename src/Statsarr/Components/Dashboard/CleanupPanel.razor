@@ -1,0 +1,76 @@
+@using Statsarr.Helpers
+@using Statsarr.Models
+@using Statsarr.Services
+
+<MudPaper Class="pa-4" Style="height:100%">
+    <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Free up space</MudText>
+        @if (_recommended.Count > 0)
+        {
+            <MudLink Href="matching?group=recommended&view=analysis">@_recommended.Count recommended</MudLink>
+        }
+        else if (_paused > 0)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Warning">Paused</MudText>
+        }
+    </MudStack>
+
+    @if (_recommended.Count > 0)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">
+            @if (_savings > 0) { <strong>@FormattingHelper.FormatSize(_savings) verified as recoverable</strong> }
+            else { <span>Recoverable space not verified yet.</span> }
+        </MudText>
+        @foreach (var entry in _recommended.Take(5))
+        {
+            <div class="py-2" style="overflow-wrap:anywhere">
+                <MudLink Href="@($"matching?view=analysis&q={Uri.EscapeDataString(entry.FileName)}")">@entry.FileName</MudLink>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @entry.DeletionReasons.MaxBy(r => r.ScoreDelta)?.Description · score @entry.DeletionScore/100 ·
+                    @(entry.HasVerifiedSavings ? FormattingHelper.FormatSize(entry.VerifiedBytes!.Value) : "size unverified")
+                </MudText>
+            </div>
+        }
+    }
+    else if (_paused == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2">Nothing recommended</MudText>
+    }
+
+    @if (_seeding > 0)
+    {
+        <div class="d-flex justify-space-between py-1"><span>Held back: still seeding</span><strong>@_seeding.ToString("N0")</strong></div>
+    }
+    @if (_paused > 0)
+    {
+        <div class="d-flex justify-space-between py-1"><span>Held back: source out of date</span><strong>@_paused.ToString("N0")</strong></div>
+    }
+    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3" Class="mt-2">
+        <MudLink Typo="Typo.body2" Href="matching?candidates=true&view=analysis">@_candidates candidates at any priority</MudLink>
+        <MudLink Typo="Typo.body2" Href="matching?group=protected">@_protected protected by you</MudLink>
+        <MudLink Typo="Typo.body2" Href="matching?group=favorites">@_favorites suggested favorites</MudLink>
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public List<MatchedMediaEntry> Matches { get; set; } = [];
+
+    private List<MatchedMediaEntry>? _source;
+    private List<MatchedMediaEntry> _recommended = [];
+    private long _savings;
+    private int _paused, _seeding, _candidates, _protected, _favorites;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_source, Matches)) return;
+        _source = Matches;
+        _recommended = Matches.Where(m => DashboardFilter.Includes(m, "recommended"))
+            .OrderByDescending(m => m.DeletionScore).ThenByDescending(m => m.VerifiedBytes).ToList();
+        _savings = DashboardFilter.Savings(Matches);
+        _paused = Matches.Count(m => m.IsDeletionPausedDueToStaleSync);
+        _seeding = Matches.Count(m => m.DeletionRule == DeletionRuleService.SeedingRule);
+        _candidates = Matches.Count(m => m.DeletionLevel != DeletionPriority.None);
+        _protected = Matches.Where(m => m.IsPolicyProtected).DistinctBy(m => RetentionPolicyService.Keys(m).First()).Count();
+        _favorites = Matches.Count(m => DashboardFilter.Includes(m, "favorites"));
+    }
+}

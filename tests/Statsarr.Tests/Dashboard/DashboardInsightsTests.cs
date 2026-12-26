@@ -1,3 +1,4 @@
+using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -131,4 +132,45 @@ public class DashboardInsightsTests
         Assert.Equal(rows.Take(76), rows.Where(r => DashboardFilter.Includes(r, "missing-torrent")));
         Assert.Equal(rows.Skip(76).Take(2), rows.Where(r => DashboardFilter.Includes(r, "matched")));
     }
+
+    [Fact]
+    public void RequestsFollowTheSelectedPeriod()
+    {
+        var now = DateTime.UtcNow;
+        List<SeerRequestRecord> records = [new() { CreatedAt = now.AddDays(-3) }, new() { CreatedAt = now.AddDays(-60) }];
+        Assert.Equal([1, 1, 2, 2], DashboardInsights.Periods.Select(d => DashboardInsights.RequestedWithin(records, now, d).Count));
+    }
+
+    [Fact]
+    public async Task StaleSourcesAreReportedAsNotCurrentAndSharedFilesCountOnce()
+    {
+        using var factory = TestSupport.TestDbContextFactory.CreateInMemory();
+        using (var db = factory.CreateDbContext())
+        {
+            var show = new PlexEpisodeRecord { PlexKey = "e1", Title = "One" };
+            var second = new PlexEpisodeRecord { PlexKey = "e2", Title = "Two" };
+            db.PlexEpisodeRecords.AddRange(show, second);
+            db.PlexEpisodeFileRecords.AddRange(
+                new PlexEpisodeFileRecord { Episode = show, FilePath = "/data/tv/e1e2.mkv", Size = 10 },
+                new PlexEpisodeFileRecord { Episode = second, FilePath = "/data/tv/e1e2.mkv", Size = 10 });
+            await db.SaveChangesAsync();
+        }
+        var health = new Mock<IServiceHealthService>();
+        health.Setup(h => h.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new ServiceHealthSummary(
+            [new("Plex", "plex", SourceHealthState.Overdue, DateTime.UtcNow.AddDays(-90), null, null)], 0, 1, true, null));
+        var insights = new DashboardInsights(factory, health.Object);
+
+        var activity = await insights.LoadAsync(30);
+        Assert.False(activity.PlexCurrent);
+        Assert.Null(activity.Requests);
+        Assert.Equal(10, Assert.Single((await insights.LoadLibraryCountsAsync()).Files).Size);
+    }
+
+    [Theory]
+    [InlineData("stalledUP", true)]
+    [InlineData("forcedMetaDL", true)]
+    [InlineData("stoppedUP", false)]
+    [InlineData("pausedUP", false)]
+    public void TorrentStatesFollowQbittorrent(string state, bool active) =>
+        Assert.Equal(active, QbittorrentState.IsActive(state));
 }

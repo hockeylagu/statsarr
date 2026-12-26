@@ -1,104 +1,77 @@
 @using Statsarr.Models
 @using Statsarr.Helpers
 
-<MudCard Elevation="4" Class="rounded-lg h-100 d-flex flex-column pa-4 border-t-4 border-solid"
-         Style="@($"flex-grow: 1; border-top-color: {BorderColor};")">
-    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
-            @if (_navigationStack.Any())
-            {
-                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Return to parent group" OnClick="NavigateUp" />
-            }
-            @if (!string.IsNullOrEmpty(Icon))
-            {
-                <MudIcon Icon="@Icon" Color="@IconColor" />
-            }
-            <MudText Typo="Typo.h5" HtmlTag="h3">@Title</MudText>
-        </MudStack>
-        
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
-            @if (Model != null)
-            {
-                <MudText Typo="Typo.subtitle2" Class="mud-text-secondary mr-2">
-                    @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model.TotalSize)
+<MudCard Elevation="0" Outlined="true" Class="mud-height-full">
+    <MudCardContent>
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                @if (_navigationStack.Any())
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Edge="Edge.Start" aria-label="Return to parent group" OnClick="NavigateUp" />
+                }
+                <MudText Typo="Typo.h6" HtmlTag="h3" Truncate="true" title="@(CurrentNode == null ? Title : GetPath())">@(CurrentNode?.Label ?? Title)</MudText>
+            </MudStack>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.subtitle2" Class="mud-text-secondary">
+                    @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model?.TotalSize ?? 0)
                 </MudText>
-            }
-            <MudToggleGroup T="ViewMode" Value="_viewMode" ValueChanged="OnViewModeChanged"
-                            SelectionMode="SelectionMode.SingleSelection" Color="Color.Primary" Size="Size.Small"
-                            Style="background-color: var(--mud-palette-background-grey);">
-                <MudToggleItem Value="ViewMode.Tree" Text="Tree" />
-                <MudToggleItem Value="ViewMode.Direct" Text="Direct" />
-            </MudToggleGroup>
+                <MudToggleGroup T="ViewMode" Value="_viewMode" ValueChanged="OnViewModeChanged" Color="Color.Primary" Size="Size.Small">
+                    <MudToggleItem Value="ViewMode.Tree" Text="Tree" />
+                    <MudToggleItem Value="ViewMode.Direct" Text="Direct" />
+                </MudToggleGroup>
+            </MudStack>
         </MudStack>
-    </MudStack>
-    
-    @if (_navigationStack.Any())
-    {
-        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-4">@GetPath()</MudText>
-    }
-
-    <MudGrid Class="flex-grow-1 mt-2">
-        @if (Model != null && _displayChildren.Any(dp => dp.Size > 0))
-        {
-            <MudItem xs="12" sm="7" Class="d-flex align-center justify-center">
-                <MudChart @key="@($"chart-{_navigationStack.Count}-{_viewMode}")" T="double" ChartType="ChartType.Donut"
-                          ChartSeries="@_series" ChartLabels="@_labels" ChartOptions="@_chartOptions" Width="100%" Height="250px"
-                          SelectedIndex="-1" SelectedIndexChanged="OnSelectedIndexChanged">
-                    <CustomGraphics>
-                        <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="currentColor"
-                              style="font-weight: bold; font-size: 36px; pointer-events: none;">
-                            @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model.TotalSize)
-                        </text>
-                    </CustomGraphics>
-                </MudChart>
+        @* Both areas keep their height when empty, so the cards stay the same size. *@
+        <MudGrid Spacing="4" Class="mt-0">
+            <MudItem xs="12" sm="6" md="12">
+                <MudPaper Elevation="0" Height="200px" Class="d-flex align-center justify-center">
+                    @if (HasData)
+                    {
+                        <MudChart @key="@($"chart-{_navigationStack.Count}-{_viewMode}")" T="double" ChartType="ChartType.Donut"
+                                  ChartSeries="@_series" ChartLabels="@_labels" ChartOptions="@_chartOptions" Width="200px" Height="200px"
+                                  SelectedIndex="-1" SelectedIndexChanged="OnSelectedIndexChanged">
+                            <CustomGraphics>
+                                <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="currentColor"
+                                      style="font-weight: bold; font-size: 36px; pointer-events: none;">
+                                    @FormattingHelper.FormatSize(CurrentNode?.Size ?? Model!.TotalSize)
+                                </text>
+                            </CustomGraphics>
+                        </MudChart>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Nothing to show</MudText>
+                    }
+                </MudPaper>
             </MudItem>
-            <MudItem xs="12" sm="5">
-                <div style="max-height: 250px; overflow-y: auto;">
-                    <MudList T="MediaDonutDataPoint">
-                        @for (var i = 0; i < _displayChildren.Count; i++)
-                        {
-                            var child = _displayChildren[i];
-                            var index = i;
-                            <MudListItem OnClick="@(() => DrillDown(child))">
-                                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
-                                        <div
-                                            style="@($"width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; background-color: {GetColor(child, index)};")">
-                                        </div>
-                                        <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 250px;"
-                                                 title="@child.Label">@child.Label</MudText>
-                                    </MudStack>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        @FormattingHelper.FormatSize(child.Size)</MudText>
+            <MudItem xs="12" sm="6" md="12">
+                <MudPaper Elevation="0" Height="160px" Class="overflow-y-auto">
+                    @if (HasData)
+                    {
+                        <MudList T="MediaDonutDataPoint" Dense="true" Gutters="false" Padding="false">
+                            @for (var i = 0; i < _displayChildren.Count; i++)
+                            {
+                                var child = _displayChildren[i];
+                                var index = i;
+                                <MudListItem OnClick="@(() => DrillDown(child))" Class="px-2">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        <MudIcon Icon="@Icons.Material.Filled.Circle" Size="Size.Small" Style="@($"color: {GetColor(child, index)};")" />
+                                        <MudText Typo="Typo.body2" Truncate="true" Class="flex-1" title="@child.Label">@child.Label</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary flex-shrink-0">@FormattingHelper.FormatSize(child.Size)</MudText>
                                     </MudStack>
                                 </MudListItem>
                             }
                         </MudList>
-                    </div>
-                </MudItem>
-            }
-        else if (IsLoading)
-            {
-                <MudItem xs="12" Class="d-flex align-center justify-center pa-8">
-                    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
-                </MudItem>
-            }
-            else
-            {
-                <MudItem xs="12" Class="d-flex align-center justify-center pa-8">
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No breakdown data available.</MudText>
-                </MudItem>
-            }
+                    }
+                </MudPaper>
+            </MudItem>
         </MudGrid>
-    </MudCard>
+    </MudCardContent>
+</MudCard>
 
 @code {
     [Parameter] public string Title { get; set; } = "Breakdown";
-    [Parameter] public string? Icon { get; set; }
-    [Parameter] public Color IconColor { get; set; } = Color.Primary;
-    [Parameter] public string BorderColor { get; set; } = "var(--mud-palette-primary)";
     [Parameter] public MediaDonutModel? Model { get; set; }
-    [Parameter] public bool IsLoading { get; set; }
     [Parameter] public int MaxItems { get; set; } = 20;
     [Parameter] public Func<MediaDonutDataPoint, string>? ColorSelector { get; set; }
 
@@ -109,6 +82,7 @@
     private MediaDonutDataPoint? CurrentNode => _navigationStack.LastOrDefault();
     
     private List<MediaDonutDataPoint> _displayChildren = new();
+    private bool HasData => Model != null && _displayChildren.Any(dp => dp.Size > 0);
     private List<ChartSeries<double>> _series = new();
     private string[] _labels = Array.Empty<string>();
     private string[] _palette = Array.Empty<string>();
@@ -155,6 +129,7 @@
         if (!ReferenceEquals(Model, _lastModel))
         {
             _lastModel = Model;
+            _navigationStack.Clear(); // It points into the old model.
             UpdateDisplay();
         }
     }

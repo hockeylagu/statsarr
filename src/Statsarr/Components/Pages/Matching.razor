@@ -54,6 +54,7 @@ else if (_matches.Any())
 {
     <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
                       OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
+    <Statsarr.Components.Dashboard.LibraryExplorer Matches="_matches" />
 }
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches(false)" />

@@ -4,13 +4,10 @@
 @using Statsarr.Models
 @using Statsarr.Helpers
 @using Statsarr.Components.Dashboard
-@inject IAppConfigService ConfigService
 @inject ILogger<Home> Logger
-@inject IFileScannerService ScannerService
 @inject IMediaMatchingService MatchingService
-@inject IStorageEfficiencyService EfficiencyService
 @inject IServiceHealthService ServiceHealthService
-@inject IStorageVolumeService StorageVolumeService
+@inject IStorageVolumeService Volumes
 @inject ISynchronizationService SyncService
 @inject DashboardInsights Insights
 @using Statsarr.Components.Shared
@@ -20,10 +17,16 @@
 
 <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
     <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1">Dashboard</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
-               OnClick="SyncAllAsync" Disabled="@_isSyncing">
-        @(_isSyncing ? "Syncing..." : "Sync all")
-    </MudButton>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+        @if (OldestSync is { } oldest)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Oldest sync @oldest.ToLocalTime().ToString("MMM d, yyyy")</MudText>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
+                   OnClick="SyncAllAsync" Disabled="@_isSyncing">
+            @(_isSyncing ? "Syncing..." : "Sync all")
+        </MudButton>
+    </MudStack>
 </MudStack>
 
 <SyncProgressIndicator Progress="_syncProgress" />
@@ -58,309 +61,101 @@ else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfig
 {
     <MudText Color="Color.Success" Class="mb-3">No outstanding alerts</MudText>
 }
-@if (_sources.Ready)
+@if (_sources.Ready && (_health == null || _health.TotalConfiguredCount == 0))
 {
-    @if (_health == null || _health.TotalConfiguredCount == 0)
-    {
-        <MudAlert Severity="Severity.Info" Class="mb-4">
-            <MudLink Href="settings">Connect a service</MudLink> or configure a scan folder to start tracking your library.
-        </MudAlert>
-    }
-    else
-    {
-        <MudExpansionPanels Class="mb-4" Elevation="1">
-            <MudExpansionPanel Text="@($"{_health.HealthyCount} of {_health.TotalConfiguredCount} sources current")">
-                <MudList T="string" Dense>
-                    @foreach (var item in _health.Items)
-                    {
-                        <MudListItem Href="@($"settings?tab={item.SettingsTab}")">
-                            <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-                                <span>
-                                    <strong>@item.Name</strong> ·
-                                    @(item.LastSuccessUtc.HasValue ? item.LastSuccessUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "Never synced")
-                                    @if (!string.IsNullOrWhiteSpace(item.LastError))
-                                    {
-                                        <span class="ml-2" style="color: var(--mud-palette-error);">(@item.LastError)</span>
-                                    }
-                                </span>
-                                <MudChip T="string" Size="Size.Small" Color="@GetHealthColor(item.State)" Variant="Variant.Outlined">@item.State</MudChip>
-                            </div>
-                        </MudListItem>
-                    }
-                </MudList>
-            </MudExpansionPanel>
-        </MudExpansionPanels>
-    }
-
+    <MudAlert Severity="Severity.Info" Class="mb-4">
+        <MudLink Href="settings">Connect a service</MudLink> or configure a scan folder to start tracking your library.
+    </MudAlert>
 }
 
-@if (_library.Ready)
+@if (_mediaDisk is { } media)
 {
-    <StatsSummaryCards TotalSizeBytes="@_totalPlexSize" TotalFileCount="@_scannedFileCount"
-                       RootScanFolder="@(_scan.Ready ? _config?.RootScanFolder : null)"
-                       LastScanUtc="@(_scan.Ready ? _config?.FileScannerLastSync : null)"
-                       MovieSizeBytes="@_totalMovieSize" ShowSizeBytes="@_totalShowSize" PlexMovieCount="@_movieCount"
-                       PlexSeasonCount="@_plexSeasonCount"
-                       RadarrInstanceCounts="@_radarrInstanceCounts" PlexShowCount="@_showCount"
-                       SonarrInstanceCounts="@_sonarrInstanceCounts" TotalEpisodeCount="@_episodeCount" />
+    <StorageOverview Disk="media.Disk" Disks="_disks" Breakdown="_breakdown" MovieCount="_library.Ready ? _movieCount : null"
+                     ShowCount="_library.Ready ? _showCount : null" UnlinkedCount="_matchesLoaded ? _unlinkedCount : null"
+                     Busy="_storage.Busy" OnRefresh="RefreshVolumes" />
 }
-else if (_library.Busy)
+else if (_storage.Busy || _library.Busy)
 {
-    <MudGrid Class="mb-8" Spacing="4">
-        @for (var i = 0; i < 3; i++)
-        {
-            <MudItem xs="12" md="4">
-                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="190px" Class="rounded-lg" />
-            </MudItem>
-        }
-    </MudGrid>
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="220px" Class="rounded-lg mb-4" />
 }
-@if (_matching.Ready)
+else if (_storage.Ready)
 {
-    <MudPaper Class="pa-4 my-4">
-        <MudText Typo="Typo.h6" HtmlTag="h2">Storage review</MudText>
-        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3" Class="my-2">
-            <MudLink Href="matching?group=recommended">@_recommended.Count recommended</MudLink>
-            <MudLink Href="matching?candidates=true">@_deletionCandidateCount candidates across all priorities</MudLink>
-            <MudLink Href="matching?group=protected">@_protectedCount protected titles</MudLink>
-            <MudLink Href="matching?group=favorites">@_suggestedFavoriteCount suggested favorites</MudLink>
-        </MudStack>
-        @if (_health?.IsTautulliStale == true)
-        {
-            var remainingUnique = _remaining.Where(r => !_recommended.Contains(r)).ToList();
-            if (remainingUnique.Count > 0)
-            {
-                <MudText Typo="Typo.body2" Class="mb-2">
-                    @remainingUnique.Count downloads have no Plex match (structural rules only; viewing history is paused).
-                    <MudLink Href="matching?group=torrent-only" Class="ml-1">View all in Matching</MudLink>
-                </MudText>
-                <MudExpansionPanels Dense="true" Elevation="0" Class="mb-2">
-                    @foreach (var e in remainingUnique.Take(5))
-                    {
-                        <MudExpansionPanel Text="@e.FileName">
-                            <MudText Typo="Typo.body2">@e.DeletionRule</MudText>
-                        </MudExpansionPanel>
-                    }
-                </MudExpansionPanels>
-            }
-        }
-        @if (_recommended.Count > 0)
-        {
-            var unverifiedCount = _recommended.Count(e => !e.HasVerifiedSavings);
-            <MudText Typo="Typo.body2" Class="mb-2">
-                @if (_verifiedSavingsBytes > 0)
-                {
-                    <strong>Verified savings among recommendations: @FormattingHelper.FormatSize(_verifiedSavingsBytes)</strong>
-                    if (unverifiedCount > 0)
-                    {
-                        <span> · @unverifiedCount unverified</span>
-                    }
-                }
-                else
-                {
-                    <span>@unverifiedCount recommendations awaiting local allocation verification</span>
-                }
-            </MudText>
-            @foreach (var entry in _recommended.Take(5))
-            {
-                <div class="py-2" style="overflow-wrap:anywhere">
-                    <MudLink Href="@($"matching?view=analysis&q={Uri.EscapeDataString(entry.FileName)}")">@entry.FileName</MudLink>
-                    <strong>@entry.DeletionScore/100</strong> · @(entry.HasVerifiedSavings ? FormattingHelper.FormatSize(entry.VerifiedBytes!.Value) : "Unverified")
-                    <MudText Typo="Typo.body2">@entry.DeletionReasons.MaxBy(r => r.ScoreDelta)?.Description</MudText>
-                </div>
-            }
-        }
-        else
-        {
-            <MudText Typo="Typo.body2">No current recommendations. Protected and paused items are excluded.</MudText>
-        }
+    <MudPaper Class="pa-4 mb-4" id="storage">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Storage</MudText>
+        <MudText Typo="Typo.body2">No disk readings yet.</MudText>
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="RefreshVolumes">Read disk space</MudButton>
     </MudPaper>
+}
+
+@if (_matchesLoaded)
+{
+    <MudGrid Spacing="4" Class="mb-4">
+        <MudItem xs="12" md="6"><CleanupPanel Matches="_matches" /></MudItem>
+        <MudItem xs="12" md="6"><LibraryGaps Matches="_matches" /></MudItem>
+    </MudGrid>
 }
 else if (_matching.Busy)
 {
-    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="120px" Class="rounded-lg my-4" />
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="rounded-lg mb-4" />
 }
 
-<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-3">
-    <MudText Typo="Typo.h6" HtmlTag="h2">Library trends</MudText>
-    <MudToggleGroup T="int" Value="_days" ValueChanged="ChangePeriod" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
-        <MudToggleItem Value="7" Text="7 days" />
-        <MudToggleItem Value="30" Text="30 days" />
-        <MudToggleItem Value="90" Text="90 days" />
-        <MudToggleItem Value="365" Text="365 days" />
-    </MudToggleGroup>
-</MudStack>
-@if (_storage.Ready || _volumes.Count > 0)
+@if (_usage != null)
 {
-    <MudPaper Class="pa-4 mb-4" id="volumes">
-        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
-            <MudText Typo="Typo.h6" HtmlTag="h3">Storage volumes (@_volumes.Count)</MudText>
-            <MudStack Row="true" Spacing="2">
-                @if (_volumes.Count > 2)
-                {
-                    <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => _showAllVolumes = !_showAllVolumes">
-                        @(_showAllVolumes ? "Show fewer" : $"Show all ({_volumes.Count})")
-                    </MudButton>
-                }
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="RefreshVolumes" Disabled="_storage.Busy">Refresh disk space</MudButton>
-            </MudStack>
-        </MudStack>
-        @if (_volumes.Count == 0)
-        {
-            <MudText Typo="Typo.body2">No volume readings available.</MudText>
-        }
-        else
-        {
-            <MudGrid Spacing="3">
-                @foreach (var vol in _volumes.Take(_showAllVolumes ? int.MaxValue : 2))
-                {
-                    <MudItem xs="12" md="6">
-                        <VolumeTrend Volume="vol" Days="_days" />
-                    </MudItem>
-                }
-            </MudGrid>
-        }
-    </MudPaper>
+    <ActivitySummary Value="_usage" Days="_days" DaysChanged="ChangePeriod" />
 }
-else if (_storage.Busy)
+else if (_activity.Busy)
 {
-    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="120px" Class="rounded-lg mb-4" />
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="140px" Class="rounded-lg" />
 }
-@if (_activity.Ready && _usage != null)
-{
-    <ActivitySummary Value="_usage" Days="_days" />
-}
-@if (_matching.Ready)
-{
-    <MatchingSummary FullyMatchedCount="@_fullyMatchedCount" MissingPlexCount="@_missingPlexCount"
-                     MissingArrCount="@_missingArrCount" MissingTorrentCount="@_missingTorrentCount" PlexOnlyCount="@_plexOnlyCount"
-                     ArrOnlyCount="@_arrOnlyCount" TorrentOnlyCount="@_torrentOnlyCount" />
 
-    <MudExpansionPanels Class="my-4">
-        <MudExpansionPanel Text="Explore library">
-            <MudText>Matching rows total @FormattingHelper.FormatSize(_matchedBytes). This includes downloads outside Plex and may count shared paths.</MudText>
-            <MudText Typo="Typo.body2">Tree lets you expand groups into individual titles. Direct summarizes the same items in one level, for example by priority.</MudText>
-    <MudGrid Class="mb-8" Spacing="4" Style="align-items: stretch;">
-        <MudItem xs="12" md="4" Class="d-flex flex-column">
-            <MediaDonutChart Title="Candidate Size by Priority" Icon="@Icons.Material.Filled.DeleteSweep" IconColor="Color.Error"
-                                 BorderColor="var(--mud-palette-error)" Model="@_savingsDonut" IsLoading="false"
-                                 ColorSelector="@GetPriorityColor" />
-        </MudItem>
-        <MudItem xs="12" md="4" Class="d-flex flex-column">
-            <MediaDonutChart Title="Movies Breakdown" Model="@_movieDonut" BorderColor="var(--mud-palette-warning)"
-                                 IsLoading="false" />
-        </MudItem>
-        <MudItem xs="12" md="4" Class="d-flex flex-column">
-            <MediaDonutChart Title="TV Shows Breakdown" Model="@_showDonut" BorderColor="var(--mud-palette-info)"
-                                 IsLoading="false" />
-        </MudItem>
-
-    </MudGrid>
-            <LibraryTreemapChart Title="Total Library Breakdown" Model="@_totalBreakdown" IsLoading="false" />
-        </MudExpansionPanel>
-    </MudExpansionPanels>
-}
-@if (_services.Ready && _library.Ready && _scan.Ready)
-{
-    <ServicesOverview MovieCount="@_movieCount" ShowCount="@_showCount" TotalPlexSize="@_totalPlexSize"
-                      TorrentCount="@_torrentCount" ActiveTorrentCount="@_activeTorrentCount" TotalQbitSize="@_totalQbitSize"
-                      RadarrMovieCount="@_radarrMovieCount" RadarrMonitoredCount="@_radarrMonitoredCount"
-                      SonarrSeriesCount="@_sonarrSeriesCount" SonarrMonitoredCount="@_sonarrMonitoredCount"
-                      SonarrEpisodeCount="@_sonarrEpisodeCount" ScannedFileCount="@_scannedFileCount" />
-}
 @code {
     private ServiceHealthSummary? _health;
-    private List<VolumeSpaceInfo> _volumes = new();
-    private long _verifiedSavingsBytes;
-    private int _protectedCount;
-    private int _suggestedFavoriteCount;
+    private List<VolumeSpaceInfo> _volumes = [];
+    private List<DiskInfo> _disks = [];
+    private (DiskInfo Disk, List<MediaFile> Files)? _mediaDisk;
+    private StorageBreakdown? _breakdown;
 
-    private int _movieCount;
-    private int _showCount;
-    private int _plexSeasonCount;
-    private int _episodeCount;
-    private int _torrentCount;
-    private int _activeTorrentCount;
-    private int _radarrMovieCount;
-    private int _sonarrSeriesCount;
-    private int _sonarrEpisodeCount;
-    private int _scannedFileCount;
-    private long _totalMovieSize;
-    private long _totalShowSize;
-    private List<StatsSummaryCards.InstanceCount> _radarrInstanceCounts = new();
-    private List<StatsSummaryCards.InstanceCount> _sonarrInstanceCounts = new();
-
-    private int _fullyMatchedCount;
-    private int _missingPlexCount;
-    private int _missingArrCount;
-    private int _missingTorrentCount;
-    private int _plexOnlyCount;
-    private int _arrOnlyCount;
-    private int _torrentOnlyCount;
-
-    private int _deletionCandidateCount;
-
-    private long _totalPlexSize;
-    private long _totalQbitSize;
-    private int _radarrMonitoredCount;
-    private int _sonarrMonitoredCount;
-
-    private MediaDonutModel? _movieDonut;
-    private MediaDonutModel? _showDonut;
-    private MediaDonutModel? _totalBreakdown;
-    private MediaDonutModel? _savingsDonut;
-
+    private int _movieCount, _showCount, _unlinkedCount;
+    private List<MediaFile> _files = [];
+    private List<MatchedMediaEntry> _matches = [];
+    private bool _matchesLoaded;
 
     private DashboardPanel[] _panels = [];
-    private DashboardPanel _sources = null!, _storage = null!, _library = null!, _matching = null!,
-        _services = null!, _scan = null!, _activity = null!;
+    private DashboardPanel _sources = null!, _storage = null!, _library = null!, _matching = null!, _activity = null!;
     private Statsarr.Services.Activity? _usage;
     private ActivitySnapshot? _activitySnapshot;
-    private AppConfig? _config;
     private int _days = 30;
-    private bool _expanded, _live, _isSyncing, _showAllVolumes;
+    private bool _expanded, _live, _isSyncing;
     private SyncProgress? _syncProgress;
-    private int _downloads;
-    private List<MatchedMediaEntry> _remaining = [];
-    private long _matchedBytes;
-    private List<MatchedMediaEntry> _recommended = [];
+
+    private DateTime? OldestSync => _health?.Items.Min(i => i.LastSuccessUtc);
 
     private List<(string Text, string Link)> Alerts
     {
         get
         {
             var list = new List<(string, string)>();
-            if (_storage.Ready)
-            {
-                var urgentVols = _volumes.Where(v => v.IsStale || v.UsedPercent >= 90 || v.EstimatedDaysRemaining <= 14).ToList();
-                foreach (var v in urgentVols.Take(2))
-                    list.Add(($"{v.Label} ({v.Source}) · {(v.IsStale ? "Reading overdue" : $"{v.UsedPercent:N1}% used")}", "#volumes"));
-                if (urgentVols.Count > 2)
-                    list.Add(($"{urgentVols.Count - 2} more storage volume warnings", "#volumes"));
-            }
+            foreach (var v in _disks.Select(d => d.Volume).Where(v => v.IsStale || v.UsedPercent >= 90 || v.EstimatedDaysRemaining <= 14))
+                list.Add(($"{v.Label} · {(v.IsStale ? "Disk reading overdue" : $"{v.UsedPercent:N1}% used")}", "#storage"));
 
             if (_sources.Ready && _health != null)
             {
-                var failed = _health.Items.Where(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected).ToList();
-                if (failed.Count > 0)
-                {
-                    var names = string.Join(", ", failed.Take(3).Select(f => f.Name));
-                    var suffix = failed.Count > 3 ? $" +{failed.Count - 3} more" : "";
-                    list.Add(($"{failed.Count} failed {(failed.Count == 1 ? "source" : "sources")} ({names}{suffix}) · Affected recommendations paused · Open settings", $"settings?tab={failed[0].SettingsTab}"));
-                }
-
-                var overdue = _health.Items.Where(i => i.State is SourceHealthState.Overdue or SourceHealthState.NeverSynced).ToList();
-                if (overdue.Count > 0)
-                {
-                    var names = overdue.Count <= 3 ? $" ({string.Join(", ", overdue.Select(o => o.Name))})" : "";
-                    list.Add(($"{overdue.Count} {(overdue.Count == 1 ? "source" : "sources")} overdue or never synced{names} · Use Sync all above or check settings", $"settings?tab={overdue[0].SettingsTab}"));
-                }
+                foreach (var i in _health.Items.Where(i => i.LastError == ServiceHealthItem.SignInRequired))
+                    list.Add(($"{i.Name}: {i.LastError}", $"settings?tab={i.SettingsTab}"));
+                AddSources(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected
+                    && i.LastError != ServiceHealthItem.SignInRequired, "failed");
+                AddSources(i => i.State is SourceHealthState.Overdue, "out of date");
+                AddSources(i => i.State is SourceHealthState.NeverSynced, "never synced");
             }
-
-            if (_matching.Ready && _downloads > 0 && _health?.Items.Any(i => i.Name == "Plex" && i.State == SourceHealthState.Healthy) == true)
-                list.Add(($"{_downloads} completed downloads without a Plex match", "matching?group=downloads"));
-
             return list;
+
+            void AddSources(Func<ServiceHealthItem, bool> filter, string state)
+            {
+                var items = _health!.Items.Where(filter).ToList();
+                if (items.Count == 0) return;
+                var names = items.Count <= 3 ? $": {string.Join(", ", items.Select(i => i.Name))}" : "";
+                list.Add(($"{items.Count} of {_health.TotalConfiguredCount} sources {state}{names}", $"settings?tab={items[0].SettingsTab}"));
+            }
         }
     }
 
@@ -368,21 +163,37 @@ else if (_storage.Busy)
     {
         _panels = [
             _sources = new("service health", async () => _health = await ServiceHealthService.GetHealthSummaryAsync()),
-            _storage = new("storage volumes", async () => _volumes = await StorageVolumeService.GetVolumesAsync(_live)),
-            _library = new("Plex library", LoadLibrary),
-            _services = new("service totals", LoadServices),
-            _scan = new("file scan", async () =>
+            _storage = new("disk space", async () => _volumes = await Volumes.GetVolumesAsync(_live)),
+            _library = new("Plex library", async () =>
             {
-                _config = await ConfigService.GetConfigAsync();
-                _scannedFileCount = await ScannerService.GetTotalFileCountAsync();
+                var counts = await Insights.LoadLibraryCountsAsync();
+                (_movieCount, _showCount, _files) = (counts.MovieCount, counts.ShowCount, counts.Files);
             }),
-            _matching = new("matching and cleanup", LoadMatches),
+            _matching = new("matching and cleanup", async () =>
+            {
+                _matches = await MatchingService.GetMatchedMediaAsync();
+                _matchesLoaded = true;
+            }),
             _activity = new("activity", async () =>
             {
                 _activitySnapshot = await Insights.LoadSnapshotAsync();
                 _usage = DashboardInsights.BuildActivity(_activitySnapshot, _days);
             })
         ];
+    }
+
+    // Storage combines three panels, so rebuild it whenever one of them changes.
+    private void UpdateStorage()
+    {
+        _disks = StorageVolumeService.GroupDisks(_volumes);
+        _mediaDisk = StorageVolumeService.FindMediaDisk(_disks, _files);
+        var unlinked = _matches.Where(m => DashboardFilter.Includes(m, "torrent-only")).ToList();
+        _unlinkedCount = unlinked.Count;
+        _breakdown = _library.Ready && _mediaDisk is { } media
+            ? StorageBreakdown.Create(media.Disk.Volume.TotalBytes, media.Disk.Volume.FreeBytes,
+                media.Files.Where(f => f.IsMovie).Sum(f => f.Size), media.Files.Where(f => !f.IsMovie).Sum(f => f.Size),
+                _matchesLoaded ? unlinked.Sum(m => m.TotalSize) : null)
+            : null;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -399,6 +210,7 @@ else if (_storage.Busy)
     {
         await panel.RefreshAsync();
         if (panel.Error != null) Logger.LogError(panel.Error, "Failed to load {Panel}", panel.Name);
+        else if (panel == _storage || panel == _library || panel == _matching) UpdateStorage();
         StateHasChanged();
     }
 
@@ -460,118 +272,4 @@ else if (_storage.Busy)
             StateHasChanged();
         }
     }
-
-    private async Task LoadLibrary()
-    {
-        var counts = await Insights.LoadLibraryCountsAsync();
-        _movieCount = counts.MovieCount;
-        _showCount = counts.ShowCount;
-        _plexSeasonCount = counts.SeasonCount;
-        _episodeCount = counts.EpisodeCount;
-        _totalMovieSize = counts.MovieSize;
-        _totalShowSize = counts.ShowSize;
-        _totalPlexSize = counts.TotalSize;
-    }
-
-    private async Task LoadServices()
-    {
-        var counts = await Insights.LoadServiceCountsAsync();
-        _torrentCount = counts.TorrentCount;
-        _activeTorrentCount = counts.ActiveTorrentCount;
-        _totalQbitSize = counts.TotalTorrentSize;
-        _radarrMovieCount = counts.RadarrMovieCount;
-        _radarrMonitoredCount = counts.RadarrMonitoredCount;
-        _sonarrSeriesCount = counts.SonarrSeriesCount;
-        _sonarrMonitoredCount = counts.SonarrMonitoredCount;
-        _sonarrEpisodeCount = counts.SonarrEpisodeCount;
-    }
-
-    private async Task LoadMatches()
-    {
-        var matches = await MatchingService.GetMatchedMediaAsync();
-            _fullyMatchedCount = matches.Count(m => m.Status == MatchStatus.AllThreeRadarr || m.Status ==
-MatchStatus.AllThreeSonarr);
-            _missingPlexCount = matches.Count(m => m.Status == MatchStatus.RadarrAndQbit || m.Status == MatchStatus.SonarrAndQbit);
-            _missingArrCount = matches.Count(m => m.Status == MatchStatus.PlexAndQbit);
-            _missingTorrentCount = matches.Count(m => m.Status == MatchStatus.PlexAndRadarr || m.Status ==
-MatchStatus.PlexAndSonarr);
-            _plexOnlyCount = matches.Count(m => m.Status == MatchStatus.PlexOnly);
-            _arrOnlyCount = matches.Count(m => m.Status == MatchStatus.RadarrOnly || m.Status == MatchStatus.SonarrOnly);
-            _torrentOnlyCount = matches.Count(m => m.Status == MatchStatus.QbitOnly);
-
-            _movieDonut = EfficiencyService.GetMovieDonut(matches);
-            _showDonut = EfficiencyService.GetShowDonut(matches);
-            _totalBreakdown = EfficiencyService.GetTotalLibraryBreakdown(matches);
-            _savingsDonut = EfficiencyService.GetPotentialSavingsDonut(matches);
-
-            _radarrInstanceCounts = matches
-                .Where(m => m.RadarrMovie != null)
-                .GroupBy(m => m.RadarrMovie!.RadarrInstanceId)
-                .Select(g => new StatsSummaryCards.InstanceCount(
-                    g.First().RadarrMovie?.RadarrInstance?.Name ?? "Radarr",
-                    g.Count()))
-                .ToList();
-
-            _sonarrInstanceCounts = matches
-                .Where(m => m.SonarrSeries != null || m.SonarrEpisode != null)
-                .GroupBy(m => (m.SonarrSeries?.SonarrInstanceId ?? m.SonarrEpisode?.Series?.SonarrInstanceId)!)
-                .Select(g => new StatsSummaryCards.InstanceCount(
-                    g.First().SonarrSeries?.SonarrInstance?.Name ?? g.First().SonarrEpisode?.Series?.SonarrInstance?.Name ?? "Sonarr",
-                    g.Select(m => m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id).Where(id => id != null).Distinct().Count(),
-                    g.Select(m => new { SeriesId = m.SonarrSeries?.Id ?? m.SonarrEpisode?.Series?.Id, Season = m.SonarrEpisode?.SeasonNumber })
-                     .Where(x => x.SeriesId != null && x.Season != null)
-                     .Distinct().Count(),
-                    g.SelectMany(GetSonarrEpisodeIds).Distinct().Count()))
-                .ToList();
-
-        _matchedBytes = matches.Sum(m => m.TotalSize);
-        _remaining = matches.Where(m => m.DeletionLevel != DeletionPriority.None && m.PlexMovie == null && m.PlexEpisode == null).ToList();
-        _downloads = matches.Count(e => DashboardFilter.Includes(e, "downloads"));
-        _recommended = matches.Where(e => DashboardFilter.Includes(e, "recommended"))
-            .OrderByDescending(e => e.DeletionScore).ThenByDescending(e => e.VerifiedBytes).ToList();
-        _deletionCandidateCount = matches.Count(m => m.DeletionLevel != DeletionPriority.None);
-        _verifiedSavingsBytes = DashboardFilter.Savings(matches);
-        _protectedCount = matches.Where(m => m.IsPolicyProtected).DistinctBy(m => RetentionPolicyService.Keys(m).First()).Count();
-        _suggestedFavoriteCount = matches.Count(m => DashboardFilter.Includes(m, "favorites"));
-    }
-
-    private static Color GetHealthColor(SourceHealthState state) => state switch
-    {
-        SourceHealthState.Healthy => Color.Success,
-        SourceHealthState.Overdue => Color.Warning,
-        SourceHealthState.NeverSynced => Color.Info,
-        SourceHealthState.Failed => Color.Error,
-        _ => Color.Default
-    };
-
-    private string GetPriorityColor(MediaDonutDataPoint dp)
-    {
-        return (dp.Category ?? dp.Label) switch
-        {
-            "Low" => "var(--mud-palette-info)",
-            "Normal" => "var(--mud-palette-warning)",
-            "Important" => "var(--mud-palette-error)",
-            "Critical" => "var(--mud-palette-dark)",
-            _ => "var(--mud-palette-gray-light)"
-        };
-    }
-
-    private IEnumerable<int> GetSonarrEpisodeIds(MatchedMediaEntry entry)
-    {
-        if (entry.SonarrEpisode != null) yield return entry.SonarrEpisode.Id;
-        if (entry.SonarrEpisode2 != null) yield return entry.SonarrEpisode2.Id;
-
-        if (entry.GroupedEntries != null && entry.GroupedEntries.Any())
-        {
-            foreach (var subEntry in entry.GroupedEntries)
-            {
-                foreach (var id in GetSonarrEpisodeIds(subEntry))
-                {
-                    yield return id;
-                }
-            }
-        }
-    }
-
 }
-

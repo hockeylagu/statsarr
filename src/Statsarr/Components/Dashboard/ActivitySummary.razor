@@ -1,47 +1,45 @@
 @using Statsarr.Services
-<MudGrid Class="mb-4" Spacing="3">
-    <MudItem xs="12" md="7">
-        <MudPaper Class="pa-4" Style="height:100%">
-            <MudText Typo="Typo.h6" HtmlTag="h3" Class="mb-2">Added and first watched · @Days days</MudText>
-            @if (!Value.CanMeasure)
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Activity</MudText>
+        <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
+            @foreach (var days in DashboardInsights.Periods)
             {
-                <MudText Typo="Typo.caption" Color="Color.Warning" Class="mb-2 d-block">Viewing data unavailable. Check Plex and Tautulli syncs.</MudText>
+                <MudToggleItem Value="days" Text="@($"{days} days")" />
             }
-            <MudGrid Spacing="3">
-                @foreach (var (name, row) in new[] { ("Movies", Value.Movies), ("Episodes", Value.Episodes) })
-                {
-                    var max = Math.Max(1, Math.Max(row.Added, row.FirstWatched));
-                    <MudItem xs="12" sm="6">
-                        <MudText Typo="Typo.subtitle2"><strong>@name</strong></MudText>
-                        <MudText Typo="Typo.caption">@row.Added added</MudText>
-                        <MudProgressLinear Value="@(100d * row.Added / max)" Color="Color.Primary" Class="my-1" />
-                        @if (Value.CanMeasure)
-                        {
-                            <MudText Typo="Typo.caption">@row.FirstWatched first watched · @row.NewWatched/@row.Added new watched</MudText>
-                            <MudProgressLinear Value="@(100d * row.FirstWatched / max)" Color="Color.Info" Class="my-1" />
-                        }
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">All time · @Ratio(row.Watched, row.Known) · @row.Unknown unknown</MudText>
-                    </MudItem>
-                }
-            </MudGrid>
-        </MudPaper>
-    </MudItem>
-    <MudItem xs="12" md="5">
-        <MudPaper Class="pa-4" Style="height:100%">
-            <MudText Typo="Typo.h6" HtmlTag="h3" Class="mb-2">Requests · All time</MudText>
-            @if (Value.Requests is { } requests)
+        </MudToggleGroup>
+    </MudStack>
+    <MudGrid Spacing="4">
+        <MudItem xs="12" sm="4">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Added to Plex</MudText>
+            @if (Value.PlexCurrent)
             {
-                <MudText Typo="Typo.body2"><strong>@Ratio(requests.Available, requests.Total)</strong> fulfilled · @(requests.AverageDays is double avg ? $"{avg:N1}d avg ({requests.Timed} timed)" : "fulfillment dates unavailable")</MudText>
-                <MudText Typo="Typo.body2" Class="mt-2"><strong>@Ratio(requests.Completed, requests.Known)</strong> completed by requester</MudText>
-                <MudText Typo="Typo.caption" Color="Color.Secondary">@requests.Unmapped unmapped · @(requests.Available - requests.Known - requests.Unmapped) incomplete data</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
             }
-            else { <MudLink Href="settings?tab=seer">Check Seer connection and sync</MudLink> }
-        </MudPaper>
-    </MudItem>
-</MudGrid>
+            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">First watched</MudText>
+            @if (Value.CanMeasure)
+            {
+                <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.FirstWatched.ToString("N0") movies · @Value.Episodes.FirstWatched.ToString("N0") episodes</MudText>
+            }
+            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Requests made</MudText>
+            @if (Value.Requests is { } r)
+            {
+                <MudText Typo="Typo.h6" HtmlTag="p">@r.Available of @r.Total fulfilled</MudText>
+            }
+            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
+        </MudItem>
+    </MudGrid>
+</MudPaper>
 
 @code {
     [Parameter, EditorRequired] public Activity Value { get; set; } = default!;
     [Parameter] public int Days { get; set; }
-    private static string Ratio(int count, int total) => total == 0 ? "No eligible titles" : $"{count} of {total} ({(double)count / total:P0})";
+    [Parameter] public EventCallback<int> DaysChanged { get; set; }
 }

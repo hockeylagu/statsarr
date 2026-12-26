@@ -1,0 +1,87 @@
+@using Statsarr.Helpers
+@using Statsarr.Models
+
+<MudPaper Class="pa-4 mb-4" id="storage">
+    <div class="storage-head">
+        <div>
+            <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1">Storage</MudText>
+            <span class="storage-free">@FormattingHelper.FormatSize(Disk.Volume.FreeBytes)</span>
+            <span>free of @FormattingHelper.FormatSize(Disk.Volume.TotalBytes) on @Disk.Volume.Label</span>
+        </div>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudText Typo="Typo.body2" Color="@(Disk.Volume.UsedPercent >= 90 ? Color.Error : Color.Default)">@($"{Disk.Volume.UsedPercent:N0}% used")</MudText>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnRefresh" Disabled="Busy">Refresh disk space</MudButton>
+        </MudStack>
+    </div>
+
+    <div class="storage-bar" role="img" aria-label="@string.Join(", ", Segments.Select(s => $"{s.Name} {FormattingHelper.FormatSize(s.Size)}"))">
+        @foreach (var s in Segments.Where(s => s.Size > 0))
+        {
+            <div class="@s.Css" style="@FormattableString.Invariant($"flex-grow:{(double)s.Size / Disk.Volume.TotalBytes:F5}")" title="@($"{s.Name}: {FormattingHelper.FormatSize(s.Size)}")"></div>
+        }
+    </div>
+
+    <div class="storage-legend">
+        @foreach (var s in Segments)
+        {
+            <div>
+                <span class="storage-key @s.Css" aria-hidden="true"></span>
+                @if (s.Link != null) { <MudLink Href="@s.Link">@s.Name</MudLink> } else { <span>@s.Name</span> }
+                <div><strong>@FormattingHelper.FormatSize(s.Size)</strong></div>
+                @if (s.Detail != null) { <MudText Typo="Typo.caption" Class="mud-text-secondary">@s.Detail</MudText> }
+            </div>
+        }
+    </div>
+
+    @if (Breakdown?.ExceedsUsed == true)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">Split hidden: file sizes are out of date.</MudText>
+    }
+    else if (Disk.Volume.EstimatedDaysRemaining != null)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">@FormattingHelper.DescribeForecast(Disk.Volume)</MudText>
+    }
+
+    <MudExpansionPanels Elevation="0" Dense="true" Class="mt-2">
+        <MudExpansionPanel Text="@($"All disks ({Disks.Count})")">
+            <MudGrid Spacing="4">
+                @foreach (var disk in Disks)
+                {
+                    <MudItem xs="12" md="6"><VolumeTrend Disk="disk" Days="90" /></MudItem>
+                }
+            </MudGrid>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public DiskInfo Disk { get; set; } = default!;
+    [Parameter, EditorRequired] public List<DiskInfo> Disks { get; set; } = [];
+    [Parameter] public StorageBreakdown? Breakdown { get; set; }
+    [Parameter] public int? MovieCount { get; set; }
+    [Parameter] public int? ShowCount { get; set; }
+    [Parameter] public int? UnlinkedCount { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+
+    private record Segment(string Name, long Size, string Css, string? Detail = null, string? Link = null);
+
+    private List<Segment> Segments
+    {
+        get
+        {
+            var free = new Segment("Free", Disk.Volume.FreeBytes, "seg-free");
+            if (Breakdown is not { ExceedsUsed: false } b) return [new("Used", Disk.Volume.UsedBytes, "seg-other"), free];
+            var list = new List<Segment>
+            {
+                new("Movies", b.Movies, "seg-movies", MovieCount is { } m ? $"{m:N0} titles" : null, "media"),
+                new("Shows", b.Shows, "seg-shows", ShowCount is { } s ? $"{s:N0} titles" : null, "media")
+            };
+            if (b.Unlinked is { } unlinked)
+                list.Add(new("Unlinked downloads", unlinked, "seg-unlinked", $"{UnlinkedCount:N0} downloads", "matching?group=torrent-only"));
+            list.Add(new("Other (estimate)", b.Other, "seg-other"));
+            list.Add(free);
+            return list;
+        }
+    }
+}

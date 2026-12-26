@@ -3,22 +3,13 @@
 
 <div style="overflow-wrap:anywhere">
     <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" Spacing="1">
-        <MudText Typo="Typo.body2"><strong>@Volume.Label</strong> <span class="mud-text-secondary">(@Volume.Source)</span></MudText>
+        <MudText Typo="Typo.body2"><strong>@Volume.Label</strong></MudText>
         <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(Volume.FreeBytes) free / @FormattingHelper.FormatSize(Volume.TotalBytes)</MudText>
     </MudStack>
     <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
-    <MudText Typo="Typo.caption" Color="Color.Secondary">
-        @Volume.CapturedAt.ToLocalTime().ToString("g") ·
-        @if (Volume.IsStale) { <span>Reading overdue · forecast paused</span> }
-        else if (Volume.EstimatedDaysRemaining is int remaining && Volume.DailyGrowthBytes is double growth)
-        {
-            <span>~@remaining days left at @FormattingHelper.FormatSize((long)growth)/day</span>
-        }
-        else if (Volume.SnapshotDaysCount < 30)
-        {
-            <span>@(30 - Volume.SnapshotDaysCount) more daily readings needed for forecast</span>
-        }
-        else { <span>No positive growth over 30 readings</span> }
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+        @Volume.CapturedAt.ToLocalTime().ToString("g") · @FormattingHelper.DescribeForecast(Volume)
+        <br />Reported as @string.Join(", ", Disk.Mounts.GroupBy(m => m.VolumePath).Select(g => $"{g.Key} by {string.Join(", ", g.Select(m => m.Source))}"))
     </MudText>
     @if (Volume.History.Count > 0)
     {
@@ -42,6 +33,7 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public VolumeSpaceInfo Volume { get; set; } = default!;
+    [Parameter, EditorRequired] public DiskInfo Disk { get; set; } = default!;
+    private VolumeSpaceInfo Volume => Disk.Volume;
     [Parameter] public int Days { get; set; }
 }
