@@ -1,9 +1,10 @@
+using Statsarr.Models;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Statsarr.Data;
 
-public class SonarrHistoryRecord
+public class SonarrHistoryRecord : IArrHistory
 {
     [Key]
     public int Id { get; set; }
@@ -20,6 +21,8 @@ public class SonarrHistoryRecord
     public string ImportedPath { get; set; } = string.Empty;
 
     public string? DownloadId { get; set; }
+
+    public int? FileId { get; set; }
 
     public DateTime Date { get; set; }
 

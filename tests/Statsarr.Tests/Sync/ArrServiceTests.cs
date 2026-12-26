@@ -1,0 +1,267 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Statsarr.Clients;
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
+using Xunit;
+
+namespace Statsarr.Tests.Sync;
+
+public class ArrServiceTests : IDisposable
+{
+    private static readonly DateTime Day = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly Mock<IRadarrClient> _radarr = new();
+    private readonly Mock<ISonarrClient> _sonarr = new();
+    private readonly RadarrService _movies;
+    private readonly SonarrService _shows;
+
+    public ArrServiceTests()
+    {
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
+        using var db = Db();
+        db.Database.EnsureCreated();
+        db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k", LastSync = Day });
+        db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k", LastSync = Day });
+        db.SaveChanges();
+        var factory = new Mock<IDbContextFactory<AppDbContext>>();
+        factory.Setup(f => f.CreateDbContext()).Returns(Db);
+        factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Db);
+        _movies = new RadarrService(_radarr.Object, factory.Object, NullLogger<RadarrService>.Instance);
+        _shows = new SonarrService(_sonarr.Object, factory.Object, NullLogger<SonarrService>.Instance);
+        MovieHistory();
+        EpisodeHistory();
+    }
+
+    private AppDbContext Db() => new(_options);
+    public void Dispose() => _connection.Dispose();
+
+    private void Movies(params RadarrMovieResource[] movies) =>
+        _radarr.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. movies]);
+
+    private void MovieHistory(params RadarrHistoryResource[] history)
+    {
+        _radarr.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, int page, int _, CancellationToken _) =>
+                new RadarrHistoryResponse { TotalRecords = history.Length, Records = page == 1 ? [.. history] : [] });
+        _radarr.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. history]);
+    }
+
+    private void EpisodeHistory(params SonarrHistoryResource[] history)
+    {
+        _sonarr.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, int page, int _, CancellationToken _) =>
+                new SonarrHistoryResponse { TotalRecords = history.Length, Records = page == 1 ? [.. history] : [] });
+        _sonarr.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. history]);
+    }
+
+    private static RadarrMovieResource Movie(int id, int? fileId = null, string? file = null) => new()
+    {
+        Id = id, Title = $"Movie {id}", Path = $"/movies/{id}", TmdbId = id,
+        MovieFile = file == null ? null : new ArrFileResource { Id = fileId ?? 0, Path = $"/movies/{id}/{file}" }
+    };
+
+    private static RadarrHistoryResource Import(int id, int movieId, int fileId, string download, string source, string target, int day) => new()
+    {
+        Id = id, MovieId = movieId, EventType = ArrHistory.Imported, DownloadId = download, Date = Day.AddDays(day),
+        Data = new() { ["fileId"] = $"{fileId}", ["droppedPath"] = $"/downloads/{source}", ["importedPath"] = $"/movies/{movieId}/{target}" }
+    };
+
+    [Fact]
+    public async Task Radarr_LinksTheCurrentFileToItsOwnDownload()
+    {
+        // The upgrade and the first import carry the same date, so their order cannot be trusted.
+        Movies(Movie(1, fileId: 20, file: "New renamed.mkv"));
+        MovieHistory(
+            Import(2, 1, 20, "HASH-NEW", "new.release.mkv", "New.mkv", day: 1),
+            Import(1, 1, 10, "HASH-OLD", "old.release.mkv", "Old.mkv", day: 1),
+            new RadarrHistoryResource
+            {
+                Id = 3, MovieId = 1, EventType = ArrHistory.MovieRenamed, Date = Day.AddDays(2),
+                Data = new() { ["sourcePath"] = "/movies/1/New.mkv", ["path"] = "/movies/1/New renamed.mkv" }
+            });
+
+        await _movies.SyncInstanceAsync(1);
+        var lookup = await _movies.GetMovieFileLookupAsync();
+
+        Assert.Equal("New renamed.mkv", Assert.Single(lookup.MovieByImportedFile).Key);
+        Assert.Equal("HASH-NEW", Assert.Single(lookup.DownloadIdToImportedFile).Key);
+        Assert.Equal("New renamed.mkv", lookup.SourceToImportedMap["new.release.mkv"]);
+        Assert.Equal("New renamed.mkv", lookup.SourceToImportedMap["New.mkv"]);
+    }
+
+    [Fact]
+    public async Task Radarr_LinksFilesThatWereNeverImportedOrWereReplacedByHand()
+    {
+        Movies(Movie(1, 5, "Existing.mkv"), Movie(2, 99, "By hand.mkv"));
+        MovieHistory(Import(1, 2, 6, "HASH", "release.mkv", "Imported.mkv", day: 1));
+
+        await _movies.SyncInstanceAsync(1);
+        var lookup = await _movies.GetMovieFileLookupAsync();
+
+        Assert.Equal(["By hand.mkv", "Existing.mkv"], lookup.MovieByImportedFile.Keys.Order());
+        Assert.All(lookup.MovieByImportedFile.Values, v => Assert.Null(v.History));
+        Assert.Empty(lookup.DownloadIdToImportedFile);
+    }
+
+    [Fact]
+    public async Task Radarr_RereadsAllHistoryOnceWhenDownloadIdsAreMissing()
+    {
+        using (var db = Db())
+        {
+            db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrHistoryId = 1, MovieId = 1, RadarrInstanceId = 1, EventType = ArrHistory.Imported, LastUpdated = Day });
+            db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrHistoryId = 50, MovieId = 9, RadarrInstanceId = 1, EventType = "grabbed", LastUpdated = Day });
+            db.SaveChanges();
+        }
+        Movies(Movie(1));
+        MovieHistory(Import(1, 1, 5, "HASH", "a.mkv", "A.mkv", day: 1));
+
+        await _movies.SyncInstanceAsync(1);
+        await _movies.SyncInstanceAsync(1);
+
+        using var check = Db();
+        // Event 50 no longer exists in Radarr.
+        Assert.Equal("HASH", Assert.Single(check.RadarrHistoryRecords).DownloadId);
+        _radarr.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        _radarr.Verify(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Radarr_ReturnsTheHistoryOfTheRequestedMovie()
+    {
+        Movies(Movie(1), Movie(2));
+        MovieHistory(Import(1, 1, 5, "H1", "a.mkv", "A.mkv", 1), Import(2, 2, 6, "H2", "b.mkv", "B.mkv", 1));
+        await _movies.SyncInstanceAsync(1);
+
+        Assert.Equal("H2", Assert.Single(await _movies.GetHistoryRecordsForMovieAsync(1, 2)).DownloadId);
+        Assert.Equal("H2", Assert.Single(await _movies.GetHistoryRecordsForMovieAsync(0, 2)).DownloadId);
+    }
+
+    [Fact]
+    public async Task EmptyListsKeepExistingData()
+    {
+        using (var db = Db())
+        {
+            db.RadarrMovieRecords.Add(new RadarrMovieRecord { RadarrMovieId = 1, Title = "M", RadarrInstanceId = 1 });
+            db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "S", SonarrInstanceId = 1 });
+            db.SaveChanges();
+        }
+        Movies();
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _movies.SyncInstanceAsync(1, forceFullSync: true));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _shows.SyncInstanceAsync(1, forceFullSync: true));
+
+        using var check = Db();
+        Assert.Single(check.RadarrMovieRecords);
+        Assert.Single(check.SonarrSeriesRecords);
+    }
+
+    [Fact]
+    public async Task OneFailingInstanceDoesNotStopTheOthers()
+    {
+        using (var db = Db())
+        {
+            db.RadarrInstances.Add(new RadarrInstance { Id = 2, Name = "4K", Url = "http://r2", ApiKey = "k" });
+            db.SaveChanges();
+        }
+        Movies(Movie(1));
+        _radarr.Setup(c => c.GetMoviesAsync("http://r1", It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("down"));
+
+        var ex = await Assert.ThrowsAsync<AggregateException>(() => _movies.SyncAllInstancesAsync());
+
+        Assert.Contains("Movies: down", ex.Message);
+        using var check = Db();
+        Assert.Equal(2, check.RadarrMovieRecords.Single().RadarrInstanceId);
+        Assert.Equal("HttpRequestException", check.RadarrInstances.Single(i => i.Id == 1).LastSyncError);
+        Assert.Null(check.RadarrInstances.Single(i => i.Id == 2).LastSyncError);
+    }
+
+    [Fact]
+    public async Task ChangingTheAddressForcesAFullSyncAndOtherEditsDoNot()
+    {
+        await _movies.UpdateInstanceAsync(new RadarrInstance { Id = 1, Name = "Renamed", Url = "http://r1", ApiKey = "k" });
+        using (var db = Db()) Assert.Equal(Day, db.RadarrInstances.Single().LastSync);
+
+        await _movies.UpdateInstanceAsync(new RadarrInstance { Id = 1, Name = "Renamed", Url = "http://new", ApiKey = "k", LastSync = Day });
+        using (var db = Db()) Assert.Null(db.RadarrInstances.Single().LastSync);
+    }
+
+    [Fact]
+    public async Task Sonarr_SurvivesHistoryOfDeletedSeriesAndRefreshesEpisodesWithoutHistory()
+    {
+        using (var db = Db())
+        {
+            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", DownloadId = "X" });
+            db.SaveChanges();
+        }
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SonarrSeriesResource { Id = 1, Title = "Show", Path = "/tv/Show" }]);
+        SonarrEpisodeResource Episode(int number) => new()
+        {
+            Id = number, SeriesId = 1, SeasonNumber = 1, EpisodeNumber = number, Title = $"E{number}",
+            EpisodeFile = new ArrFileResource { Id = 7, Path = "/tv/Show/S01E01-E02.mkv" }
+        };
+        _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Episode(1), Episode(2)]);
+        EpisodeHistory(
+            new SonarrHistoryResource { Id = 5, SeriesId = 404, EpisodeId = 404, EventType = "grabbed", Date = Day },
+            new SonarrHistoryResource
+            {
+                Id = 6, SeriesId = 1, EpisodeId = 1, EventType = ArrHistory.Imported, DownloadId = "PACK", Date = Day,
+                Data = new() { ["fileId"] = "7", ["droppedPath"] = "/dl/show.s01e01e02.mkv", ["importedPath"] = "/tv/Show/S01E01-E02.mkv" }
+            });
+
+        await _shows.SyncInstanceAsync(1);
+        var lookup = await _shows.GetEpisodeFileLookupAsync();
+
+        var (file, episodes) = Assert.Single(lookup.EpisodeByImportedFile);
+        Assert.Equal("S01E01-E02.mkv", file);
+        Assert.Equal([1, 2], episodes.Select(e => e.Episode!.EpisodeNumber));
+        Assert.Equal([file], lookup.DownloadIdToImportedFiles["PACK"]);
+        Assert.Equal(file, lookup.SourceToImportedMap["show.s01e01e02.mkv"]);
+        _sonarr.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Clients_ReadTheCurrentFileAndHistoryData()
+    {
+        var movies = await new RadarrClient(new HttpClient(StubHttpMessageHandler.Json(
+                """[{"id":1,"title":"A","path":"/m/A","tmdbId":5,"hasFile":true,"movieFile":{"id":9,"path":"/m/A/a.mkv","size":4}},{"id":2,"title":null,"hasFile":false}]""")),
+            NullLogger<RadarrClient>.Instance).GetMoviesAsync("r", "k");
+        Assert.Equal("/m/A/a.mkv", movies[0].MovieFile!.Path);
+        Assert.Null(movies[1].MovieFile);
+
+        var handler = StubHttpMessageHandler.Json("""[{"id":1,"seriesId":2,"episodeFileId":3,"episodeFile":{"id":3,"path":"/tv/a.mkv"}}]""");
+        var episodes = await new SonarrClient(new HttpClient(handler), NullLogger<SonarrClient>.Instance).GetEpisodesAsync("s", "k", 2);
+        Assert.Equal((3, "/tv/a.mkv"), (episodes[0].EpisodeFile!.Id, episodes[0].EpisodeFile!.Path));
+        Assert.Contains("includeEpisodeFile=true", handler.LastRequest!.RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task SyncingOneServiceDiscardsSavedMatchesEvenWhenItFails()
+    {
+        var cache = new MediaMatchCache();
+        var factory = new Mock<IDbContextFactory<AppDbContext>>();
+        factory.Setup(f => f.CreateDbContext()).Returns(Db);
+        var service = new RadarrService(_radarr.Object, factory.Object, NullLogger<RadarrService>.Instance, cache);
+
+        Movies(Movie(1));
+        cache.Set([]);
+        await service.SyncInstanceAsync(1);
+        Assert.False(cache.TryGet(out _));
+
+        Movies();
+        cache.Set([]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.SyncInstanceAsync(1));
+        Assert.False(cache.TryGet(out _));
+    }
+}

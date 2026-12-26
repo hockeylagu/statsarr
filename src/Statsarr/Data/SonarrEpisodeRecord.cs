@@ -21,6 +21,11 @@ public class SonarrEpisodeRecord
 
     public bool Monitored { get; set; }
 
+    /// <summary>The file currently in the library, or null when there is none.</summary>
+    public int? FileId { get; set; }
+
+    public string? FilePath { get; set; }
+
     public int SonarrSeriesRecordId { get; set; }
 
     [ForeignKey("SonarrSeriesRecordId")]

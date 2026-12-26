@@ -119,27 +119,6 @@ public class RadarrClient : IRadarrClient
         }
     }
 
-    public async Task<RadarrMovieResource?> GetMovieByIdAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/movie/{movieId}";
-
-        try
-        {
-            _logger.LogInformation("Fetching movie ID {MovieId} from Radarr at {Url}", movieId, url);
-            return await SendGetAsync<RadarrMovieResource>(requestUrl, apiKey, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching movie {MovieId} from Radarr at {Url}", movieId, url);
-            throw;
-        }
-    }
-
     public async Task<RadarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);

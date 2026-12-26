@@ -55,7 +55,7 @@ public class SonarrClient : ISonarrClient
     public async Task<List<SonarrEpisodeResource>> GetEpisodesAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/episode?seriesId={seriesId}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v3/episode?seriesId={seriesId}&includeEpisodeFile=true";
 
         try
         {
@@ -137,27 +137,6 @@ public class SonarrClient : ISonarrClient
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching history since {SinceDate} from Sonarr at {Url}", dateStr, url);
-            throw;
-        }
-    }
-
-    public async Task<SonarrSeriesResource?> GetSeriesByIdAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/series/{seriesId}";
-
-        try
-        {
-            _logger.LogInformation("Fetching series ID {SeriesId} from Sonarr at {Url}", seriesId, url);
-            return await SendGetAsync<SonarrSeriesResource>(requestUrl, apiKey, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error fetching series {SeriesId} from Sonarr at {Url}", seriesId, url);
             throw;
         }
     }

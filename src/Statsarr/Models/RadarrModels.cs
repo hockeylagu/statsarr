@@ -26,6 +26,18 @@ public class RadarrMovieResource
 
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
+
+    [JsonPropertyName("movieFile")]
+    public ArrFileResource? MovieFile { get; set; }
+}
+
+public class ArrFileResource
+{
+    [JsonPropertyName("id")]
+    public int Id { get; set; }
+
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
 }
 
 public class RadarrHistoryResource

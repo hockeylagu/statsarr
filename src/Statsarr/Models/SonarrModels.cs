@@ -47,6 +47,9 @@ public class SonarrEpisodeResource
 
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
+
+    [JsonPropertyName("episodeFile")]
+    public ArrFileResource? EpisodeFile { get; set; }
 }
 
 public class SonarrHistoryResource
