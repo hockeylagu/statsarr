@@ -15,16 +15,19 @@ public class TautulliService : ITautulliService
     private readonly ITautulliClient _tautulliClient;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<TautulliService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
-    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger)
+    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger, IMediaMatchCache? matchCache = null)
     {
         _tautulliClient = tautulliClient;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
-    public async Task SyncHistoryAsync(bool fullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
+    public async Task SyncHistoryAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var config = await db.AppConfigs.FirstOrDefaultAsync(cancellationToken);
 
@@ -38,101 +41,48 @@ public class TautulliService : ITautulliService
 
         try
         {
-            int upsertedCount = 0;
-            int start = 0;
-            const int length = 500;
-            bool keepFetching = true;
+            var (entries, complete) = await FetchHistoryAsync(config.TautulliUrl, config.TautulliApiKey, progress, cancellationToken);
+            var stored = await db.TautulliHistoryRecords.ToListAsync(cancellationToken);
 
-            // Explicitly disable server-side play grouping so row_ids stay deterministic
-            // (DeletionRuleService handles 24h session deduplication).
-            var extraParams = new Dictionary<string, string>
+            // When most stored plays are gone, Tautulli was reset or answers wrongly, and following it would
+            // make watched titles look unwatched. A stored play is still there when one of the parts of a play
+            // has its id and the time fits; the time tells apart ids that are used again after a reset.
+            var parts = new Dictionary<long, TautulliHistoryEntry>();
+            foreach (var (id, entry) in entries)
             {
-                ["grouping"] = "0"
-            };
-            if (!fullSync && config.HistoryImported && config.TautulliLastSync.HasValue)
+                parts[id] = entry;
+                foreach (var part in (entry.GroupIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    if (long.TryParse(part, out var partId)) parts[partId] = entry;
+            }
+            var gone = stored.Where(r => !parts.TryGetValue(r.TautulliRowId, out var e) ||
+                r.WatchedAt < ToUtc(e.Started ?? e.Date!.Value) || r.WatchedAt > ToUtc(e.Date!.Value)).ToList();
+            if (stored.Count > 0 && entries.Count == 0 || stored.Count >= 20 && gone.Count * 2 > stored.Count)
+                throw new InvalidOperationException($"Tautulli no longer has {gone.Count} of the {stored.Count} stored plays. If that is right, clear the Tautulli data and sync again.");
+
+            var plexKeys = await PlexKeyResolver.LoadAsync(db, cancellationToken);
+            var storedById = new Dictionary<long, TautulliHistoryRecord>();
+            foreach (var record in stored)
             {
-                // Tautulli evaluates 'after' (YYYY-MM-DD) in its local server timezone while LastSync is UTC.
-                // Subtract 1 day so plays near midnight are never skipped; upsert deduplicates by TautulliRowId.
-                extraParams["after"] = config.TautulliLastSync.Value.AddDays(-1).ToString("yyyy-MM-dd");
+                // Rows that a changing history made us miss are kept until the next sync.
+                if (!storedById.TryAdd(record.TautulliRowId, record) || complete && !entries.ContainsKey(record.TautulliRowId))
+                    db.TautulliHistoryRecords.Remove(record);
             }
 
-            progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = "Starting..." });
-            while (keepFetching)
+            foreach (var (playId, entry) in entries)
             {
-                progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = $"Start: {start}" });
-                var historyData = await _tautulliClient.GetHistoryAsync(config.TautulliUrl, config.TautulliApiKey, start, length, extraParams, cancellationToken);
-
-                if (historyData == null) throw new InvalidDataException("Missing history response.");
-                if (!historyData.Data.Any())
-                {
-                    break;
-                }
-
-                var validEntries = historyData.Data.Where(h => h.RowId.HasValue && h.Date.HasValue).ToList();
-                var rowIds = validEntries.Select(h => h.RowId!.Value).ToList();
-
-                var existingRecords = await db.TautulliHistoryRecords
-                    .Where(r => rowIds.Contains(r.TautulliRowId))
-                    .ToDictionaryAsync(r => r.TautulliRowId, cancellationToken);
-
-                foreach (var entry in validEntries)
-                {
-                    long rowId = entry.RowId!.Value;
-                    int percentComplete = entry.PercentComplete ?? 0;
-                    int duration = entry.Duration ?? 0;
-
-                    if (existingRecords.TryGetValue(rowId, out var existing))
-                    {
-                        // Update existing if needed
-                        bool modified = false;
-                        if (existing.PercentComplete != percentComplete)
-                        {
-                            existing.PercentComplete = percentComplete;
-                            modified = true;
-                        }
-                        if (existing.Duration != duration)
-                        {
-                            existing.Duration = duration;
-                            modified = true;
-                        }
-
-                        if (modified)
-                        {
-                            upsertedCount++;
-                        }
-                    }
-                    else
-                    {
-                        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord
-                        {
-                            TautulliRowId = rowId,
-                            PlexKey = (entry.RatingKey ?? 0).ToString(),
-                            User = entry.User,
-                            UserId = entry.UserId ?? 0,
-                            WatchedAt = DateTimeOffset.FromUnixTimeSeconds(entry.Date!.Value).UtcDateTime,
-                            Duration = duration,
-                            PercentComplete = percentComplete,
-                            MediaType = entry.MediaType
-                        });
-                        upsertedCount++;
-                    }
-                }
-
-                await db.SaveChangesAsync(cancellationToken);
-
-                if (historyData.Data.Count < length)
-                {
-                    keepFetching = false;
-                }
-                else
-                {
-                    start += length;
-                }
-
-                // If we are doing a delta sync and we've reached a point where all entries in the batch were already known and older than our sync, 
-                // we could potentially stop early. But Tautulli 'after' filter is already doing the heavy lifting on the server side.
-                // We'll just continue until the API returns fewer than 'length' records or no records.
+                if (!storedById.TryGetValue(playId, out var record))
+                    db.TautulliHistoryRecords.Add(record = new TautulliHistoryRecord { TautulliRowId = playId });
+                record.PlexKey = plexKeys.Resolve(entry);
+                record.User = entry.User ?? string.Empty;
+                record.UserId = entry.UserId ?? 0;
+                record.WatchedAt = ToUtc(entry.Date!.Value);
+                record.Duration = entry.Duration ?? 0;
+                record.PercentComplete = entry.PercentComplete ?? 0;
+                record.MediaType = entry.MediaType;
             }
+
+            db.ChangeTracker.DetectChanges();
+            int upsertedCount = db.ChangeTracker.Entries<TautulliHistoryRecord>().Count(e => e.State != EntityState.Unchanged);
 
             config.HistoryImported = true;
             config.TautulliLastAttempt = DateTime.UtcNow;
@@ -141,7 +91,7 @@ public class TautulliService : ITautulliService
 
             await db.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Successfully synced Tautulli: {Count} records updated.", upsertedCount);
+            _logger.LogInformation("Successfully synced Tautulli: {Count} plays changed, {Total} in total.", upsertedCount, entries.Count);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -161,6 +111,49 @@ public class TautulliService : ITautulliService
             throw;
         }
     }
+
+    // The whole history is read each time: Tautulli can correct the Plex id of old plays, or delete them,
+    // and neither shows up when asking only for recent ones.
+    private async Task<(Dictionary<long, TautulliHistoryEntry> Plays, bool Complete)> FetchHistoryAsync(
+        string url, string apiKey, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
+    {
+        const int length = 1000;
+        var parameters = new Dictionary<string, string>
+        {
+            // A viewing that was stopped and resumed is one play, with its total time and highest percentage.
+            ["grouping"] = "1",
+            // Both default to settings that would add plays in progress or leave out archived users.
+            ["include_activity"] = "0",
+            ["include_archived"] = "1",
+            // Oldest first, so a play that ends during the sync doesn't shift the pages.
+            ["order_column"] = "date",
+            ["order_dir"] = "asc"
+        };
+
+        var seen = new HashSet<long>();
+        var plays = new Dictionary<long, TautulliHistoryEntry>();
+        for (int start = 0; ; start += length)
+        {
+            progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = $"{seen.Count} plays" });
+            var page = await _tautulliClient.GetHistoryAsync(url, apiKey, start, length, parameters, cancellationToken)
+                ?? throw new InvalidDataException("Missing history response.");
+
+            foreach (var entry in page.Data)
+            {
+                // reference_id is the first part of a play and stays the same when it is resumed; row_id doesn't.
+                if ((entry.ReferenceId ?? entry.RowId) is not { } playId) continue;
+                seen.Add(playId);
+                // Live TV and music have no title in the libraries.
+                if (entry.Date.HasValue && entry.RatingKey > 0 && entry.Live != 1 &&
+                    entry.MediaType is "movie" or "episode")
+                    plays[playId] = entry;
+            }
+
+            if (page.Data.Count < length) return (plays, seen.Count >= page.RecordsFiltered);
+        }
+    }
+
+    private static DateTime ToUtc(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
 
     public async Task<List<TautulliHistoryRecord>> GetHistoryRecordsAsync(CancellationToken cancellationToken = default)
     {
@@ -185,6 +178,7 @@ public class TautulliService : ITautulliService
     }
     public async Task ClearAllHistoryAsync(CancellationToken cancellationToken = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.HistoryImported, false)
             .SetProperty(c => c.TautulliLastSync, (DateTime?)null), cancellationToken);

@@ -172,7 +172,7 @@
             _rows.Add(new DetailRow(
                 entry.FileName,
                 "Seer",
-                entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", _ => "Unknown" },
+                entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", 4 => "Failed", 5 => "Completed", _ => "Unknown" },
                 $"Requested By: {entry.SeerRequest.RequestedByUsername}\nDate: {entry.SeerRequest.CreatedAt:g}",
                 "—",
                 Color.Warning,

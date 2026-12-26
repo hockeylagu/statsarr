@@ -16,7 +16,6 @@
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
                     @if (_syncLoading)
                     {
@@ -55,7 +54,6 @@
 
     private ConnectionTest? _connectionForm;
     private bool _syncLoading = false;
-    private bool _forceFullSync = false;
     private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
@@ -76,9 +74,8 @@
         {
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await SeerService.SyncRequestsAsync(_forceFullSync, progress);
+            await SeerService.SyncRequestsAsync(progress);
             syncDone = true;
-            _forceFullSync = false;
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {

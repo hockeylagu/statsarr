@@ -46,7 +46,8 @@ try
     builder.Services.AddScoped<IFileScannerService, FileScannerService>();
     builder.Services.AddHttpClient<IPlexClient, PlexClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
     builder.Services.AddScoped<IPlexService, PlexService>();
-    builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
+    builder.Services.AddHttpClient<IQbittorrentClient, QbittorrentClient>(client => client.Timeout = TimeSpan.FromMinutes(5))
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
     builder.Services.AddScoped<IQbittorrentService, QbittorrentService>();
     builder.Services.AddHttpClient<IRadarrClient, RadarrClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
     builder.Services.AddScoped<IRadarrService, RadarrService>();

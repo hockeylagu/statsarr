@@ -45,9 +45,9 @@ public class SynchronizationServiceTests
             .Returns(Task.CompletedTask);
         qbitMock.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
-        tautulliMock.Setup(s => s.SyncHistoryAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+        tautulliMock.Setup(s => s.SyncHistoryAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
-        seerMock.Setup(s => s.SyncRequestsAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+        seerMock.Setup(s => s.SyncRequestsAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         var service = new SynchronizationService(

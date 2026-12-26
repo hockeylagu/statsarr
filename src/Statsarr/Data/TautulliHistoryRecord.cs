@@ -8,7 +8,7 @@ public class TautulliHistoryRecord
     public int Id { get; set; }
 
     [Required]
-    public long TautulliRowId { get; set; }
+    public long TautulliRowId { get; set; } // reference_id: the first part of the play
 
     [Required]
     public string PlexKey { get; set; } = string.Empty;

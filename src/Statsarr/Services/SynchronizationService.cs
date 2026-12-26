@@ -51,8 +51,8 @@ public class SynchronizationService : ISynchronizationService
             ("Radarr", () => _radarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
             ("Sonarr", () => _sonarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
             ("qBittorrent", () => _qbitService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
-            ("Tautulli", () => _tautulliService.SyncHistoryAsync(forceFullSync, progress, ct)),
-            ("Seer", () => _seerService.SyncRequestsAsync(forceFullSync, progress, ct))
+            ("Tautulli", () => _tautulliService.SyncHistoryAsync(progress, ct)),
+            ("Seer", () => _seerService.SyncRequestsAsync(progress, ct))
         };
 
         ServiceSyncResult[] results;

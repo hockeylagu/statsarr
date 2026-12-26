@@ -64,4 +64,18 @@ public class TautulliClientTests
         Assert.Contains("length=50", query);
         Assert.Contains("after=2026-06-01", query);
     }
+
+    [Fact]
+    public async Task GetHistoryAsync_GivesTheReasonOfARefusal()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent("""{"response":{"result":"error","message":"Invalid apikey","data":{}}}""", System.Text.Encoding.UTF8, "application/json")
+        }));
+        var client = new TautulliClient(new HttpClient(handler), NullLogger<TautulliClient>.Instance);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetHistoryAsync("http://localhost:8181", "bad-key"));
+
+        Assert.Contains("Invalid apikey", error.Message);
+    }
 }

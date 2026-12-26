@@ -30,7 +30,7 @@ public class TautulliClient : ITautulliClient
     public async Task<TautulliHistoryData?> GetHistoryAsync(string url, string apiKey, int start = 0, int length = 100, Dictionary<string, string>? extraParameters = null, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url).TrimEnd('/');
-        var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=get_history&start={start}&length={length}";
+        var requestUrl = $"{url}/api/v2?apikey={Uri.EscapeDataString(apiKey)}&cmd=get_history&start={start}&length={length}";
 
         if (extraParameters != null)
         {
@@ -46,7 +46,9 @@ public class TautulliClient : ITautulliClient
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            // Refusals (wrong key, API turned off) come as 4xx with the reason in the usual JSON.
+            if (!response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json")
+                response.EnsureSuccessStatusCode();
 
             using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, JsonOptions, cancellationToken);
@@ -74,7 +76,7 @@ public class TautulliClient : ITautulliClient
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url).TrimEnd('/');
-        var requestUrl = $"{url}/api/v2?apikey={apiKey}&cmd=server_status";
+        var requestUrl = $"{url}/api/v2?apikey={Uri.EscapeDataString(apiKey)}&cmd=server_status";
 
         try
         {

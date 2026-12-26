@@ -17,6 +17,7 @@ public static class QbittorrentState
     public const string Allocating = "allocating";
     public const string Downloading = "downloading";
     public const string MetadataDownload = "metaDL";
+    public const string ForcedMetadataDownload = "forcedMetaDL";
     public const string PausedDownload = "pausedDL";
     public const string QueuedDownload = "queuedDL";
     public const string StalledDownload = "stalledDL";
@@ -42,12 +43,16 @@ public static class QbittorrentState
         return _finishedStates.Contains(state) || state.Contains("UP", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>A completed torrent can also be moving, checked at startup or in error, and its state then does not say it is complete.</summary>
+    public static bool IsFinished(string state, long completionOn) =>
+        IsFinished(state) || (state is Moving or CheckingResumeData or Error) && completionOn is > 0 and < uint.MaxValue;
+
     public static bool IsActive(string state)
     {
         if (string.IsNullOrEmpty(state)) return false;
         return state is ForcedUpload or ForcedDownload || state == Downloading || state == Uploading ||
                state.StartsWith("stalled") || state.Contains("checking") || 
-               state.Contains("queued") || state == MetadataDownload || 
+               state.Contains("queued") || state is MetadataDownload or ForcedMetadataDownload ||
                state == Allocating || state == Moving;
     }
 }
@@ -64,7 +69,7 @@ public class QbitTorrentItem
     public string State { get; set; } = string.Empty;
     
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsFinished => QbittorrentState.IsFinished(State);
+    public bool IsFinished => QbittorrentState.IsFinished(State, CompletionOn);
     
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsActive => QbittorrentState.IsActive(State);
@@ -87,6 +92,9 @@ public class QbitTorrentItem
     public string Tags { get; set; } = string.Empty;
     [JsonPropertyName("content_path")]
     public string ContentPath { get; set; } = string.Empty;
+    /// <summary>Null when this qBittorrent version does not include the files in the torrent list.</summary>
+    [JsonPropertyName("files")]
+    public List<QbitFile>? Files { get; set; }
 }
 
 public class QbitFile
@@ -95,4 +103,7 @@ public class QbitFile
     public string Name { get; set; } = string.Empty;
     [JsonPropertyName("size")]
     public long Size { get; set; }
+    /// <summary>0 means "do not download".</summary>
+    [JsonPropertyName("priority")]
+    public int Priority { get; set; } = 1;
 }

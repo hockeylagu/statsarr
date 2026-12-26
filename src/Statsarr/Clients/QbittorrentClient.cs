@@ -1,197 +1,71 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
-using Statsarr.Models;
 using Statsarr.Helpers;
+using Statsarr.Models;
 
 namespace Statsarr.Clients;
 
-public class QbittorrentClient : IQbittorrentClient
+/// <summary>Needs an HttpClient that does not keep cookies: they are shared by every port of a host, so two instances would mix them up.</summary>
+public class QbittorrentClient(HttpClient client, ILogger<QbittorrentClient> logger) : IQbittorrentClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly HttpClient _client;
-    private readonly Microsoft.Extensions.Logging.ILogger<QbittorrentClient> _logger;
-
-    public QbittorrentClient(HttpClient client, Microsoft.Extensions.Logging.ILogger<QbittorrentClient> logger)
+    public async Task<string> LoginAsync(string url, string username, string password, CancellationToken cancellationToken = default)
     {
-        _client = client;
-        _logger = logger;
+        if (string.IsNullOrWhiteSpace(username) && string.IsNullOrWhiteSpace(password))
+        {
+            // qBittorrent can let trusted addresses in without a login.
+            using var check = await SendAsync(HttpMethod.Get, url, "api/v2/app/webapiVersion", null, null, cancellationToken);
+            if (check.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                throw new InvalidOperationException("qBittorrent asks for a username and password.");
+            check.EnsureSuccessStatusCode();
+            return string.Empty;
+        }
+
+        using var form = new FormUrlEncodedContent([new("username", username), new("password", password)]);
+        using var response = await SendAsync(HttpMethod.Post, url, "api/v2/auth/login", null, form, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw new InvalidOperationException("qBittorrent blocked this address after too many failed logins.");
+
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("qBittorrent refused the username or password.");
+        response.EnsureSuccessStatusCode();
+        // Versions before 5.2 answer 200, also when they refuse the login.
+        if (response.StatusCode != HttpStatusCode.NoContent)
+            throw new InvalidOperationException("Logging in needs qBittorrent 5.2 or later.");
+
+        // The cookie is called QBT_SID_<port>. Without one, this address needs no login.
+        var cookies = response.Headers.TryGetValues("Set-Cookie", out var headers) ? headers : [];
+        return cookies.Select(c => c.Split(';')[0].Trim())
+            .FirstOrDefault(c => c.StartsWith("QBT_SID_", StringComparison.Ordinal)) ?? string.Empty;
     }
 
-    public async Task<string?> LoginAsync(string url, string username, string password, CancellationToken cancellationToken = default)
+    // includeFiles needs qBittorrent 5.1 or later. Older versions ignore it, and Files stays null.
+    public Task<List<QbitTorrentItem>> GetTorrentsAsync(string url, string cookie, CancellationToken cancellationToken = default) =>
+        GetListAsync<QbitTorrentItem>(url, "api/v2/torrents/info?includeFiles=true", cookie, cancellationToken);
+
+    public Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookie, string hash, CancellationToken cancellationToken = default) =>
+        GetListAsync<QbitFile>(url, $"api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", cookie, cancellationToken);
+
+    private async Task<List<T>> GetListAsync<T>(string url, string path, string cookie, CancellationToken ct)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUri = new Uri(url.TrimEnd('/') + "/");
-        var isAnonymous = string.IsNullOrWhiteSpace(username) && string.IsNullOrWhiteSpace(password);
-
-        try
-        {
-            if (isAnonymous)
-            {
-                _logger.LogInformation("Attempting anonymous connectivity check to qBit at {Url}", url);
-                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/app/webapiVersion"));
-                request.Headers.Add("Referer", baseUri.ToString());
-                request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
-
-                using var versionResponse = await _client.SendAsync(request, cancellationToken);
-                if (versionResponse.IsSuccessStatusCode)
-                {
-                    var version = await versionResponse.Content.ReadAsStringAsync(cancellationToken);
-                    _logger.LogInformation("Anonymous check successful for qBit at {Url}. API Version: {Version}", url, version);
-                    return "anonymous_no_auth_required";
-                }
-                _logger.LogWarning("Anonymous check failed for qBit at {Url} with status: {StatusCode}", url, versionResponse.StatusCode);
-                return null;
-            }
-
-            using var loginRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v2/auth/login"));
-            loginRequest.Headers.Add("Referer", baseUri.ToString());
-            loginRequest.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
-            loginRequest.Content = new FormUrlEncodedContent(new[]
-            {
-                new KeyValuePair<string, string>("username", username),
-                new KeyValuePair<string, string>("password", password)
-            });
-
-            _logger.LogInformation("Attempting login to qBit at {Url}", url);
-            using var response = await _client.SendAsync(loginRequest, cancellationToken);
-
-            if (response.IsSuccessStatusCode)
-            {
-                var result = await response.Content.ReadAsStringAsync(cancellationToken);
-                if (result.Contains("Ok.", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Extract set-cookie manually from response
-                    if (response.Headers.TryGetValues("Set-Cookie", out var cookieHeaders))
-                    {
-                        foreach (var cookieHeader in cookieHeaders)
-                        {
-                            var sidPart = cookieHeader.Split(';')
-                                .Select(p => p.Trim())
-                                .FirstOrDefault(p => p.StartsWith("SID=", StringComparison.OrdinalIgnoreCase));
-
-                            if (sidPart != null)
-                            {
-                                var eqIdx = sidPart.IndexOf('=');
-                                var sid = eqIdx >= 0 ? sidPart.Substring(eqIdx + 1).Trim() : null;
-
-                                if (!string.IsNullOrEmpty(sid))
-                                {
-                                    _logger.LogInformation("Login successful for qBit at {Url}", url);
-                                    return sid;
-                                }
-                            }
-                        }
-                    }
-                    _logger.LogWarning("Login succeeded but SID cookie was not found in response from {Url}", url);
-                }
-                else
-                {
-                    _logger.LogWarning("Login response from {Url} did not contain 'Ok.': {Response}", url, result);
-                }
-            }
-            else
-            {
-                _logger.LogWarning("Login failed for qBit at {Url} with status: {StatusCode}", url, response.StatusCode);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Exception during qBit login/check at {Url}", url);
-        }
-
-        return null;
+        using var response = await SendAsync(HttpMethod.Get, url, path, cookie, null, ct);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        var items = await JsonSerializer.DeserializeAsync<List<T>>(stream, JsonOptions, ct)
+            ?? throw new InvalidDataException("qBittorrent returned no list.");
+        logger.LogDebug("Read {Count} items from qBittorrent: {Path}", items.Count, path);
+        return items;
     }
 
-    public async Task<List<QbitTorrentItem>> GetTorrentsAsync(string url, string cookieStr, CancellationToken cancellationToken = default)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string path, string? cookie, HttpContent? content, CancellationToken ct)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUri = new Uri(url.TrimEnd('/') + "/");
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, "api/v2/torrents/info"));
-            request.Headers.Add("Referer", baseUri.ToString());
-            request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
-
-            if (!string.IsNullOrEmpty(cookieStr) && cookieStr != "anonymous_no_auth_required")
-            {
-                request.Headers.Add("Cookie", $"SID={cookieStr}");
-            }
-
-            _logger.LogInformation("Fetching torrents from qBit at {Url}", url);
-            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<List<QbitTorrentItem>>(stream, JsonOptions, cancellationToken);
-
-            if (result != null)
-            {
-                _logger.LogInformation("Successfully retrieved {Count} torrents from {Url}", result.Count, url);
-                return result;
-            }
-            return new List<QbitTorrentItem>();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Exception fetching torrents from qBit at {Url}", url);
-            throw;
-        }
-    }
-
-    public async Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookieStr, string hash, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUri = new Uri(url.TrimEnd('/') + "/");
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, $"api/v2/torrents/files?hash={hash}"));
-            request.Headers.Add("Referer", baseUri.ToString());
-            request.Headers.Add("Origin", baseUri.ToString().TrimEnd('/'));
-
-            if (!string.IsNullOrEmpty(cookieStr) && cookieStr != "anonymous_no_auth_required")
-            {
-                request.Headers.Add("Cookie", $"SID={cookieStr}");
-            }
-
-            _logger.LogInformation("Fetching files from qBit at {Url} (Hash {Hash})", url, hash);
-            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<List<QbitFile>>(stream, JsonOptions, cancellationToken);
-
-            if (result != null)
-            {
-                _logger.LogInformation("Successfully retrieved {Count} files from {Url} (Hash {Hash})", result.Count, url, hash);
-                return result;
-            }
-            return new List<QbitFile>();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Exception fetching files for torrent {Hash} from qBit at {Url}", hash, url);
-            throw;
-        }
+        var baseUri = new Uri(UrlHelper.EnsureScheme(url).TrimEnd('/') + "/");
+        using var request = new HttpRequestMessage(method, new Uri(baseUri, path)) { Content = content };
+        // qBittorrent refuses requests that seem to come from another site.
+        request.Headers.Add("Referer", baseUri.ToString());
+        request.Headers.Add("Origin", baseUri.GetLeftPart(UriPartial.Authority));
+        if (!string.IsNullOrEmpty(cookie)) request.Headers.Add("Cookie", cookie);
+        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 }

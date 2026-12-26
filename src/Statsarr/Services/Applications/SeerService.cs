@@ -11,19 +11,22 @@ public class SeerService : ISeerService
     private readonly ISeerClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<SeerService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
     public SeerService(
         ISeerClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<SeerService> logger)
+        ILogger<SeerService> logger, IMediaMatchCache? matchCache = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
-    public async Task SyncRequestsAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task SyncRequestsAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
 
@@ -38,97 +41,38 @@ public class SeerService : ISeerService
             _logger.LogInformation("Starting synchronization for Seer...");
 
             var now = DateTime.UtcNow;
-            var isDelta = !forceFullSync && config.SeerLastSync.HasValue;
-            var thresholdDate = isDelta ? config.SeerLastSync!.Value.AddHours(-1) : DateTime.MinValue;
-            var staleIds = !isDelta
-                ? await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct)
-                : new HashSet<int>();
+            var (requests, complete) = await FetchRequestsAsync(config.SeerUrl, config.SeerApiKey, progress, ct);
+            var stored = await db.SeerRequestRecords.ToListAsync(ct);
+            if (requests.Count == 0 && stored.Count > 0)
+                throw new InvalidOperationException($"Seer returned no requests, but {stored.Count} are stored. If that is right, clear the request data and sync again.");
 
-            progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = "Starting..." });
-            int skip = 0;
-            int take = 100;
-            bool hasMore = true;
-
-            // Ordered by modified DESC via sort=modified&sortDirection=desc so delta sync can stop
-            // once records are older than thresholdDate (full sync scans all pages to prune deletions).
-            while (hasMore)
+            var library = await RequestLibrary.LoadAsync(db, ct);
+            var storedById = new Dictionary<int, SeerRequestRecord>();
+            foreach (var record in stored)
             {
-                progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = $"Skip: {skip}" });
-                var page = await _client.GetRequestsAsync(config.SeerUrl, config.SeerApiKey, skip, take, ct);
-                if (page.Results == null || !page.Results.Any())
-                {
-                    break;
-                }
-
-                var externalIds = page.Results.Select(r => r.Id).ToList();
-                var existingRecords = await db.SeerRequestRecords
-                    .Where(r => externalIds.Contains(r.ExternalId))
-                    .ToDictionaryAsync(r => r.ExternalId, ct);
-
-
-
-                foreach (var r in page.Results)
-                {
-                    staleIds.Remove(r.Id);
-                    var seasons = r.Seasons == null ? null : string.Join(",", r.Seasons.Select(x => x.SeasonNumber));
-                    var available = r.Media?.Status == 5 || (r.Seasons?.Count > 0 && r.Seasons.All(x => x.Status == 5));
-                    var fulfilled = r.Media?.MediaAddedAt is DateTime added && added >= r.CreatedAt ? added : (DateTime?)null;
-                    if (existingRecords.TryGetValue(r.Id, out var existing))
-                    {
-                        existing.RequestedSeasons = seasons;
-                        existing.Available = available;
-                        existing.FulfilledAt = available ? existing.FulfilledAt ?? fulfilled : null;
-                        existing.Status = r.Status;
-                        existing.UpdatedAt = r.UpdatedAt;
-                        existing.RequestedByUsername = r.RequestedBy.Username;
-                        existing.PlexUsername = r.RequestedBy.PlexUsername;
-                        if (r.Media != null)
-                        {
-                            existing.TmdbId = r.Media.TmdbId;
-                            existing.TvdbId = r.Media.TvdbId;
-                            existing.MediaType = r.Media.MediaType;
-                        }
-                        existing.LastUpdated = now;
-                    }
-                    else
-                    {
-                        db.SeerRequestRecords.Add(new SeerRequestRecord
-                        {
-                            ExternalId = r.Id,
-                            RequestedSeasons = seasons,
-                            Available = available,
-                            FulfilledAt = available ? fulfilled : null,
-                            Status = r.Status,
-                            CreatedAt = r.CreatedAt,
-                            UpdatedAt = r.UpdatedAt,
-                            RequestedByUsername = r.RequestedBy.Username,
-                            PlexUsername = r.RequestedBy.PlexUsername,
-                            TmdbId = r.Media?.TmdbId,
-                            TvdbId = r.Media?.TvdbId,
-                            MediaType = r.Media?.MediaType ?? string.Empty,
-                            Title = r.Media?.MediaType == "movie" ? "Movie Request" : "TV Request", 
-                            LastUpdated = now
-                        });
-                    }
-                }
-
-                await db.SaveChangesAsync(ct);
-
-                var reachedOlderThanDelta = isDelta && page.Results.Any(r => r.UpdatedAt > DateTime.MinValue && r.UpdatedAt < thresholdDate);
-                if (page.Results.Count < take || reachedOlderThanDelta)
-                {
-                    hasMore = false;
-                }
-                else
-                {
-                    skip += take;
-                }
+                // Requests that a changing list made us miss are kept until the next sync.
+                if (!storedById.TryAdd(record.ExternalId, record) || complete && !requests.ContainsKey(record.ExternalId))
+                    db.SeerRequestRecords.Remove(record);
             }
 
-            if (staleIds.Any())
+            foreach (var (id, request) in requests)
             {
-                _logger.LogInformation("Removing {Count} stale Seer requests...", staleIds.Count);
-                await db.SeerRequestRecords.Where(r => staleIds.Contains(r.ExternalId)).ExecuteDeleteAsync(ct);
+                if (!storedById.TryGetValue(id, out var record))
+                    db.SeerRequestRecords.Add(record = new SeerRequestRecord { ExternalId = id });
+                var user = request.RequestedBy;
+                record.Status = request.Status;
+                record.CreatedAt = request.CreatedAt;
+                record.UpdatedAt = request.UpdatedAt;
+                record.RequestedByUsername = (NotBlank(user?.Username) ?? NotBlank(user?.PlexUsername) ?? NotBlank(user?.DisplayName) ?? "Unknown").Trim();
+                record.PlexUsername = NotBlank(user?.PlexUsername);
+                record.TmdbId = request.Media?.TmdbId;
+                record.TvdbId = request.Media?.TvdbId;
+                record.MediaType = request.Media?.MediaType ?? string.Empty;
+                record.Title = record.MediaType == "movie" ? "Movie Request" : "TV Request";
+                record.RequestedSeasons = request.Seasons == null ? null : string.Join(",", request.Seasons.Select(x => x.SeasonNumber));
+                record.Available = IsAvailable(request, library);
+                record.FulfilledAt = record.Available ? record.FulfilledAt ?? library.Find(record) : null;
+                record.LastUpdated = now;
             }
 
             config.SeerLastAttempt = DateTime.UtcNow;
@@ -136,7 +80,7 @@ public class SeerService : ISeerService
             config.SeerLastSync = now;
             await db.SaveChangesAsync(ct);
 
-            _logger.LogInformation("Successfully synced Seer: {RequestCount} requests.", skip);
+            _logger.LogInformation("Successfully synced Seer: {RequestCount} requests.", requests.Count);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -156,6 +100,37 @@ public class SeerService : ISeerService
             throw;
         }
     }
+
+    // All requests are read each time: a title that becomes available, or is removed from the library,
+    // changes the media and not always the request, so asking only for changed requests misses it.
+    private async Task<(Dictionary<int, SeerRequest> Requests, bool Complete)> FetchRequestsAsync(
+        string url, string apiKey, IProgress<SyncProgress>? progress, CancellationToken ct)
+    {
+        const int take = 100;
+        var requests = new Dictionary<int, SeerRequest>();
+        for (int skip = 0; ; skip += take)
+        {
+            progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = $"{requests.Count} requests" });
+            var page = await _client.GetRequestsAsync(url, apiKey, skip, take, ct);
+            foreach (var request in page.Results) requests[request.Id] = request;
+            if (page.Results.Count < take) return (requests, requests.Count >= page.PageInfo.Results);
+        }
+    }
+
+    private static bool IsAvailable(SeerRequest request, RequestLibrary library)
+    {
+        const int partiallyAvailable = 4, available = 5, completed = 5;
+        var media = request.Is4k ? request.Media?.Status4k : request.Media?.Status;
+        if (media == available) return true;
+        if (media is 6 or 7 || request.Seasons is not { Count: > 0 }) return false;
+
+        // A show is only partially available while other seasons are missing, so look at the requested ones.
+        // Seer doesn't complete every request, so a season also counts when Plex has all its episodes.
+        return request.Seasons.All(s => s.Status == completed ||
+            media == partiallyAvailable && !request.Is4k && library.HasSeason(request.Media?.TvdbId, s.SeasonNumber));
+    }
+
+    private static string? NotBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     public async Task<List<SeerRequestRecord>> GetRequestRecordsAsync(CancellationToken ct = default)
     {
@@ -178,8 +153,67 @@ public class SeerService : ISeerService
 
     public async Task ClearAllRequestsAsync(CancellationToken ct = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         await db.SeerRequestRecords.ExecuteDeleteAsync(ct);
         _logger.LogInformation("Successfully cleared all Seer requests from the database.");
+    }
+}
+
+/// <summary>
+/// What is in the library, and when it arrived, by Plex. Seer's own mediaAddedAt can be the moment of the request, and for a show
+/// it is the date of the show, not of the requested season.
+/// </summary>
+internal sealed class RequestLibrary
+{
+    private readonly Dictionary<int, DateTime> _movies = [];
+    private readonly Dictionary<(int Show, int Season), DateTime> _seasons = [];
+    private readonly HashSet<(int Show, int Season)> _complete = [];
+
+    public static async Task<RequestLibrary> LoadAsync(AppDbContext db, CancellationToken ct)
+    {
+        var library = new RequestLibrary();
+        foreach (var m in await db.PlexMovieRecords.Where(m => m.TmdbId > 0).Select(m => new { Id = m.TmdbId!.Value, m.AddedAt }).ToListAsync(ct))
+            if (!library._movies.TryGetValue(m.Id, out var first) || m.AddedAt < first) library._movies[m.Id] = m.AddedAt;
+
+        var episodes = await (from e in db.PlexEpisodeRecords
+            join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey
+            where show.TvdbId > 0
+            select new { Show = show.TvdbId!.Value, e.SeasonNumber, e.EpisodeNumber, e.AddedAt }).ToListAsync(ct);
+        foreach (var e in episodes)
+        {
+            var key = (e.Show, e.SeasonNumber);
+            if (!library._seasons.TryGetValue(key, out var last) || e.AddedAt > last) library._seasons[key] = e.AddedAt;
+        }
+
+        var inPlex = episodes.Select(e => (e.Show, e.SeasonNumber, e.EpisodeNumber)).ToHashSet();
+        var known = await (from e in db.SonarrEpisodeRecords
+            join series in db.SonarrSeriesRecords on e.SonarrSeriesRecordId equals series.Id
+            select new { Show = series.TvdbId, e.SeasonNumber, e.EpisodeNumber }).ToListAsync(ct);
+        foreach (var season in known.GroupBy(e => (e.Show, e.SeasonNumber)))
+            if (season.All(e => inPlex.Contains((e.Show, e.SeasonNumber, e.EpisodeNumber)))) library._complete.Add(season.Key);
+        return library;
+    }
+
+    /// <summary>True when Plex has every episode of the season that Sonarr lists.</summary>
+    public bool HasSeason(int? tvdbId, int season) => tvdbId is { } show && _complete.Contains((show, season));
+
+    /// <summary>A season has arrived with its last episode. Null when unknown, or when the title was there before the request.</summary>
+    public DateTime? Find(SeerRequestRecord request)
+    {
+        DateTime? arrived = null;
+        if (request.MediaType == "movie")
+        {
+            if (request.TmdbId is { } tmdb && _movies.TryGetValue(tmdb, out var added)) arrived = added;
+        }
+        else if (request.TvdbId is { } tvdb && !string.IsNullOrEmpty(request.RequestedSeasons))
+        {
+            foreach (var part in request.RequestedSeasons.Split(','))
+            {
+                if (!int.TryParse(part, out var season) || !_seasons.TryGetValue((tvdb, season), out var added)) return null;
+                if (arrived == null || added > arrived) arrived = added;
+            }
+        }
+        return arrived >= request.CreatedAt ? arrived : null;
     }
 }

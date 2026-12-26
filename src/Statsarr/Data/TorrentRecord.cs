@@ -20,7 +20,7 @@ public class TorrentRecord
     public string State { get; set; } = string.Empty;
 
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
-    public bool IsFinished => Models.QbittorrentState.IsFinished(State);
+    public bool IsFinished => Models.QbittorrentState.IsFinished(State, CompletionOn);
 
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool IsActive => Models.QbittorrentState.IsActive(State);

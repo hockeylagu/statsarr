@@ -81,7 +81,7 @@ else
                             </PropertyColumn>
                             <PropertyColumn Property="x => x.Ratio" Title="Ratio">
                                 <CellTemplate>
-                                    @Math.Round(context.Item.Ratio, 2)
+                                    @(context.Item.Ratio < 0 ? "∞" : Math.Round(context.Item.Ratio, 2))
                                 </CellTemplate>
                             </PropertyColumn>
                             <PropertyColumn Property="x => x.Category" Title="Category" />
@@ -283,7 +283,7 @@ else
 
     private string FormatUnixTime(long unixTime)
     {
-        if (unixTime <= 0) return "N/A";
+        if (unixTime is <= 0 or >= uint.MaxValue) return "N/A";
         var dt = DateTimeOffset.FromUnixTimeSeconds(unixTime).ToLocalTime();
         return dt.ToString("g");
     }

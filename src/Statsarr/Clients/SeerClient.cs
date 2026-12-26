@@ -21,7 +21,7 @@ public class SeerClient : ISeerClient
     public async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}&sort=modified&sortDirection=desc";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}&filter=all&sort=added&sortDirection=asc";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Add("X-Api-Key", apiKey);
@@ -30,6 +30,8 @@ public class SeerClient : ISeerClient
         {
             _logger.LogInformation("Fetching requests from Seer at {Url} (Skip {Skip}, Take {Take})", url, skip, take);
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                throw new InvalidOperationException("Seer refused the API key.");
             response.EnsureSuccessStatusCode();
 
             using var stream = await response.Content.ReadAsStreamAsync(ct);

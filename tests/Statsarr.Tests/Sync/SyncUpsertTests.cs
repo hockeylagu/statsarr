@@ -64,10 +64,10 @@ public class SyncUpsertTests : IDisposable
         await db.SaveChangesAsync();
         var originalId = initialMovie.Id;
 
-        clientMock.Setup(c => c.GetLibrariesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetLibrariesAsync(It.IsAny<PlexServer>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<PlexLibrary> { new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" } });
 
-        clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), "1", It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<PlexMovie> { new PlexMovie { PlexKey = "1", Title = "New Title", Media = new List<PlexMedia>() } });
 
         // Act
@@ -103,8 +103,8 @@ public class SyncUpsertTests : IDisposable
             {
                 Data = new List<TautulliHistoryEntry>
                 {
-                    new TautulliHistoryEntry { RowId = 123, RatingKey = 1, User = "user", Date = 1234567890 },
-                    new TautulliHistoryEntry { RowId = 456, RatingKey = 2, User = "user", Date = 1234567890 }
+                    new TautulliHistoryEntry { RowId = 123, RatingKey = 1, User = "user", Date = 1234567890, MediaType = "movie" },
+                    new TautulliHistoryEntry { RowId = 456, RatingKey = 2, User = "user", Date = 1234567890, MediaType = "movie" }
                 }
             });
 
@@ -129,58 +129,27 @@ public class SyncUpsertTests : IDisposable
         config.HistoryImported = false;
         await db.SaveChangesAsync();
 
-        var page1 = Enumerable.Range(1, 500)
-            .Select(i => new TautulliHistoryEntry { RowId = i, RatingKey = i, User = "alice", Date = 1700000000 + i })
+        var page1 = Enumerable.Range(1, 1000)
+            .Select(i => new TautulliHistoryEntry { RowId = i, RatingKey = i, User = "alice", Date = 1700000000 + i, MediaType = "movie" })
             .ToList();
         var page2 = new List<TautulliHistoryEntry>
         {
-            new() { RowId = 501, RatingKey = 501, User = "bob", Date = 1700000600 }
+            new() { RowId = 1001, RatingKey = 1001, User = "bob", Date = 1700000600, MediaType = "movie" }
         };
 
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 500, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "0"), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 1000, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "1"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = page1 });
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 500, 500, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "0"), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 1000, 1000, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "1"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = page2 });
 
         await service.SyncHistoryAsync();
 
         db.ChangeTracker.Clear();
-        Assert.Equal(501, await db.TautulliHistoryRecords.CountAsync());
+        Assert.Equal(1001, await db.TautulliHistoryRecords.CountAsync());
         var updatedConfig = await db.AppConfigs.SingleAsync();
         Assert.True(updatedConfig.HistoryImported);
         Assert.NotNull(updatedConfig.TautulliLastSync);
         Assert.Null(updatedConfig.TautulliLastError);
-    }
-
-    [Fact]
-    public async Task TautulliService_SyncHistoryAsync_DeltaUsesAfterFilterOnlyWhenImportedAndNotFullSync()
-    {
-        var (db, _) = CreateDb();
-        var clientMock = new Mock<ITautulliClient>();
-        var service = new TautulliService(clientMock.Object, _dbFactory.Object, Mock.Of<ILogger<TautulliService>>());
-
-        var lastSync = new DateTime(2026, 6, 15, 8, 0, 0, DateTimeKind.Utc);
-        var config = await db.AppConfigs.FirstAsync();
-        config.TautulliUrl = "http://tautulli";
-        config.TautulliApiKey = "key";
-        config.HistoryImported = true;
-        config.TautulliLastSync = lastSync;
-        await db.SaveChangesAsync();
-
-        var capturedParams = new List<Dictionary<string, string>>();
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 500, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-            .Callback<string, string, int, int, Dictionary<string, string>?, CancellationToken>((_, _, _, _, p, _) =>
-                capturedParams.Add(new Dictionary<string, string>(p ?? [])))
-            .ReturnsAsync(new TautulliHistoryData { Data = [] });
-
-        // Delta sync -> sends grouping=0 and after=2026-06-14 (LastSync - 1 day for timezone safety)
-        await service.SyncHistoryAsync(fullSync: false);
-        Assert.Equal("0", capturedParams[0]["grouping"]);
-        Assert.Equal("2026-06-14", capturedParams[0]["after"]);
-
-        // Full sync -> omits after filter
-        await service.SyncHistoryAsync(fullSync: true);
-        Assert.DoesNotContain("after", capturedParams[1].Keys);
     }
 
     [Fact]
@@ -213,73 +182,12 @@ public class SyncUpsertTests : IDisposable
             });
 
         // Act
-        await service.SyncRequestsAsync(forceFullSync: true);
+        await service.SyncRequestsAsync();
 
         // Assert
         db.ChangeTracker.Clear();
         Assert.Single(await db.SeerRequestRecords.ToListAsync());
         Assert.Equal(1, db.SeerRequestRecords.First().ExternalId);
-    }
-
-    [Fact]
-    public async Task SeerService_SyncRequestsAsync_DeltaSync_ExitsEarlyIfNewestItemMatches()
-    {
-        // Arrange
-        var (db, _) = CreateDb();
-        var clientMock = new Mock<ISeerClient>();
-        var loggerMock = new Mock<ILogger<SeerService>>();
-        var service = new SeerService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
-
-        var config = await db.AppConfigs.FirstAsync();
-        config.SeerUrl = "http://seer";
-        config.SeerApiKey = "key";
-        await db.SaveChangesAsync();
-
-        var updatedAt = DateTime.UtcNow.AddMinutes(-10);
-
-        // 1. Seed two requests in the database. Max ExternalId is 10.
-        db.SeerRequestRecords.Add(new SeerRequestRecord { ExternalId = 5, Title = "Req 5", UpdatedAt = updatedAt });
-        db.SeerRequestRecords.Add(new SeerRequestRecord { ExternalId = 10, Title = "Req 10", UpdatedAt = updatedAt });
-        await db.SaveChangesAsync();
-
-        // 2. Mock the Seer API to return the same Max ExternalId as the newest request
-        clientMock.Setup(c => c.GetRequestsAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 100, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SeerRequestPage
-            {
-                Results = new List<SeerRequest>
-                {
-                    // The newest request (first item) has ExternalId = 10, and the same UpdatedAt.
-                    new SeerRequest 
-                    { 
-                        Id = 10, 
-                        UpdatedAt = updatedAt,
-                        RequestedBy = new SeerUser { Username = "u" }, 
-                        Media = new SeerMedia { TmdbId = 1, MediaType = "movie" } 
-                    },
-                    // This mock returned request with ID 5 has an updated updatedAt,
-                    // but since the sync should exit early at ID 10, this should NOT be processed or updated!
-                    new SeerRequest 
-                    { 
-                        Id = 5, 
-                        UpdatedAt = updatedAt.AddMinutes(5),
-                        RequestedBy = new SeerUser { Username = "u" }, 
-                        Media = new SeerMedia { TmdbId = 1, MediaType = "movie" } 
-                    }
-                }
-            });
-
-        // Act
-        // Run with forceFullSync = false (default)
-        await service.SyncRequestsAsync();
-
-        // Assert
-        db.ChangeTracker.Clear();
-        var requests = await db.SeerRequestRecords.ToListAsync();
-        Assert.Equal(2, requests.Count);
-
-        // The request with ExternalId = 5 should NOT have been updated (since the delta sync exited early)
-        var req5 = requests.Single(r => r.ExternalId == 5);
-        Assert.Equal("Req 5", req5.Title); // Title remains original "Req 5", not updated!
     }
 
     [Fact]
@@ -382,6 +290,7 @@ public class SyncUpsertTests : IDisposable
 
         var s1 = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Series 1", SonarrInstanceId = 1 };
         db.SonarrSeriesRecords.Add(s1);
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", DownloadId = "ABC" });
         await db.SaveChangesAsync();
 
         // 1. History returns events referencing Series ID 1
@@ -397,9 +306,9 @@ public class SyncUpsertTests : IDisposable
         clientMock.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SonarrHistoryResource> { historyEvent });
 
-        // 2. Mock GetSeriesByIdAsync for ID 1
-        clientMock.Setup(c => c.GetSeriesByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SonarrSeriesResource { Id = 1, Title = "Series 1 Updated", Path = "/p1", Year = 2024, TvdbId = 123, Monitored = true });
+        // 2. Mock the series list
+        clientMock.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SonarrSeriesResource { Id = 1, Title = "Series 1 Updated", Path = "/p1", Year = 2024, TvdbId = 123, Monitored = true }]);
 
         // 3. Mock GetEpisodesAsync for ID 1
         clientMock.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
@@ -415,9 +324,6 @@ public class SyncUpsertTests : IDisposable
         db.ChangeTracker.Clear();
         // Verify full history pagination was NEVER called (delta sync uses GetHistorySinceAsync)
         clientMock.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-        // Verify GetSeriesAsync catalog refresh + GetSeriesByIdAsync fallback (when catalog mock is empty)
-        clientMock.Verify(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        clientMock.Verify(c => c.GetSeriesByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
 
         var series = await db.SonarrSeriesRecords.SingleAsync(s => s.SonarrSeriesId == 1);
         Assert.Equal("Series 1 Updated", series.Title);
@@ -445,6 +351,7 @@ public class SyncUpsertTests : IDisposable
 
         var m1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1", RadarrInstanceId = 1 };
         db.RadarrMovieRecords.Add(m1);
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrHistoryId = 1, RadarrInstanceId = 1, EventType = "grabbed", DownloadId = "ABC" });
         await db.SaveChangesAsync();
 
         // 1. History returns events referencing Movie ID 1
@@ -459,9 +366,9 @@ public class SyncUpsertTests : IDisposable
         clientMock.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RadarrHistoryResource> { historyEvent });
 
-        // 2. Mock GetMovieByIdAsync for ID 1
-        clientMock.Setup(c => c.GetMovieByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RadarrMovieResource { Id = 1, Title = "Movie 1 Updated", Path = "/p2", Year = 2024, TmdbId = 456, Monitored = true });
+        // 2. Mock the movie list
+        clientMock.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new RadarrMovieResource { Id = 1, Title = "Movie 1 Updated", Path = "/p2", Year = 2024, TmdbId = 456, Monitored = true }]);
 
         // Act
         await service.SyncInstanceAsync(1);
@@ -470,9 +377,6 @@ public class SyncUpsertTests : IDisposable
         db.ChangeTracker.Clear();
         // Verify full history pagination was NEVER called (delta sync uses GetHistorySinceAsync)
         clientMock.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
-        // Verify GetMoviesAsync catalog refresh + GetMovieByIdAsync fallback (when catalog mock is empty)
-        clientMock.Verify(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        clientMock.Verify(c => c.GetMovieByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
 
         var movie = await db.RadarrMovieRecords.SingleAsync(m => m.RadarrMovieId == 1);
         Assert.Equal("Movie 1 Updated", movie.Title);
@@ -544,7 +448,7 @@ public class SyncUpsertTests : IDisposable
     }
 
     [Fact]
-    public async Task QbittorrentService_SyncInstanceAsync_SkipsUpdatingFinishedTorrentsAddedBeforeLastSync()
+    public async Task QbittorrentService_SyncInstanceAsync_UpdatesFinishedTorrentsAddedBeforeLastSync()
     {
         // Arrange
         var (db, _) = CreateDb();
@@ -567,7 +471,7 @@ public class SyncUpsertTests : IDisposable
         
         var lastSyncUnix = new DateTimeOffset(lastSync).ToUnixTimeSeconds();
 
-        // 1. Torrent 1: Added before LastSync, already finished (should be skipped)
+        // 1. Torrent 1: Added before LastSync, already finished (its state and ratio still change)
         var t1 = new TorrentRecord 
         { 
             Id = 1, 
@@ -648,10 +552,9 @@ public class SyncUpsertTests : IDisposable
         var updatedT2 = await db.TorrentRecords.SingleAsync(t => t.Hash == "hash2");
         var updatedT3 = await db.TorrentRecords.SingleAsync(t => t.Hash == "hash3");
 
-        // Torrent 1 should have skipped updates (kept old name, old ratio, and old LastUpdated timestamp)
-        Assert.Equal("Old Finished", updatedT1.Name);
-        Assert.Equal(0.0, updatedT1.Ratio);
-        Assert.Equal(lastSync, updatedT1.LastUpdated);
+        Assert.Equal("Old Finished Updated Name", updatedT1.Name);
+        Assert.Equal(2.5, updatedT1.Ratio);
+        Assert.True(updatedT1.LastUpdated > lastSync);
 
         // Torrent 2 should have been updated because it was not finished during last sync
         Assert.Equal("Old Downloading Now Finished", updatedT2.Name);

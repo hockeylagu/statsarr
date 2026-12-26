@@ -18,7 +18,8 @@ public class SeerPageInfo
 public class SeerRequest
 {
     public int Id { get; set; }
-    public int Status { get; set; } // 1=PENDING, 2=APPROVED, 3=DECLINED
+    public int Status { get; set; } // 1=PENDING, 2=APPROVED, 3=DECLINED, 4=FAILED, 5=COMPLETED
+    public bool Is4k { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public SeerUser RequestedBy { get; set; } = new();
@@ -29,8 +30,8 @@ public class SeerRequest
 public class SeerUser
 {
     public int Id { get; set; }
-    public string Username { get; set; } = string.Empty;
-    public string Email { get; set; } = string.Empty;
+    public string? Username { get; set; }
+    public string? DisplayName { get; set; }
     public string? PlexUsername { get; set; }
 }
 
@@ -41,11 +42,13 @@ public class SeerMedia
     public int? TvdbId { get; set; }
     public string MediaType { get; set; } = string.Empty; // "movie" or "tv"
     public DateTime? MediaAddedAt { get; set; }
-    public int Status { get; set; } // Availability status
+    // 1=UNKNOWN, 2=PENDING, 3=PROCESSING, 4=PARTIALLY_AVAILABLE, 5=AVAILABLE, 6=BLOCKLISTED (DELETED in Overseerr), 7=DELETED
+    public int Status { get; set; }
+    public int Status4k { get; set; }
 }
 
 public class SeerSeason
 {
     public int SeasonNumber { get; set; }
-    public int Status { get; set; }
+    public int Status { get; set; } // same values as the request
 }
