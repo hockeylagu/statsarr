@@ -8,7 +8,7 @@
     </MudStack>
     <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-        @Volume.CapturedAt.ToLocalTime().ToString("g") · @FormattingHelper.DescribeForecast(Volume)
+        @FormattingHelper.FormatDate(Volume.CapturedAt) · @FormattingHelper.DescribeForecast(Volume)
         <br />Reported as @string.Join(", ", Disk.Mounts.GroupBy(m => m.VolumePath).Select(g => $"{g.Key} by {string.Join(", ", g.Select(m => m.Source))}"))
     </MudText>
     @if (Volume.History.Count > 0)

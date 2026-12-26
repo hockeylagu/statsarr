@@ -2,3 +2,15 @@
     visibility: hidden;
     display: none;
 }
+
+/* File names and paths have no spaces to wrap at. */
+.break-any {
+    overflow-wrap: anywhere;
+}
+
+/* Keeps names readable in wide tables; on phones the rows are stacked instead. */
+@media (min-width: 600px) {
+    .file-name {
+        min-width: 280px;
+    }
+}

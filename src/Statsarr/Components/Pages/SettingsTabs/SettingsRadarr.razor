@@ -5,33 +5,25 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 
-<MudCard Elevation="2" Class="mb-4">
+<MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">Radarr Instances</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Radarr</MudText>
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
-                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
-                    @if (_syncLoading)
-                    {
-                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                        <MudText Class="ms-2">Syncing...</MudText>
-                    }
-                    else
-                    {
-                        <MudText>Sync All</MudText>
-                    }
+                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Full sync" Dense="true" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
+                    @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
-    <SyncProgressIndicator Progress="_syncProgress" />
+    <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
         @if (!_instances.Any())
         {
-            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">No Radarr instances configured.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">No instances yet</MudText>
         }
         else
         {
@@ -42,10 +34,10 @@
                         <div class="d-flex justify-space-between align-center w-100">
                             <div>
                                 <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary">@instance.Url</MudText>
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">@instance.Url</MudText>
                                 @if (instance.LastSync.HasValue)
                                 {
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Last synchronized: @instance.LastSync.Value.ToLocalTime().ToString("f")</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Last sync @FormattingHelper.FormatDate(instance.LastSync.Value)</MudText>
                                 }
                             </div>
                             <div>
@@ -59,7 +51,7 @@
         }
 
         <MudDivider Class="my-4" />
-        <MudText Typo="Typo.subtitle1" Class="mb-2">@(_isEditing ? "Edit Instance" : "Add New Instance")</MudText>
+        <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-2">@(_isEditing ? "Edit instance" : "Add instance")</MudText>
 
         <MudForm @ref="_nameForm">
             <MudTextField Required="true" RequiredError="Enter an instance name." @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
@@ -67,28 +59,27 @@
         <ConnectionTest @key="_editingInstance" @ref="_connectionForm" Test="() => RadarrService.TestConnectionAsync(_editingInstance.Url, _editingInstance.ApiKey)">
             <Fields>
                 <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:7878" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API Key" Required="true" RequiredError="Enter the API key." InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="_editingInstance.RemotePath" Label="Remote Path Mapping" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="_editingInstance.LocalPath" Label="Local Path Mapping" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API key" Required="true" RequiredError="Enter the API key." InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.RemotePath" Label="Remote path" Placeholder="/downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.LocalPath" Label="Local path" Placeholder="C:\Downloads\" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
             </Fields>
             <Actions>
                 @if (_isEditing)
                 {
-                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UpdateInstance">Update Instance</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateInstance">Save</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit">Cancel</MudButton>
                 }
                 else
                 {
-                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddInstance">Add Instance</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddInstance">Add</MudButton>
                 }
             </Actions>
         </ConnectionTest>
 
-        <MudDivider Class="my-4" />
-        <div class="d-flex justify-end">
-            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRadarrData">Clear All Radarr Data</MudButton>
-        </div>
     </MudCardContent>
+    <MudCardActions Class="justify-end flex-wrap gap-2">
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRadarrData">Clear data</MudButton>
+    </MudCardActions>
 </MudCard>
 
 @code {
@@ -145,7 +136,7 @@
             await LoadInstances();
             _syncProgress = new SyncProgress
             {
-                Operation = "Radarr Sync",
+                Operation = "Radarr sync",
                 Detail = "All Radarr instances synchronized successfully.",
                 IsCompleted = true
             };
@@ -155,7 +146,7 @@
             Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
             _syncProgress = new SyncProgress
             {
-                Operation = "Radarr Sync Failed",
+                Operation = "Radarr sync failed",
                 Detail = ex.Message,
                 IsFailed = true
             };

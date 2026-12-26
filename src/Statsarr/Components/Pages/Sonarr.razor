@@ -3,22 +3,11 @@
 @using Statsarr.Services
 @inject ILogger<Sonarr> Logger
 @inject ISonarrService SonarrService
-@inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
-<PageTitle>Sonarr Series</PageTitle>
-
-<MudText Typo="Typo.h4" HtmlTag="h1" tabindex="-1" Class="mb-4">Sonarr Series</MudText>
+<PageHeader Title="Sonarr" Updated="LastSync" OnAction="SyncAll" Busy="_syncing" />
 
 <SyncProgressIndicator Progress="_syncProgress" />
-
-<MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Series" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="_syncing" StartIcon="@Icons.Material.Filled.Sync">
-        @(_syncing ? "Syncing..." : "Sync All")
-    </MudButton>
-</MudToolBar>
 
 @if (_loadFailed)
 {
@@ -26,78 +15,31 @@
 }
 else if (_seriesRecords == null)
 {
-    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else if (!_instances.Any())
+{
+    <MudAlert Severity="Severity.Info"><MudLink Href="settings?tab=sonarr">Configure Sonarr</MudLink> to load your series.</MudAlert>
 }
 else if (!_seriesRecords.Any())
 {
     <MudAlert Severity="Severity.Info">
-        @if (!_instances.Any())
-        {
-            <MudLink Href="settings?tab=sonarr">Configure Sonarr</MudLink><text> to load your series.</text>
-        }
-        else
-        {
-            @(_instances.All(i => i.LastSync == null) ? "Select Sync All to load your series." : "No series found in Sonarr.")
-        }
+        @(_instances.All(i => i.LastSync == null) ? "Select Sync now to load your series." : "The last sync returned no series.")
     </MudAlert>
 }
 else
 {
-    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="pa-6">
-        <MudTabPanel Text="All Series">
-            <MudDataGrid Items="@_seriesRecords" T="SonarrSeriesRecord" Filterable="true" QuickFilter="@QuickFilterSeries" SortMode="SortMode.Multiple" Groupable="false" Bordered="true" Dense="true" RowsPerPage="25">
-                <Columns>
-                    <HierarchyColumn T="SonarrSeriesRecord" />
-                    <PropertyColumn Property="x => x.Title" Title="Title" />
-                    <PropertyColumn Property="x => x.Year" Title="Year" />
-                    <PropertyColumn Property="x => x.Path" Title="Path" />
-                    <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated" />
-                </Columns>
-                <ChildRowContent>
-                    <MudCard Elevation="0" Class="pa-4">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <MudText Typo="Typo.h6">Episodes</MudText>
-                            </CardHeaderContent>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <EpisodeList SeriesRecord="@context.Item" />
-                        </MudCardContent>
-                    </MudCard>
-                </ChildRowContent>
-                <PagerContent>
-                    <MudDataGridPager T="SonarrSeriesRecord" />
-                </PagerContent>
-            </MudDataGrid>
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+        <SearchField @bind-Value="_searchQuery" />
+    </MudStack>
+    <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
+        <MudTabPanel Text="All series">
+            @SeriesGrid(_seriesRecords, true)
         </MudTabPanel>
-
         @foreach (var instance in _instances)
         {
-            <MudTabPanel Text="@instance.Name">
-                <MudDataGrid Items="@_seriesRecords.Where(s => s.SonarrInstanceId == instance.Id)" T="SonarrSeriesRecord" QuickFilter="@QuickFilterSeries" Filterable="true" SortMode="SortMode.Multiple" Bordered="true" Dense="true" RowsPerPage="25">
-                    <Columns>
-                        <HierarchyColumn T="SonarrSeriesRecord" />
-                        <PropertyColumn Property="x => x.Title" Title="Title" />
-                        <PropertyColumn Property="x => x.Year" Title="Year" />
-                        <PropertyColumn Property="x => x.Path" Title="Path" />
-                        <PropertyColumn Property="x => x.LastUpdated" Title="Last Updated" />
-                    </Columns>
-                    <ChildRowContent>
-                        <MudCard Elevation="0" Class="pa-4">
-                            <MudCardHeader>
-                                <CardHeaderContent>
-                                    <MudText Typo="Typo.h6">Episodes</MudText>
-                                </CardHeaderContent>
-                            </MudCardHeader>
-                            <MudCardContent>
-                                <EpisodeList SeriesRecord="@context.Item" />
-                            </MudCardContent>
-                        </MudCard>
-                    </ChildRowContent>
-                    <PagerContent>
-                        <MudDataGridPager T="SonarrSeriesRecord" />
-                    </PagerContent>
-                </MudDataGrid>
+            <MudTabPanel Text="@instance.Name" @key="instance.Id">
+                @SeriesGrid(_seriesRecords.Where(s => s.SonarrInstanceId == instance.Id), false)
             </MudTabPanel>
         }
     </MudTabs>
@@ -150,7 +92,7 @@ else
     private async Task LoadData()
     {
         _instances = await SonarrService.GetInstancesAsync();
-        _seriesRecords = await SonarrService.GetSeriesRecordsAsync();
+        _seriesRecords = (await SonarrService.GetSeriesRecordsAsync()).OrderBy(s => s.Title).ToList();
     }
 
     private async Task SyncAll()
@@ -167,7 +109,7 @@ else
             await LoadData();
             _syncProgress = new SyncProgress 
             { 
-                Operation = "Sonarr Sync", 
+                Operation = "Sonarr sync", 
                 Detail = "All Sonarr instances synchronized successfully.", 
                 IsCompleted = true 
             };
@@ -176,7 +118,7 @@ else
         {
             _syncProgress = new SyncProgress 
             { 
-                Operation = "Sonarr Sync Failed", 
+                Operation = "Sonarr sync failed", 
                 Detail = ex.Message, 
                 IsFailed = true 
             };
@@ -188,38 +130,30 @@ else
         }
     }
 
-    private async Task SyncInstance(int id)
-    {
-        _syncing = true;
-        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
-        StateHasChanged();
-        try
-        {
-            bool syncDone = false;
-            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await SonarrService.SyncInstanceAsync(id, progress: progress);
-            syncDone = true;
-            await LoadData();
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Sonarr Instance Sync", 
-                Detail = "Instance synchronized successfully.", 
-                IsCompleted = true 
-            };
-        }
-        catch (Exception ex)
-        {
-            _syncProgress = new SyncProgress 
-            { 
-                Operation = "Sonarr Instance Sync Failed", 
-                Detail = ex.Message, 
-                IsFailed = true 
-            };
-        }
-        finally
-        {
-            _syncing = false;
-            StateHasChanged();
-        }
-    }
+    private DateTime? LastSync => _instances.Min(i => i.LastSync);
+
+    private RenderFragment SeriesGrid(IEnumerable<SonarrSeriesRecord> items, bool showInstance) =>
+        @<MudDataGrid Items="@items" T="SonarrSeriesRecord" Hover="true" Dense="true" Elevation="0"
+                      QuickFilter="@QuickFilterSeries" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+            <Columns>
+                <HierarchyColumn T="SonarrSeriesRecord" />
+                <PropertyColumn Property="x => x.Title" Title="Title" />
+                <PropertyColumn Property="x => x.Year" Title="Year" />
+                @if (showInstance)
+                {
+                    <PropertyColumn Property="x => x.SonarrInstance!.Name" Title="Instance" />
+                }
+                <PropertyColumn Property="x => x.Path" Title="Path" CellClass="break-any" />
+                <PropertyColumn Property="x => x.LastUpdated" Title="Updated" CellStyle="white-space:nowrap">
+                    <CellTemplate>@FormattingHelper.FormatDate(context.Item.LastUpdated)</CellTemplate>
+                </PropertyColumn>
+            </Columns>
+            <ChildRowContent>
+                <div class="px-4 py-2"><EpisodeList SeriesRecord="@context.Item" /></div>
+            </ChildRowContent>
+            <NoRecordsContent>Nothing matches.</NoRecordsContent>
+            <PagerContent>
+                <MudDataGridPager T="SonarrSeriesRecord" />
+            </PagerContent>
+        </MudDataGrid>;
 }

@@ -7,9 +7,7 @@
 @inject IAppConfigService ConfigService
 @rendermode InteractiveServer
 
-<PageTitle>Settings</PageTitle>
-
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Settings</MudText>
+<PageHeader Title="Settings" />
 
 @if (_failed)
 {
@@ -17,11 +15,11 @@
 }
 else if (_config == null)
 {
-    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
 }
 else
 {
-    <MudTabs ActivePanelIndex="ActiveTab" ActivePanelIndexChanged="ChangeTab" Elevation="2" Rounded="true">
+    <MudTabs ApplyEffectsToContainer="true" ActivePanelIndex="ActiveTab" ActivePanelIndexChanged="ChangeTab" Elevation="1" Rounded="true">
         <MudTabPanel Text="General" Icon="@Icons.Material.Filled.Settings">
             <SettingsGeneral Config="_config" />
         </MudTabPanel>
@@ -43,7 +41,7 @@ else
         <MudTabPanel Text="Seer" Icon="@ServiceIcons.Seer">
             <SettingsSeer Config="_config" />
         </MudTabPanel>
-        <MudTabPanel Text="User Mapping" Icon="@Icons.Material.Filled.PersonSearch">
+        <MudTabPanel Text="Users" Icon="@Icons.Material.Filled.PersonSearch">
             <SettingsUserMapping />
         </MudTabPanel>
     </MudTabs>

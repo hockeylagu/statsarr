@@ -4,33 +4,22 @@
 
 @if (_episodes == null)
 {
-    <MudProgressLinear Color="Color.Info" Indeterminate="true" Class="my-7" />
-}
-else if (!_episodes.Any())
-{
-    <MudText Typo="Typo.body2">No episodes found. Try syncing.</MudText>
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
 }
 else
 {
-    <MudDataGrid Items="@_episodes" T="SonarrEpisodeRecord" Bordered="true" Dense="true" Hover="true">
+    <MudDataGrid Items="@_episodes" T="SonarrEpisodeRecord" Dense="true" Hover="true" Elevation="0">
         <Columns>
             <HierarchyColumn T="SonarrEpisodeRecord" />
-            <PropertyColumn Property="x => x.SeasonNumber" Title="Season" />
-            <PropertyColumn Property="x => x.EpisodeNumber" Title="Episode" />
+            <PropertyColumn Property="x => x.SeasonNumber * 10000 + x.EpisodeNumber" Title="Episode">
+                <CellTemplate>S@(context.Item.SeasonNumber.ToString("D2"))E@(context.Item.EpisodeNumber.ToString("D2"))</CellTemplate>
+            </PropertyColumn>
             <PropertyColumn Property="x => x.Title" Title="Title" />
         </Columns>
         <ChildRowContent>
-            <MudCard Elevation="0" Class="pa-4 ml-4">
-                <MudCardHeader>
-                    <CardHeaderContent>
-                        <MudText Typo="Typo.subtitle2">History</MudText>
-                    </CardHeaderContent>
-                </MudCardHeader>
-                <MudCardContent>
-                    <HistoryList EpisodeRecord="@context.Item" />
-                </MudCardContent>
-            </MudCard>
+            <div class="px-4 py-2"><HistoryList EpisodeRecord="@context.Item" /></div>
         </ChildRowContent>
+        <NoRecordsContent>No episodes</NoRecordsContent>
     </MudDataGrid>
 }
 
@@ -42,6 +31,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        _episodes = await SonarrService.GetEpisodeRecordsForSeriesAsync(SeriesRecord.SonarrInstanceId, SeriesRecord.SonarrSeriesId);
+        var episodes = await SonarrService.GetEpisodeRecordsForSeriesAsync(SeriesRecord.SonarrInstanceId, SeriesRecord.SonarrSeriesId);
+        // Specials (season 0) come last.
+        _episodes = episodes.OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).ToList();
     }
 }

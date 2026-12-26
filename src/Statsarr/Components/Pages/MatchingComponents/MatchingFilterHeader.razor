@@ -1,27 +1,17 @@
 @namespace Statsarr.Components.Pages.MatchingComponents
 
-<MudGrid Spacing="2" Class="align-center">
-    <MudItem xs="12" sm="6" md="7" lg="8">
-        <MudTextField T="string" Value="@SearchQuery" ValueChanged="OnSearchChanged"
-                      Label="Search media" Placeholder="Title, file name or requester"
-                      Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300"
-                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
-    </MudItem>
-    <MudItem xs="12" sm="6" md="5" lg="4">
-        <MudStack Row Wrap="Wrap.Wrap" Spacing="2" Justify="Justify.FlexEnd">
-            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
-                       aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
-                       OnClick="@(() => _expanded = !_expanded)">
-                Filters (@(Filters.Count(f => f.Value.HasValue) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
-            </MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
-                       OnClick="OnRefresh" Disabled="@IsLoading">Sync all</MudButton>
-        </MudStack>
-    </MudItem>
-</MudGrid>
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+    <SearchField Value="@SearchQuery" ValueChanged="OnSearchChanged" Placeholder="Title, file name or requester" />
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
+               aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
+               OnClick="@(() => _expanded = !_expanded)">
+        Filters (@(Filters.Count(f => f.Value.HasValue) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
+    </MudButton>
+    @ChildContent
+</MudStack>
 
 <MudCollapse Expanded="_expanded" id="matching-filters">
-    <MudGrid Spacing="2" Class="py-3">
+    <MudGrid Spacing="2" Class="pb-4">
         @foreach (var filter in Filters)
         {
             <MudItem xs="12" sm="6" md="4" lg="3" @key="filter.Key">
@@ -38,10 +28,10 @@
 
 @if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery) || !string.IsNullOrWhiteSpace(ActiveGroup))
 {
-    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mt-2">
+    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
         @if (!string.IsNullOrWhiteSpace(ActiveGroup))
         {
-            <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined" OnClose="OnClearGroup">
+            <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined" OnClose="OnClearGroup">
                 View: @FormatGroupLabel(ActiveGroup)
             </MudChip>
         }
@@ -68,9 +58,8 @@
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }
     [Parameter] public string? ActiveGroup { get; set; }
     [Parameter] public EventCallback OnClearGroup { get; set; }
-    [Parameter] public bool IsLoading { get; set; }
     [Parameter] public EventCallback OnClearAll { get; set; }
-    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
     private bool _expanded;
 
     private Task SetFilter(Filter filter, string value) =>
@@ -78,17 +67,17 @@
 
     private static string FormatGroupLabel(string group) => group switch
     {
-        "matched" => "Fully Matched",
+        "matched" => "Fully matched",
         "missing-plex" => "Missing Plex",
-        "downloads" => "Completed Downloads Missing Plex",
+        "downloads" => "Downloaded, not in Plex",
         "missing-arr" => "Missing Arr",
-        "missing-torrent" => "Managed Without Torrent",
-        "plex-only" => "Plex Only",
-        "arr-only" => "Arr Only",
-        "torrent-only" => "Torrent Only",
-        "recommended" => "Recommended Cleanup",
-        "protected" => "Protected Titles",
-        "favorites" => "Suggested Favorites",
+        "missing-torrent" => "Managed without a torrent",
+        "plex-only" => "Plex only",
+        "arr-only" => "Arr only",
+        "torrent-only" => "Not linked to anything",
+        "recommended" => "Recommended cleanup",
+        "protected" => "Protected titles",
+        "favorites" => "Suggested favorites",
         _ => group
     };
 }

@@ -9,25 +9,16 @@
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageTitle>Media Matching</PageTitle>
+<PageHeader Title="Matching" OnAction="() => LoadMatches(true)" ActionText="Sync all" Busy="_isLoading" BusyText="@(_syncProgress == null ? "Loading..." : "Syncing...")" />
 
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Media Matching</MudText>
-
-@if (!string.IsNullOrEmpty(Group))
-{
-    <MudChip T="string" OnClose="ClearAllToggles">@Group.Replace("-", " ")</MudChip>
-}
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
-                      OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnClearGroup="ClearGroup"
-                      IsLoading="_isLoading" OnClearAll="ClearAllToggles" OnRefresh="() => LoadMatches(true)" />
-
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="my-4">
+                      OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnClearGroup="ClearGroup" OnClearAll="ClearAllToggles">
     <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
-                    Size="Size.Small" Style="width: min(100%, 300px);">
+                    Size="Size.Small" Style="width: 220px;">
         <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
         <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
     </MudToggleGroup>
-</MudStack>
+</MatchingFilterHeader>
 
 <MatchingStatusChips Matches="@_matches" OnApplyPreset="ApplyStatusPreset" OnClear="ClearAllToggles" />
 
@@ -42,7 +33,7 @@
 
 @if (_isLoading && !_matches.Any())
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
 }
 else if (!_matches.Any() && !_loadFailed && _syncProgress?.IsFailed != true)
 {
@@ -52,8 +43,10 @@ else if (!_matches.Any() && !_loadFailed && _syncProgress?.IsFailed != true)
 }
 else if (_matches.Any())
 {
-    <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
-                      OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
+    <MudPaper Class="mb-4">
+        <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
+                          OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
+    </MudPaper>
     <Statsarr.Components.Dashboard.LibraryExplorer Matches="_matches" />
 }
 
@@ -145,7 +138,7 @@ else if (_matches.Any())
                 {
                     _syncProgress = new SyncProgress
                     {
-                        Operation = "Global Sync",
+                        Operation = "Global sync",
                         Detail = "All media services synchronized and matching completed successfully.",
                         IsCompleted = true
                     };
@@ -155,7 +148,7 @@ else if (_matches.Any())
                     var failedDetails = string.Join(", ", syncResult.FailedServices.Select(s => s.ServiceName));
                     _syncProgress = new SyncProgress
                     {
-                        Operation = "Global Sync Completed with Errors",
+                        Operation = "Global sync finished with errors",
                         Detail = $"Check settings for {failedDetails} and try Sync all again.",
                         IsFailed = true
                     };
@@ -171,7 +164,7 @@ else if (_matches.Any())
             {
                 _syncProgress = new SyncProgress
                 {
-                    Operation = "Global Sync Failed",
+                    Operation = "Global sync failed",
                     Detail = "Check service settings and try Sync all again.",
                     IsFailed = true
                 };
@@ -249,7 +242,7 @@ else if (_matches.Any())
     private void ShowAllDetails(MatchedMediaEntry entry)
     {
         _selectedEntry = entry;
-        _detailsTitle = $"Details: {entry.FileName}";
+        _detailsTitle = entry.FileName;
         _detailsOpen = true;
     }
 }

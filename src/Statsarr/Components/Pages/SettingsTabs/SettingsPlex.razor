@@ -8,51 +8,40 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime JSRuntime
 
-<MudCard Elevation="2" Class="mb-4">
+<MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">Plex Integration (SSO)</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Plex</MudText>
             @if (Config.PlexLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">Last synchronized: @Config.PlexLastSync.Value.ToLocalTime().ToString("f")</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.PlexLastSync.Value)</MudText>
             }
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
-                    @if (_syncLoading)
-                    {
-                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                        <MudText Class="ms-2">Syncing...</MudText>
-                    }
-                    else
-                    {
-                        <MudText>Sync Now</MudText>
-                    }
+                    @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
-    <SyncProgressIndicator Progress="_syncProgress" />
+    <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
-        <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
-        <MudTextField @bind-Value="Config.PlexToken" Label="Plex Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Normal" InputType="InputType.Password" Placeholder="Authenticate to fetch token..." />
+        <MudTextField @bind-Value="Config.PlexUrl" Label="URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="Config.PlexToken" Label="Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" Placeholder="Sign in to get a token" />
         @if (Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn)
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">Plex rejected the saved sign-in. Sign in again.</MudAlert>
         }
 
-        <div class="mt-4">
+        <div class="mt-2">
             @if (_pinLoading)
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="true">
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Authenticating...</MudText>
-                </MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="true">Waiting for Plex...</MudButton>
             }
             else
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoginWithPlex">Sign in with Plex</MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="ml-2"
                            Disabled="@(_testing || string.IsNullOrWhiteSpace(Config.PlexUrl) || string.IsNullOrEmpty(Config.PlexToken))">
                     @(_testing ? "Testing…" : "Test connection")
@@ -68,8 +57,8 @@
 
     </MudCardContent>
     <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData" Class="mr-2">Clear Plex Data</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData">Clear data</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
     </MudCardActions>
 </MudCard>
 
@@ -125,10 +114,11 @@
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await PlexService.SyncPlexDataAsync(progress: progress);
             syncDone = true;
+            Config.PlexLastSync = (await ConfigService.GetConfigAsync()).PlexLastSync;
             Snackbar.Add("Plex sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {
-                Operation = "Plex Sync",
+                Operation = "Plex sync",
                 Detail = "Plex libraries and media synchronized successfully.",
                 IsCompleted = true
             };
@@ -138,7 +128,7 @@
             Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
             _syncProgress = new SyncProgress
             {
-                Operation = "Plex Sync Failed",
+                Operation = "Plex sync failed",
                 Detail = ex.Message,
                 IsFailed = true
             };

@@ -6,35 +6,27 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<MudCard Elevation="2" Class="mb-4">
+<MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">General & File Scanner</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">File scanner</MudText>
             @if (Config.FileScannerLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scanned: @Config.FileScannerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scan @FormattingHelper.FormatDate(Config.FileScannerLastSync.Value)</MudText>
             }
         </CardHeaderContent>
         <CardHeaderActions>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ScanNow" Disabled="@(_scanLoading || string.IsNullOrEmpty(Config.RootScanFolder))" StartIcon="@Icons.Material.Filled.Search">
-                @if (_scanLoading)
-                {
-                    <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                    <MudText Class="ms-2">Scanning...</MudText>
-                }
-                else
-                {
-                    <MudText>Scan Now</MudText>
-                }
+                @(_scanLoading ? "Scanning..." : "Scan now")
             </MudButton>
         </CardHeaderActions>
     </MudCardHeader>
-    <SyncProgressIndicator Progress="_syncProgress" />
+    <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
-        <MudTextField @bind-Value="Config.RootScanFolder" Label="Root Scan Folder Path" Variant="Variant.Outlined" HelperText="The base directory to scan for files and hardlinks." Margin="Margin.Normal" autocomplete="off" />
+        <MudTextField @bind-Value="Config.RootScanFolder" Label="Root folder" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
     </MudCardContent>
     <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearScanData" Class="mr-2">Clear Scan Data</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearScanData">Clear data</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
     </MudCardActions>
 </MudCard>
@@ -86,7 +78,7 @@
             Snackbar.Add("Scan completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {
-                Operation = "File Scan",
+                Operation = "File scan",
                 Detail = "File and hardlink scan completed successfully.",
                 IsCompleted = true
             };
@@ -96,7 +88,7 @@
             Snackbar.Add($"Error during scan: {ex.Message}", Severity.Error);
             _syncProgress = new SyncProgress
             {
-                Operation = "File Scan Failed",
+                Operation = "File scan failed",
                 Detail = ex.Message,
                 IsFailed = true
             };

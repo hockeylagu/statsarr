@@ -3,19 +3,19 @@
 
 @if (History == null || !History.Any())
 {
-    <MudText Typo="Typo.body2">No watch history found for this item.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No watch history</MudText>
 }
 else
 {
-    <MudTable Items="@History" Dense="true" Bordered="true" Striped="true">
+    <MudTable Items="@History" Dense="true" Hover="true" Elevation="0">
         <HeaderContent>
-            <MudTh>Watched At</MudTh>
+            <MudTh>Watched</MudTh>
             <MudTh>User</MudTh>
             <MudTh>Duration</MudTh>
             <MudTh>%</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Watched At">@context.WatchedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</MudTd>
+            <MudTd DataLabel="Watched">@FormattingHelper.FormatDate(context.WatchedAt)</MudTd>
             <MudTd DataLabel="User">@context.User</MudTd>
             <MudTd DataLabel="Duration">@FormatDuration(context.Duration)</MudTd>
             <MudTd DataLabel="%">@context.PercentComplete%</MudTd>

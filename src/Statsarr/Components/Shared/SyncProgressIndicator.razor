@@ -4,68 +4,28 @@
 
 @if (Progress != null && !_isHidden)
 {
-    @if (Progress.IsFailed)
+    @if (Progress.IsFailed || Progress.IsCompleted)
     {
-        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-error); transition: all 0.3s ease;">
-            <div class="d-flex align-center mb-2">
-                <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Class="mr-3" Size="Size.Medium" />
-                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
-                <MudSpacer />
-                <MudChip T="string" Color="Color.Error" Variant="Variant.Text" Size="Size.Small">Sync Failed</MudChip>
-            </div>
-            
-            <MudProgressLinear Color="Color.Error" Value="100" Class="my-2" />
-            
-            @if (!string.IsNullOrEmpty(Progress.Detail))
-            {
-                <MudText Typo="Typo.caption" Class="mt-1 d-block" Color="Color.Error" Style="opacity: 0.9;">
-                    @Progress.Detail
-                </MudText>
-            }
-        </MudPaper>
-    }
-    else if (Progress.IsCompleted)
-    {
-        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-success); transition: all 0.3s ease;">
-            <div class="d-flex align-center mb-2">
-                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Class="mr-3" Size="Size.Medium" />
-                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
-                <MudSpacer />
-                <MudChip T="string" Color="Color.Success" Variant="Variant.Text" Size="Size.Small">Completed</MudChip>
-            </div>
-            
-            <MudProgressLinear Color="Color.Success" Value="100" Class="my-2" />
-            
-            @if (!string.IsNullOrEmpty(Progress.Detail))
-            {
-                <MudText Typo="Typo.caption" Class="mt-1 d-block font-weight-medium" Color="Color.Success" Style="opacity: 0.9;">
-                    @Progress.Detail
-                </MudText>
-            }
-        </MudPaper>
+        <MudAlert Severity="@(Progress.IsFailed ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4"
+                  ShowCloseIcon="true" CloseIconClicked="() => _isHidden = true">
+            <strong>@Progress.Operation</strong>
+            @if (!string.IsNullOrEmpty(Progress.Detail)) { <div>@Progress.Detail</div> }
+        </MudAlert>
     }
     else
     {
-        <MudPaper Elevation="4" Class="pa-4 mb-4" Style="background-color: var(--mud-palette-surface); border-left: 6px solid var(--mud-palette-primary); transition: all 0.3s ease;">
-            <div class="d-flex align-center mb-2">
-                <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="@(Progress.Total == 0)" Value="@Progress.Percentage" Class="mr-3" />
-                <MudText Typo="Typo.subtitle1"><b>@Progress.Operation</b></MudText>
-                <MudSpacer />
+        <MudPaper Outlined="true" Class="pa-3 mb-4">
+            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.body2"><strong>@Progress.Operation</strong></MudText>
                 @if (Progress.Total > 0)
                 {
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        @Progress.Current / @Progress.Total (@Progress.Percentage.ToString("F0")%) - @Progress.Remaining remaining
-                    </MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Progress.Current.ToString("N0") of @Progress.Total.ToString("N0")</MudText>
                 }
-            </div>
-            
+            </MudStack>
             <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" />
-            
             @if (!string.IsNullOrEmpty(Progress.Detail))
             {
-                <MudText Typo="Typo.caption" Class="mt-1 d-block" Style="opacity: 0.7;">
-                    @Progress.Detail
-                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block text-truncate">@Progress.Detail</MudText>
             }
         </MudPaper>
     }
@@ -94,8 +54,8 @@
 
             _lastProgress = Progress;
 
-            // Trigger the automatic hide after 3 seconds when entering completed/failed status
-            if ((Progress.IsCompleted || Progress.IsFailed) && _timer == null && !_isHidden)
+            // Errors stay until they are closed or the next run starts.
+            if (Progress.IsCompleted && _timer == null && !_isHidden)
             {
                 _timer = new System.Threading.Timer(_ => 
                 {

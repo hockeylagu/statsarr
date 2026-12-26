@@ -8,14 +8,27 @@
             <MudTh>Value</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Property" Style="font-weight: 500; width: 30%;">@context.Name</MudTd>
-            <MudTd DataLabel="Value">@(context.Value?.ToString() ?? "—")</MudTd>
+            <MudTd DataLabel="Property" Style="font-weight: 500; width: 30%;">@Label(context.Name)</MudTd>
+            <MudTd DataLabel="Value" Class="break-any">@Format(context.Value)</MudTd>
         </RowTemplate>
     </MudTable>
 }
 
 @code {
     [Parameter] public object? Object { get; set; }
+
+    // "RequestedByUsername" becomes "Requested by username"; short forms such as "Id" stay readable.
+    private static string Label(string name) =>
+        name[..1] + System.Text.RegularExpressions.Regex.Replace(name[1..], "(?<=[a-z0-9])[A-Z]", m => " " + m.Value.ToLowerInvariant());
+
+    private static string Format(object? value) => value switch
+    {
+        null or "" => "—",
+        DateTime date => FormattingHelper.FormatDate(date),
+        DateTimeOffset date => FormattingHelper.FormatDate(date.UtcDateTime),
+        bool flag => flag ? "Yes" : "No",
+        _ => value.ToString() ?? "—"
+    };
 
     private List<PropertyItem> GetProperties(object obj)
     {

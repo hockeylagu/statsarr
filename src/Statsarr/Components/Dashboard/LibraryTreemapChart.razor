@@ -32,7 +32,7 @@
             }
 
             @* Short lists take the height they need; long ones scroll. *@
-            <MudTable Items="@_displayChildren" Dense="true" Hover="true" Bordered="true" Striped="true" Elevation="0"
+            <MudTable Items="@_displayChildren" Dense="true" Hover="true" Elevation="0"
                       Breakpoint="Breakpoint.None" Height="@(_displayChildren.Count > 6 ? "300px" : null)" FixedHeader="true">
                 <HeaderContent>
                     <MudTh Style="width: 50%;">Name</MudTh>

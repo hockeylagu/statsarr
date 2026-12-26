@@ -7,8 +7,8 @@
 
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
-    <MudDrawerHeader>
-        <MudText Typo="Typo.h6">@Title</MudText>
+    <MudDrawerHeader Style="height:auto" Class="align-center">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="break-any">@Title</MudText>
         <MudSpacer />
         <MudIconButton aria-label="Close details" Icon="@Icons.Material.Filled.Close" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
     </MudDrawerHeader>
@@ -17,10 +17,10 @@
         {
             <MudPaper Elevation="0" Class="pa-4 mb-2" Outlined="true">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
-                    <MudText Typo="Typo.subtitle1"><strong>Retention Policy</strong></MudText>
+                    <MudText Typo="Typo.subtitle1"><strong>Retention policy</strong></MudText>
                     @if (Entry.IsSuggestedFavorite)
                     {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested Favorite</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
                     }
                 </div>
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
@@ -41,7 +41,7 @@
                 </MudStack>
                 @if (!string.IsNullOrEmpty(Entry.RetentionSource))
                 {
-                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
                         Source: @Entry.RetentionSource · Identity: <code>@RetentionPolicyService.ResolveStableKey(Entry)</code>
                     </MudText>
                 }
@@ -52,7 +52,7 @@
                     <TitleContent>
                         <div class="d-flex align-center gap-2">
                             <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
-                            <MudText Typo="Typo.subtitle1">Match Trace</MudText>
+                            <MudText Typo="Typo.subtitle1">Match trace</MudText>
                             <MudChip T="string" Size="Size.Small" Color="@GetConfidenceColor(Entry.MatchConfidence)" Variant="Variant.Outlined">@Entry.MatchConfidence</MudChip>
                         </div>
                     </TitleContent>
@@ -70,11 +70,11 @@
                         }
                         else
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">Unmatched single-source record.</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Unmatched single-source record.</MudText>
                         }
                         @if (Entry.LinkedTorrents.Count > 1)
                         {
-                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
                                 Linked torrents (@Entry.LinkedTorrents.Count): @string.Join(", ", Entry.LinkedTorrents.Select(t => $"{t.Name} [{t.State}]"))
                             </MudText>
                         }
@@ -85,7 +85,7 @@
                     <TitleContent>
                         <div class="d-flex align-center gap-2">
                             <MudIcon Icon="@Icons.Material.Filled.DeleteSweep" Size="Size.Small" />
-                            <MudText Typo="Typo.subtitle1">Deletion Score Breakdown</MudText>
+                            <MudText Typo="Typo.subtitle1">Deletion score</MudText>
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Entry.DeletionLevel (@Entry.DeletionScore/100)</MudChip>
                         </div>
                     </TitleContent>
@@ -101,7 +101,7 @@
                                     </MudListItem>
                                 }
                             </MudList>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
                                 Verified recoverable space: @(Entry.HasVerifiedSavings ? FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault()) : "Unverified or excluded")
                             </MudText>
                         }
@@ -111,7 +111,7 @@
                         }
                         else
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">No deletion signals triggered.</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">No deletion signals triggered.</MudText>
                         }
                     </ChildContent>
                 </MudExpansionPanel>
@@ -213,7 +213,7 @@
 
     private static Color GetConfidenceColor(MatchConfidence confidence) => confidence switch
     {
-        MatchConfidence.Manual => Color.Secondary,
+        MatchConfidence.Manual => Color.Primary,
         MatchConfidence.Exact => Color.Success,
         MatchConfidence.High => Color.Info,
         MatchConfidence.Heuristic => Color.Warning,

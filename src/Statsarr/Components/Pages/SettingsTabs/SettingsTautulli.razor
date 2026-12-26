@@ -5,47 +5,36 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 
-<MudCard Elevation="2" Class="mb-4">
+<MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">Tautulli Integration</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Tautulli</MudText>
             @if (Config.TautulliLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">Last synchronized: @Config.TautulliLastSync.Value.ToLocalTime().ToString("f")</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.TautulliLastSync.Value)</MudText>
             }
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncHistory" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
-                    @if (_syncLoading)
-                    {
-                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                        <MudText Class="ms-2">Syncing...</MudText>
-                    }
-                    else
-                    {
-                        <MudText>Sync History</MudText>
-                    }
+                    @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
-    <SyncProgressIndicator Progress="_syncProgress" />
+    <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
         <ConnectionTest @ref="_connectionForm" Test="() => TautulliService.TestConnectionAsync(Config.TautulliUrl, Config.TautulliApiKey)">
             <Fields>
-                <MudTextField @bind-Value="Config.TautulliUrl" Label="Tautulli URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
-                <MudTextField @bind-Value="Config.TautulliApiKey" Label="Tautulli API Key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
+                <MudTextField @bind-Value="Config.TautulliUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:8181" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.TautulliApiKey" Label="API key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" autocomplete="off" />
             </Fields>
         </ConnectionTest>
 
-        <MudDivider Class="my-4" />
-        <div class="d-flex justify-end">
-            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearTautulliData">Clear All Tautulli Data</MudButton>
-        </div>
     </MudCardContent>
     <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearTautulliData">Clear data</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
     </MudCardActions>
 </MudCard>
 
@@ -76,10 +65,11 @@
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await TautulliService.SyncHistoryAsync(progress);
             syncDone = true;
+            Config.TautulliLastSync = (await ConfigService.GetConfigAsync()).TautulliLastSync;
             Snackbar.Add("History sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {
-                Operation = "Tautulli Sync",
+                Operation = "Tautulli sync",
                 Detail = "Tautulli watch history synchronized successfully.",
                 IsCompleted = true
             };
@@ -89,7 +79,7 @@
             Snackbar.Add($"Error syncing history: {ex.Message}", Severity.Error);
             _syncProgress = new SyncProgress
             {
-                Operation = "Tautulli Sync Failed",
+                Operation = "Tautulli sync failed",
                 Detail = ex.Message,
                 IsFailed = true
             };

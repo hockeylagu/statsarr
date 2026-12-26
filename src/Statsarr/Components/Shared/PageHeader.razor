@@ -1,0 +1,30 @@
+<PageTitle>@Title</PageTitle>
+
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1">@Title</MudText>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+        @if (Updated is { } updated)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@UpdatedLabel @FormattingHelper.FormatDate(updated)</MudText>
+        }
+        @if (OnAction.HasDelegate)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@ActionIcon" OnClick="OnAction" Disabled="Busy">
+                @(Busy ? BusyText : ActionText)
+            </MudButton>
+        }
+        @ChildContent
+    </MudStack>
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public DateTime? Updated { get; set; }
+    [Parameter] public string UpdatedLabel { get; set; } = "Last sync";
+    [Parameter] public EventCallback OnAction { get; set; }
+    [Parameter] public string ActionText { get; set; } = "Sync now";
+    [Parameter] public string BusyText { get; set; } = "Syncing...";
+    [Parameter] public string ActionIcon { get; set; } = Icons.Material.Filled.Sync;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

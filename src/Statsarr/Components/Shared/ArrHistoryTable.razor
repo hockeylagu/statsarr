@@ -1,0 +1,40 @@
+@if (Items.Count == 0)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No history</MudText>
+}
+else
+{
+    <MudTable Items="Items" Dense="true" Hover="true" Elevation="0">
+        <HeaderContent>
+            <MudTh>Date</MudTh>
+            <MudTh>Event</MudTh>
+            <MudTh>Source path</MudTh>
+            <MudTh>Imported path</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Date" Style="white-space:nowrap">@FormattingHelper.FormatDate(context.Date)</MudTd>
+            <MudTd DataLabel="Event">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@Describe(context.EventType).Color">@Describe(context.EventType).Label</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Source path" Class="break-any">@context.SourcePath</MudTd>
+            <MudTd DataLabel="Imported path" Class="break-any">@context.ImportedPath</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    public record Row(DateTime Date, string EventType, string? SourcePath, string? ImportedPath);
+
+    [Parameter, EditorRequired] public List<Row> Items { get; set; } = [];
+
+    private static (string Label, Color Color) Describe(string type) => type.ToLowerInvariant() switch
+    {
+        "grabbed" => ("Grabbed", Color.Info),
+        "downloadfolderimported" or "moviefileimported" or "moviefolderimported" or "seriesfolderimported" => ("Imported", Color.Success),
+        "moviefiledeleted" or "episodefiledeleted" => ("Deleted", Color.Error),
+        "moviefilerenamed" or "episodefilerenamed" => ("Renamed", Color.Default),
+        "downloadfailed" => ("Failed", Color.Error),
+        "downloadignored" => ("Ignored", Color.Default),
+        _ => (type, Color.Default)
+    };
+}

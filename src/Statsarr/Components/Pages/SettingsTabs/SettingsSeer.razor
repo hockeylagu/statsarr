@@ -5,47 +5,36 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 
-<MudCard Elevation="2" Class="mb-4">
+<MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">Seer Integration</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Seer</MudText>
             @if (Config.SeerLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">Last synchronized: @Config.SeerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.SeerLastSync.Value)</MudText>
             }
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
-                    @if (_syncLoading)
-                    {
-                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                        <MudText Class="ms-2">Syncing...</MudText>
-                    }
-                    else
-                    {
-                        <MudText>Sync Requests</MudText>
-                    }
+                    @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
         </CardHeaderActions>
     </MudCardHeader>
-    <SyncProgressIndicator Progress="_syncProgress" />
+    <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
         <ConnectionTest @ref="_connectionForm" Test="() => SeerService.TestConnectionAsync(Config.SeerUrl!, Config.SeerApiKey!)">
             <Fields>
-                <MudTextField @bind-Value="Config.SeerUrl" Label="Seer URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
-                <MudTextField @bind-Value="Config.SeerApiKey" Label="Seer API Key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Normal" InputType="InputType.Password" autocomplete="off" />
+                <MudTextField @bind-Value="Config.SeerUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.SeerApiKey" Label="API key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" autocomplete="off" />
             </Fields>
         </ConnectionTest>
 
-        <MudDivider Class="my-4" />
-        <div class="d-flex justify-end">
-            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRequestData">Clear All Request Data</MudButton>
-        </div>
     </MudCardContent>
     <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save Settings</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRequestData">Clear data</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
     </MudCardActions>
 </MudCard>
 
@@ -76,10 +65,11 @@
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SeerService.SyncRequestsAsync(progress);
             syncDone = true;
+            Config.SeerLastSync = (await ConfigService.GetConfigAsync()).SeerLastSync;
             Snackbar.Add("Requests sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {
-                Operation = "Seer Sync",
+                Operation = "Seer sync",
                 Detail = "All Seer requests synchronized successfully.",
                 IsCompleted = true
             };
@@ -89,7 +79,7 @@
             Snackbar.Add($"Error syncing requests: {ex.Message}", Severity.Error);
             _syncProgress = new SyncProgress
             {
-                Operation = "Seer Sync Failed",
+                Operation = "Seer sync failed",
                 Detail = ex.Message,
                 IsFailed = true
             };

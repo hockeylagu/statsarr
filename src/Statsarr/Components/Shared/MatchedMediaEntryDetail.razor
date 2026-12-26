@@ -2,28 +2,20 @@
 @using Statsarr.Data
 @using Statsarr.Helpers
 
-<MudCard Elevation="0" Class="ma-4 border-l-4" Style="border-left-color: var(--mud-palette-primary);">
-    <MudCardContent>
-        <div class="d-flex align-center justify-space-between mb-3">
-            <MudText Typo="Typo.h6">Detailed Mappings</MudText>
-            <MudStack Row="true">
-                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">
-                    Fix Match
-                </MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">
-                    View Full Entry Data
-                </MudButton>
-            </MudStack>
-        </div>
-        
+<div class="px-4 py-2">
+        <MudStack Row="true" Class="mb-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">Fix match</MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
+        </MudStack>
+
         <MudTable Items="_rows" Dense="true" Hover="true" Elevation="0" Context="row" 
                   GroupBy="@_groupDefinition">
             <HeaderContent>
                 <MudTh>Service</MudTh>
-                <MudTh>Item Details</MudTh>
-                <MudTh>Path / Info</MudTh>
+                <MudTh>Item</MudTh>
+                <MudTh>Path</MudTh>
                 <MudTh>Size</MudTh>
             </HeaderContent>
             <GroupHeaderTemplate>
@@ -37,7 +29,7 @@
                 </MudTd>
                 <MudTd DataLabel="Details">@row.Details</MudTd>
                 <MudTd DataLabel="Info">
-                    <div class="text-break" style="font-size: 0.75rem; overflow-wrap: anywhere; word-break: break-all;">
+                    <div class="break-any">
                         @foreach (var line in row.FileInfo.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                         {
                             @line<br />
@@ -47,8 +39,7 @@
                 <MudTd DataLabel="Size">@row.Size</MudTd>
             </RowTemplate>
         </MudTable>
-    </MudCardContent>
-</MudCard>
+</div>
 
 @code {
     [Parameter] public MatchedMediaEntry Entry { get; set; } = null!;
@@ -93,10 +84,9 @@
             _rows.Add(new DetailRow(
                 entry.FileName,
                 "Tautulli",
-                $"{totalViews} Views ({uniqueUsers} Users)",
-                $"Last: {lastView.User} at {lastView.WatchedAt:g}\n{lastView.Duration / 60}m monitored, {lastView.PercentComplete}%",
+                $"{totalViews} views ({uniqueUsers} users)",
+                $"Last: {lastView.User} at {FormattingHelper.FormatDate(lastView.WatchedAt)}\n{lastView.Duration / 60}m watched, {lastView.PercentComplete}%",
                 "—",
-                Color.Secondary,
                 ServiceIcons.Tautulli
             ));
         }
@@ -110,7 +100,6 @@
                 entry.PlexMovie?.Title ?? entry.PlexEpisode?.Title ?? "Unknown",
                 entry.PlexFile?.FilePath ?? entry.PlexEpisodeFile?.FilePath ?? "",
                 FormattingHelper.FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
-                Color.Info,
                 ServiceIcons.Plex
             ));
         }
@@ -124,9 +113,8 @@
                 entry.RadarrMovie?.Title ?? "Unknown",
                 entry.RadarrHistory != null 
                     ? $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}"
-                    : (entry.IsManualMatch ? "Manual Match" : "Not in history"),
+                    : (entry.IsManualMatch ? "Manual match" : "Not in history"),
                 "—",
-                Color.Primary,
                 ServiceIcons.Radarr
             ));
         }
@@ -145,9 +133,8 @@
                 details,
                 entry.SonarrHistory != null 
                     ? $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}"
-                    : (entry.IsManualMatch ? "Manual Match" : "Not in history"),
+                    : (entry.IsManualMatch ? "Manual match" : "Not in history"),
                 "—",
-                Color.Tertiary,
                 ServiceIcons.Sonarr
             ));
         }
@@ -161,7 +148,6 @@
                 entry.Torrent?.Name ?? "Unknown",
                 $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
                 FormattingHelper.FormatSize(entry.TorrentFile.Size),
-                Color.Default,
                 ServiceIcons.QBittorrent
             ));
         }
@@ -173,9 +159,8 @@
                 entry.FileName,
                 "Seer",
                 entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", 4 => "Failed", 5 => "Completed", _ => "Unknown" },
-                $"Requested By: {entry.SeerRequest.RequestedByUsername}\nDate: {entry.SeerRequest.CreatedAt:g}",
+                $"Requested by: {entry.SeerRequest.RequestedByUsername}\nDate: {FormattingHelper.FormatDate(entry.SeerRequest.CreatedAt)}",
                 "—",
-                Color.Warning,
                 ServiceIcons.Seer
             ));
         }
@@ -197,5 +182,5 @@
         return $"color: {color} !important; background-color: {bg} !important; font-weight: 500;";
     }
 
-    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, Color RowColor, string Icon);
+    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, string Icon);
 }

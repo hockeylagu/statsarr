@@ -1,0 +1,11 @@
+<div style="flex: 1 1 260px; max-width: 480px;">
+    <MudTextField T="string" Value="Value" ValueChanged="ValueChanged" Label="Search" Placeholder="@Placeholder"
+                  Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Clearable="true"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Title or path";
+}

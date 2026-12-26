@@ -4,56 +4,47 @@
 @implements IDisposable
 @rendermode InteractiveServer
 
-<PageTitle>Live Logs</PageTitle>
+<PageHeader Title="Logs">
+    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteSweep" OnClick="ClearLogs">Clear</MudButton>
+</PageHeader>
 
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Live Application Logs</MudText>
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+    <div style="flex: 0 1 260px;">
+        <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Minimum level"
+                   Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="string" Value="@("Verbose")">All levels</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Information")">Information</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Warning")">Warning</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Error")">Error</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Fatal")">Fatal</MudSelectItem>
+        </MudSelect>
+    </div>
+</MudStack>
 
-<MudToolBar Class="mb-4">
-    <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Filter Level"
-               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mr-4" Style="max-width: 250px;">
-        <MudSelectItem T="string" Value="@null">All Levels</MudSelectItem>
-        <MudSelectItem T="string" Value="@("Information")">Information</MudSelectItem>
-        <MudSelectItem T="string" Value="@("Warning")">Warning</MudSelectItem>
-        <MudSelectItem T="string" Value="@("Error")">Error</MudSelectItem>
-        <MudSelectItem T="string" Value="@("Fatal")">Fatal</MudSelectItem>
-    </MudSelect>
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="ClearLogs">Clear Logs</MudButton>
-</MudToolBar>
-
-<MudPaper Class="pa-4" Style="height: calc(100vh - 250px); overflow-y: auto;">
-    <MudTable Items="@FilteredLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="0">
-        <HeaderContent>
-            <MudTh>Time</MudTh>
-            <MudTh>Level</MudTh>
-            <MudTh>Category</MudTh>
-            <MudTh>Message</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="Time" Style="white-space:nowrap;">@context.Timestamp.ToString("HH:mm:ss.fff")</MudTd>
-            <MudTd DataLabel="Level">
-                <MudChip T="string" Size="Size.Small" Color="@GetLevelColor(context.LogLevel)">
-                    @context.LogLevel.ToString()
-                </MudChip>
-            </MudTd>
-            <MudTd DataLabel="Category" Style="font-size: 0.8rem; color: gray;">
-                @GetShortCategory(context.Category)
-            </MudTd>
-            <MudTd DataLabel="Message" Class="text-break">
-                <MudText Typo="Typo.body2" Style="white-space: pre-wrap;">@context.Message</MudText>
-            </MudTd>
-        </RowTemplate>
-    </MudTable>
-</MudPaper>
+<MudTable Items="@FilteredLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="1" FixedHeader="true" Height="calc(100vh - 260px)">
+    <HeaderContent>
+        <MudTh>Time</MudTh>
+        <MudTh>Level</MudTh>
+        <MudTh>Category</MudTh>
+        <MudTh>Message</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Time" Style="white-space:nowrap;">@context.Timestamp.ToString("HH:mm:ss.fff")</MudTd>
+        <MudTd DataLabel="Level">
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@GetLevelColor(context.LogLevel)">@context.LogLevel</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Category" Class="mud-text-secondary">@GetShortCategory(context.Category)</MudTd>
+        <MudTd DataLabel="Message" Class="break-any" Style="white-space: pre-wrap;">@context.Message</MudTd>
+    </RowTemplate>
+    <NoRecordsContent>No log entries</NoRecordsContent>
+</MudTable>
 
 @code {
     private IEnumerable<LogEntry> _logs = Array.Empty<LogEntry>();
-    private string? _selectedLevel = null;
+    private string _selectedLevel = "Verbose";
 
     private IEnumerable<LogEntry> FilteredLogs =>
-        string.IsNullOrEmpty(_selectedLevel)
-            ? _logs
-            : _logs.Where(l => GetLevelWeight(l.LogLevel) >= GetLevelWeight(_selectedLevel));
+        _logs.Where(l => GetLevelWeight(l.LogLevel) >= GetLevelWeight(_selectedLevel));
 
     private void OnLevelChanged(string newLevel)
     {

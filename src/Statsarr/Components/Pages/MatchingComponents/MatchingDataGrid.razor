@@ -5,7 +5,7 @@
 
 @if (ViewMode == MatchViewMode.Analysis)
 {
-    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Striped="true" Elevation="0"
+    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column">
         <ColGroup>
@@ -19,12 +19,12 @@
         </ColGroup>
         <Columns>
             <HierarchyColumn T="MatchedMediaEntry" />
-            <PropertyColumn Property="x => x.FileName" Title="File Name" Resizable="true">
+            <PropertyColumn Property="x => x.FileName" Title="File name" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
                             Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
-                            <MudText Typo="Typo.body2" Class="text-truncate mr-2">
+                            <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
                                     @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
@@ -49,7 +49,7 @@
             </PropertyColumn>
             <PropertyColumn Property="x => x.Status" Title="Status" Resizable="true">
                 <CellTemplate>
-                    <MudChip T="string" Size="Size.Small" Color="@GetStatusColor(context.Item.Status)">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@GetStatusColor(context.Item.Status)">
                         @GetStatusLabel(context.Item.Status)
                     </MudChip>
                 </CellTemplate>
@@ -79,15 +79,15 @@
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.ArrTitle" Title="Arrs" Resizable="true">
+            <PropertyColumn Property="x => x.ArrTitle" Title="Radarr / Sonarr" Resizable="true">
                 <CellTemplate>
                     @if (context.Item.RadarrMovie != null)
                     {
-                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
+                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not monitored")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" />
                                 <MudIcon
@@ -121,11 +121,11 @@
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.QbitName" Title="qBit" Resizable="true">
+            <PropertyColumn Property="x => x.QbitName" Title="qBittorrent" Resizable="true">
                 <CellTemplate>
                     @if (context.Item.Torrent != null)
                     {
@@ -141,13 +141,13 @@
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
             <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
-                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Code" Size="Size.Small"
+                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
                                    OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
                 </CellTemplate>
             </TemplateColumn>
@@ -165,7 +165,7 @@
 }
 else
 {
-    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Striped="true" Elevation="0"
+    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column">
         <ColGroup>
@@ -180,12 +180,12 @@ else
         </ColGroup>
         <Columns>
             <HierarchyColumn T="MatchedMediaEntry" />
-            <PropertyColumn Property="x => x.FileName" Title="File Name" Resizable="true">
+            <PropertyColumn Property="x => x.FileName" Title="File name" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
                             Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
-                            <MudText Typo="Typo.body2" Class="text-truncate mr-2">
+                            <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
                                     @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
@@ -219,7 +219,7 @@ else
                                      Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
                                      Size="Size.Small" Class="match-icon" />
                         </MudTooltip>
-                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not Monitored")">
+                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not monitored")">
                             <MudIcon
                             Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
                             Color="Color.Default" Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
@@ -242,7 +242,7 @@ else
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <MudText Typo="Typo.body2">@context.Item.TotalViews</MudText>
-                        <MudText Typo="Typo.caption" Class="ml-1 text-disabled">(@context.Item.DistinctUsers)</MudText>
+                        <MudText Typo="Typo.caption" Class="ml-1 mud-text-secondary">(@context.Item.DistinctUsers)</MudText>
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -257,26 +257,26 @@ else
                     @if (context.Item.DeletionLevel != DeletionPriority.None)
                     {
                         <MudTooltip Text="@context.Item.DeletionRule">
-                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)">
+                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)"
+                                     Variant="@(context.Item.DeletionLevel == DeletionPriority.Critical ? Variant.Filled : Variant.Text)">
                                 @context.Item.DeletionLevel
                             </MudChip>
                         </MudTooltip>
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="text-disabled">—</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.AddedDate" Title="Date" Resizable="true">
+            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true">
                 <CellTemplate>
-                    <MudText Typo="Typo.body2">@(context.Item.AddedDate?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")
-                    </MudText>
+                    <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDate(added) : "—")</MudText>
                 </CellTemplate>
             </PropertyColumn>
             <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
-                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Code" Size="Size.Small"
+                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
                                    OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
                 </CellTemplate>
             </TemplateColumn>
@@ -306,7 +306,7 @@ else
     {
         var parameters = new DialogParameters { ["Entry"] = entry };
         var options = new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
-        var dialog = await DialogService.ShowAsync<FixMatchDialog>("Fix Media Match", parameters, options);
+        var dialog = await DialogService.ShowAsync<FixMatchDialog>("Fix match", parameters, options);
         var result = await dialog.Result;
         
         if (result != null && !result.Canceled)
@@ -347,7 +347,7 @@ entry.PlexEpisode != null;
         DeletionPriority.Low => Color.Info,
         DeletionPriority.Normal => Color.Warning,
         DeletionPriority.Important => Color.Error,
-        DeletionPriority.Critical => Color.Dark,
+        DeletionPriority.Critical => Color.Error,
         _ => Color.Default
     };
 
@@ -360,10 +360,10 @@ entry.PlexEpisode != null;
         MatchStatus.PlexAndQbit => "Plex+qBit",
         MatchStatus.RadarrAndQbit => "Radarr+qBit",
         MatchStatus.SonarrAndQbit => "Sonarr+qBit",
-        MatchStatus.PlexOnly => "Plex Only",
-        MatchStatus.RadarrOnly => "Radarr Only",
-        MatchStatus.SonarrOnly => "Sonarr Only",
-        MatchStatus.QbitOnly => "qBit Only",
+        MatchStatus.PlexOnly => "Plex only",
+        MatchStatus.RadarrOnly => "Radarr only",
+        MatchStatus.SonarrOnly => "Sonarr only",
+        MatchStatus.QbitOnly => "qBit only",
         _ => status.ToString()
     };
 }

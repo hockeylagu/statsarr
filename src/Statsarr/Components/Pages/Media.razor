@@ -6,35 +6,9 @@
 @using Statsarr.Data
 @rendermode InteractiveServer
 
-<PageTitle>Plex Media</PageTitle>
-
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Plex Media</MudText>
+<PageHeader Title="Plex" Updated="_config?.PlexLastSync" OnAction="RefreshMedia" Busy="_isLoading" />
 
 <SyncProgressIndicator Progress="_syncProgress" />
-
-<MudToolBar Class="mb-4 gap-4">
-    <MudTextField @bind-Value="_searchQuery" Label="Search Title" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 300px;" />
-    <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged" AnchorOrigin="Origin.BottomCenter" Style="max-width: 300px;">
-        <MudSelectItem Value="@((string)"")">All Libraries</MudSelectItem>
-        @foreach (var lib in _libraries)
-        {
-            <MudSelectItem Value="@lib.LibraryKey">@lib.Title (@lib.Type)</MudSelectItem>
-        }
-    </MudSelect>
-    
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RefreshMedia" Disabled="@_isLoading">
-        @if (_isLoading)
-        {
-            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-            <MudText Class="ms-2">Loading...</MudText>
-        }
-        else
-        {
-            <MudText>Refresh Media</MudText>
-        }
-    </MudButton>
-</MudToolBar>
 
 @if (_loadFailed)
 {
@@ -42,7 +16,7 @@
 }
 else if (_isLoading && !_libraries.Any())
 {
-    <MudText><em>Loading media...</em></MudText>
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
 }
 else if (!_libraries.Any())
 {
@@ -53,104 +27,73 @@ else if (!_libraries.Any())
         }
         else
         {
-            @(_config.PlexLastSync == null ? "Select Refresh Media to start your first sync." : "No Plex libraries found. Check library access and refresh.")
+            @(_config.PlexLastSync == null ? "Select Sync now to load your libraries." : "No Plex libraries found. Check library access and sync again.")
         }
     </MudAlert>
 }
 else
 {
-    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+        <SearchField @bind-Value="_searchQuery" Placeholder="Title or year" />
+        <div style="flex: 0 1 260px;">
+            <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged"
+                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem Value="@("")">All libraries</MudSelectItem>
+                @foreach (var lib in _libraries)
+                {
+                    <MudSelectItem Value="@lib.LibraryKey">@lib.Title</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    </MudStack>
+    <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="Movies">
-            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="PlexMovieRecord" />
-                    <PropertyColumn Property="x => x.Title" Title="Title">
-                        <CellTemplate>
-                            <strong>@context.Item.Title</strong>
-                        </CellTemplate>
-                    </PropertyColumn>
+                    <PropertyColumn Property="x => x.Title" Title="Title" />
                     <PropertyColumn Property="x => x.Year" Title="Year" />
-                    <PropertyColumn Property="x => x.MediaFiles.Count" Title="Versions">
-                        <CellTemplate>
-                            @if (context.Item.MediaFiles?.Count > 1)
-                            {
-                                <MudChip T="string" Color="Color.Info" Size="Size.Small">Multiple (@context.Item.MediaFiles.Count)</MudChip>
-                            }
-                            else
-                            {
-                                @(context.Item.MediaFiles?.Count ?? 0)
-                            }
-                        </CellTemplate>
+                    <PropertyColumn Property="x => x.MediaFiles.Count" Title="Versions" />
+                    <PropertyColumn Property="x => Resolutions(x)" Title="Resolution" />
+                    <PropertyColumn Property="x => x.MediaFiles.Sum(m => m.Size)" Title="Size" CellStyle="white-space:nowrap">
+                        <CellTemplate>@FormattingHelper.FormatSize(context.Item.MediaFiles.Sum(m => m.Size))</CellTemplate>
                     </PropertyColumn>
-                    <PropertyColumn Property="x => x.Id" Title="Resolution">
-                        <CellTemplate>
-                            @if (context.Item.MediaFiles?.Count > 1)
-                            {
-                                <em>See versions</em>
-                            }
-                            else
-                            {
-                                @(context.Item.MediaFiles?.FirstOrDefault()?.Resolution ?? "Unknown")
-                            }
-                        </CellTemplate>
-                    </PropertyColumn>
-                    <PropertyColumn Property="x => x.Id" Title="Size">
-                        <CellTemplate>
-                            @if (context.Item.MediaFiles?.Count > 1)
-                            {
-                                @FormattingHelper.FormatSize(context.Item.MediaFiles.Sum(m => m.Size))
-                            }
-                            else
-                            {
-                                @FormattingHelper.FormatSize(context.Item.MediaFiles?.FirstOrDefault()?.Size ?? 0)
-                            }
-                        </CellTemplate>
-                    </PropertyColumn>
-                    <PropertyColumn Property="x => x.AddedAt" Title="Added">
-                        <CellTemplate>
-                            @context.Item.AddedAt.ToLocalTime().ToString("g")
-                        </CellTemplate>
+                    <PropertyColumn Property="x => x.AddedAt" Title="Added" CellStyle="white-space:nowrap">
+                        <CellTemplate>@FormattingHelper.FormatDate(context.Item.AddedAt)</CellTemplate>
                     </PropertyColumn>
                 </Columns>
                 <ChildRowContent>
-                    <MudCard Elevation="0">
-                        <MudCardContent>
+                    <div class="px-4 py-2">
                             <MudTable Items="@context.Item.MediaFiles" Context="media" Dense="true" Hover="true" Elevation="0">
                                 <HeaderContent>
                                     <MudTh>Resolution</MudTh>
                                     <MudTh>Size</MudTh>
                                     <MudTh>Codec</MudTh>
-                                    <MudTh>File Path</MudTh>
+                                    <MudTh>Path</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
                                     <MudTd DataLabel="Resolution">@media.Resolution</MudTd>
                                     <MudTd DataLabel="Size">@FormattingHelper.FormatSize(media.Size)</MudTd>
                                     <MudTd DataLabel="Codec">@media.VideoCodec / @media.AudioCodec (@media.Container)</MudTd>
-                                    <MudTd DataLabel="File Path">@media.FilePath</MudTd>
+                                    <MudTd DataLabel="Path" Class="break-any">@media.FilePath</MudTd>
                                 </RowTemplate>
                             </MudTable>
-                        </MudCardContent>
-                    </MudCard>
+                    </div>
                 </ChildRowContent>
+                <NoRecordsContent>Nothing matches.</NoRecordsContent>
                 <PagerContent>
                     <MudDataGridPager T="PlexMovieRecord" />
                 </PagerContent>
             </MudDataGrid>
         </MudTabPanel>
         <MudTabPanel Text="Shows">
-            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Striped="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
-                    <HierarchyColumn T="PlexShowRecord" EnableHeaderToggle="true" />
-                    <PropertyColumn Property="x => x.Title" Title="Title">
-                        <CellTemplate>
-                            <strong>@context.Item.Title</strong>
-                        </CellTemplate>
-                    </PropertyColumn>
+                    <HierarchyColumn T="PlexShowRecord" />
+                    <PropertyColumn Property="x => x.Title" Title="Title" />
                     <PropertyColumn Property="x => x.Year" Title="Year" />
-                    <PropertyColumn Property="x => x.AddedAt" Title="Added">
-                        <CellTemplate>
-                            @context.Item.AddedAt.ToLocalTime().ToString("g")
-                        </CellTemplate>
+                    <PropertyColumn Property="x => x.AddedAt" Title="Added" CellStyle="white-space:nowrap">
+                        <CellTemplate>@FormattingHelper.FormatDate(context.Item.AddedAt)</CellTemplate>
                     </PropertyColumn>
                 </Columns>
                 <ChildRowContent>
@@ -161,28 +104,26 @@ else
                             _ = LoadEpisodesForShow(showKey);
                         }
                     }
-                    <MudCard Elevation="0">
-                        <MudCardContent>
+                    <div class="px-4 py-2">
                             @if (!_showEpisodes.ContainsKey(showKey))
                             {
-                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-7" />
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
                             }
                             else
                             {
-                                @foreach (var season in _showEpisodes[showKey].Select(e => e.SeasonNumber).Distinct().OrderBy(s => s))
+                                @foreach (var season in _showEpisodes[showKey].Select(e => e.SeasonNumber).Distinct().OrderBy(s => s == 0).ThenBy(s => s))
                                 {
                                     var seasonKey = $"{showKey}|S{season}";
                                     var isSeasonExpanded = _expandedSeasons.Contains(seasonKey);
                                     var seasonEpisodes = _showEpisodes[showKey].Where(e => e.SeasonNumber == season).OrderBy(e => e.EpisodeNumber).ToList();
-                                    <MudPaper Elevation="1" Class="mb-2">
+                                    <MudPaper Outlined="true" Class="mb-2">
                                         <MudButton FullWidth="true"
                                                    OnClick="@(() => ToggleSeasonExpand(seasonKey))"
                                                    Class="d-flex align-center justify-start px-4 py-2"
                                                    Style="text-transform:none;"
                                                    EndIcon="@(isSeasonExpanded ? Icons.Material.Filled.KeyboardArrowUp : Icons.Material.Filled.KeyboardArrowDown)">
-                                            <MudText Typo="Typo.subtitle1"><strong>Season @season</strong></MudText>
-                                            <MudText Typo="Typo.body2" Class="ml-2" Style="color:var(--mud-palette-text-secondary)">(@seasonEpisodes.Count episodes)</MudText>
-                                            <MudSpacer />
+                                            <MudText Typo="Typo.body2"><strong>@(season == 0 ? "Specials" : $"Season {season}")</strong></MudText>
+                                            <MudText Typo="Typo.body2" Class="ml-2 mud-text-secondary">@seasonEpisodes.Count episodes</MudText>
                                         </MudButton>
                                         @if (isSeasonExpanded)
                                         {
@@ -215,13 +156,13 @@ else
                                                                     <MudTh>Resolution</MudTh>
                                                                     <MudTh>Size</MudTh>
                                                                     <MudTh>Codec</MudTh>
-                                                                    <MudTh>File Path</MudTh>
+                                                                    <MudTh>Path</MudTh>
                                                                 </HeaderContent>
                                                                 <RowTemplate>
                                                                     <MudTd DataLabel="Resolution">@media.Resolution</MudTd>
                                                                     <MudTd DataLabel="Size">@FormattingHelper.FormatSize(media.Size)</MudTd>
                                                                     <MudTd DataLabel="Codec">@media.VideoCodec / @media.AudioCodec</MudTd>
-                                                                    <MudTd DataLabel="File Path">@media.FilePath</MudTd>
+                                                                    <MudTd DataLabel="Path" Class="break-any">@media.FilePath</MudTd>
                                                                 </RowTemplate>
                                                             </MudTable>
                                                         </MudTd>
@@ -232,9 +173,9 @@ else
                                     </MudPaper>
                                 }
                             }
-                        </MudCardContent>
-                    </MudCard>
+                    </div>
                 </ChildRowContent>
+                <NoRecordsContent>Nothing matches.</NoRecordsContent>
                 <PagerContent>
                     <MudDataGridPager T="PlexShowRecord" />
                 </PagerContent>
@@ -249,7 +190,6 @@ else
     private List<PlexMovieRecord> _movies = new();
     private List<PlexShowRecord> _shows = new();
     
-    private HashSet<string> _expandedShows = new();
     private HashSet<string> _expandedSeasons = new();
     private HashSet<string> _expandedEpisodes = new();
     private Dictionary<string, List<PlexEpisodeRecord>> _showEpisodes = new();
@@ -262,8 +202,10 @@ else
 
     private IEnumerable<PlexMovieRecord> FilteredMovies => 
         _movies
-            .Where(m => string.IsNullOrEmpty(_selectedLibraryKey) || m.LibraryKey == _selectedLibraryKey)
-            .Where(m => string.IsNullOrEmpty(_searchQuery) || m.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
+            .Where(m => string.IsNullOrEmpty(_selectedLibraryKey) || m.LibraryKey == _selectedLibraryKey);
+
+    private static string Resolutions(PlexMovieRecord movie) => movie.MediaFiles.Count == 0
+        ? "Unknown" : string.Join(", ", movie.MediaFiles.Select(m => m.Resolution ?? "Unknown").Distinct());
 
     private IEnumerable<PlexShowRecord> FilteredShows => 
         _shows
@@ -309,8 +251,8 @@ else
         {
             _config = await ConfigService.GetConfigAsync();
             _libraries = await PlexService.GetLibraryRecordsAsync();
-            _movies = await PlexService.GetMovieRecordsAsync();
-            _shows = await PlexService.GetShowRecordsAsync();
+            _movies = (await PlexService.GetMovieRecordsAsync()).OrderBy(m => m.Title).ToList();
+            _shows = (await PlexService.GetShowRecordsAsync()).OrderBy(m => m.Title).ToList();
             
             StateHasChanged();
         }
@@ -324,25 +266,8 @@ else
     private void OnLibraryChanged(string key)
     {
         _selectedLibraryKey = key;
-        _expandedShows.Clear();
         _expandedSeasons.Clear();
         StateHasChanged();
-    }
-
-    private async Task ToggleShowExpand(string showPlexKey)
-    {
-        if (_expandedShows.Contains(showPlexKey))
-        {
-            _expandedShows.Remove(showPlexKey);
-        }
-        else
-        {
-            _expandedShows.Add(showPlexKey);
-            if (!_showEpisodes.ContainsKey(showPlexKey))
-            {
-                await LoadEpisodesForShow(showPlexKey);
-            }
-        }
     }
 
     private void ToggleSeasonExpand(string seasonKey)
@@ -396,7 +321,7 @@ else
             await LoadCachedMedia();
             _syncProgress = new SyncProgress 
             { 
-                Operation = "Plex Sync", 
+                Operation = "Plex sync", 
                 Detail = "Plex libraries and media synchronized successfully.", 
                 IsCompleted = true 
             };
@@ -406,7 +331,7 @@ else
             Logger.LogError(ex, "Error refreshing Plex media");
             _syncProgress = new SyncProgress 
             { 
-                Operation = "Plex Sync Failed", 
+                Operation = "Plex sync failed", 
                 Detail = ex.Message, 
                 IsFailed = true 
             };

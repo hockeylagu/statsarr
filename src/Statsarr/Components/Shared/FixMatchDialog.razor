@@ -14,26 +14,20 @@
     <TitleContent>
         <MudText Typo="Typo.h6">
             <MudIcon Icon="@Icons.Material.Filled.Build" Class="mr-3 mb-1" />
-            Fix Match: @Entry.FileName
+            Fix match: @Entry.FileName
         </MudText>
     </TitleContent>
     <DialogContent>
         <MudGrid>
-            <MudItem xs="12">
-                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
-                    Manually link this file to items in your services. This will override or supplement automatic matching.
-                </MudAlert>
-            </MudItem>
-
             <!-- Radarr -->
             <MudItem xs="12" md="6">
                 <MudPaper Outlined="true" Class="pa-4">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
                         <MudIcon Icon="@ServiceIcons.Radarr" Color="Color.Primary" />
-                        <MudText Typo="Typo.subtitle1">Radarr Movie</MudText>
+                        <MudText Typo="Typo.subtitle1">Radarr movie</MudText>
                     </MudStack>
                     <MudAutocomplete T="RadarrMovieRecord"
-                                     Label="Search Radarr Movie"
+                                     Label="Movie"
                                      Value="_selectedMovie"
                                      ValueChanged="OnMovieChanged"
                                      SearchFunc="@SearchMovies"
@@ -57,10 +51,10 @@
                 <MudPaper Outlined="true" Class="pa-4">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
                         <MudIcon Icon="@ServiceIcons.Sonarr" Color="Color.Tertiary" />
-                        <MudText Typo="Typo.subtitle1">Sonarr Episode</MudText>
+                        <MudText Typo="Typo.subtitle1">Sonarr episode</MudText>
                     </MudStack>
                      <MudAutocomplete T="SonarrSeriesRecord"
-                                     Label="1. Select Series"
+                                     Label="Series"
                                      Value="_selectedSeries"
                                      ValueChanged="OnSeriesChanged"
                                      SearchFunc="@SearchSeries"
@@ -71,7 +65,7 @@
                                      Class="mb-2"/>
                     
                     <MudAutocomplete T="SonarrEpisodeRecord"
-                                     Label="2. Select Episode (Primary)"
+                                     Label="Episode"
                                      Value="_selectedEpisode"
                                      ValueChanged="OnEpisodeChanged"
                                      SearchFunc="@SearchEpisodes"
@@ -82,7 +76,7 @@
                                      Disabled="@(_selectedSeries == null)"/>
                     
                     <MudAutocomplete T="SonarrEpisodeRecord"
-                                     Label="3. Select Episode (Secondary)"
+                                     Label="Second episode (double episodes)"
                                      Value="_selectedEpisode2"
                                      ValueChanged="OnEpisode2Changed"
                                      SearchFunc="@SearchEpisodes"
@@ -99,10 +93,10 @@
                 <MudPaper Outlined="true" Class="pa-4">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
                         <MudIcon Icon="@ServiceIcons.Plex" Color="Color.Info" />
-                        <MudText Typo="Typo.subtitle1">Plex Media</MudText>
+                        <MudText Typo="Typo.subtitle1">Plex media</MudText>
                     </MudStack>
                     <MudAutocomplete T="PlexItem"
-                                     Label="Search Plex Item"
+                                     Label="Movie or episode"
                                      Value="_selectedPlexItem"
                                      ValueChanged="OnPlexItemChanged"
                                      SearchFunc="@SearchPlex"
@@ -128,7 +122,7 @@
                         <MudText Typo="Typo.subtitle1">Torrent</MudText>
                     </MudStack>
                     <MudAutocomplete T="TorrentRecord"
-                                     Label="Search Torrent"
+                                     Label="Torrent"
                                      Value="_selectedTorrent"
                                      ValueChanged="OnTorrentChanged"
                                      SearchFunc="@SearchTorrents"
@@ -148,7 +142,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="Cancel">Cancel</MudButton>
-        <MudButton Color="Color.Primary" OnClick="Submit" Variant="Variant.Filled">Save Match</MudButton>
+        <MudButton Color="Color.Primary" OnClick="Submit" Variant="Variant.Filled">Save match</MudButton>
     </DialogActions>
 </MudDialog>
 

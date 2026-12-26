@@ -13,21 +13,7 @@
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageTitle>Dashboard</PageTitle>
-
-<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
-    <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1">Dashboard</MudText>
-    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
-        @if (OldestSync is { } oldest)
-        {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Oldest sync @oldest.ToLocalTime().ToString("MMM d, yyyy")</MudText>
-        }
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
-                   OnClick="SyncAllAsync" Disabled="@_isSyncing">
-            @(_isSyncing ? "Syncing..." : "Sync all")
-        </MudButton>
-    </MudStack>
-</MudStack>
+<PageHeader Title="Dashboard" Updated="OldestSync" UpdatedLabel="Oldest sync" OnAction="SyncAllAsync" ActionText="Sync all" Busy="_isSyncing" />
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -251,10 +237,10 @@ else if (_activity.Busy)
 
             var result = await SyncService.SyncAllAsync(false, progress);
             _syncProgress = result.AllSucceeded
-                ? new SyncProgress { Operation = "Global Sync", Detail = "All services synchronized.", IsCompleted = true }
+                ? new SyncProgress { Operation = "Global sync", Detail = "All services synchronized.", IsCompleted = true }
                 : new SyncProgress
                 {
-                    Operation = "Global Sync Completed with Errors",
+                    Operation = "Global sync finished with errors",
                     Detail = string.Join("; ", result.FailedServices.Select(s => $"{s.ServiceName}: {s.ErrorMessage}")),
                     IsFailed = true
                 };
@@ -264,7 +250,7 @@ else if (_activity.Busy)
         catch (Exception ex)
         {
             Logger.LogError(ex, "Global sync failed from Dashboard");
-            _syncProgress = new SyncProgress { Operation = "Global Sync Failed", Detail = ex.Message, IsFailed = true };
+            _syncProgress = new SyncProgress { Operation = "Global sync failed", Detail = ex.Message, IsFailed = true };
         }
         finally
         {

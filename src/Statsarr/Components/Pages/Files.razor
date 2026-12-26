@@ -2,29 +2,16 @@
 @inject ILogger<Files> Logger
 @inject ISnackbar Snackbar
 @inject Statsarr.Services.IFileScannerService Scanner
+@inject Statsarr.Services.IAppConfigService ConfigService
 @using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
 @using System.IO
 @rendermode InteractiveServer
 
-<PageTitle>File Explorer</PageTitle>
+<PageHeader Title="Files" Updated="_lastScan" UpdatedLabel="Last scan" OnAction="RunScan" Busy="_isScanning"
+            ActionText="Scan now" BusyText="Scanning..." ActionIcon="@Icons.Material.Filled.Search" />
 
-<MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1" Class="mb-4">Root Folder Scan</MudText>
-
-<MudToolBar Class="mb-4">
-    <MudSpacer />
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="RunScan" Disabled="@_isScanning">
-        @if (_isScanning)
-        {
-            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-            <MudText Class="ms-2">Scanning...</MudText>
-        }
-        else
-        {
-            <MudText>Run Scan</MudText>
-        }
-    </MudButton>
-</MudToolBar>
+<SyncProgressIndicator Progress="_syncProgress" />
 
 @if (_loadFailed)
 {
@@ -32,47 +19,51 @@
 }
 else if (_rootItems == null)
 {
-    <MudText><em>Loading...</em></MudText>
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
 }
 else if (!_rootItems.Any())
 {
-    <MudAlert Severity="Severity.Info">No files scanned yet. <MudLink Href="settings?tab=general">Set the root folder</MudLink>, then run a scan.</MudAlert>
+    <MudAlert Severity="Severity.Info">No files yet. <MudLink Href="settings?tab=general">Set the root folder</MudLink>, then select Scan now.</MudAlert>
 }
 else
 {
-    <MudTreeView Items="@_rootItems" Hover="true" ExpandOnClick="true">
-        <ItemTemplate>
-            <MudTreeViewItem Value="@context.Value" 
-                            Items="@context.Children"
-                            Expanded="@context.Expanded"
-                            ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
-                            Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
-                <Content>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100 py-1">
-                        <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
-                        <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
-                                 Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" Class="mr-2" />
-                        <MudText>@context.Text</MudText>
-                        <MudSpacer />
-                        @if (context.Value?.IsDirectory == false)
-                        {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mr-4">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
-                            @if (context.Value.HardlinkCount > 1)
+    <MudPaper Class="pa-2">
+        <MudTreeView Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
+            <ItemTemplate>
+                <MudTreeViewItem Value="@context.Value" 
+                                Items="@context.Children"
+                                Expanded="@context.Expanded"
+                                ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
+                                Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
+                    <Content>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100">
+                            <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
+                            <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
+                                     Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" Class="mr-2" />
+                            <MudText Typo="Typo.body2" Class="break-any">@context.Text</MudText>
+                            <MudSpacer />
+                            @if (context.Value?.IsDirectory == false)
                             {
-                                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">@context.Value.HardlinkCount links</MudChip>
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary mr-2" Style="white-space:nowrap">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
+                                @if (context.Value.HardlinkCount > 1)
+                                {
+                                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Style="flex:none">@context.Value.HardlinkCount links</MudChip>
+                                }
                             }
-                        }
-                    </MudStack>
-                </Content>
-            </MudTreeViewItem>
-        </ItemTemplate>
-    </MudTreeView>
+                        </MudStack>
+                    </Content>
+                </MudTreeViewItem>
+            </ItemTemplate>
+        </MudTreeView>
+    </MudPaper>
 }
 
 @code {
     private List<TreeItemData<FileNode?>>? _rootItems;
 
     private bool _isScanning;
+    private DateTime? _lastScan;
+    private SyncProgress? _syncProgress;
     private bool _loadFailed;
 
     public class FileNode
@@ -94,6 +85,7 @@ else
         _loadFailed = false;
         try
         {
+            _lastScan = (await ConfigService.GetConfigAsync()).FileScannerLastSync;
             var roots = await Scanner.GetRootDirectoriesAsync();
             _rootItems = roots.Select(r => new TreeItemData<FileNode?>
 
@@ -120,9 +112,6 @@ else
         if (!expanded || item.Value == null || !item.Value.IsDirectory || item.Value.HasLoadedChildren)
             return;
 
-        // Since Loading isn't on the interface, we'll just skip it or cast if needed.
-        // Let's try to cast to TreeItemData<FileNode> if we want Loading, but maybe it's cleaner to just load.
-        
         try
         {
             var subDirs = await Scanner.GetSubdirectoriesAsync(item.Value.Id);
@@ -163,16 +152,22 @@ else
 
     private async Task RunScan()
     {
+        if (_isScanning) return;
         _isScanning = true;
+        _syncProgress = new SyncProgress { Operation = "Starting scan..." };
         try
         {
-            await Scanner.ScanFromConfigAsync();
+            bool done = false;
+            var progress = new Progress<SyncProgress>(p => { if (!done) { _syncProgress = p; StateHasChanged(); } });
+            await Scanner.ScanFromConfigAsync(progress);
+            done = true;
             await LoadData();
+            _syncProgress = new SyncProgress { Operation = "File scan completed", IsCompleted = true };
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Folder scan failed");
-            Snackbar.Add("Scan failed. Check the root folder in Settings and retry.", Severity.Error);
+            _syncProgress = new SyncProgress { Operation = "File scan failed", Detail = ex.Message, IsFailed = true };
         }
         finally
         {

@@ -3,40 +3,36 @@
 @inject IUserMappingService MappingService
 @inject ISnackbar Snackbar
 
-<MudText Typo="Typo.h5" Class="mb-4">User Mapping</MudText>
-<MudText Typo="Typo.body2" Class="mb-4">Link Seer/Overseerr usernames to Tautulli usernames to enable accurate "watched by requester" deletion rules.</MudText>
+<MudCard Elevation="0">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Same person in Seer and Tautulli</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+            <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.SeerUsername" Label="Seer username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
+            <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.TautulliUsername" Label="Tautulli username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMapping">Add</MudButton>
+        </MudStack>
 
-<MudPaper Class="pa-4 mb-4">
-    <MudGrid>
-        <MudItem xs="12" sm="5">
-            <MudTextField @bind-Value="_newMapping.SeerUsername" Label="Seer Username" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        </MudItem>
-        <MudItem xs="12" sm="5">
-            <MudTextField @bind-Value="_newMapping.TautulliUsername" Label="Tautulli Username" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        </MudItem>
-        <MudItem xs="12" sm="2" Class="d-flex align-end">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMapping" FullWidth="true">Add</MudButton>
-        </MudItem>
-    </MudGrid>
-</MudPaper>
-
-<MudTable Items="_mappings" Hover="true" Breakpoint="Breakpoint.Sm" Loading="_isLoading" Elevation="2">
-    <HeaderContent>
-        <MudTh>Seer Username</MudTh>
-        <MudTh>Tautulli Username</MudTh>
-        <MudTh Style="width: 50px"></MudTh>
-    </HeaderContent>
-    <RowTemplate>
-        <MudTd DataLabel="Seer Username">@context.SeerUsername</MudTd>
-        <MudTd DataLabel="Tautulli Username">@context.TautulliUsername</MudTd>
-        <MudTd>
-            <MudIconButton aria-label="@($"Delete mapping for {context.SeerUsername}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => DeleteMapping(context.Id))" Size="Size.Small" />
-        </MudTd>
-    </RowTemplate>
-    <NoRecordsContent>
-        <MudText Typo="Typo.body2" Class="pa-4">No user mappings defined.</MudText>
-    </NoRecordsContent>
-</MudTable>
+        <MudTable Items="_mappings" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Loading="_isLoading" Elevation="0">
+            <HeaderContent>
+                <MudTh>Seer username</MudTh>
+                <MudTh>Tautulli username</MudTh>
+                <MudTh Style="width: 50px"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Seer username">@context.SeerUsername</MudTd>
+                <MudTd DataLabel="Tautulli username">@context.TautulliUsername</MudTd>
+                <MudTd>
+                    <MudIconButton aria-label="@($"Delete mapping for {context.SeerUsername}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => DeleteMapping(context.Id))" Size="Size.Small" />
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>No users linked yet</NoRecordsContent>
+        </MudTable>
+    </MudCardContent>
+</MudCard>
 
 @code {
     private List<UserMapping> _mappings = new();

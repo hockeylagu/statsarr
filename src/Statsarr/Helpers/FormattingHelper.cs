@@ -16,6 +16,9 @@ public static class FormattingHelper
         return $"{size:N2}\u00A0{units[unitIndex]}";
     }
 
+    /// <summary>Stored times are UTC; every page shows local time in this format.</summary>
+    public static string FormatDate(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
     public static string DescribeForecast(Statsarr.Models.VolumeSpaceInfo volume) => volume switch
     {
         { IsStale: true } => "Reading overdue, forecast paused",
