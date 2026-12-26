@@ -15,7 +15,10 @@ public record ServiceHealthItem(
     SourceHealthState State,
     DateTime? LastSuccessUtc,
     DateTime? LastAttemptUtc,
-    string? LastError);
+    string? LastError)
+{
+    public const string SignInRequired = "Sign in again";
+}
 
 public record ServiceHealthSummary(
     List<ServiceHealthItem> Items,

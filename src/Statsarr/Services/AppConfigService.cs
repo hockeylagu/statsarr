@@ -38,10 +38,11 @@ public class AppConfigService : IAppConfigService
         {
             if (stored.TautulliUrl != config.TautulliUrl) { stored.HistoryImported = false; stored.TautulliLastSync = null; }
             if (stored.PlexUrl != config.PlexUrl) stored.PlexLastSync = null;
+            if (stored.PlexToken != config.PlexToken) stored.PlexLastError = null;
             if (stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
             // Settings forms may have been open during a sync.
             foreach (var property in db.Entry(stored).Properties)
-                if (!property.Metadata.Name.Contains("Last") && property.Metadata.Name != "HistoryImported" && property.Metadata.Name != "Id")
+                if (!property.Metadata.Name.Contains("Last") && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier)) && property.Metadata.Name != "Id")
                     property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
         }
         await db.SaveChangesAsync(ct);

@@ -16,29 +16,62 @@ public class PlexService : IPlexService
     private readonly IPlexClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<PlexService> _logger;
+    private readonly IMediaMatchCache? _matchCache;
 
     public PlexService(
         IPlexClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<PlexService> logger)
+        ILogger<PlexService> logger, IMediaMatchCache? matchCache = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
+        _matchCache = matchCache;
     }
 
-    public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken ct = default)
+    public async Task<PlexSignIn> StartSignInAsync(CancellationToken ct = default)
     {
-        return await _client.GetOAuthPinAsync(ct);
+        var clientIdentifier = await GetClientIdentifierAsync(ct);
+        var (pinId, code) = await _client.GetOAuthPinAsync(clientIdentifier, ct);
+        var url = $"https://app.plex.tv/auth#?clientID={Uri.EscapeDataString(clientIdentifier)}&code={Uri.EscapeDataString(code)}" +
+                  "&context%5Bdevice%5D%5Bproduct%5D=Statsarr";
+        return new PlexSignIn(pinId, url);
     }
 
-    public async Task<string?> CheckOAuthPinAsync(string pinId, string clientIdentifier, CancellationToken ct = default)
+    public async Task<string?> CheckSignInAsync(string pinId, string serverUrl, CancellationToken ct = default)
     {
-        return await _client.CheckOAuthPinAsync(pinId, clientIdentifier, ct);
+        var clientIdentifier = await GetClientIdentifierAsync(ct);
+        var accountToken = await _client.CheckOAuthPinAsync(pinId, clientIdentifier, ct);
+        if (accountToken == null) return null;
+        try
+        {
+            // Plex issues a separate token for talking to each server.
+            var serverToken = await _client.GetServerTokenAsync(serverUrl, accountToken, clientIdentifier, ct);
+            if (serverToken != null) return serverToken;
+            _logger.LogWarning("The Plex account does not list the configured server. Using the account token.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not get a Plex server token. Using the account token.");
+        }
+        return accountToken;
+    }
+
+    private async Task<string> GetClientIdentifierAsync(CancellationToken ct)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        var config = await db.AppConfigs.FirstAsync(c => c.Id == 1, ct);
+        if (string.IsNullOrEmpty(config.PlexClientIdentifier))
+        {
+            config.PlexClientIdentifier = Guid.NewGuid().ToString();
+            await db.SaveChangesAsync(ct);
+        }
+        return config.PlexClientIdentifier;
     }
 
     public async Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         _logger.LogInformation("Starting synchronization for Plex...");
 
         using var db = _dbContextFactory.CreateDbContext();
@@ -52,9 +85,13 @@ public class PlexService : IPlexService
 
         try
         {
+            var server = new PlexServer(config.PlexUrl, config.PlexToken, await GetClientIdentifierAsync(ct));
             progress?.Report(new SyncProgress { Operation = "Fetching libraries..." });
-            var libraries = await _client.GetLibrariesAsync(config.PlexUrl, config.PlexToken, ct);
+            var libraries = await _client.GetLibrariesAsync(server, ct);
             var now = DateTime.UtcNow;
+            // An account without access gets an empty list. Never treat that as an emptied server.
+            if (libraries.Count == 0 && await db.PlexLibraryRecords.AnyAsync(ct))
+                throw new InvalidDataException("Plex returned no libraries. Existing data was kept.");
 
             // 1. Sync Libraries
             progress?.Report(new SyncProgress { Operation = "Syncing libraries...", Total = libraries.Count });
@@ -85,6 +122,12 @@ public class PlexService : IPlexService
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
 
+            // Remove titles from libraries that no longer exist in Plex.
+            var libraryKeys = libraries.Select(l => l.Id).ToList();
+            await db.PlexMovieRecords.Where(m => !libraryKeys.Contains(m.LibraryKey)).ExecuteDeleteAsync(ct);
+            await db.PlexEpisodeRecords.Where(e => !libraryKeys.Contains(e.LibraryKey)).ExecuteDeleteAsync(ct);
+            await db.PlexShowRecords.Where(x => !libraryKeys.Contains(x.LibraryKey)).ExecuteDeleteAsync(ct);
+
             // 2. Sync Movies
             int movieCount = 0;
             var movieLibraries = libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -92,7 +135,7 @@ public class PlexService : IPlexService
             {
                 var lib = movieLibraries[libIdx];
                 progress?.Report(new SyncProgress { Operation = $"Fetching movies from {lib.Title}...", Detail = lib.Title });
-                var movies = await _client.GetMoviesAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
+                var movies = await _client.GetMoviesAsync(server, lib.Id, ct);
                 movieCount += movies.Count;
 
                 progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Total = movies.Count, Detail = lib.Title });
@@ -157,6 +200,9 @@ public class PlexService : IPlexService
                         existing.AddedAt = m.AddedAt;
                         existing.LastUpdated = now;
 
+                        if (existing.MediaFiles.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))
+                            .SequenceEqual(m.Media.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))))
+                            continue;
                         db.PlexMovieFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
                         {
@@ -177,7 +223,7 @@ public class PlexService : IPlexService
             {
                 var lib = showLibraries[libIdx];
                 progress?.Report(new SyncProgress { Operation = $"Fetching shows from {lib.Title}...", Detail = lib.Title });
-                var shows = await _client.GetShowsAsync(config.PlexUrl, config.PlexToken, lib.Id, ct);
+                var shows = await _client.GetShowsAsync(server, lib.Id, ct);
                 showCount += shows.Count;
                 var showKeys = shows.Select(s => s.PlexKey).ToHashSet();
 
@@ -235,51 +281,12 @@ public class PlexService : IPlexService
                 // Sync Episodes for the library
                 progress?.Report(new SyncProgress { Operation = $"Syncing episodes from {lib.Title}...", Detail = "Fetching..." });
                 
-                var thresholdDate = (forceFullSync ? DateTime.MinValue : config.PlexLastSync?.AddHours(-1)) ?? DateTime.MinValue;
-                var allFetchedEpisodes = new List<PlexEpisode>();
-                int start = 0;
-                const int pageSize = 500;
-                bool hasMoreEpisodes = true;
-                bool fullEpisodesScan = false;
-
-                while (hasMoreEpisodes)
-                {
-                    progress?.Report(new SyncProgress { Operation = $"Fetching episodes from {lib.Title}...", Detail = $"Offset: {start}" });
-                    var chunk = await _client.GetEpisodesAsync(config.PlexUrl, config.PlexToken, lib.Id, start, pageSize, ct);
-                    if (chunk == null || !chunk.Any())
-                    {
-                        fullEpisodesScan = true;
-                        break;
-                    }
-
-                    allFetchedEpisodes.AddRange(chunk);
-                    
-                    if (chunk.Any(e => e.AddedAt < thresholdDate))
-                    {
-                        // We found old items, we can stop fetching since it's sorted by AddedAt DESC
-                        hasMoreEpisodes = false;
-                        fullEpisodesScan = false; 
-                    }
-                    else if (chunk.Count < pageSize)
-                    {
-                        hasMoreEpisodes = false;
-                        fullEpisodesScan = true;
-                    }
-                    else
-                    {
-                        start += pageSize;
-                    }
-                }
-
+                // Always read every episode: replaced files keep their addedAt date, and deletions leave no trace.
+                var allFetchedEpisodes = await _client.GetEpisodesAsync(server, lib.Id, ct);
                 var episodeKeys = allFetchedEpisodes.Select(e => e.PlexKey).ToHashSet();
-
-                if (fullEpisodesScan)
-                {
-                    progress?.Report(new SyncProgress { Operation = $"Cleaning up deleted episodes from {lib.Title}..." });
-                    await db.PlexEpisodeRecords
-                        .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
-                        .ExecuteDeleteAsync(ct);
-                }
+                await db.PlexEpisodeRecords
+                    .Where(e => e.LibraryKey == lib.Id && !episodeKeys.Contains(e.PlexKey))
+                    .ExecuteDeleteAsync(ct);
 
                 var existingEpisodeKeys = await db.PlexEpisodeRecords
                     .Where(e => e.LibraryKey == lib.Id && episodeKeys.Contains(e.PlexKey))
@@ -332,6 +339,9 @@ public class PlexService : IPlexService
                         existing.ShowPlexKey = e.ShowPlexKey;
                         existing.LastUpdated = now;
 
+                        if (existing.MediaFiles.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))
+                            .SequenceEqual(e.Media.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))))
+                            continue;
                         db.PlexEpisodeFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
                         {
@@ -368,7 +378,7 @@ public class PlexService : IPlexService
                 if (failed != null)
                 {
                     failed.PlexLastAttempt = DateTime.UtcNow;
-                    failed.PlexLastError = ex.GetType().Name;
+                    failed.PlexLastError = ex is PlexAuthenticationException ? ServiceHealthItem.SignInRequired : ex.GetType().Name;
                     await failedDb.SaveChangesAsync();
                 }
             }
@@ -415,22 +425,25 @@ public class PlexService : IPlexService
             .ToListAsync(ct);
     }
 
-    public async Task<bool> TestConnectionAsync(string url, string token, CancellationToken ct = default)
+    public async Task<string?> TestConnectionAsync(string url, string token, CancellationToken ct = default)
     {
         try
         {
-            var user = await _client.GetPlexUserAsync(url, token, ct);
-            return user != null;
+            // Reads something that needs a valid token, unlike /identity.
+            await _client.GetLibrariesAsync(new PlexServer(url, token, await GetClientIdentifierAsync(ct)), ct);
+            return null;
         }
-        catch (Exception ex)
+        catch (PlexAuthenticationException ex) { return ex.Message; }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Error testing Plex connection for URL: {Url}", url);
-            return false;
+            _logger.LogWarning(ex, "Plex connection test failed for {Url}", url);
+            return "Could not reach Plex. Check the server URL.";
         }
     }
 
     public async Task ClearAllPlexDataAsync(CancellationToken ct = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         await db.PlexLibraryRecords.ExecuteDeleteAsync(ct);
         await db.PlexMovieFileRecords.ExecuteDeleteAsync(ct);

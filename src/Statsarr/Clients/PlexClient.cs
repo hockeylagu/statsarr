@@ -1,27 +1,22 @@
-using Microsoft.Extensions.Logging;
-using System;
-using System.Collections.Generic;
-using System.Net.Http;
+using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
-using Statsarr.Models;
 using Statsarr.Helpers;
+using Statsarr.Models;
 
 namespace Statsarr.Clients;
 
+// Reference: https://developer.plex.tv/pms/
 public class PlexClient : IPlexClient
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    public const int PageSize = 500;
+    private const string ProductName = "Statsarr";
+    private const string PlexTv = "https://plex.tv/api/v2";
+    // Names are case-sensitive: Plex sends both "guid" (its own ID) and "Guid" (the list of external IDs).
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<PlexClient> _logger;
-    private const string ClientId = "Statsarr";
-    private const string ProductName = "Statsarr";
-    private const string DeviceName = "Statsarr Web";
 
     public PlexClient(HttpClient httpClient, ILogger<PlexClient> logger)
     {
@@ -29,413 +24,150 @@ public class PlexClient : IPlexClient
         _logger = logger;
     }
 
-    public async Task<(string PinId, string Code, string ClientIdentifier)> GetOAuthPinAsync(CancellationToken cancellationToken = default)
+    public async Task<(string PinId, string Code)> GetOAuthPinAsync(string clientIdentifier, CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation("Requesting Plex OAuth PIN");
-        var clientIdentifier = Guid.NewGuid().ToString();
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://plex.tv/api/v2/pins?strong=true");
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Product", ProductName);
-            request.Headers.Add("X-Plex-Client-Identifier", clientIdentifier);
-            request.Headers.Add("X-Plex-Device", DeviceName);
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var document = JsonDocument.Parse(content);
-
-            var id = document.RootElement.GetProperty("id").TryGetInt64(out var idVal) ? idVal.ToString() : "";
-            var code = document.RootElement.GetProperty("code").GetString() ?? "";
-
-            _logger.LogInformation("Successfully retrieved Plex OAuth PIN. ID: {PinId}, Code: {PinCode}", id, code);
-            return (id, code, clientIdentifier);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to get Plex OAuth PIN");
-            throw;
-        }
+        var pin = await SendAsync<PlexPinDto>(HttpMethod.Post, $"{PlexTv}/pins?strong=true", clientIdentifier, null, cancellationToken);
+        if (pin is not { Id: > 0 } || string.IsNullOrEmpty(pin.Code))
+            throw new InvalidDataException("Plex did not return a sign-in code.");
+        _logger.LogInformation("Requested Plex sign-in PIN {PinId}", pin.Id);
+        return (pin.Id.ToString(), pin.Code);
     }
 
     public async Task<string?> CheckOAuthPinAsync(string pinId, string clientIdentifier, CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug("Checking status for Plex OAuth PIN ID: {PinId}", pinId);
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://plex.tv/api/v2/pins/{pinId}");
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Product", ProductName);
-            request.Headers.Add("X-Plex-Client-Identifier", clientIdentifier);
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-            using var document = JsonDocument.Parse(content);
-
-            if (document.RootElement.TryGetProperty("authToken", out var tokenElement) && tokenElement.ValueKind != JsonValueKind.Null)
-            {
-                var token = tokenElement.GetString();
-                if (!string.IsNullOrEmpty(token))
-                {
-                    _logger.LogInformation("Plex OAuth PIN ID: {PinId} has been authorized", pinId);
-                    return token;
-                }
-            }
-
-            _logger.LogDebug("Plex OAuth PIN ID: {PinId} is still pending authorization", pinId);
-            return null;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error checking status for Plex OAuth PIN ID: {PinId}", pinId);
-            throw;
-        }
+        var pin = await SendAsync<PlexPinDto>(HttpMethod.Get, $"{PlexTv}/pins/{pinId}", clientIdentifier, null, cancellationToken);
+        return string.IsNullOrEmpty(pin?.AuthToken) ? null : pin.AuthToken;
     }
 
-    public async Task<List<PlexLibrary>> GetLibrariesAsync(string url, string token, CancellationToken cancellationToken = default)
+    public async Task<string?> GetServerTokenAsync(string url, string accountToken, string clientIdentifier, CancellationToken cancellationToken = default)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUrl = url.TrimEnd('/');
-        var requestUrl = $"{baseUrl}/library/sections";
-
-        _logger.LogInformation("Fetching libraries from Plex at {Url}", baseUrl);
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Token", token);
-
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, JsonOptions, cancellationToken);
-
-            var result = new List<PlexLibrary>();
-            if (container?.MediaContainer?.Directory != null)
-            {
-                foreach (var item in container.MediaContainer.Directory)
-                {
-                    result.Add(new PlexLibrary
-                    {
-                        Id = item.Key ?? "",
-                        Title = item.Title ?? "",
-                        Type = item.Type ?? ""
-                    });
-                }
-            }
-
-            _logger.LogInformation("Successfully retrieved {Count} libraries from Plex", result.Count);
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch Plex libraries from {Url}", baseUrl);
-            throw;
-        }
+        var identity = await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(url)}/identity", clientIdentifier, null, cancellationToken);
+        var machine = identity?.MediaContainer?.MachineIdentifier;
+        if (string.IsNullOrEmpty(machine)) return null;
+        var resources = await SendAsync<List<PlexResourceDto>>(HttpMethod.Get,
+            "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1", clientIdentifier, accountToken, cancellationToken);
+        var token = resources?.FirstOrDefault(r => r.ClientIdentifier == machine)?.AccessToken;
+        return string.IsNullOrEmpty(token) ? null : token;
     }
 
-    public async Task<List<PlexMovie>> GetMoviesAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    public async Task<List<PlexLibrary>> GetLibrariesAsync(PlexServer server, CancellationToken cancellationToken = default)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUrl = url.TrimEnd('/');
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?sort=addedAt:desc&includeGuids=1";
-
-        _logger.LogInformation("Fetching movies from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Token", token);
-
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, JsonOptions, cancellationToken);
-
-            var result = new List<PlexMovie>();
-            if (container?.MediaContainer?.Metadata != null)
-            {
-                foreach (var metadata in container.MediaContainer.Metadata)
-                {
-                    var (tmdbId, _, imdbId) = ParsePlexGuids(metadata.Guid);
-                    var movie = new PlexMovie
-                    {
-                        PlexKey = metadata.RatingKey ?? "",
-                        Title = metadata.Title ?? "",
-                        Year = metadata.Year,
-                        TmdbId = tmdbId,
-                        ImdbId = imdbId,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
-                    };
-
-                    if (metadata.Media != null)
-                    {
-                        foreach (var mediaEl in metadata.Media)
-                        {
-                            if (mediaEl.Part != null && mediaEl.Part.Count > 0)
-                            {
-                                foreach (var part in mediaEl.Part)
-                                {
-                                    movie.Media.Add(new PlexMedia
-                                    {
-                                        Duration = mediaEl.Duration ?? 0,
-                                        Bitrate = mediaEl.Bitrate ?? 0,
-                                        VideoCodec = mediaEl.VideoCodec ?? "",
-                                        AudioCodec = mediaEl.AudioCodec ?? "",
-                                        Container = mediaEl.Container ?? "",
-                                        Resolution = mediaEl.VideoResolution ?? "",
-                                        FilePath = part.File ?? "",
-                                        Size = part.Size ?? 0
-                                    });
-                                }
-                            }
-                            else
-                            {
-                                movie.Media.Add(new PlexMedia
-                                {
-                                    Duration = mediaEl.Duration ?? 0,
-                                    Bitrate = mediaEl.Bitrate ?? 0,
-                                    VideoCodec = mediaEl.VideoCodec ?? "",
-                                    AudioCodec = mediaEl.AudioCodec ?? "",
-                                    Container = mediaEl.Container ?? "",
-                                    Resolution = mediaEl.VideoResolution ?? ""
-                                });
-                            }
-                        }
-                    }
-                    result.Add(movie);
-                }
-            }
-
-            _logger.LogInformation("Successfully retrieved {Count} movies for library {LibraryId}", result.Count, libraryId);
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch movies for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
-            throw;
-        }
+        var response = await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(server.Url)}/library/sections",
+            server.ClientIdentifier, server.Token, cancellationToken);
+        return (response?.MediaContainer?.Directory ?? [])
+            .Select(d => new PlexLibrary { Id = d.Key ?? "", Title = d.Title ?? "", Type = d.Type ?? "" }).ToList();
     }
 
-    public async Task<List<PlexShow>> GetShowsAsync(string url, string token, string libraryId, CancellationToken cancellationToken = default)
+    public async Task<List<PlexMovie>> GetMoviesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default) =>
+        (await GetAllAsync(server, libraryId, "type=1&includeGuids=1", cancellationToken)).Select(m =>
+        {
+            var (tmdbId, _, imdbId) = ParsePlexGuids(m.Guid);
+            return new PlexMovie
+            {
+                PlexKey = m.RatingKey!, Title = m.Title ?? "", Year = m.Year, TmdbId = tmdbId, ImdbId = imdbId,
+                AddedAt = ToUtc(m.AddedAt), Media = ToMedia(m.Media)
+            };
+        }).ToList();
+
+    public async Task<List<PlexShow>> GetShowsAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default) =>
+        (await GetAllAsync(server, libraryId, "type=2&includeGuids=1", cancellationToken)).Select(m =>
+        {
+            var (tmdbId, tvdbId, imdbId) = ParsePlexGuids(m.Guid);
+            return new PlexShow
+            {
+                PlexKey = m.RatingKey!, Title = m.Title ?? "", Year = m.Year, TvdbId = tvdbId, TmdbId = tmdbId, ImdbId = imdbId,
+                AddedAt = ToUtc(m.AddedAt)
+            };
+        }).ToList();
+
+    public async Task<List<PlexEpisode>> GetEpisodesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default) =>
+        (await GetAllAsync(server, libraryId, "type=4", cancellationToken)).Select(m => new PlexEpisode
+        {
+            PlexKey = m.RatingKey!, ShowPlexKey = m.GrandparentRatingKey ?? "", Title = m.Title ?? "",
+            SeasonNumber = m.ParentIndex ?? 0, EpisodeNumber = m.Index ?? 0,
+            AddedAt = ToUtc(m.AddedAt), Media = ToMedia(m.Media)
+        }).ToList();
+
+    /// <summary>
+    /// Reads every item. A server may return fewer items than requested, so completeness comes from totalSize.
+    /// Callers delete what is missing from the result, so an incomplete list is an error.
+    /// </summary>
+    private async Task<List<PlexMetadataDto>> GetAllAsync(PlexServer server, string libraryId, string query, CancellationToken ct)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUrl = url.TrimEnd('/');
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?sort=addedAt:desc&includeGuids=1";
-
-        _logger.LogInformation("Fetching shows from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
-
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Token", token);
-
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, JsonOptions, cancellationToken);
-
-            var result = new List<PlexShow>();
-            if (container?.MediaContainer?.Metadata != null)
+            var items = new Dictionary<string, PlexMetadataDto>();
+            int start = 0;
+            int? total = null;
+            while (true)
             {
-                foreach (var metadata in container.MediaContainer.Metadata)
-                {
-                    var (tmdbId, tvdbId, imdbId) = ParsePlexGuids(metadata.Guid);
-                    result.Add(new PlexShow
-                    {
-                        PlexKey = metadata.RatingKey ?? "",
-                        Title = metadata.Title ?? "",
-                        Year = metadata.Year,
-                        TvdbId = tvdbId,
-                        TmdbId = tmdbId,
-                        ImdbId = imdbId,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
-                    });
-                }
+                var response = await SendAsync<PlexRootResponse>(HttpMethod.Get,
+                    $"{BaseUrl(server.Url)}/library/sections/{Uri.EscapeDataString(libraryId)}/all?{query}&sort=addedAt:desc",
+                    server.ClientIdentifier, server.Token, ct, start);
+                var container = response?.MediaContainer ?? throw new InvalidDataException("Plex returned an unexpected response.");
+                var page = container.Metadata ?? [];
+                total = container.TotalSize ?? total;
+                var before = items.Count;
+                foreach (var item in page.Where(i => !string.IsNullOrEmpty(i.RatingKey))) items[item.RatingKey!] = item;
+                start += page.Count;
+
+                if (page.Count == 0 || start >= total) break;
+                // Without a total, a page of another size or a repeated page means the server does not paginate.
+                if (total == null && (page.Count != PageSize || items.Count == before)) break;
             }
 
-            _logger.LogInformation("Successfully retrieved {Count} shows for library {LibraryId}", result.Count, libraryId);
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch shows for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
-            throw;
+            if (total == null || items.Count >= total)
+            {
+                _logger.LogInformation("Read {Count} items from Plex library {LibraryId}", items.Count, libraryId);
+                return items.Values.ToList();
+            }
+            // The library can change while it is being read, so try once more before giving up.
+            if (attempt == 2)
+                throw new InvalidDataException($"Plex returned {items.Count} of {total} items for library {libraryId}. Existing data was kept.");
         }
     }
+
+    private async Task<T?> SendAsync<T>(HttpMethod method, string url, string clientIdentifier, string? token, CancellationToken ct, int? start = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.Add("X-Plex-Product", ProductName);
+        request.Headers.Add("X-Plex-Client-Identifier", clientIdentifier);
+        if (!string.IsNullOrEmpty(token)) request.Headers.Add("X-Plex-Token", token);
+        if (start != null)
+        {
+            request.Headers.Add("X-Plex-Container-Start", start.Value.ToString());
+            request.Headers.Add("X-Plex-Container-Size", PageSize.ToString());
+        }
+
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized || (int)response.StatusCode == 498)
+            throw new PlexAuthenticationException(response.StatusCode);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, ct);
+    }
+
+    private static string BaseUrl(string url) => UrlHelper.EnsureScheme(url).TrimEnd('/');
+    private static DateTime ToUtc(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
+
+    private static List<PlexMedia> ToMedia(List<PlexMediaDto>? media) =>
+        (media ?? []).SelectMany(m => (m.Part is { Count: > 0 } parts ? parts : [new PlexPartDto()]).Select(part => new PlexMedia
+        {
+            Duration = m.Duration ?? 0, Bitrate = m.Bitrate ?? 0, VideoCodec = m.VideoCodec ?? "", AudioCodec = m.AudioCodec ?? "",
+            Container = m.Container ?? "", Resolution = m.VideoResolution ?? "", FilePath = part.File ?? "", Size = part.Size ?? 0
+        })).ToList();
 
     private static (int? TmdbId, int? TvdbId, string? ImdbId) ParsePlexGuids(List<PlexGuidDto>? guids)
     {
-        if (guids == null || guids.Count == 0)
-            return (null, null, null);
-
-        int? tmdbId = null;
-        int? tvdbId = null;
+        int? tmdbId = null, tvdbId = null;
         string? imdbId = null;
-
-        foreach (var g in guids)
+        foreach (var id in (guids ?? []).Select(g => g.Id ?? ""))
         {
-            if (string.IsNullOrWhiteSpace(g.Id)) continue;
-
-            if (g.Id.StartsWith("tmdb://", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(g.Id.AsSpan(7), out var parsedTmdb))
-            {
-                tmdbId = parsedTmdb;
-            }
-            else if (g.Id.StartsWith("tvdb://", StringComparison.OrdinalIgnoreCase) &&
-                     int.TryParse(g.Id.AsSpan(7), out var parsedTvdb))
-            {
-                tvdbId = parsedTvdb;
-            }
-            else if (g.Id.StartsWith("imdb://", StringComparison.OrdinalIgnoreCase))
-            {
-                imdbId = g.Id.Substring(7);
-            }
+            if (id.StartsWith("tmdb://", StringComparison.OrdinalIgnoreCase) && int.TryParse(id.AsSpan(7), out var tmdb)) tmdbId = tmdb;
+            else if (id.StartsWith("tvdb://", StringComparison.OrdinalIgnoreCase) && int.TryParse(id.AsSpan(7), out var tvdb)) tvdbId = tvdb;
+            else if (id.StartsWith("imdb://", StringComparison.OrdinalIgnoreCase)) imdbId = id[7..];
         }
-
         return (tmdbId, tvdbId, imdbId);
-    }
-
-    public async Task<List<PlexEpisode>> GetEpisodesAsync(string url, string token, string libraryId, int start = 0, int size = 0, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        var baseUrl = url.TrimEnd('/');
-        // type=4 is for episodes
-        var requestUrl = $"{baseUrl}/library/sections/{libraryId}/all?type=4&sort=addedAt:desc";
-        if (size > 0)
-        {
-            requestUrl += $"&X-Plex-Container-Start={start}&X-Plex-Container-Size={size}";
-        }
-
-        _logger.LogInformation("Fetching episodes from Plex at {Url} (Library {LibraryId})", baseUrl, libraryId);
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Add("X-Plex-Token", token);
-
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var container = await JsonSerializer.DeserializeAsync<PlexRootResponse>(stream, JsonOptions, cancellationToken);
-
-            var result = new List<PlexEpisode>();
-            if (container?.MediaContainer?.Metadata != null)
-            {
-                foreach (var metadata in container.MediaContainer.Metadata)
-                {
-                    var episode = new PlexEpisode
-                    {
-                        PlexKey = metadata.RatingKey ?? "",
-                        ShowPlexKey = metadata.GrandparentRatingKey ?? "",
-                        Title = metadata.Title ?? "",
-                        SeasonNumber = metadata.ParentIndex ?? 0,
-                        EpisodeNumber = metadata.Index ?? 0,
-                        AddedAt = DateTimeOffset.FromUnixTimeSeconds(metadata.AddedAt).UtcDateTime
-                    };
-
-                    if (metadata.Media != null)
-                    {
-                        foreach (var mediaEl in metadata.Media)
-                        {
-                            if (mediaEl.Part != null && mediaEl.Part.Count > 0)
-                            {
-                                foreach (var part in mediaEl.Part)
-                                {
-                                    episode.Media.Add(new PlexMedia
-                                    {
-                                        Duration = mediaEl.Duration ?? 0,
-                                        Bitrate = mediaEl.Bitrate ?? 0,
-                                        VideoCodec = mediaEl.VideoCodec ?? "",
-                                        AudioCodec = mediaEl.AudioCodec ?? "",
-                                        Container = mediaEl.Container ?? "",
-                                        Resolution = mediaEl.VideoResolution ?? "",
-                                        FilePath = part.File ?? "",
-                                        Size = part.Size ?? 0
-                                    });
-                                }
-                            }
-                            else
-                            {
-                                episode.Media.Add(new PlexMedia
-                                {
-                                    Duration = mediaEl.Duration ?? 0,
-                                    Bitrate = mediaEl.Bitrate ?? 0,
-                                    VideoCodec = mediaEl.VideoCodec ?? "",
-                                    AudioCodec = mediaEl.AudioCodec ?? "",
-                                    Container = mediaEl.Container ?? "",
-                                    Resolution = mediaEl.VideoResolution ?? ""
-                                });
-                            }
-                        }
-                    }
-                    result.Add(episode);
-                }
-            }
-
-            _logger.LogInformation("Successfully retrieved {Count} episodes for library {LibraryId}", result.Count, libraryId);
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch episodes for Plex library {LibraryId} from {Url}", libraryId, baseUrl);
-            throw;
-        }
-    }
-
-    public async Task<PlexUser?> GetPlexUserAsync(string url, string token, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{url.TrimEnd('/')}/user");
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        request.Headers.Add("X-Plex-Token", token);
-
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (response.IsSuccessStatusCode)
-        {
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<PlexUserResponse>(stream, JsonOptions, cancellationToken);
-            return result?.User;
-        }
-
-        return null;
     }
 }

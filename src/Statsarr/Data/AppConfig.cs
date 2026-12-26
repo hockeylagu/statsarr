@@ -13,6 +13,9 @@ public class AppConfig
     [Required]
     public string PlexToken { get; set; } = string.Empty;
 
+    /// <summary>Identifies this installation to Plex. Created once and reused for every request.</summary>
+    public string? PlexClientIdentifier { get; set; }
+
     [Required]
     public string RootScanFolder { get; set; } = string.Empty;
 

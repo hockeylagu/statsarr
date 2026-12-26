@@ -19,7 +19,6 @@
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Force Full Sync" Dense="true" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
                     @if (_syncLoading)
                     {
@@ -38,7 +37,10 @@
     <MudCardContent>
         <MudTextField @bind-Value="Config.PlexUrl" Label="Plex Server URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Normal" autocomplete="off" />
         <MudTextField @bind-Value="Config.PlexToken" Label="Plex Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Normal" InputType="InputType.Password" Placeholder="Authenticate to fetch token..." />
-
+        @if (Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">Plex rejected the saved sign-in. Sign in again.</MudAlert>
+        }
 
         <div class="mt-4">
             @if (_pinLoading)
@@ -51,6 +53,16 @@
             else
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Warning" OnClick="LoginWithPlex">Sign In With Plex</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="ml-2"
+                           Disabled="@(_testing || string.IsNullOrWhiteSpace(Config.PlexUrl) || string.IsNullOrEmpty(Config.PlexToken))">
+                    @(_testing ? "Testing…" : "Test connection")
+                </MudButton>
+            }
+            @if (_authUrl != null)
+            {
+                <MudText Typo="Typo.body2" Class="mt-2">
+                    <MudLink Href="@_authUrl" Target="_blank" rel="noopener">Open the Plex sign-in page</MudLink>
+                </MudText>
             }
         </div>
 
@@ -66,7 +78,9 @@
 
     private bool _pinLoading = false;
     private bool _syncLoading = false;
-    private bool _forceFullSync = false;
+    private bool _testing;
+    private bool _signedIn;
+    private string? _authUrl;
     private SyncProgress? _syncProgress;
     private CancellationTokenSource? _plexCts;
 
@@ -109,7 +123,7 @@
         {
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await PlexService.SyncPlexDataAsync(_forceFullSync, progress);
+            await PlexService.SyncPlexDataAsync(progress: progress);
             syncDone = true;
             Snackbar.Add("Plex sync completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
@@ -135,46 +149,73 @@
         }
     }
 
+    private async Task TestConnection()
+    {
+        _testing = true;
+        try
+        {
+            var error = await PlexService.TestConnectionAsync(Config.PlexUrl, Config.PlexToken);
+            Snackbar.Add(error ?? "Connected to Plex.", error == null ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _testing = false;
+        }
+    }
+
     private async Task LoginWithPlex()
     {
+        if (string.IsNullOrWhiteSpace(Config.PlexUrl) || ServiceUrl.Validate(Config.PlexUrl) != null)
+        {
+            Snackbar.Add("Enter the Plex server URL first.", Severity.Error);
+            return;
+        }
+
         _pinLoading = true;
         _plexCts?.Cancel();
         _plexCts?.Dispose();
         _plexCts = new CancellationTokenSource();
+        var ct = _plexCts.Token;
 
         try
         {
-            var (pinId, code, clientIdentifier) = await PlexService.GetOAuthPinAsync();
-            var authUrl = $"https://app.plex.tv/auth/#!?clientID={clientIdentifier}&code={code}&context[device][product]=Statsarr&context[device][device]=Statsarr Web&forwardUrl={Uri.EscapeDataString("https://app.plex.tv/auth/#!?close=true")}";
+            var signIn = await PlexService.StartSignInAsync(ct);
+            // Also shown as a link, because browsers can block the new tab.
+            _authUrl = signIn.AuthUrl;
+            StateHasChanged();
+            await JSRuntime.InvokeVoidAsync("open", ct, signIn.AuthUrl, "_blank");
 
-            await JSRuntime.InvokeVoidAsync("open", authUrl, "_blank");
-
-            var isLinked = false;
-            for (int i = 0; i < 30; i++)
+            var deadline = DateTime.UtcNow.AddMinutes(5);
+            string? token = null;
+            while (token == null && DateTime.UtcNow < deadline)
             {
-                if (_plexCts.Token.IsCancellationRequested) break;
-
-                var token = await PlexService.CheckOAuthPinAsync(pinId, clientIdentifier, _plexCts.Token);
-                if (!string.IsNullOrEmpty(token))
+                await Task.Delay(2000, ct);
+                try
                 {
-                    Config.PlexToken = token;
-                    await SaveConfig();
-                    Snackbar.Add("Successfully authenticated with Plex!", Severity.Success);
-                    isLinked = true;
-                    break;
+                    token = await PlexService.CheckSignInAsync(signIn.PinId, Config.PlexUrl, ct);
                 }
-
-                await Task.Delay(2000, _plexCts.Token);
+                catch (HttpRequestException ex) when (ex.StatusCode is null or >= System.Net.HttpStatusCode.InternalServerError)
+                {
+                    // A brief network or Plex outage should not end the sign-in.
+                }
             }
 
-            if (!isLinked)
+            if (token == null)
             {
-                Snackbar.Add("Plex authentication timed out. Please try again.", Severity.Error);
+                Snackbar.Add("Plex sign-in timed out. Please try again.", Severity.Error);
+                return;
             }
+
+            Config.PlexToken = token;
+            _signedIn = true;
+            await SaveConfig();
+            var error = await PlexService.TestConnectionAsync(Config.PlexUrl, token, ct);
+            Snackbar.Add(error == null ? "Signed in to Plex." : $"Signed in, but the server did not accept the connection. {error}",
+                error == null ? Severity.Success : Severity.Warning);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // Authentication polling cancelled (e.g., component disposed)
+            // The page was closed.
         }
         catch (Exception ex)
         {
@@ -183,6 +224,7 @@
         finally
         {
             _pinLoading = false;
+            _authUrl = null;
         }
     }
 

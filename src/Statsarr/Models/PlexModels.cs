@@ -55,26 +55,32 @@ public class PlexEpisode
     public List<PlexMedia> Media { get; set; } = new();
 }
 
-public class PlexUser
+public class PlexPinDto
 {
-    public string Username { get; set; } = string.Empty;
-    public string Email { get; set; } = string.Empty;
+    public long Id { get; set; }
+    public string? Code { get; set; }
+    public string? AuthToken { get; set; }
 }
 
-public class PlexUserResponse
+public class PlexResourceDto
 {
-    [JsonPropertyName("user")]
-    public PlexUser? User { get; set; }
+    public string? ClientIdentifier { get; set; }
+    public string? AccessToken { get; set; }
 }
 
 public class PlexRootResponse
 {
+    [JsonPropertyName("MediaContainer")]
     public PlexMediaContainerDto? MediaContainer { get; set; }
 }
 
 public class PlexMediaContainerDto
 {
+    public int? TotalSize { get; set; }
+    public string? MachineIdentifier { get; set; }
+    [JsonPropertyName("Directory")]
     public List<PlexDirectoryDto>? Directory { get; set; }
+    [JsonPropertyName("Metadata")]
     public List<PlexMetadataDto>? Metadata { get; set; }
 }
 
@@ -94,7 +100,9 @@ public class PlexMetadataDto
     public int? ParentIndex { get; set; }
     public int? Index { get; set; }
     public long AddedAt { get; set; }
+    [JsonPropertyName("Guid")]
     public List<PlexGuidDto>? Guid { get; set; }
+    [JsonPropertyName("Media")]
     public List<PlexMediaDto>? Media { get; set; }
 }
 
@@ -111,6 +119,7 @@ public class PlexMediaDto
     public string? AudioCodec { get; set; }
     public string? Container { get; set; }
     public string? VideoResolution { get; set; }
+    [JsonPropertyName("Part")]
     public List<PlexPartDto>? Part { get; set; }
 }
 
