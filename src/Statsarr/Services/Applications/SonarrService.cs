@@ -239,44 +239,34 @@ public class SonarrService : ISonarrService
             }
             else
             {
-                // Delta Sync using GET /api/v3/history/since
-                var thresholdDate = instance.LastSync?.AddHours(-1) ?? DateTime.MinValue;
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing new history...", Detail = "Polling new events..." });
-                
-                var newHistory = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, thresholdDate, ct);
-                if (newHistory.Any())
+                // Delta Sync: refresh single-call series catalog so Monitored, TagIds, and deletions stay accurate,
+                // then use GET /api/v3/history/since to incrementally refresh history and affected series' episodes.
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing series catalog...", Detail = instance.Name });
+                var catalogSeries = await _client.GetSeriesAsync(instance.Url, instance.ApiKey, ct);
+                bool catalogSynced = catalogSeries != null && catalogSeries.Count > 0;
+                var newlyAddedSeriesIds = new HashSet<int>();
+                if (catalogSynced)
                 {
-                    // Find unique series ID from the new history records
-                    var uniqueSeriesIds = newHistory.Select(h => h.SeriesId).Distinct().ToList();
-                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching referenced series...", Total = uniqueSeriesIds.Count, Detail = instance.Name });
-                    
-                    int currentIdx = 0;
-                    foreach (var sId in uniqueSeriesIds)
+                    var existingSeries = await db.SonarrSeriesRecords
+                        .Where(s => s.SonarrInstanceId == instance.Id)
+                        .ToDictionaryAsync(s => s.SonarrSeriesId, ct);
+
+                    foreach (var s in catalogSeries!)
                     {
-                        currentIdx++;
-                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series details...", Current = currentIdx, Total = uniqueSeriesIds.Count, Detail = $"Series ID {sId}" });
-                        
-                        var s = await _client.GetSeriesByIdAsync(instance.Url, instance.ApiKey, sId, ct);
-                        if (s == null) continue;
-
-                        var existingS = await db.SonarrSeriesRecords
-                            .FirstOrDefaultAsync(x => x.SonarrInstanceId == instance.Id && x.SonarrSeriesId == sId, ct);
-
-                        SonarrSeriesRecord seriesRecord;
-                        if (existingS != null)
+                        if (existingSeries.TryGetValue(s.Id, out var existing))
                         {
-                            existingS.Title = s.Title;
-                            existingS.Year = s.Year;
-                            existingS.Path = s.Path;
-                            existingS.TvdbId = s.TvdbId;
-                            existingS.TagIds = s.Tags == null ? existingS.TagIds : string.Join(",", s.Tags);
-                            existingS.Monitored = s.Monitored;
-                            existingS.LastUpdated = now;
-                            seriesRecord = existingS;
+                            existing.Title = s.Title;
+                            existing.Year = s.Year;
+                            existing.Path = s.Path;
+                            existing.TvdbId = s.TvdbId;
+                            existing.TagIds = s.Tags == null ? existing.TagIds : string.Join(",", s.Tags);
+                            existing.Monitored = s.Monitored;
+                            existing.LastUpdated = now;
+                            existingSeries.Remove(s.Id);
                         }
                         else
                         {
-                            seriesRecord = new SonarrSeriesRecord
+                            db.SonarrSeriesRecords.Add(new SonarrSeriesRecord
                             {
                                 SonarrSeriesId = s.Id,
                                 Title = s.Title,
@@ -287,12 +277,72 @@ public class SonarrService : ISonarrService
                                 Monitored = s.Monitored,
                                 SonarrInstanceId = instance.Id,
                                 LastUpdated = now
-                            };
-                            db.SonarrSeriesRecords.Add(seriesRecord);
+                            });
+                            newlyAddedSeriesIds.Add(s.Id);
                         }
+                    }
 
-                        // We must save series to obtain its PK in case it's a new series before syncing episodes
-                        await db.SaveChangesAsync(ct);
+                    if (existingSeries.Any())
+                    {
+                        db.SonarrSeriesRecords.RemoveRange(existingSeries.Values);
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                }
+
+                var thresholdDate = instance.LastSync?.AddHours(-1) ?? DateTime.MinValue;
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing new history...", Detail = "Polling new events..." });
+                
+                var newHistory = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, thresholdDate, ct);
+                var seriesToRefreshEpisodes = newHistory.Select(h => h.SeriesId).Concat(newlyAddedSeriesIds).Distinct().ToList();
+                if (seriesToRefreshEpisodes.Any())
+                {
+                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching referenced series...", Total = seriesToRefreshEpisodes.Count, Detail = instance.Name });
+                    
+                    int currentIdx = 0;
+                    foreach (var sId in seriesToRefreshEpisodes)
+                    {
+                        currentIdx++;
+                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching series details...", Current = currentIdx, Total = seriesToRefreshEpisodes.Count, Detail = $"Series ID {sId}" });
+
+                        var seriesRecord = await db.SonarrSeriesRecords
+                            .FirstOrDefaultAsync(x => x.SonarrInstanceId == instance.Id && x.SonarrSeriesId == sId, ct);
+
+                        if (!catalogSynced || seriesRecord == null)
+                        {
+                            var s = await _client.GetSeriesByIdAsync(instance.Url, instance.ApiKey, sId, ct);
+                            if (s == null) continue;
+
+                            if (seriesRecord != null)
+                            {
+                                seriesRecord.Title = s.Title;
+                                seriesRecord.Year = s.Year;
+                                seriesRecord.Path = s.Path;
+                                seriesRecord.TvdbId = s.TvdbId;
+                                seriesRecord.TagIds = s.Tags == null ? seriesRecord.TagIds : string.Join(",", s.Tags);
+                                seriesRecord.Monitored = s.Monitored;
+                                seriesRecord.LastUpdated = now;
+                            }
+                            else
+                            {
+                                seriesRecord = new SonarrSeriesRecord
+                                {
+                                    SonarrSeriesId = s.Id,
+                                    Title = s.Title,
+                                    Year = s.Year,
+                                    Path = s.Path,
+                                    TvdbId = s.TvdbId,
+                                    TagIds = s.Tags == null ? null : string.Join(",", s.Tags),
+                                    Monitored = s.Monitored,
+                                    SonarrInstanceId = instance.Id,
+                                    LastUpdated = now
+                                };
+                                db.SonarrSeriesRecords.Add(seriesRecord);
+                            }
+
+                            // We must save series to obtain its PK in case it's a new series before syncing episodes
+                            await db.SaveChangesAsync(ct);
+                        }
 
                         var episodeResources = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, sId, ct);
                         var existingEpisodes = await db.SonarrEpisodeRecords

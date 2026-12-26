@@ -194,23 +194,35 @@ public class PlexClient : IPlexClient
                     {
                         foreach (var mediaEl in metadata.Media)
                         {
-                            var media = new PlexMedia
-                            {
-                                Duration = mediaEl.Duration ?? 0,
-                                Bitrate = mediaEl.Bitrate ?? 0,
-                                VideoCodec = mediaEl.VideoCodec ?? "",
-                                AudioCodec = mediaEl.AudioCodec ?? "",
-                                Container = mediaEl.Container ?? "",
-                                Resolution = mediaEl.VideoResolution ?? ""
-                            };
-
                             if (mediaEl.Part != null && mediaEl.Part.Count > 0)
                             {
-                                var part = mediaEl.Part[0];
-                                media.FilePath = part.File ?? "";
-                                media.Size = part.Size ?? 0;
+                                foreach (var part in mediaEl.Part)
+                                {
+                                    movie.Media.Add(new PlexMedia
+                                    {
+                                        Duration = mediaEl.Duration ?? 0,
+                                        Bitrate = mediaEl.Bitrate ?? 0,
+                                        VideoCodec = mediaEl.VideoCodec ?? "",
+                                        AudioCodec = mediaEl.AudioCodec ?? "",
+                                        Container = mediaEl.Container ?? "",
+                                        Resolution = mediaEl.VideoResolution ?? "",
+                                        FilePath = part.File ?? "",
+                                        Size = part.Size ?? 0
+                                    });
+                                }
                             }
-                            movie.Media.Add(media);
+                            else
+                            {
+                                movie.Media.Add(new PlexMedia
+                                {
+                                    Duration = mediaEl.Duration ?? 0,
+                                    Bitrate = mediaEl.Bitrate ?? 0,
+                                    VideoCodec = mediaEl.VideoCodec ?? "",
+                                    AudioCodec = mediaEl.AudioCodec ?? "",
+                                    Container = mediaEl.Container ?? "",
+                                    Resolution = mediaEl.VideoResolution ?? ""
+                                });
+                            }
                         }
                     }
                     result.Add(movie);
@@ -360,23 +372,35 @@ public class PlexClient : IPlexClient
                     {
                         foreach (var mediaEl in metadata.Media)
                         {
-                            var media = new PlexMedia
-                            {
-                                Duration = mediaEl.Duration ?? 0,
-                                Bitrate = mediaEl.Bitrate ?? 0,
-                                VideoCodec = mediaEl.VideoCodec ?? "",
-                                AudioCodec = mediaEl.AudioCodec ?? "",
-                                Container = mediaEl.Container ?? "",
-                                Resolution = mediaEl.VideoResolution ?? ""
-                            };
-
                             if (mediaEl.Part != null && mediaEl.Part.Count > 0)
                             {
-                                var part = mediaEl.Part[0];
-                                media.FilePath = part.File ?? "";
-                                media.Size = part.Size ?? 0;
+                                foreach (var part in mediaEl.Part)
+                                {
+                                    episode.Media.Add(new PlexMedia
+                                    {
+                                        Duration = mediaEl.Duration ?? 0,
+                                        Bitrate = mediaEl.Bitrate ?? 0,
+                                        VideoCodec = mediaEl.VideoCodec ?? "",
+                                        AudioCodec = mediaEl.AudioCodec ?? "",
+                                        Container = mediaEl.Container ?? "",
+                                        Resolution = mediaEl.VideoResolution ?? "",
+                                        FilePath = part.File ?? "",
+                                        Size = part.Size ?? 0
+                                    });
+                                }
                             }
-                            episode.Media.Add(media);
+                            else
+                            {
+                                episode.Media.Add(new PlexMedia
+                                {
+                                    Duration = mediaEl.Duration ?? 0,
+                                    Bitrate = mediaEl.Bitrate ?? 0,
+                                    VideoCodec = mediaEl.VideoCodec ?? "",
+                                    AudioCodec = mediaEl.AudioCodec ?? "",
+                                    Container = mediaEl.Container ?? "",
+                                    Resolution = mediaEl.VideoResolution ?? ""
+                                });
+                            }
                         }
                     }
                     result.Add(episode);

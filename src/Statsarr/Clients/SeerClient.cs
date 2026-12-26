@@ -21,7 +21,7 @@ public class SeerClient : ISeerClient
     public async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}&sort=modified&sortDirection=desc";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Add("X-Api-Key", apiKey);

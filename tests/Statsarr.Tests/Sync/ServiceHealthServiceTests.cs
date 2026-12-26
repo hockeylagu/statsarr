@@ -30,7 +30,7 @@ public class ServiceHealthServiceTests
         }
 
         var client = new Mock<ITautulliClient>();
-        client.Setup(x => x.GetHistoryAsync("example", "key", 0, 100, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+        client.Setup(x => x.GetHistoryAsync("example", "key", 0, It.IsAny<int>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException());
 
         var tautulliService = new TautulliService(client.Object, factory, NullLogger<TautulliService>.Instance);

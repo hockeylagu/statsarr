@@ -40,16 +40,20 @@ public class TautulliService : ITautulliService
         {
             int upsertedCount = 0;
             int start = 0;
-            const int length = 100;
+            const int length = 500;
             bool keepFetching = true;
 
-            var extraParams = new Dictionary<string, string>();
+            // Explicitly disable server-side play grouping so row_ids stay deterministic
+            // (DeletionRuleService handles 24h session deduplication).
+            var extraParams = new Dictionary<string, string>
+            {
+                ["grouping"] = "0"
+            };
             if (!fullSync && config.HistoryImported && config.TautulliLastSync.HasValue)
             {
-                // Tautulli 'after' is inclusive YYYY-MM-DD. 
-                // To be safe, we fetch from the last sync date. 
-                // Our upsert mechanism handles duplicates.
-                extraParams["after"] = config.TautulliLastSync.Value.ToString("yyyy-MM-dd");
+                // Tautulli evaluates 'after' (YYYY-MM-DD) in its local server timezone while LastSync is UTC.
+                // Subtract 1 day so plays near midnight are never skipped; upsert deduplicates by TautulliRowId.
+                extraParams["after"] = config.TautulliLastSync.Value.AddDays(-1).ToString("yyyy-MM-dd");
             }
 
             progress?.Report(new SyncProgress { Operation = "Fetching Tautulli history...", Detail = "Starting..." });

@@ -129,23 +129,23 @@ public class SyncUpsertTests : IDisposable
         config.HistoryImported = false;
         await db.SaveChangesAsync();
 
-        var page1 = Enumerable.Range(1, 100)
+        var page1 = Enumerable.Range(1, 500)
             .Select(i => new TautulliHistoryEntry { RowId = i, RatingKey = i, User = "alice", Date = 1700000000 + i })
             .ToList();
         var page2 = new List<TautulliHistoryEntry>
         {
-            new() { RowId = 101, RatingKey = 101, User = "bob", Date = 1700000200 }
+            new() { RowId = 501, RatingKey = 501, User = "bob", Date = 1700000600 }
         };
 
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 100, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after")), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 500, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "0"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = page1 });
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 100, 100, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after")), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 500, 500, It.Is<Dictionary<string, string>>(d => !d.ContainsKey("after") && d.GetValueOrDefault("grouping") == "0"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = page2 });
 
         await service.SyncHistoryAsync();
 
         db.ChangeTracker.Clear();
-        Assert.Equal(101, await db.TautulliHistoryRecords.CountAsync());
+        Assert.Equal(501, await db.TautulliHistoryRecords.CountAsync());
         var updatedConfig = await db.AppConfigs.SingleAsync();
         Assert.True(updatedConfig.HistoryImported);
         Assert.NotNull(updatedConfig.TautulliLastSync);
@@ -168,14 +168,15 @@ public class SyncUpsertTests : IDisposable
         await db.SaveChangesAsync();
 
         var capturedParams = new List<Dictionary<string, string>>();
-        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 100, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+        clientMock.Setup(c => c.GetHistoryAsync("http://tautulli", "key", 0, 500, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, int, int, Dictionary<string, string>?, CancellationToken>((_, _, _, _, p, _) =>
                 capturedParams.Add(new Dictionary<string, string>(p ?? [])))
             .ReturnsAsync(new TautulliHistoryData { Data = [] });
 
-        // Delta sync -> sends after=2026-06-15
+        // Delta sync -> sends grouping=0 and after=2026-06-14 (LastSync - 1 day for timezone safety)
         await service.SyncHistoryAsync(fullSync: false);
-        Assert.Equal("2026-06-15", capturedParams[0]["after"]);
+        Assert.Equal("0", capturedParams[0]["grouping"]);
+        Assert.Equal("2026-06-14", capturedParams[0]["after"]);
 
         // Full sync -> omits after filter
         await service.SyncHistoryAsync(fullSync: true);
@@ -412,9 +413,10 @@ public class SyncUpsertTests : IDisposable
 
         // Assert
         db.ChangeTracker.Clear();
-        // Verify GetSeriesAsync was NEVER called (since it's a delta sync)
-        clientMock.Verify(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        // Verify GetSeriesByIdAsync was called for series 1
+        // Verify full history pagination was NEVER called (delta sync uses GetHistorySinceAsync)
+        clientMock.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        // Verify GetSeriesAsync catalog refresh + GetSeriesByIdAsync fallback (when catalog mock is empty)
+        clientMock.Verify(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         clientMock.Verify(c => c.GetSeriesByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
 
         var series = await db.SonarrSeriesRecords.SingleAsync(s => s.SonarrSeriesId == 1);
@@ -466,9 +468,10 @@ public class SyncUpsertTests : IDisposable
 
         // Assert
         db.ChangeTracker.Clear();
-        // Verify GetMoviesAsync was NEVER called (since it's a delta sync)
-        clientMock.Verify(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        // Verify GetMovieByIdAsync was called for movie 1
+        // Verify full history pagination was NEVER called (delta sync uses GetHistorySinceAsync)
+        clientMock.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        // Verify GetMoviesAsync catalog refresh + GetMovieByIdAsync fallback (when catalog mock is empty)
+        clientMock.Verify(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         clientMock.Verify(c => c.GetMovieByIdAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>()), Times.Once);
 
         var movie = await db.RadarrMovieRecords.SingleAsync(m => m.RadarrMovieId == 1);

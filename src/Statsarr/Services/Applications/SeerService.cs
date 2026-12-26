@@ -38,8 +38,10 @@ public class SeerService : ISeerService
             _logger.LogInformation("Starting synchronization for Seer...");
 
             var now = DateTime.UtcNow;
-            var staleIds = forceFullSync 
-                ? await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct) 
+            var isDelta = !forceFullSync && config.SeerLastSync.HasValue;
+            var thresholdDate = isDelta ? config.SeerLastSync!.Value.AddHours(-1) : DateTime.MinValue;
+            var staleIds = !isDelta
+                ? await db.SeerRequestRecords.Select(r => r.ExternalId).ToHashSetAsync(ct)
                 : new HashSet<int>();
 
             progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = "Starting..." });
@@ -47,7 +49,8 @@ public class SeerService : ISeerService
             int take = 100;
             bool hasMore = true;
 
-            // Older requests can become available even when the newest request is unchanged.
+            // Ordered by modified DESC via sort=modified&sortDirection=desc so delta sync can stop
+            // once records are older than thresholdDate (full sync scans all pages to prune deletions).
             while (hasMore)
             {
                 progress?.Report(new SyncProgress { Operation = "Fetching Seer requests...", Detail = $"Skip: {skip}" });
@@ -111,7 +114,8 @@ public class SeerService : ISeerService
 
                 await db.SaveChangesAsync(ct);
 
-                if (page.Results.Count < take)
+                var reachedOlderThanDelta = isDelta && page.Results.Any(r => r.UpdatedAt > DateTime.MinValue && r.UpdatedAt < thresholdDate);
+                if (page.Results.Count < take || reachedOlderThanDelta)
                 {
                     hasMore = false;
                 }

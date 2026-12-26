@@ -191,38 +191,29 @@ public class RadarrService : IRadarrService
             }
             else
             {
-                // Delta Sync using GET /api/v3/history/since
-                var thresholdDate = instance.LastSync?.AddHours(-1) ?? DateTime.MinValue;
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing new history...", Detail = "Polling new events..." });
-
-                var newHistory = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, thresholdDate, ct);
-                if (newHistory.Any())
+                // Delta Sync: refresh single-call movie catalog so Monitored, TagIds, and deletions stay accurate,
+                // then use GET /api/v3/history/since for incremental history.
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing movie catalog...", Detail = instance.Name });
+                var catalogMovies = await _client.GetMoviesAsync(instance.Url, instance.ApiKey, ct);
+                bool catalogSynced = catalogMovies != null && catalogMovies.Count > 0;
+                if (catalogSynced)
                 {
-                    // Find unique movie IDs from the new history
-                    var uniqueMovieIds = newHistory.Select(h => h.MovieId).Distinct().ToList();
-                    progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching referenced movies...", Total = uniqueMovieIds.Count, Detail = instance.Name });
+                    var existingMovies = await db.RadarrMovieRecords
+                        .Where(m => m.RadarrInstanceId == instance.Id)
+                        .ToDictionaryAsync(m => m.RadarrMovieId, ct);
 
-                    int currentIdx = 0;
-                    foreach (var mId in uniqueMovieIds)
+                    foreach (var m in catalogMovies!)
                     {
-                        currentIdx++;
-                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching movie details...", Current = currentIdx, Total = uniqueMovieIds.Count, Detail = $"Movie ID {mId}" });
-
-                        var m = await _client.GetMovieByIdAsync(instance.Url, instance.ApiKey, mId, ct);
-                        if (m == null) continue;
-
-                        var existingM = await db.RadarrMovieRecords
-                            .FirstOrDefaultAsync(x => x.RadarrInstanceId == instance.Id && x.RadarrMovieId == mId, ct);
-
-                        if (existingM != null)
+                        if (existingMovies.TryGetValue(m.Id, out var existing))
                         {
-                            existingM.Title = m.Title;
-                            existingM.Year = m.Year;
-                            existingM.Path = m.Path;
-                            existingM.TmdbId = m.TmdbId;
-                            existingM.TagIds = m.Tags == null ? existingM.TagIds : string.Join(",", m.Tags);
-                            existingM.Monitored = m.Monitored;
-                            existingM.LastUpdated = now;
+                            existing.Title = m.Title;
+                            existing.Year = m.Year;
+                            existing.Path = m.Path;
+                            existing.TmdbId = m.TmdbId;
+                            existing.TagIds = m.Tags == null ? existing.TagIds : string.Join(",", m.Tags);
+                            existing.Monitored = m.Monitored;
+                            existing.LastUpdated = now;
+                            existingMovies.Remove(m.Id);
                         }
                         else
                         {
@@ -239,8 +230,72 @@ public class RadarrService : IRadarrService
                                 LastUpdated = now
                             });
                         }
+                    }
 
-                        await db.SaveChangesAsync(ct);
+                    if (existingMovies.Any())
+                    {
+                        var movieIds = existingMovies.Values.Select(m => m.Id).ToList();
+                        await db.RadarrHistoryRecords
+                            .Where(h => h.RadarrMovieRecordId != null && movieIds.Contains(h.RadarrMovieRecordId.Value))
+                            .ExecuteDeleteAsync(ct);
+                        db.RadarrMovieRecords.RemoveRange(existingMovies.Values);
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                }
+
+                var thresholdDate = instance.LastSync?.AddHours(-1) ?? DateTime.MinValue;
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing new history...", Detail = "Polling new events..." });
+
+                var newHistory = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, thresholdDate, ct);
+                if (newHistory.Any())
+                {
+                    if (!catalogSynced)
+                    {
+                        // Fallback when catalog wasn't returned: fetch only referenced movies
+                        var uniqueMovieIds = newHistory.Select(h => h.MovieId).Distinct().ToList();
+                        progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching referenced movies...", Total = uniqueMovieIds.Count, Detail = instance.Name });
+
+                        int currentIdx = 0;
+                        foreach (var mId in uniqueMovieIds)
+                        {
+                            currentIdx++;
+                            progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Fetching movie details...", Current = currentIdx, Total = uniqueMovieIds.Count, Detail = $"Movie ID {mId}" });
+
+                            var m = await _client.GetMovieByIdAsync(instance.Url, instance.ApiKey, mId, ct);
+                            if (m == null) continue;
+
+                            var existingM = await db.RadarrMovieRecords
+                                .FirstOrDefaultAsync(x => x.RadarrInstanceId == instance.Id && x.RadarrMovieId == mId, ct);
+
+                            if (existingM != null)
+                            {
+                                existingM.Title = m.Title;
+                                existingM.Year = m.Year;
+                                existingM.Path = m.Path;
+                                existingM.TmdbId = m.TmdbId;
+                                existingM.TagIds = m.Tags == null ? existingM.TagIds : string.Join(",", m.Tags);
+                                existingM.Monitored = m.Monitored;
+                                existingM.LastUpdated = now;
+                            }
+                            else
+                            {
+                                db.RadarrMovieRecords.Add(new RadarrMovieRecord
+                                {
+                                    RadarrMovieId = m.Id,
+                                    Title = m.Title,
+                                    Year = m.Year,
+                                    Path = m.Path,
+                                    TmdbId = m.TmdbId,
+                                    TagIds = m.Tags == null ? null : string.Join(",", m.Tags),
+                                    Monitored = m.Monitored,
+                                    RadarrInstanceId = instance.Id,
+                                    LastUpdated = now
+                                });
+                            }
+
+                            await db.SaveChangesAsync(ct);
+                        }
                     }
 
                     // Pre-fetch all movie records for this instance so we can quickly link them
