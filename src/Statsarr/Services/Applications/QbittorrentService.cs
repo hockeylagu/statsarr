@@ -104,7 +104,7 @@ public class QbittorrentService : IQbittorrentService
             }
         }
         if (failures.Count > 0)
-            throw new AggregateException(string.Join(" ", failures.Select(f => f.Message)), failures);
+            throw new InvalidOperationException(string.Join(" ", failures.Select(f => f.Message)), new AggregateException(failures));
     }
 
     public async Task SyncInstanceTorrentsAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)

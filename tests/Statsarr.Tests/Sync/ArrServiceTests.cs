@@ -176,7 +176,7 @@ public class ArrServiceTests : IDisposable
         Movies(Movie(1));
         _radarr.Setup(c => c.GetMoviesAsync("http://r1", It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("down"));
 
-        var ex = await Assert.ThrowsAsync<AggregateException>(() => _movies.SyncAllInstancesAsync());
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _movies.SyncAllInstancesAsync());
 
         Assert.Contains("Movies: down", ex.Message);
         using var check = Db();

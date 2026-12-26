@@ -47,6 +47,27 @@ public static class QbittorrentState
     public static bool IsFinished(string state, long completionOn) =>
         IsFinished(state) || (state is Moving or CheckingResumeData or Error) && completionOn is > 0 and < uint.MaxValue;
 
+    /// <summary>The names qBittorrent itself shows for its states.</summary>
+    public static string Label(string state) => state switch
+    {
+        Error => "Errored",
+        MissingFiles => "Missing files",
+        Uploading => "Seeding",
+        StalledUpload => "Seeding (idle)",
+        ForcedUpload => "Seeding (forced)",
+        QueuedUpload or QueuedDownload => "Queued",
+        PausedUpload or StoppedUpload => "Completed",
+        PausedDownload or StoppedDownload => "Stopped",
+        CheckingUpload or CheckingDownload or CheckingResumeData => "Checking",
+        Downloading => "Downloading",
+        StalledDownload => "Stalled",
+        ForcedDownload => "Downloading (forced)",
+        MetadataDownload or ForcedMetadataDownload => "Getting metadata",
+        Allocating => "Allocating",
+        Moving => "Moving",
+        _ => string.IsNullOrEmpty(state) ? "Unknown" : state
+    };
+
     public static bool IsActive(string state)
     {
         if (string.IsNullOrEmpty(state)) return false;

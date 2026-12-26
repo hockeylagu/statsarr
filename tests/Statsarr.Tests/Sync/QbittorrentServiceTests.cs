@@ -107,7 +107,7 @@ public class QbittorrentServiceTests : IDisposable
             .ThrowsAsync(new InvalidOperationException("refused"));
         Torrents("http://q2", Torrent("b", files: []));
 
-        var error = await Assert.ThrowsAsync<AggregateException>(() => _service.SyncAllInstancesAsync());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.SyncAllInstancesAsync());
 
         Assert.Contains("main: refused", error.Message);
         using var db = Db();
