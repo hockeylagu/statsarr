@@ -8,35 +8,102 @@ namespace Statsarr.Tests.Storage;
 
 public class AllocationVerifierTests
 {
-    private static MatchedMediaEntry Movie(string path = "a", long size = 100) => new()
+    private const string Root = @"\\SERVER\data";
+
+    private static MatchedMediaEntry Movie(string path, long size = 100, TorrentRecord? torrent = null) => new()
     {
         FileName = path,
         Status = MatchStatus.PlexOnly,
         PlexMovie = new PlexMovieRecord { PlexKey = path, AddedAt = DateTime.UtcNow.AddYears(-3) },
-        PlexFile = new PlexMovieFileRecord { FilePath = path, Size = size }
+        PlexFile = new PlexMovieFileRecord { FilePath = path, Size = size },
+        Torrent = torrent
     };
 
+    private static TorrentRecord Torrent(string hash) => new() { Hash = hash, Name = hash, SavePath = "/data/torrents/movies" };
+
+    private static int _id;
+    private static FileRecord File(string path, string identity, int links = 1, long size = 100, long allocated = 4096) =>
+        new() { Id = ++_id, FilePath = Root + path.Replace('/', '\\'), Identity = identity, HardlinkCount = links, Size = size, Allocated = allocated };
+
+    private static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, params (string Hash, string Name)[] torrentFiles) =>
+        AllocationVerifier.Assign(entries, scanned, torrentFiles.ToLookup(t => t.Hash, t => (t.Name, 100L)));
+
     [Fact]
-    public void AllocationRequiresAllLinksAndUniqueOwner()
+    public void FindsTheFileUnderAnotherRoot()
     {
-        var a = Movie("a");
-        var b = Movie("b");
+        var movie = Movie("/data/movies/Up (2009)/up.mkv");
+        Assign([movie], [File("/media/movies/Up (2009)/up.mkv", "1"), File("/media/movies-4k/Other/up.mkv", "2")]);
+        Assert.Equal(4096L, movie.VerifiedBytes);
 
-        AllocationVerifier.Assign([a], _ => new("disk:1", 100, 4096, 2));
+        // The file was replaced since the scan.
+        var replaced = Movie("/data/movies/Up (2009)/up.mkv", size: 200);
+        Assign([replaced], [File("/media/movies/Up (2009)/up.mkv", "1")]);
+        Assert.Null(replaced.VerifiedBytes);
+    }
+
+    [Fact]
+    public void CountsAFileSharedWithItsOwnTorrent()
+    {
+        var movie = Movie("/data/movies/Up/up.mkv", torrent: Torrent("h1"));
+        List<FileRecord> files = [File("/media/movies/Up/up.mkv", "1", 2), File("/torrents/movies/Up.Release/Up.Release.mkv", "1", 2)];
+
+        Assign([movie], files, ("h1", "Up.Release/Up.Release.mkv"));
+        Assert.Equal(4096L, movie.VerifiedBytes);
+
+        // Without that torrent, deleting the movie frees nothing.
+        Assign([movie], files, ("h1", "Something.Else.mkv"));
+        Assert.Null(movie.VerifiedBytes);
+    }
+
+    [Fact]
+    public void NeedsEveryLinkToBeKnown()
+    {
+        var movie = Movie("/data/movies/Up/up.mkv");
+        Assign([movie], [File("/media/movies/Up/up.mkv", "1", links: 2)]);
+        Assert.Null(movie.VerifiedBytes);
+    }
+
+    [Fact]
+    public void ExcludesFilesAndTorrentsOfOtherTitles()
+    {
+        var a = Movie("/data/movies/A/a.mkv");
+        var b = Movie("/data/movies-french/A/a.mkv");
+        Assign([a, b], [File("/media/movies/A/a.mkv", "1", 2), File("/media/movies-french/A/a.mkv", "1", 2)]);
         Assert.Null(a.VerifiedBytes);
-
-        AllocationVerifier.Assign([a, b], _ => new("disk:1", 100, 4096, 1));
         Assert.Null(b.VerifiedBytes);
 
-        var group = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [a, b] };
-        AllocationVerifier.Assign([group], _ => new("disk:1", 100, 4096, 2));
-        Assert.Equal(4096L, group.VerifiedBytes);
+        var pack = Torrent("pack");
+        var one = Movie("/data/movies/One/one.mkv", torrent: pack);
+        var two = Movie("/data/movies/Two/two.mkv", torrent: pack);
+        List<FileRecord> files = [File("/media/movies/One/one.mkv", "1", 2), File("/torrents/movies/Pack/1.mkv", "1", 2),
+            File("/media/movies/Two/two.mkv", "2", 2), File("/torrents/movies/Pack/2.mkv", "2", 2)];
+        Assign([one, two], files, ("pack", "Pack/1.mkv"), ("pack", "Pack/2.mkv"));
+        Assert.Null(one.VerifiedBytes);
+
+        var group = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [one, two] };
+        Assign([group], files, ("pack", "Pack/1.mkv"), ("pack", "Pack/2.mkv"));
+        Assert.Equal(8192L, group.VerifiedBytes);
 
         group.DeletionScore = 59;
         Assert.Equal(0, DashboardFilter.Savings([group]));
-
         group.DeletionScore = 60;
-        Assert.Equal(4096, DashboardFilter.Savings([group]));
+        Assert.Equal(8192, DashboardFilter.Savings([group]));
+    }
+
+    [Fact]
+    public void ChecksUnlinkedDownloads()
+    {
+        MatchedMediaEntry Download(string hash) => new()
+        {
+            FileName = hash, Status = MatchStatus.QbitOnly, Torrent = Torrent(hash), TorrentFile = new TorrentFileRecord { TorrentHash = hash, Name = "Old/old.mkv", Size = 100 }
+        };
+        var alone = Download("h1");
+        Assign([alone], [File("/torrents/movies/Old/old.mkv", "1")], ("h1", "Old/old.mkv"));
+        Assert.Equal(4096L, alone.VerifiedBytes);
+
+        var shared = Download("h1");
+        Assign([shared], [File("/torrents/movies/Old/old.mkv", "1", 2), File("/media/movies/Old/kept.mkv", "1", 2)], ("h1", "Old/old.mkv"));
+        Assert.Null(shared.VerifiedBytes);
     }
 
     [Fact]
@@ -53,45 +120,26 @@ public class AllocationVerifierTests
     }
 
     [Fact]
-    public async Task VerifyAsync_OnlyInspectsScannedFiles_AndSkipsWhenScannerNeverRan()
+    public async Task VerifyAsync_NeedsAScan()
     {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
-
-        var realPath = typeof(AllocationVerifierTests).Assembly.Location;
-        var realSize = new FileInfo(realPath).Length;
-
         using var factory = TestDbContextFactory.CreateInMemory();
         var verifier = new AllocationVerifier(factory);
-
-        // 1. Scanner has not run yet -> nothing verified
-        var unverifiedEntry = Movie(realPath, realSize);
-        await verifier.VerifyAsync([unverifiedEntry], CancellationToken.None);
-        Assert.Null(unverifiedEntry.VerifiedBytes);
-
-        // 2. Scanner ran, but path is NOT in FileRecords -> must not inspect arbitrary remote path
+        var movie = Movie("/data/movies/Up/up.mkv");
         using (var db = factory.CreateDbContext())
         {
-            db.AppConfigs.Add(new AppConfig
-            {
-                Id = 1,
-                RootScanFolder = Path.GetDirectoryName(realPath)!,
-                FileScannerLastSync = DateTime.UtcNow
-            });
+            db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = Root });
+            db.FileRecords.Add(File("/media/movies/Up/up.mkv", "1"));
             await db.SaveChangesAsync();
         }
+        await verifier.VerifyAsync([movie], CancellationToken.None);
+        Assert.Null(movie.VerifiedBytes);
 
-        await verifier.VerifyAsync([unverifiedEntry], CancellationToken.None);
-        Assert.Null(unverifiedEntry.VerifiedBytes);
-
-        // 3. Path IS in FileRecords -> verified bytes populated
         using (var db = factory.CreateDbContext())
         {
-            db.FileRecords.Add(new FileRecord { FilePath = realPath, Size = realSize });
+            db.AppConfigs.Single().FileScannerLastSync = DateTime.UtcNow;
             await db.SaveChangesAsync();
         }
-
-        await verifier.VerifyAsync([unverifiedEntry], CancellationToken.None);
-        Assert.NotNull(unverifiedEntry.VerifiedBytes);
-        Assert.True(unverifiedEntry.VerifiedBytes > 0);
+        await verifier.VerifyAsync([movie], CancellationToken.None);
+        Assert.Equal(4096L, movie.VerifiedBytes);
     }
 }

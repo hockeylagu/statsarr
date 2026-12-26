@@ -109,4 +109,93 @@ public class StorageVolumeServiceTests
         Assert.NotNull(saved);
         Assert.Equal(1_000_000, saved.FreeBytes);
     }
+
+    private const long TiB = 1L << 40;
+
+    private static VolumeSpaceInfo Volume(string source, string path, long total, long free, DateTime? at = null) =>
+        new(path, path, total, free, source, at ?? DateTime.UtcNow);
+
+    [Fact]
+    public void GroupDisks_JoinsSameMountsAcrossServicesAndPaths()
+    {
+        var now = DateTime.UtcNow;
+        string[] sources = ["Radarr #1", "Radarr #2", "Radarr #3", "Sonarr #1", "Sonarr #2"];
+        var volumes = sources.SelectMany(s => new[]
+        {
+            Volume(s, "/", TiB, TiB / 2, now), Volume(s, "/config", TiB, TiB / 2, now), Volume(s, "/data", 40 * TiB, 10 * TiB, now)
+        });
+
+        var disks = StorageVolumeService.GroupDisks(volumes);
+
+        Assert.Equal([5, 10], disks.Select(d => d.Mounts.Count));
+        Assert.Equal(["/data", "/"], disks.Select(d => d.Volume.VolumePath));
+    }
+
+    [Fact]
+    public void GroupDisks_JoinsTheAppsOwnContainerMountUnderAnotherPath()
+    {
+        var now = DateTime.UtcNow;
+        var disk = Assert.Single(StorageVolumeService.GroupDisks([
+            Volume("Radarr #1", "/data", 40 * TiB, 10 * TiB, now),
+            Volume("LocalDrive", "/mnt/user/data", 40 * TiB, 10 * TiB - 4096, now)
+        ]));
+        Assert.Equal(2, disk.Mounts.Count);
+    }
+
+    [Fact]
+    public void GroupDisks_KeepsFreshReadingWhenOneServiceIsBehind()
+    {
+        var disk = Assert.Single(StorageVolumeService.GroupDisks([
+            Volume("Sonarr #1", "/data", 40 * TiB, 15 * TiB, DateTime.UtcNow.AddDays(-9)),
+            Volume("Radarr #1", "/data", 40 * TiB, 10 * TiB)
+        ]));
+        Assert.False(disk.Volume.IsStale);
+        Assert.Equal(10 * TiB, disk.Volume.FreeBytes);
+    }
+
+    [Fact]
+    public void GroupDisks_SeparatesDifferentFreeSpaceOrCapacity()
+    {
+        Assert.Equal(3, StorageVolumeService.GroupDisks([
+            Volume("A", "/one", 40 * TiB, 10 * TiB),
+            Volume("A", "/two", 40 * TiB, 12 * TiB),
+            Volume("A", "/three", 20 * TiB, 10 * TiB)
+        ]).Count);
+    }
+
+    [Fact]
+    public void FindMediaDisk_UsesLongestMountAndOnlyItsFiles()
+    {
+        var disks = StorageVolumeService.GroupDisks([
+            Volume("A", "/", 90 * TiB, TiB), Volume("A", "/data", 40 * TiB, 10 * TiB)
+        ]);
+        var result = StorageVolumeService.FindMediaDisk(disks,
+            [new("/data/movies/a.mkv", 9, true), new("/data/tv/b.mkv", 9, false), new("/database/c.mkv", 5, true)]);
+
+        Assert.Equal("/data", result!.Value.Disk.Volume.VolumePath);
+        Assert.Equal(2, result.Value.Files.Count);
+        Assert.Null(StorageVolumeService.FindMediaDisk([], []));
+    }
+
+    [Fact]
+    public void FindMediaDisk_FallsBackToLargestDiskWhenNoMountMatches()
+    {
+        var disks = StorageVolumeService.GroupDisks([Volume("A", "/x", TiB, 1), Volume("A", "/y", 2 * TiB, 1)]);
+        var result = StorageVolumeService.FindMediaDisk(disks, [new(@"\\server\share\a.mkv", 9, true)]);
+        Assert.Equal("/y", result!.Value.Disk.Volume.VolumePath);
+        Assert.Single(result.Value.Files);
+    }
+
+    [Fact]
+    public void StorageBreakdown_AddsUpAndFlagsImpossibleTotals()
+    {
+        var split = StorageBreakdown.Create(total: 100, free: 20, movies: 30, shows: 25, unlinked: 5);
+        Assert.Equal(20, split.Other);
+        Assert.Equal(100, split.Movies + split.Shows + split.Unlinked + split.Other + split.Free);
+        Assert.False(split.ExceedsUsed);
+
+        var impossible = StorageBreakdown.Create(100, 20, 60, 30, null);
+        Assert.Equal(0, impossible.Other);
+        Assert.True(impossible.ExceedsUsed);
+    }
 }

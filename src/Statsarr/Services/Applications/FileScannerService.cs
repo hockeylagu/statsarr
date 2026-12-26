@@ -1,10 +1,8 @@
 using System;
 using System.IO;
 using Microsoft.EntityFrameworkCore;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Statsarr.Data;
@@ -17,40 +15,21 @@ public class FileScannerService : IFileScannerService
 {
     private readonly ILogger<FileScannerService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IMediaMatchCache? _matchCache;
 
-    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory)
+    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMediaMatchCache? matchCache = null)
     {
+        _matchCache = matchCache;
         _logger = logger;
         _scopeFactory = scopeFactory;
     }
 
-    public int GetHardlinkCount(string filePath)
-    {
-        try
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                return GetHardlinkCountWindows(filePath);
-            }
-            else
-            {
-                return GetHardlinkCountLinux(filePath);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to get hardlink count for file {FilePath}", filePath);
-            return 1;
-        }
-    }
-
     public async Task ScanDirectoryAsync(string directoryPath, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
+        directoryPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
         if (!Directory.Exists(directoryPath))
-        {
-            _logger.LogWarning("Directory {DirectoryPath} does not exist.", directoryPath);
-            return;
-        }
+            throw new DirectoryNotFoundException($"The folder {directoryPath} can't be reached.");
 
         _logger.LogInformation("Starting file scan for directory: {DirectoryPath}", directoryPath);
 
@@ -58,7 +37,7 @@ public class FileScannerService : IFileScannerService
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         // Cache directory records by their full path to avoid excessive DB lookups
-        var dirCache = dbContext.DirectoryRecords.ToDictionary(d => d.FullPath, StringComparer.OrdinalIgnoreCase);
+        var dirCache = dbContext.DirectoryRecords.ToDictionary(d => d.FullPath, PathComparer);
 
         DirectoryRecord? GetOrCreateDirectoryRecord(string? path)
         {
@@ -99,83 +78,74 @@ public class FileScannerService : IFileScannerService
         }
 
         progress?.Report(new SyncProgress { Operation = "Scanning directory...", Detail = "Enumerating files..." });
-        var files = Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories).ToList();
-        int fileCount = 0;
-        int totalFiles = files.Count;
+        var files = await Task.Run(() => ReadFiles(directoryPath, progress, cancellationToken), cancellationToken);
 
-        // Get all existing files in this directory and its subdirectories to do a proper upsert/delete
-        var existingFiles = dbContext.FileRecords
-            .Where(f => f.FilePath.StartsWith(directoryPath))
-            .ToDictionary(f => f.FilePath, StringComparer.OrdinalIgnoreCase);
+        // Everything stored comes from the one root folder, so what is outside it is from an earlier setting.
+        var stored = await dbContext.FileRecords.ToListAsync(cancellationToken);
+        var root = directoryPath + Path.DirectorySeparatorChar;
+        var underRoot = stored.Where(f => f.FilePath.StartsWith(root, PathComparison)).ToList();
+        var found = files.Select(f => f.Path).ToHashSet(PathComparer);
+        int gone = underRoot.Count(f => !found.Contains(f.FilePath));
+        if (underRoot.Count > 0 && files.Count == 0 || underRoot.Count >= 20 && gone * 2 > underRoot.Count)
+            throw new InvalidOperationException($"{gone} of the {underRoot.Count} known files are missing. If that is right, clear the scan data and scan again.");
 
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Network shares report a link count of 1 for every file, so links are also counted by their shared identity.
+        var paths = files.Where(f => f.Allocation != null).CountBy(f => f.Allocation!.Identity).ToDictionary();
+        var storedByPath = new Dictionary<string, FileRecord>(PathComparer);
+        foreach (var record in stored)
+            if (!found.Contains(record.FilePath) || !storedByPath.TryAdd(record.FilePath, record)) dbContext.FileRecords.Remove(record);
+
         var now = DateTime.UtcNow;
-
+        var usedDirectories = new HashSet<DirectoryRecord>();
         foreach (var file in files)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var fileInfo = new FileInfo(file);
-            // Hardlink scanning temporarily disabled
-            var linkCount = 1; 
-
-            var dirPath = Path.GetDirectoryName(file);
-            var dirRecord = GetOrCreateDirectoryRecord(dirPath);
-
-            if (existingFiles.TryGetValue(file, out var existing))
-            {
-                if (existing.Size != fileInfo.Length || existing.HardlinkCount != linkCount || existing.DirectoryRecordId != dirRecord?.Id)
-                {
-                    existing.Size = fileInfo.Length;
-                    existing.HardlinkCount = linkCount;
-                    existing.Directory = dirRecord;
-                    existing.LastScanned = now;
-                }
-                else
-                {
-                    // Update timestamp even if no change? Maybe just to know it was seen.
-                    existing.LastScanned = now;
-                }
-            }
-            else
-            {
-                dbContext.FileRecords.Add(new FileRecord
-                {
-                    FilePath = file,
-                    Size = fileInfo.Length,
-                    HardlinkCount = linkCount,
-                    LastScanned = now,
-                    Directory = dirRecord
-                });
-            }
-
-            seenFiles.Add(file);
-            fileCount++;
-            if (fileCount % 100 == 0 || fileCount == totalFiles)
-            {
-                _logger.LogInformation("Scanned {Count} files so far...", fileCount);
-                progress?.Report(new SyncProgress 
-                { 
-                    Operation = "Scanning files...", 
-                    Current = fileCount, 
-                    Total = totalFiles, 
-                    Detail = Path.GetFileName(file) 
-                });
-            }
+            if (!storedByPath.TryGetValue(file.Path, out var record))
+                dbContext.FileRecords.Add(record = new FileRecord { FilePath = file.Path });
+            record.Size = file.Size;
+            record.Identity = file.Allocation?.Identity;
+            record.Allocated = file.Allocation?.Allocated ?? 0;
+            record.HardlinkCount = file.Allocation is { } a ? (int)Math.Max(a.Links, paths[a.Identity]) : 1;
+            record.LastScanned = now;
+            var directory = GetOrCreateDirectoryRecord(Path.GetDirectoryName(file.Path));
+            record.Directory = directory;
+            for (; directory != null && usedDirectories.Add(directory); directory = directory.Parent) { }
         }
+        dbContext.DirectoryRecords.RemoveRange(dirCache.Values.Where(d => !usedDirectories.Contains(d)));
+        int fileCount = files.Count;
 
-        // Remove files that were in DB but not on disk anymore
-        var filesToRemove = existingFiles.Values.Where(f => !seenFiles.Contains(f.FilePath)).ToList();
-        if (filesToRemove.Any())
-        {
-            _logger.LogInformation("Removing {Count} files from database that are no longer on disk.", filesToRemove.Count);
-            dbContext.FileRecords.RemoveRange(filesToRemove);
-        }
-
-        _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, dirCache.Count);
+        _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, usedDirectories.Count);
         await dbContext.SaveChangesAsync(cancellationToken);
         _logger.LogInformation("Successfully completed file scan for directory: {DirectoryPath}", directoryPath);
     }
+
+    private record ScannedFile(string Path, long Size, FileAllocation? Allocation);
+
+    private static List<ScannedFile> ReadFiles(string root, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
+    {
+        // Links to other folders would list the same files twice.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
+        var paths = Directory.EnumerateFiles(root, "*", options).ToList();
+        var files = new ScannedFile?[paths.Count];
+        int done = 0;
+        // Reading details waits on the network or disk, so a few at once is much faster.
+        Parallel.For(0, paths.Count, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = cancellationToken }, i =>
+        {
+            var allocation = AllocationVerifier.Inspect(paths[i]);
+            if (allocation != null) files[i] = new(paths[i], allocation.Size, allocation);
+            else
+            {
+                var info = new FileInfo(paths[i]);
+                if (info.Exists) files[i] = new(paths[i], info.Length, null);
+            }
+            var count = Interlocked.Increment(ref done);
+            if (count % 250 == 0 || count == paths.Count)
+                progress?.Report(new SyncProgress { Operation = "Scanning files...", Current = count, Total = paths.Count, Detail = Path.GetFileName(paths[i]) });
+        });
+        return files.OfType<ScannedFile>().ToList();
+    }
+
+    private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static StringComparer PathComparer => StringComparer.FromComparison(PathComparison);
 
     public async Task ScanFromConfigAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -197,6 +167,7 @@ public class FileScannerService : IFileScannerService
 
     public async Task ClearScanDataAsync()
     {
+        using var invalidate = _matchCache.InvalidateWhenDone();
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
@@ -205,7 +176,8 @@ public class FileScannerService : IFileScannerService
         // EF Core Delete
         await dbContext.FileRecords.ExecuteDeleteAsync();
         await dbContext.DirectoryRecords.ExecuteDeleteAsync();
-        
+        await dbContext.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.FileScannerLastSync, (DateTime?)null));
+
         await dbContext.SaveChangesAsync();
         _logger.LogInformation("Successfully cleared all scan data from the database.");
     }
@@ -249,161 +221,5 @@ public class FileScannerService : IFileScannerService
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         return await dbContext.FileRecords.CountAsync();
-    }
-
-    // --- Windows P/Invoke ---
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern SafeFileHandle CreateFile(
-        string lpFileName,
-        [MarshalAs(UnmanagedType.U4)] uint dwDesiredAccess,
-        [MarshalAs(UnmanagedType.U4)] uint dwShareMode,
-        IntPtr lpSecurityAttributes,
-        [MarshalAs(UnmanagedType.U4)] uint dwCreationDisposition,
-        [MarshalAs(UnmanagedType.U4)] uint dwFlagsAndAttributes,
-        IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(
-        SafeFileHandle hFile,
-        out BY_HANDLE_FILE_INFORMATION lpFileInformation);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BY_HANDLE_FILE_INFORMATION
-    {
-        public uint FileAttributes;
-        public FILETIME CreationTime;
-        public FILETIME LastAccessTime;
-        public FILETIME LastWriteTime;
-        public uint VolumeSerialNumber;
-        public uint FileSizeHigh;
-        public uint FileSizeLow;
-        public uint NumberOfLinks;
-        public uint FileIndexHigh;
-        public uint FileIndexLow;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FILETIME
-    {
-        public uint DateTimeLow;
-        public uint DateTimeHigh;
-    }
-
-    private const uint VIEW_ACCESS = 0; // Don't need any access rights to get info
-    private const uint FILE_SHARE_READ = 0x00000001;
-    private const uint FILE_SHARE_WRITE = 0x00000002;
-    private const uint OPEN_EXISTING = 3;
-    private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
-
-    private int GetHardlinkCountWindows(string filePath)
-    {
-        using SafeFileHandle handle = CreateFile(
-            filePath,
-            VIEW_ACCESS,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            IntPtr.Zero,
-            OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS,
-            IntPtr.Zero);
-
-        if (handle.IsInvalid)
-        {
-            return 1;
-        }
-
-        if (GetFileInformationByHandle(handle, out BY_HANDLE_FILE_INFORMATION fileInfo))
-        {
-            return (int)fileInfo.NumberOfLinks;
-        }
-
-        return 1;
-    }
-
-    // --- Linux P/Invoke ---
-    [DllImport("libc", EntryPoint = "stat", SetLastError = true)]
-    private static extern int sys_stat(string pathname, out LinuxStat statbuf);
-
-    [DllImport("libc", EntryPoint = "__xstat", SetLastError = true)]
-    private static extern int sys_xstat(int ver, string pathname, out LinuxStat statbuf);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LinuxStat
-    {
-        public ulong st_dev;
-        public ulong st_ino;
-        public ulong st_nlink;
-        public uint st_mode;
-        public uint st_uid;
-        public uint st_gid;
-        public int __pad0;
-        public ulong st_rdev;
-        public long st_size;
-        public long st_blksize;
-        public long st_blocks;
-        public long st_atime;
-        public long st_atime_nsec;
-        public long st_mtime;
-        public long st_mtime_nsec;
-        public long st_ctime;
-        public long st_ctime_nsec;
-        public long __unused4;
-        public long __unused5;
-        public long __unused6;
-    }
-
-    private int GetHardlinkCountLinux(string filePath)
-    {
-        try 
-        {
-            if (sys_stat(filePath, out LinuxStat buf) == 0)
-            {
-                return (int)buf.st_nlink;
-            }
-        }
-        catch (EntryPointNotFoundException)
-        {
-            try 
-            {
-                // version 1 is usually _STAT_VER 
-                if (sys_xstat(1, filePath, out LinuxStat buf) == 0)
-                {
-                    return (int)buf.st_nlink;
-                }
-            }
-            catch (EntryPointNotFoundException) 
-            {
-                // Ignore, will fallback
-            }
-        }
-        catch 
-        {
-            // Ignore
-        }
-
-        // Fallback to executing terminal command `stat -c %h` if P/Invoke struct mapping fails or symbol missing
-        try
-        {
-            using var process = new System.Diagnostics.Process();
-            process.StartInfo.FileName = "stat";
-            process.StartInfo.Arguments = $"-c %h \"{filePath}\"";
-            process.StartInfo.UseShellExecute = false;
-            process.StartInfo.RedirectStandardOutput = true;
-            process.StartInfo.CreateNoWindow = true;
-            process.Start();
-
-            string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-
-            if (process.ExitCode == 0 && int.TryParse(output.Trim(), out int count))
-            {
-                return count;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to execute stat for linux hardlink count fallback on file {FilePath}", filePath);
-        }
-
-        return 1;
     }
 }

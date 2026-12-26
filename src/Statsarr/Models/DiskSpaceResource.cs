@@ -33,3 +33,17 @@ public record VolumeSpaceInfo(
     public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
     public double UsedPercent => TotalBytes > 0 ? (double)UsedBytes / TotalBytes * 100.0 : 0;
 }
+
+/// <summary>One disk as shown to the owner, with every mount that appears to report it.</summary>
+public record DiskInfo(VolumeSpaceInfo Volume, IReadOnlyList<VolumeSpaceInfo> Mounts);
+
+public record MediaFile(string Path, long Size, bool IsMovie);
+
+public record StorageBreakdown(long Movies, long Shows, long? Unlinked, long Other, long Free, long Total)
+{
+    /// <summary>Known sizes are larger than the used space, so a split would be misleading.</summary>
+    public bool ExceedsUsed => Movies + Shows + (Unlinked ?? 0) > Total - Free;
+
+    public static StorageBreakdown Create(long total, long free, long movies, long shows, long? unlinked) =>
+        new(movies, shows, unlinked, Math.Max(0, total - free - movies - shows - (unlinked ?? 0)), free, total);
+}

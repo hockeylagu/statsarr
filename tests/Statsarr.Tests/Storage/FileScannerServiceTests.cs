@@ -108,4 +108,69 @@ public sealed class FileScannerServiceTests : IDisposable
             Assert.Equal(sampleFile, scanned.FilePath);
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool CreateHardLink(string link, string existing, IntPtr security);
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int link(string existing, string link);
+
+    [Fact]
+    public async Task ScanDirectoryAsync_CountsHardlinksAndDropsUnusedFolders()
+    {
+        var (scanner, factory, provider) = CreateService();
+        using var _ = factory;
+        using var __ = provider;
+        var download = Path.Combine(Directory.CreateDirectory(Path.Combine(_tempRoot, "torrents")).FullName, "a.mkv");
+        var library = Path.Combine(Directory.CreateDirectory(Path.Combine(_tempRoot, "media")).FullName, "b.mkv");
+        var alone = Path.Combine(Directory.CreateDirectory(Path.Combine(_tempRoot, "old")).FullName, "c.mkv");
+        await File.WriteAllTextAsync(download, "same");
+        await File.WriteAllTextAsync(alone, "other");
+        Assert.True(OperatingSystem.IsWindows() ? CreateHardLink(library, download, IntPtr.Zero) : link(download, library) == 0);
+
+        await scanner.ScanDirectoryAsync(_tempRoot + Path.DirectorySeparatorChar);
+
+        using (var db = factory.CreateDbContext())
+        {
+            var files = await db.FileRecords.ToDictionaryAsync(f => f.FilePath);
+            Assert.Equal((2, 2, 1), (files[download].HardlinkCount, files[library].HardlinkCount, files[alone].HardlinkCount));
+            Assert.Equal(files[download].Identity, files[library].Identity);
+            Assert.NotEqual(files[download].Identity, files[alone].Identity);
+        }
+
+        Directory.Delete(Path.GetDirectoryName(alone)!, true);
+        await scanner.ScanDirectoryAsync(_tempRoot);
+
+        using (var db = factory.CreateDbContext())
+        {
+            Assert.Equal(2, await db.FileRecords.CountAsync());
+            Assert.DoesNotContain(await db.DirectoryRecords.ToListAsync(), d => d.Name == "old");
+        }
+    }
+
+    [Fact]
+    public async Task Scan_KeepsStoredFilesWhenTheFolderIsMissingOrEmpty()
+    {
+        var (scanner, factory, provider) = CreateService();
+        using var _ = factory;
+        using var __ = provider;
+        var file = Path.Combine(_tempRoot, "a.mkv");
+        await File.WriteAllTextAsync(file, "data");
+        await scanner.ScanDirectoryAsync(_tempRoot);
+        using (var db = factory.CreateDbContext())
+        {
+            (await db.AppConfigs.SingleAsync()).RootScanFolder = _tempRoot;
+            await db.SaveChangesAsync();
+        }
+
+        File.Delete(file);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scanner.ScanFromConfigAsync());
+        Directory.Delete(_tempRoot);
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => scanner.ScanFromConfigAsync());
+
+        using (var db = factory.CreateDbContext())
+        {
+            Assert.Equal(1, await db.FileRecords.CountAsync());
+            Assert.Null((await db.AppConfigs.SingleAsync()).FileScannerLastSync);
+        }
+    }
 }

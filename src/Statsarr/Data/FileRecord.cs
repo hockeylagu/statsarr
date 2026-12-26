@@ -13,6 +13,10 @@ public class FileRecord
 
     public long Size { get; set; }
     public int HardlinkCount { get; set; }
+
+    /// <summary>The same for all paths that share the same space on disk. Null when it couldn't be read.</summary>
+    public string? Identity { get; set; }
+    public long Allocated { get; set; }
     public DateTime LastScanned { get; set; }
 
     public int? DirectoryRecordId { get; set; }

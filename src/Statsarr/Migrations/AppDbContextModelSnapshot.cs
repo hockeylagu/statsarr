@@ -29,6 +29,9 @@ namespace Statsarr.Migrations
                     b.Property<bool>("HistoryImported")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PlexClientIdentifier")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("PlexLastAttempt")
                         .HasColumnType("TEXT");
 
@@ -131,6 +134,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<long>("Allocated")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("DirectoryRecordId")
                         .HasColumnType("INTEGER");
 
@@ -140,6 +146,9 @@ namespace Statsarr.Migrations
 
                     b.Property<int>("HardlinkCount")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Identity")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("LastScanned")
                         .HasColumnType("TEXT");
@@ -508,6 +517,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("FileId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ImportedPath")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -591,6 +603,12 @@ namespace Statsarr.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<int?>("FileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FilePath")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
@@ -742,6 +760,12 @@ namespace Statsarr.Migrations
                     b.Property<int>("EpisodeNumber")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("FileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FilePath")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
@@ -793,6 +817,9 @@ namespace Statsarr.Migrations
                     b.Property<string>("EventType")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("FileId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("ImportedPath")
                         .IsRequired()

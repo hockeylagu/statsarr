@@ -206,6 +206,57 @@ public class StorageVolumeService : IStorageVolumeService
         return result.OrderByDescending(v => v.TotalBytes).ToList();
     }
 
+    private const long SameDiskFreeTolerance = 1L << 30;
+
+    /// <summary>
+    /// Groups mounts for display. Radarr and Sonarr return no device id, but services share one logical mapping,
+    /// so the same path and capacity is the same disk. Different paths (such as this app's own container mount)
+    /// join when capacity and free space match at the same time. Snapshots stay separate per source.
+    /// </summary>
+    public static List<DiskInfo> GroupDisks(IEnumerable<VolumeSpaceInfo> volumes)
+    {
+        var groups = new List<List<VolumeSpaceInfo>>();
+        foreach (var volume in volumes.OrderByDescending(v => v.TotalBytes).ThenByDescending(v => v.CapturedAt))
+        {
+            var match = groups.FirstOrDefault(g => g[0].TotalBytes == volume.TotalBytes
+                && (g.Any(m => m.VolumePath == volume.VolumePath)
+                    || (Math.Abs(g[0].FreeBytes - volume.FreeBytes) <= SameDiskFreeTolerance
+                        && (g[0].CapturedAt - volume.CapturedAt).Duration() <= TimeSpan.FromMinutes(10))));
+            if (match == null) groups.Add([volume]);
+            else match.Add(volume);
+        }
+
+        return groups.Select(g => new DiskInfo(
+            g.OrderBy(v => v.IsStale).ThenByDescending(v => v.SnapshotDaysCount).ThenBy(v => v.VolumePath.Length).First(), g)).ToList();
+    }
+
+    /// <summary>
+    /// Finds the disk that holds most media and the files on it. When no mount matches the media paths,
+    /// falls back to the largest disk and all files.
+    /// </summary>
+    public static (DiskInfo Disk, List<MediaFile> Files)? FindMediaDisk(List<DiskInfo> disks, IReadOnlyCollection<MediaFile> files)
+    {
+        if (disks.Count == 0) return null;
+        static string Normalize(string path) => path.Replace('\\', '/').TrimEnd('/') + "/";
+        var mounts = disks.SelectMany(d => d.Mounts.Select(m => (Disk: d, Path: Normalize(m.VolumePath))))
+            .DistinctBy(m => (m.Disk, m.Path)).OrderByDescending(m => m.Path.Length).ToList();
+
+        var best = files.GroupBy(f =>
+            {
+                var path = Normalize(f.Path);
+                return mounts.FirstOrDefault(m => path.StartsWith(m.Path, StringComparison.OrdinalIgnoreCase)).Disk;
+            })
+            .Where(g => g.Key != null)
+            .MaxBy(g => g.Sum(f => f.Size));
+        if (best == null) return (disks.MaxBy(d => d.Volume.TotalBytes)!, files.ToList());
+
+        // Name the disk after the mount that holds the media.
+        var first = Normalize(best.First().Path);
+        var mount = best.Key!.Mounts.Where(m => first.StartsWith(Normalize(m.VolumePath), StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(m => m.VolumePath.Length).ThenBy(m => m.IsStale).ThenByDescending(m => m.SnapshotDaysCount).First();
+        return (best.Key with { Volume = mount }, best.ToList());
+    }
+
     private static List<VolumeSpaceInfo> ReadLocalDrives(AppConfig? config)
     {
         var result = new List<VolumeSpaceInfo>();

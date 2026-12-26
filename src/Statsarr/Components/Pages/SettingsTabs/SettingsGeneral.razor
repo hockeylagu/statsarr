@@ -12,7 +12,7 @@
             <MudText Typo="Typo.h6">General & File Scanner</MudText>
             @if (Config.FileScannerLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">Last scanned: @Config.FileScannerLastSync.Value.ToLocalTime().ToString("f")</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scanned: @Config.FileScannerLastSync.Value.ToLocalTime().ToString("f")</MudText>
             }
         </CardHeaderContent>
         <CardHeaderActions>
@@ -66,6 +66,7 @@
         if (result == true)
         {
             await FileScanner.ClearScanDataAsync();
+            Config.FileScannerLastSync = null;
             Snackbar.Add("Scan data cleared successfully.", Severity.Success);
         }
     }
@@ -81,6 +82,7 @@
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await FileScanner.ScanFromConfigAsync(progress);
             syncDone = true;
+            Config.FileScannerLastSync = (await ConfigService.GetConfigAsync()).FileScannerLastSync;
             Snackbar.Add("Scan completed successfully!", Severity.Success);
             _syncProgress = new SyncProgress
             {
