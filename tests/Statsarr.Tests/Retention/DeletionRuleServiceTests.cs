@@ -79,6 +79,24 @@ public class DeletionRuleServiceTests
         Assert.Equal(DeletionPriority.Important, entry.DeletionLevel);
     }
 
+    // An old play on another title: unwatched days are only counted from the first recorded play.
+    private static TautulliHistoryRecord HistoryStart(int daysAgo) =>
+        new() { PlexKey = "first", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-daysAgo), Duration = 6000, PercentComplete = 100 };
+
+    [Fact]
+    public async Task UnwatchedDaysStartWithTheRecordedHistory()
+    {
+        var watched = CreateMovieEntry("Watched.mkv", tmdbId: 1);
+        watched.TautulliHistory.Add(HistoryStart(365));
+        var older = CreateMovieEntry("Older.mkv", addedAt: DateTime.UtcNow.AddDays(-1400), tmdbId: 2);
+        var newer = CreateMovieEntry("Newer.mkv", addedAt: DateTime.UtcNow.AddDays(-180), tmdbId: 3);
+
+        await CreateService().PopulateDeletionPrioritiesAsync([watched, older, newer]);
+
+        Assert.Contains(older.DeletionReasons, r => r.Code == "AGE_UNWATCHED" && r.ScoreDelta == 40);
+        Assert.Contains(newer.DeletionReasons, r => r.Code == "AGE_UNWATCHED" && r.ScoreDelta == 25);
+    }
+
     [Fact]
     public async Task SpecCheck_15ViewersAndTwoRepeats730DaysAgo_Scores15Keep()
     {
@@ -134,6 +152,7 @@ public class DeletionRuleServiceTests
         var retentionService = new RetentionPolicyService(dbFactory.Object);
 
         var keepForever = CreateMovieEntry("Forever.mkv", tmdbId: 101);
+        keepForever.TautulliHistory.Add(HistoryStart(1000));
         var highReplay = CreateMovieEntry("Replay.mkv", tmdbId: 102);
         var keepUntilFuture = CreateMovieEntry("UntilFuture.mkv", tmdbId: 103);
         var keepUntilExpired = CreateMovieEntry("UntilExpired.mkv", tmdbId: 104);
@@ -232,6 +251,7 @@ public class DeletionRuleServiceTests
         var service = CreateService();
 
         var seeding = CreateMovieEntry("Seeding.mkv");
+        seeding.TautulliHistory.Add(HistoryStart(1000));
         seeding.Torrent = new TorrentRecord { Hash = "h", Name = "Seeding", State = "uploading" };
 
         var recentAdd = CreateMovieEntry("RecentAdd.mkv", addedAt: DateTime.UtcNow.AddDays(-35)); // < 45d

@@ -20,7 +20,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ILogger<MediaMatchingService> _logger;
     private readonly IMediaMatchCache? _matchCache;
 
-    private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MB
+    private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
     private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -335,8 +335,13 @@ public class MediaMatchingService : IMediaMatchingService
 
             if (inQbit && qbitList != null)
             {
-                // Prefer an actively seeding torrent as the primary Torrent reference
-                var primary = qbitList.FirstOrDefault(q => q.Torrent?.IsActive == true) ?? qbitList[0];
+                // Prefer an actively seeding torrent as the primary Torrent reference,
+                // and the imported file itself, which has the same size, over a sample or bonus file.
+                long? plexSize = entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size;
+                var primary = qbitList
+                    .OrderByDescending(q => q.File.Size == plexSize)
+                    .ThenByDescending(q => q.Torrent?.IsActive == true)
+                    .First();
                 entry.Torrent = primary.Torrent;
                 entry.TorrentFile = primary.File;
 
@@ -458,12 +463,12 @@ public class MediaMatchingService : IMediaMatchingService
                     if (plexMoviesByKey!.TryGetValue(manualMatch.PlexKey, out var plexMovie))
                     {
                         entry.PlexMovie = plexMovie;
-                        entry.PlexFile = plexMovie.MediaFiles.FirstOrDefault();
+                        entry.PlexFile = plexMovie.MediaFiles.FirstOrDefault(f => IsNamed(f.FilePath, fileName)) ?? plexMovie.MediaFiles.FirstOrDefault();
                     }
                     else if (plexEpisodesByKey!.TryGetValue(manualMatch.PlexKey, out var episode))
                     {
                         entry.PlexEpisode = episode;
-                        entry.PlexEpisodeFile = episode.MediaFiles.FirstOrDefault();
+                        entry.PlexEpisodeFile = episode.MediaFiles.FirstOrDefault(f => IsNamed(f.FilePath, fileName)) ?? episode.MediaFiles.FirstOrDefault();
                         entry.SeasonNumber = episode.SeasonNumber;
                     }
                 }
@@ -505,8 +510,10 @@ public class MediaMatchingService : IMediaMatchingService
             matchedSonarrEpisodeIds,
             matchedSonarrSeriesIds);
 
-        // 6.8 Tier 4: Exact Byte-Size Fallback (qBit ↔ Plex) for remaining QbitOnly entries (> 10 MB)
+        // 6.8 Tier 4: Exact Byte-Size Fallback (qBit ↔ Plex) for remaining QbitOnly entries (> 10 MiB)
         ApplyExactSizeFallback(results);
+        MergeManualMatches(results);
+        RemoveExtrasOfLinkedTorrents(results);
 
         // 7. Add unmatched Radarr movies
         foreach (var movie in radarrLookup.AllMovies)
@@ -634,11 +641,7 @@ public class MediaMatchingService : IMediaMatchingService
         HashSet<int> matchedSonarrSeriesIds)
     {
         // Build unambiguous lookups for Radarr movies
-        var radarrByTmdbId = allRadarrMovies
-            .Where(m => m.TmdbId > 0)
-            .GroupBy(m => m.TmdbId)
-            .Where(g => g.Count() == 1)
-            .ToDictionary(g => g.Key, g => g.First());
+        var radarrByTmdbId = allRadarrMovies.Where(m => m.TmdbId > 0).ToLookup(m => m.TmdbId);
 
         var radarrByFolder = allRadarrMovies
             .Where(m => !string.IsNullOrWhiteSpace(m.Path))
@@ -649,11 +652,7 @@ public class MediaMatchingService : IMediaMatchingService
             .ToDictionary(g => g.Key, g => g.First().Movie, StringComparer.OrdinalIgnoreCase);
 
         // Build unambiguous lookups for Sonarr series
-        var sonarrByTvdbId = allSonarrSeries
-            .Where(s => s.TvdbId > 0)
-            .GroupBy(s => s.TvdbId)
-            .Where(g => g.Count() == 1)
-            .ToDictionary(g => g.Key, g => g.First());
+        var sonarrByTvdbId = allSonarrSeries.Where(s => s.TvdbId > 0).ToLookup(s => s.TvdbId);
 
         var sonarrByFolder = allSonarrSeries
             .Where(s => !string.IsNullOrWhiteSpace(s.Path))
@@ -680,7 +679,7 @@ public class MediaMatchingService : IMediaMatchingService
 
                 // 1. Plex stored TmdbId or {tmdb-123} tag in FilePath
                 int? tmdbId = entry.PlexMovie.TmdbId ?? ExtractTagInt(entry.PlexFile?.FilePath, TmdbTagRegex);
-                if (tmdbId.HasValue && radarrByTmdbId.TryGetValue(tmdbId.Value, out var byTmdb))
+                if (tmdbId.HasValue && PickByLibrary(radarrByTmdbId[tmdbId.Value], m => m.Path, entry.PlexFile?.FilePath) is { } byTmdb)
                 {
                     matchedMovie = byTmdb;
                     method = MatchMethod.ExternalId;
@@ -722,7 +721,7 @@ public class MediaMatchingService : IMediaMatchingService
                 }
                 tvdbId ??= ExtractTagInt(entry.PlexEpisodeFile?.FilePath, TvdbTagRegex);
 
-                if (tvdbId.HasValue && sonarrByTvdbId.TryGetValue(tvdbId.Value, out var byTvdb))
+                if (tvdbId.HasValue && PickByLibrary(sonarrByTvdbId[tvdbId.Value], s => s.Path, entry.PlexEpisodeFile?.FilePath) is { } byTvdb)
                 {
                     matchedSeries = byTvdb;
                     method = MatchMethod.ExternalId;
@@ -762,9 +761,81 @@ public class MediaMatchingService : IMediaMatchingService
         }
     }
 
+    /// <summary>
+    /// Picks the title in the same library as the Plex file, for example "movies-4k/Dune (2021)", when several
+    /// Radarr or Sonarr instances have it. Returns null when that does not settle it.
+    /// </summary>
+    private static T? PickByLibrary<T>(IEnumerable<T> candidates, Func<T, string?> getPath, string? plexFilePath) where T : class
+    {
+        var titles = candidates.ToList();
+        if (titles.Count < 2) return titles.FirstOrDefault();
+
+        var file = GetPathSegments(plexFilePath ?? string.Empty);
+        var best = titles.GroupBy(t => SharedFolders(GetPathSegments(getPath(t) ?? string.Empty))).MaxBy(g => g.Key)!;
+        return best.Key > 1 && best.Count() == 1 ? best.First() : null;
+
+        // How many folders match, going up from the title's own folder.
+        int SharedFolders(string[] folder)
+        {
+            int most = 0;
+            for (int end = file.Length - 2; end >= 0; end--)
+            {
+                int n = 0;
+                while (n < folder.Length && n <= end && folder[^(n + 1)].Equals(file[end - n], StringComparison.OrdinalIgnoreCase)) n++;
+                most = Math.Max(most, n);
+            }
+            return most;
+        }
+    }
+
+    /// <summary>
+    /// A manual match saved under another file name, such as the download's, would list its Plex file twice.
+    /// The manual entry stays, because it is edited by that name, and takes what it does not set itself.
+    /// </summary>
+    private static void MergeManualMatches(List<MatchedMediaEntry> results)
+    {
+        static string? PlexPath(MatchedMediaEntry e) => e.PlexFile?.FilePath ?? e.PlexEpisodeFile?.FilePath;
+
+        var automatic = results.Where(e => !e.IsManualMatch && PlexPath(e) != null).ToLookup(e => PlexPath(e)!, StringComparer.OrdinalIgnoreCase);
+        var merged = new HashSet<MatchedMediaEntry>();
+        foreach (var manual in results.Where(e => e.IsManualMatch && PlexPath(e) != null))
+        {
+            if (automatic[PlexPath(manual)!].FirstOrDefault() is not { } other || !merged.Add(other)) continue;
+
+            if (manual.RadarrMovie == null && manual.SonarrSeries == null)
+            {
+                (manual.RadarrMovie, manual.RadarrHistory) = (other.RadarrMovie, other.RadarrHistory);
+                (manual.SonarrSeries, manual.SonarrEpisode, manual.SonarrHistory) = (other.SonarrSeries, other.SonarrEpisode, other.SonarrHistory);
+                manual.SonarrEpisode2 = other.SonarrEpisode2;
+                manual.AdditionalSonarrEpisodes.AddRange(other.AdditionalSonarrEpisodes);
+            }
+            manual.AdditionalPlexEpisodes.AddRange(other.AdditionalPlexEpisodes);
+            if (manual.Torrent == null) (manual.Torrent, manual.TorrentFile) = (other.Torrent, other.TorrentFile);
+            manual.LinkedTorrents.AddRange(other.LinkedTorrents.ExceptBy(manual.LinkedTorrents.Select(t => t.Hash), t => t.Hash));
+            manual.Status = ComputeStatus(manual);
+        }
+        results.RemoveAll(merged.Contains);
+    }
+
+    /// <summary>
+    /// Bonus scenes, samples and replaced episodes inside a torrent that is still in use are not unlinked downloads:
+    /// they cannot be removed without it.
+    /// </summary>
+    private void RemoveExtrasOfLinkedTorrents(List<MatchedMediaEntry> results)
+    {
+        var linked = results
+            .Where(e => e.Status != MatchStatus.QbitOnly)
+            .SelectMany(e => e.LinkedTorrents)
+            .Select(t => t.Hash)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int removed = results.RemoveAll(e =>
+            e.Status == MatchStatus.QbitOnly && !e.IsManualMatch && e.Torrent != null && linked.Contains(e.Torrent.Hash));
+        if (removed > 0) _logger.LogInformation("Skipped {Count} extra files that belong to linked torrents.", removed);
+    }
+
     private void ApplyExactSizeFallback(List<MatchedMediaEntry> results)
     {
-        // Index non-manual Plex-backed entries with video size > 10 MB
+        // Index non-manual Plex-backed entries with video size > 10 MiB
         var plexEntriesBySize = new Dictionary<long, List<MatchedMediaEntry>>();
         foreach (var entry in results)
         {
@@ -1233,7 +1304,10 @@ public class MediaMatchingService : IMediaMatchingService
         IReadOnlyDictionary<string, string> radarrByDownloadId,
         IReadOnlyDictionary<string, List<string>> sonarrByDownloadId)
     {
-        var torrentLookup = torrents.ToDictionary(t => t.Hash, StringComparer.OrdinalIgnoreCase);
+        // Two instances can hold the same torrent. It counts as seeding when either one seeds it.
+        var torrentLookup = torrents
+            .GroupBy(t => t.Hash, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.IsActive).First(), StringComparer.OrdinalIgnoreCase);
         var qbitByFile = new Dictionary<string, List<QbitMappedFile>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var f in torrentFiles)
@@ -1267,7 +1341,11 @@ public class MediaMatchingService : IMediaMatchingService
                 }
                 else if (sonarrByDownloadId.TryGetValue(f.TorrentHash, out var sonarrFiles) && sonarrFiles.Count > 0)
                 {
-                    if (sonarrFiles.Count == 1)
+                    if (sonarrFiles.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        // Imported under its own name. Two parts can share one episode number, so do not pair those by number.
+                    }
+                    else if (sonarrFiles.Count == 1)
                     {
                         matchKey = sonarrFiles[0];
                         viaDownloadHash = true;
@@ -1426,6 +1504,9 @@ public class MediaMatchingService : IMediaMatchingService
     {
         return path.Replace('\\', '/').TrimEnd('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
     }
+
+    private static bool IsNamed(string? path, string fileName) =>
+        fileName.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase);
 
     private static bool IsVideoFile(string fileName)
     {

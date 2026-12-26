@@ -6,6 +6,7 @@ namespace Statsarr.Services;
 
 public class DeletionRuleService : IDeletionRuleService
 {
+    public const string SeedingRule = "Protected: Actively seeding";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -110,6 +111,10 @@ public class DeletionRuleService : IDeletionRuleService
                 CollectTorrentHashes(entry, protectedTorrentHashes);
         }
 
+        // Nothing is known about plays before the first recorded one, so unwatched days start there at the earliest.
+        var historyStart = entries.SelectMany(e => e.TautulliHistory).Select(h => h.WatchedAt)
+            .Where(d => d > DateTime.MinValue).DefaultIfEmpty(DateTime.MinValue).Min();
+
         // Pass 2: Evaluate every entry
         foreach (var entry in entries)
         {
@@ -166,7 +171,7 @@ public class DeletionRuleService : IDeletionRuleService
             // Stage 1B — Active seeding / transfer protection
             if (_options.ProtectActiveSeeding && entry.IsSeeding)
             {
-                entry.DeletionRule = "Protected: Actively seeding";
+                entry.DeletionRule = SeedingRule;
                 continue;
             }
 
@@ -279,7 +284,8 @@ public class DeletionRuleService : IDeletionRuleService
                 {
                     if (entry.AddedDate.HasValue && entry.AddedDate.Value > DateTime.MinValue)
                     {
-                        double daysUnwatched = Math.Max(0, (now - entry.AddedDate.Value).TotalDays);
+                        var unwatchedSince = entry.AddedDate.Value > historyStart ? entry.AddedDate.Value : historyStart;
+                        double daysUnwatched = Math.Max(0, (now - unwatchedSince).TotalDays);
                         int agePoints = (int)Math.Round(InterpolateCurve(daysUnwatched, UnwatchedCurve));
                         if (agePoints > 0)
                         {

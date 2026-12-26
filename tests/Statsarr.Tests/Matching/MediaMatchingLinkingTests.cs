@@ -394,4 +394,141 @@ public class MediaMatchingLinkingTests
         Assert.Equal(MatchConfidence.Manual, lockedEntry.MatchConfidence);
         Assert.Contains(lockedEntry.MatchReasons, r => r.Method == MatchMethod.Manual);
     }
+
+    [Fact]
+    public async Task MovieInSeveralInstances_LinksToTheOneForThatLibrary()
+    {
+        var (service, db, _) = CreateService();
+        db.RadarrInstances.Add(new RadarrInstance { Id = 2, Name = "Radarr 4K", Url = "http://radarr4k", ApiKey = "key" });
+        db.RadarrMovieRecords.AddRange(
+            new RadarrMovieRecord { Id = 1, RadarrMovieId = 10, RadarrInstanceId = 1, TmdbId = 7, Title = "Tenet", Path = "/data/media/movies/Tenet (2020)" },
+            new RadarrMovieRecord { Id = 2, RadarrMovieId = 20, RadarrInstanceId = 2, TmdbId = 7, Title = "Tenet", Path = "/data/media/movies-4k/Tenet (2020)" });
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = "p1", Title = "Tenet", TmdbId = 7,
+            MediaFiles =
+            [
+                new() { FilePath = "/data/movies-4k/Tenet (2020)/tenet.2160p.mkv", Size = 100 },
+                new() { FilePath = "/data/other/Tenet (2020)/tenet.unknown.mkv", Size = 90 }
+            ]
+        });
+        await db.SaveChangesAsync();
+
+        var results = await service.GetMatchedMediaAsync();
+
+        Assert.Equal(2, results.Single(e => e.FileName == "tenet.2160p.mkv").RadarrMovie?.RadarrInstanceId);
+        Assert.Null(results.Single(e => e.FileName == "tenet.unknown.mkv").RadarrMovie);
+    }
+
+    [Fact]
+    public async Task TwoPartsWithTheSameEpisodeNumber_KeepTheirOwnTorrentFile()
+    {
+        var (service, db, _) = CreateService();
+        AddTwoParts(db);
+        await db.SaveChangesAsync();
+
+        var entries = Flatten(await service.GetMatchedMediaAsync());
+
+        foreach (var part in new[] { 1, 2 })
+        {
+            var entry = entries.Single(e => e.FileName == $"Show.S11E22.Part {part}.mkv");
+            Assert.Equal(MatchStatus.AllThreeSonarr, entry.Status);
+            Assert.Equal(part * 100, entry.TorrentFile?.Size);
+        }
+    }
+
+    [Fact]
+    public async Task ManualMatch_UsesTheNamedFileOfAnEpisodeWithTwoFiles()
+    {
+        var (service, db, manual) = CreateService();
+        AddTwoParts(db);
+        await db.SaveChangesAsync();
+        manual.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ManualMatch { FileName = "Show.S11E22.Part 2.mkv", PlexKey = "e1", TorrentHash = "pack" }]);
+
+        var entry = Flatten(await service.GetMatchedMediaAsync()).Single(e => e.IsManualMatch);
+
+        Assert.Equal(200, entry.PlexEpisodeFile?.Size);
+    }
+
+    [Fact]
+    public async Task ManualMatchUnderAnotherFileName_DoesNotListThePlexFileTwice()
+    {
+        var (service, db, manual) = CreateService();
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "p1", Title = "Film", MediaFiles = [new() { FilePath = "/data/movies/Film/new.mkv", Size = 100 }] });
+        AddTorrent(db, 1, "hash", ("old.mkv", 100));
+        await db.SaveChangesAsync();
+        manual.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ManualMatch { FileName = "old.mkv", PlexKey = "p1", TorrentHash = "hash" }]);
+
+        var entry = Assert.Single(await service.GetMatchedMediaAsync());
+
+        Assert.Equal("old.mkv", entry.FileName);
+        Assert.True(entry.IsManualMatch);
+        Assert.Equal(MatchStatus.PlexAndQbit, entry.Status);
+    }
+
+    [Fact]
+    public async Task ExtraFilesOfALinkedTorrent_AreNotUnlinkedDownloads()
+    {
+        var (service, db, _) = CreateService();
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "p1", Title = "Film", MediaFiles = [new() { FilePath = "/data/movies/Film/film.mkv", Size = 100 }] });
+        AddTorrent(db, 1, "used", ("film.mkv", 100), ("deleted scenes.mkv", 5));
+        AddTorrent(db, 2, "leftover", ("other.mkv", 50));
+        await db.SaveChangesAsync();
+
+        var results = await service.GetMatchedMediaAsync();
+
+        Assert.Equal("other.mkv", Assert.Single(results, e => e.Status == MatchStatus.QbitOnly).FileName);
+        Assert.DoesNotContain(results, e => e.FileName == "deleted scenes.mkv");
+    }
+
+    [Fact]
+    public async Task SameTorrentOnTwoInstances_IsMatchedOnce()
+    {
+        var (service, db, _) = CreateService();
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "p1", Title = "Film", MediaFiles = [new() { FilePath = "/data/movies/Film/film.mkv", Size = 100 }] });
+        AddTorrent(db, 1, "hash", ("film.mkv", 100));
+        AddTorrent(db, 2, "hash", ("film.mkv", 100));
+        db.TorrentRecords.Local.Single(t => t.Id == 1).State = "stoppedUP";
+        await db.SaveChangesAsync();
+
+        var entry = Assert.Single(await service.GetMatchedMediaAsync());
+
+        Assert.Equal(MatchStatus.PlexAndQbit, entry.Status);
+        Assert.Single(entry.LinkedTorrents);
+        Assert.True(entry.IsSeeding);
+    }
+
+    private static List<MatchedMediaEntry> Flatten(List<MatchedMediaEntry> entries) =>
+        entries.SelectMany(e => e.GroupedEntries.Count > 0 ? e.GroupedEntries : [e]).ToList();
+
+    private static void AddTorrent(AppDbContext db, int id, string hash, params (string Name, long Size)[] files)
+    {
+        db.TorrentRecords.Add(new TorrentRecord { Id = id, Hash = hash, Name = hash, State = "stalledUP" });
+        db.TorrentFileRecords.AddRange(files.Select(f => new TorrentFileRecord { TorrentRecordId = id, TorrentHash = hash, Name = f.Name, Size = f.Size }));
+    }
+
+    // Plex keeps both files under episode 22, while Sonarr has them as episodes 22 and 23.
+    private static void AddTwoParts(AppDbContext db)
+    {
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show", Path = "/data/media/tv/Show" });
+        db.PlexShowRecords.Add(new PlexShowRecord { PlexKey = "s1", Title = "Show" });
+        db.PlexEpisodeRecords.Add(new PlexEpisodeRecord
+        {
+            PlexKey = "e1", ShowPlexKey = "s1", Title = "Part", SeasonNumber = 11, EpisodeNumber = 22,
+            MediaFiles = [.. new[] { 1, 2 }.Select(n => new PlexEpisodeFileRecord { FilePath = $"/data/tv/Show/Season 11/Show.S11E22.Part {n}.mkv", Size = n * 100 })]
+        });
+        foreach (var n in new[] { 1, 2 })
+        {
+            var path = $"/data/media/tv/Show/Season 11/Show.S11E22.Part {n}.mkv";
+            db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = n, SonarrEpisodeId = n, SonarrSeriesRecordId = 1, SeasonNumber = 11, EpisodeNumber = 21 + n, FileId = n, FilePath = path });
+            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+            {
+                SonarrHistoryId = n, SonarrInstanceId = 1, EpisodeId = n, SonarrEpisodeRecordId = n, EventType = "downloadFolderImported",
+                Date = DateTime.UtcNow, FileId = n, DownloadId = "PACK", SourcePath = $"/data/torrents/pack/Show.S11E22.Part {n}.mkv", ImportedPath = path
+            });
+        }
+        AddTorrent(db, 1, "pack", ("pack/Show.S11E22.Part 1.mkv", 100), ("pack/Show.S11E22.Part 2.mkv", 200));
+    }
 }
