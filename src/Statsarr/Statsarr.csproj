@@ -5,9 +5,20 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The local database changes on every write, which dotnet watch would treat as an edit. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);*.db;*.db-*;*.db.*;logs/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);*.db;*.db-*;*.db.*;logs/**;backups/**</DefaultItemExcludes>
+    <Version>0.1.0</Version>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
+
+  <!-- dotnet publish -t:PublishContainer builds the image, without Docker. -->
+  <PropertyGroup>
+    <ContainerRepository>statsarr</ContainerRepository>
+    <ContainerImageTags>$(Version);latest</ContainerImageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ContainerPort Include="8080" Type="tcp" />
+    <ContainerEnvironmentVariable Include="DataPath" Value="/config" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">

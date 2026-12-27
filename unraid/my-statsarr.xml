@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>statsarr</Name>
+  <Repository>statsarr:0.1.0</Repository>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Dashboard for Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer. Shows what uses your disk space and suggests what you could remove. It never deletes media. There is no login, so don't open its port to the internet.</Overview>
+  <Category>MediaApp:Other Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <ExtraParams>--user 99:100</ExtraParams>
+  <Config Name="Web page" Target="8080" Default="8282" Mode="tcp" Description="Port of the Statsarr page" Type="Port" Display="always" Required="true" Mask="false">8282</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/statsarr" Mode="rw" Description="Database, backups, logs and session keys" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/statsarr</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/data" Mode="ro" Description="Folder that holds both media and downloads, read-only" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data</Config>
+</Container>

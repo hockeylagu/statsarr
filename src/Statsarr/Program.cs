@@ -1,6 +1,7 @@
 using Statsarr.Components;
 using Statsarr.Models;
 
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
@@ -8,6 +9,7 @@ using Statsarr.Services;
 using Statsarr.Clients;
 using MudBlazor.Services;
 using Serilog;
+using Statsarr.Helpers;
 using Statsarr.Infrastructure;
 
 Log.Logger = new LoggerConfiguration()
@@ -17,6 +19,20 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+
+    // In a container everything that must survive an update goes in this one folder.
+    var dataPath = builder.Configuration["DataPath"];
+    if (!string.IsNullOrWhiteSpace(dataPath))
+    {
+        dataPath = Directory.CreateDirectory(dataPath).FullName;
+        builder.Services.AddDataProtection()
+            .SetApplicationName("Statsarr")
+            .PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataPath, "keys")));
+    }
+    else
+    {
+        dataPath = null;
+    }
 
     // Add services to the container.
     builder.Services.AddRazorComponents()
@@ -34,7 +50,7 @@ try
         && !string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
         && !Path.IsPathRooted(csb.DataSource))
     {
-        csb.DataSource = Path.Combine(builder.Environment.ContentRootPath, csb.DataSource);
+        csb.DataSource = Path.Combine(dataPath ?? builder.Environment.ContentRootPath, csb.DataSource);
     }
     var resolvedConnectionString = csb.ToString();
 
@@ -77,10 +93,13 @@ try
     builder.Services.AddSingleton(memorySink);
 
     builder.Services.AddSerilog((services, lc) => lc
+        // Every query and request would bury the lines that matter.
+        .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", Serilog.Events.LogEventLevel.Warning)
+        .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
         .ReadFrom.Configuration(builder.Configuration)
         .Enrich.FromLogContext()
         .WriteTo.Console()
-        .WriteTo.File(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
+        .WriteTo.File(Path.Combine(dataPath ?? AppDomain.CurrentDomain.BaseDirectory, "logs", "statsarr_.log"),
             rollingInterval: RollingInterval.Day,
             fileSizeLimitBytes: 10 * 1024 * 1024,
             rollOnFileSizeLimit: true,
@@ -94,6 +113,9 @@ try
     {
         var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
         using var db = factory.CreateDbContext();
+        app.Logger.LogInformation("Statsarr {Version}", AppVersion.Current);
+        if (DatabaseBackup.BeforeMigration(db) is { } backup)
+            app.Logger.LogInformation("Database copied to {Backup} before the update", backup);
         db.Database.Migrate();
         db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
         app.Logger.LogInformation("SQLite database ready at {DataSource} with WAL journal mode enabled", csb.DataSource);

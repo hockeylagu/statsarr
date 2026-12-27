@@ -1,0 +1,42 @@
+name: Release
+
+# Runs only for a version tag such as v0.1.0: tests on Linux, then publishes the Docker image.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/Statsarr.Tests -c Release
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Sign in to the GitHub registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish the image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          dotnet publish src/Statsarr -c Release -r linux-x64 --self-contained false -t:PublishContainer \
+            -p:Version="${GITHUB_REF_NAME#v}" \
+            -p:ContainerRegistry=ghcr.io \
+            -p:ContainerRepository="$owner/statsarr"
