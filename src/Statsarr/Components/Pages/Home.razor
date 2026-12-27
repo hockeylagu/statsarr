@@ -251,7 +251,7 @@ else if (_activity.Busy)
                 _ = InvokeAsync(StateHasChanged);
             });
 
-            var result = await SyncService.SyncAllAsync(false, progress);
+            var result = await SyncService.SyncAllAsync(progress: progress, scanFiles: true);
             _syncProgress = result.AllSucceeded
                 ? new SyncProgress { Operation = "Global sync", Detail = "All services synchronized.", IsCompleted = true }
                 : new SyncProgress

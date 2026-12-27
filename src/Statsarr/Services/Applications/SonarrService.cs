@@ -97,26 +97,42 @@ public class SonarrService : ISonarrService
             db.ChangeTracker.Clear();
 
             // Sonarr only lists episodes per series. Read them all: new, edited and unmonitored episodes leave no history.
-            for (int i = 0; i < seriesRecords.Count; i++)
+            int done = 0;
+            foreach (var batch in seriesRecords.Chunk(20))
             {
-                var seriesRecord = seriesRecords[i];
-                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Current = i + 1, Total = seriesRecords.Count, Detail = seriesRecord.Title });
-                var episodes = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, seriesRecord.SonarrSeriesId, ct);
-                var existingEpisodes = await db.SonarrEpisodeRecords
-                    .Where(e => e.SonarrSeriesRecordId == seriesRecord.Id)
-                    .ToDictionaryAsync(e => e.SonarrEpisodeId, ct);
-                foreach (var e in episodes)
+                // Mostly waiting for answers, so a few at once is much faster. More than that only slows Sonarr down.
+                var episodes = new Dictionary<int, List<SonarrEpisodeResource>>();
+                await Parallel.ForEachAsync(batch, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (seriesRecord, token) =>
                 {
-                    if (!existingEpisodes.Remove(e.Id, out var record))
+                    var found = await _client.GetEpisodesAsync(instance.Url, instance.ApiKey, seriesRecord.SonarrSeriesId, token);
+                    lock (episodes) episodes[seriesRecord.Id] = found;
+                });
+
+                var ids = batch.Select(s => s.Id).ToList();
+                var existing = (await db.SonarrEpisodeRecords.Where(e => ids.Contains(e.SonarrSeriesRecordId)).ToListAsync(ct))
+                    .ToLookup(e => e.SonarrSeriesRecordId);
+                foreach (var (seriesId, found) in episodes)
+                {
+                    var existingEpisodes = existing[seriesId].ToDictionary(e => e.SonarrEpisodeId);
+                    foreach (var e in found)
                     {
-                        record = new SonarrEpisodeRecord { SonarrEpisodeId = e.Id, SonarrSeriesRecordId = seriesRecord.Id };
-                        db.SonarrEpisodeRecords.Add(record);
+                        if (!existingEpisodes.Remove(e.Id, out var record))
+                        {
+                            record = new SonarrEpisodeRecord { SonarrEpisodeId = e.Id, SonarrSeriesRecordId = seriesId };
+                            db.SonarrEpisodeRecords.Add(record);
+                        }
+                        Map(record, e);
                     }
-                    Map(record, e, now);
+                    db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
                 }
-                db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
+                // Only what changed gets a new date, so the rest isn't written again.
+                foreach (var entry in db.ChangeTracker.Entries<SonarrEpisodeRecord>())
+                    if (entry.State is EntityState.Added or EntityState.Modified) entry.Entity.LastUpdated = now;
                 await db.SaveChangesAsync(ct);
                 db.ChangeTracker.Clear();
+
+                done += batch.Length;
+                progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing episodes...", Current = done, Total = seriesRecords.Count, Detail = batch[^1].Title });
             }
 
             var episodeIds = await db.SonarrEpisodeRecords
@@ -216,7 +232,7 @@ public class SonarrService : ISonarrService
         record.SonarrEpisodeRecordId = recordId;
     }
 
-    private static void Map(SonarrEpisodeRecord record, SonarrEpisodeResource e, DateTime now)
+    private static void Map(SonarrEpisodeRecord record, SonarrEpisodeResource e)
     {
         record.SeriesId = e.SeriesId;
         record.SeasonNumber = e.SeasonNumber;
@@ -225,7 +241,6 @@ public class SonarrService : ISonarrService
         record.Monitored = e.Monitored;
         record.FileId = e.EpisodeFile?.Id;
         record.FilePath = e.EpisodeFile?.Path;
-        record.LastUpdated = now;
     }
 
     private string ApplyPathMapping(string path, SonarrInstance? instance)
@@ -294,12 +309,10 @@ public class SonarrService : ISonarrService
         try
         {
             var episodeResources = await _client.GetEpisodesAsync(instanceRecord.Url, instanceRecord.ApiKey, seriesId, ct);
-            var now = DateTime.UtcNow;
-
             var newEpisodes = episodeResources.Select(e =>
             {
                 var record = new SonarrEpisodeRecord { SonarrEpisodeId = e.Id, SonarrSeriesRecordId = seriesRecord.Id };
-                Map(record, e, now);
+                Map(record, e);
                 return record;
             }).ToList();
 

@@ -4,5 +4,6 @@ namespace Statsarr.Services;
 
 public interface ISynchronizationService
 {
-    Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    /// <param name="scanFiles">Also scans the files first. Left out of scheduled syncs, because it can wake sleeping disks.</param>
+    Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, bool scanFiles = false, CancellationToken ct = default);
 }

@@ -119,7 +119,7 @@ else if (_matches.Any())
             if (sync)
             {
                 var progress = new Progress<SyncProgress>(p => { if (syncing) { _syncProgress = p; StateHasChanged(); } });
-                syncResult = await SyncService.SyncAllAsync(false, progress);
+                syncResult = await SyncService.SyncAllAsync(progress: progress, scanFiles: true);
                 syncing = false;
 
                 _syncProgress = new SyncProgress { Operation = "Matching media..." };

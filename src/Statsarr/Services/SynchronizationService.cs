@@ -17,6 +17,7 @@ public class SynchronizationService : ISynchronizationService
     private readonly IMatchStore? _matchStore;
     private readonly IStorageVolumeService? _storageVolumeService;
     private readonly IMediaMatchingService? _matchingService;
+    private readonly IFileScannerService? _fileScanner;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -28,7 +29,8 @@ public class SynchronizationService : ISynchronizationService
         ILogger<SynchronizationService> logger,
         IMatchStore? matchStore = null,
         IStorageVolumeService? storageVolumeService = null,
-        IMediaMatchingService? matchingService = null)
+        IMediaMatchingService? matchingService = null,
+        IFileScannerService? fileScanner = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -40,17 +42,18 @@ public class SynchronizationService : ISynchronizationService
         _matchStore = matchStore;
         _storageVolumeService = storageVolumeService;
         _matchingService = matchingService;
+        _fileScanner = fileScanner;
     }
 
-    public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, bool scanFiles = false, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         await SyncLock.WaitAsync(ct);
-        try { return await SyncAllCoreAsync(forceFullSync, progress, ct); }
+        try { return await SyncAllCoreAsync(forceFullSync, progress, scanFiles, ct); }
         finally { SyncLock.Release(); }
     }
 
-    private async Task<SyncResult> SyncAllCoreAsync(bool forceFullSync, IProgress<SyncProgress>? progress, CancellationToken ct)
+    private async Task<SyncResult> SyncAllCoreAsync(bool forceFullSync, IProgress<SyncProgress>? progress, bool scanFiles, CancellationToken ct)
     {
         _logger.LogInformation("Starting global synchronization...");
 
@@ -70,8 +73,12 @@ public class SynchronizationService : ISynchronizationService
         ServiceSyncResult[] results;
         try
         {
+            // First, so the titles are matched with these files at the end. A failure doesn't stop the services.
+            var scan = scanFiles && _fileScanner != null
+                ? await RunServiceSyncAsync("Files", () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
             var tasks = serviceJobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)).ToArray();
             results = await Task.WhenAll(tasks);
+            if (scan != null) results = [scan, .. results];
         }
         finally
         {

@@ -49,6 +49,32 @@ public class ArrServiceTests : IDisposable
         using (var db = Db()) Assert.Equal("L’Agence", db.SonarrSeriesRecords.Single().OtherTitles);
     }
 
+    [Fact]
+    public async Task Sonarr_SavesOnlyTheEpisodesThatChanged()
+    {
+        SonarrEpisodeResource Episode(int series, string title = "Same") => new() { Id = series * 10, SeriesId = series, SeasonNumber = 1, EpisodeNumber = 1, Title = title };
+        // More than one batch.
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => [.. Enumerable.Range(1, 45).Select(i => new SonarrSeriesResource { Id = i, Title = $"Show {i}" })]);
+        _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, int series, CancellationToken _) => [Episode(series)]);
+        await _shows.SyncInstanceAsync(1);
+        Dictionary<int, DateTime> before;
+        using (var db = Db()) before = db.SonarrEpisodeRecords.ToDictionary(e => e.SeriesId, e => e.LastUpdated);
+        Assert.Equal(45, before.Count);
+
+        _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, int series, CancellationToken _) => series == 45 ? [] : [Episode(series, series == 2 ? "New" : "Same")]);
+        await Task.Delay(20);
+        await _shows.SyncInstanceAsync(1);
+
+        using var after = Db();
+        var episodes = after.SonarrEpisodeRecords.ToList();
+        Assert.Equal(44, episodes.Count);
+        Assert.Equal([2], episodes.Where(e => e.LastUpdated != before[e.SeriesId]).Select(e => e.SeriesId));
+        Assert.Equal("New", episodes.Single(e => e.SeriesId == 2).Title);
+    }
+
     private AppDbContext Db() => _factory.CreateDbContext();
     public void Dispose() => _factory.Dispose();
 

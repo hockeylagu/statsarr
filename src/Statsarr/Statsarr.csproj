@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The local database changes on every write, which dotnet watch would treat as an edit. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);*.db;*.db-*;*.db.*;logs/**;backups/**</DefaultItemExcludes>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 

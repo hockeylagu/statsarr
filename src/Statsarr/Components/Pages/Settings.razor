@@ -57,7 +57,8 @@ else
 
     private void ChangeTab(int index)
     {
-        if (index >= 0 && index < Tabs.Length && index != ActiveTab)
+        // While the page is first built, the tabs report the first one as they are added. That is not a click.
+        if (RendererInfo.IsInteractive && index >= 0 && index < Tabs.Length && index != ActiveTab)
             Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", Tabs[index]));
     }
 

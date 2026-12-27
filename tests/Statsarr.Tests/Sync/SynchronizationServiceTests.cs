@@ -24,7 +24,29 @@ public class SynchronizationServiceTests
             NullLogger<SynchronizationService>.Instance);
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            service.SyncAllAsync(false, null, cts.Token));
+            service.SyncAllAsync(ct: cts.Token));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SyncAllAsync_ScansFilesFirstOnlyWhenAsked(bool scanFiles, bool scanFails)
+    {
+        var calls = new List<string>();
+        var scanner = new Mock<IFileScannerService>();
+        scanner.Setup(s => s.ScanFromConfigAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { calls.Add("files"); return scanFails ? Task.FromException(new IOException("offline")) : Task.CompletedTask; });
+        var plex = new Mock<IPlexService>();
+        plex.Setup(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { calls.Add("plex"); return Task.CompletedTask; });
+        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
+            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance, fileScanner: scanner.Object);
+
+        var result = await service.SyncAllAsync(scanFiles: scanFiles);
+
+        Assert.Equal(scanFiles ? ["files", "plex"] : ["plex"], calls);
+        Assert.Equal(scanFails ? ["Files"] : [], result.FailedServices.Select(s => s.ServiceName));
     }
 
     [Fact]

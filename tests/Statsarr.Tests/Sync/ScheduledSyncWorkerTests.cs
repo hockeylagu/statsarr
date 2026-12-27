@@ -23,7 +23,7 @@ public class ScheduledSyncWorkerTests
         scanner.Setup(s => s.ScanFromConfigAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(() => { calls.Add("scan"); return scanFails ? Task.FromException(new IOException("offline")) : Task.CompletedTask; });
         var sync = new Mock<ISynchronizationService>();
-        sync.Setup(s => s.SyncAllAsync(false, It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+        sync.Setup(s => s.SyncAllAsync(false, It.IsAny<IProgress<SyncProgress>?>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => { calls.Add("sync"); return new SyncResult(); });
         await using var provider = new ServiceCollection()
             .AddScoped(_ => config.Object).AddScoped(_ => scanner.Object).AddScoped(_ => sync.Object).BuildServiceProvider();

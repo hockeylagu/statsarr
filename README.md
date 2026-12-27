@@ -55,8 +55,7 @@ docker run -d --name statsarr \
 Open `http://your-server:8282`, then:
 
 1. In **Settings**, add your services and set the root folder to `/data`.
-2. On the **Dashboard**, select **Sync all**.
-3. On **Files**, select **Scan now**. Statsarr needs it to find hardlinks and work out how much space a title would free.
+2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks and work out how much space a title would free.
 
 ## Automatic scan and sync
 

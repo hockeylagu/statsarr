@@ -4,6 +4,18 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
+### Changed
+
+- **Sync all** also scans the files. The daily sync still leaves sleeping disks alone.
+- Syncing Sonarr is much faster and only saves the episodes that changed.
+
+### Fixed
+
+- Opening a Settings tab directly no longer logs an error.
+- The log no longer lists every request to a service.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added
@@ -36,6 +48,7 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/hockeylagu/statsarr/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hockeylagu/statsarr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hockeylagu/statsarr/releases/tag/v0.1.0
