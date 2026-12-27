@@ -1,0 +1,210 @@
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using Statsarr.Data
+@using Statsarr.Helpers
+@using Statsarr.Models
+@using Statsarr.Services
+@inject StorageMapService Maps
+@inject ILogger<StorageMap> Logger
+
+@if (_failed)
+{
+    <LoadError Resource="the storage map" Retry="LoadAsync" />
+}
+else if (_current == null)
+{
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Class="rounded storage-map-loading" Height="480px" />
+}
+else if (_current.Size > 0)
+{
+    <div class="map-path">
+        @* The smaller titles can be opened many times in a row; one step back is enough. *@
+        @foreach (var node in _current.Path().Where(n => !n.IsRest || n == _current || n == _current.Parent))
+        {
+            @if (node.Parent != null) { <span class="map-muted" aria-hidden="true">/</span> }
+            @if (node == _current) { <strong aria-current="true">@node.Name</strong> }
+            else { <button type="button" class="link-button" @onclick="() => Open(node)">@node.Name</button> }
+        }
+        @if (_current.Parent == null)
+        {
+            @foreach (var node in _current.Children.Where(c => c.Children.Count > 0))
+            {
+                <span class="map-muted" aria-hidden="true">·</span>
+                <button type="button" class="link-button" @onclick="() => Open(node)">@node.Name</button>
+            }
+        }
+        <span class="map-muted map-total">@FormattingHelper.FormatSize(_current.Size) </span>
+        @if (_current.Search is { } search) { <MudLink Href="@Matching(search)">Open in Matching</MudLink> }
+    </div>
+    <div class="map">
+        @* The list next to it holds the same items for the keyboard and screen readers. *@
+        <div class="map-tiles" aria-hidden="true">@Tiles(_tiles)</div>
+        <div class="map-list">
+            @if (_current.Parent == null) { <MudText Typo="Typo.subtitle2" HtmlTag="h3">Largest titles</MudText> }
+            @foreach (var node in _rows.Take(Listed))
+            {
+                <div class="map-row">
+                    <span class="map-key @Css(node)" style="@Color(node)" aria-hidden="true"></span>
+                    <span class="map-name">
+                        @if (node.Children.Count > 0) { <button type="button" class="link-button" @onclick="() => Open(node)">@node.Name</button> }
+                        else if (node.Search != null && _current.Search == null) { <MudLink Href="@Matching(node.Search)">@node.Name</MudLink> }
+                        else { @node.Name }
+                    </span>
+                    <span class="map-size">@FormattingHelper.FormatSize(node.Size)</span>
+                    <span class="map-size map-muted">@Percent(node)</span>
+                </div>
+            }
+            @if (_current.Parent != null && _rows.Count > Listed)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">and @((_rows.Count - Listed).ToString("N0")) more</MudText>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string DiskName { get; set; } = "";
+    [Parameter] public StorageBreakdown? Breakdown { get; set; }
+    /// <summary>Null while they load, like the matches.</summary>
+    [Parameter] public List<MediaFile>? Files { get; set; }
+    [Parameter] public List<MatchedMediaRecord>? Matches { get; set; }
+
+    /// <summary>What to show; a new one each time it is asked for. No kind shows everything.</summary>
+    public sealed record Target(StorageKind? Kind);
+    [Parameter] public Target? View { get; set; }
+
+    private sealed record Tile(StorageNode Node, TreemapTile Area, double Width, double Height, List<Tile> Inner);
+
+    // Sizes the layout is calculated for. The tiles themselves are placed in percentages, so they follow the real width.
+    private const double MapWidth = 600, MapHeight = 480, Header = 20, Edge = 1, LineHeight = 16;
+    private const int Listed = 200;
+
+    private (List<MediaFile>?, StorageBreakdown?, List<MatchedMediaRecord>?) _source;
+    private StorageNode? _current;
+    private Target? _view;
+    private List<Tile> _tiles = [];
+    private List<StorageNode> _rows = [];
+    private bool _failed;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Files != null && Matches != null && _source != (Files, Breakdown, Matches)) return LoadAsync();
+        ApplyView();
+        return Task.CompletedTask;
+    }
+
+    private void ApplyView()
+    {
+        if (_current == null || ReferenceEquals(_view, View)) return;
+        _view = View;
+        var root = _current.Path()[0];
+        Open(root.Children.Find(c => c.Kind == View?.Kind && c.Children.Count > 0) ?? root);
+    }
+
+    private async Task LoadAsync()
+    {
+        var source = _source = (Files, Breakdown, Matches);
+        try
+        {
+            var root = await Maps.LoadAsync(DiskName, Files ?? [], Breakdown, Matches ?? []);
+            if (source != _source) return; // Replaced meanwhile.
+            _failed = false;
+            // Stay in the item that was open.
+            foreach (var step in _current?.Path().Skip(1) ?? [])
+            {
+                if (root.Children.Find(c => c.Children.Count > 0 && c.Name == step.Name) is not { } next) break;
+                root = next;
+            }
+            Open(root);
+            ApplyView();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the storage map");
+            _failed = source == _source;
+        }
+    }
+
+    private void Open(StorageNode node)
+    {
+        // A file opens what it belongs to.
+        if (node.Children.Count == 0 && node.Parent != null) node = node.Parent;
+        _current = node;
+        // The storage bar already lists the categories, so start with the titles in them.
+        _rows = node.Parent != null ? node.Children : node.Children.SelectMany(c => c.Children).OrderByDescending(c => c.Size).Take(50).ToList();
+        _tiles = Arrange(node, MapWidth, MapHeight);
+    }
+
+    private static List<Tile> Arrange(StorageNode folder, double width, double height)
+    {
+        var sizes = folder.Children.Select(c => c.Size).ToList();
+        var (areas, rest) = TreemapLayout.ArrangeReadable(sizes, width, height);
+        if (areas.Count == 0) areas = TreemapLayout.Arrange(sizes, width, height);
+
+        var tiles = areas.Select(a =>
+        {
+            var node = folder.Children[a.Index];
+            // Only the categories show what is in them; deeper down that leaves too little room for names.
+            var inner = folder.Parent == null && node.Children.Count > 0 ? Arrange(node, a.Width - 2 * Edge, a.Height - Header - Edge) : [];
+            return new Tile(node, a, width, height, inner);
+        }).ToList();
+        if (rest != null) tiles.Add(new Tile(folder.Rest(rest.Index), rest, width, height, []));
+        return tiles;
+    }
+
+    private RenderFragment Tiles(List<Tile> tiles) => __builder =>
+    {
+        @foreach (var tile in tiles)
+        {
+            <div class="map-tile @Css(tile.Node) @Shape(tile)" style="@Position(tile);@Color(tile.Node)" title="@Describe(tile.Node)"
+                 @onclick="() => Open(tile.Node)" @onclick:stopPropagation="true">
+                @if (tile.Inner.Count > 0 || tile.Node.IsRest)
+                {
+                    <div class="map-line"><strong>@(tile.Node.IsRest ? "+ " : "")@tile.Node.Name</strong> @FormattingHelper.FormatSize(tile.Node.Size)</div>
+                }
+                else if (tile.Area.Readable)
+                {
+                    <div class="map-label" style="-webkit-line-clamp:@Lines(tile.Area)">@Label(tile.Node)</div>
+                    <div class="map-line">@FormattingHelper.FormatSize(tile.Node.Size)</div>
+                }
+                @if (tile.Inner.Count > 0)
+                {
+                    <div class="map-inner">@Tiles(tile.Inner)</div>
+                }
+            </div>
+        }
+    };
+
+    private static string? Shape(Tile t) => t.Node.IsRest ? "map-rest" : t.Inner.Count > 0 ? "map-folder" : t.Area.Vertical ? "map-vertical" : null;
+
+    private static string Describe(StorageNode node) =>
+        $"{string.Join(" / ", node.Path().Skip(1).Select(n => n.Name))}\n{FormattingHelper.FormatSize(node.Size)}"
+        + (!node.IsRest && node.Parent?.Parent != null && node.Service is { } s ? $" · {s.Name}" : "");
+
+    // Lines that fit above the size; a vertical tile fills up sideways.
+    private static int Lines(TreemapTile area) => Math.Max(1, (int)(((area.Vertical ? area.Width : area.Height) - 4) / LineHeight) - 1);
+
+    // Every episode file starts with the name of its show, so the number says more.
+    private static string Label(StorageNode node) =>
+        node is { Kind: StorageKind.Shows, Children.Count: 0 } && EpisodeNumber.Match(node.Name) is { Success: true } m ? m.Value.ToUpperInvariant() : node.Name;
+
+    private static readonly Regex EpisodeNumber = new(@"S\d{1,4}(?:[-. ]?E\d{1,4})+", RegexOptions.IgnoreCase);
+
+    private static string Position(Tile t) => string.Create(CultureInfo.InvariantCulture,
+        $"left:{t.Area.X / t.Width:P3};top:{t.Area.Y / t.Height:P3};width:{t.Area.Width / t.Width:P3};height:{t.Area.Height / t.Height:P3}").Replace(" %", "%");
+
+    private string Percent(StorageNode node) => $"{(double)node.Size / Math.Max(1, _current!.Size) * 100:N1}%";
+
+    // A category holds several services, so it keeps its own colour.
+    private static string? Color(StorageNode node) => !node.IsRest && node.Parent?.Parent != null && node.Service is { } s ? $"--kind:{s.Color}" : null;
+
+    private static string Matching(string title) => $"matching?view=analysis&q={Uri.EscapeDataString(title)}";
+
+    private static string Css(StorageNode node) => node.Kind switch
+    {
+        StorageKind.Movies => "map-movies",
+        StorageKind.Shows => "map-shows",
+        StorageKind.Unlinked => "map-unlinked",
+        _ => "map-other"
+    };
+}

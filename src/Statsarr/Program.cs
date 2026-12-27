@@ -65,7 +65,7 @@ try
     builder.Services.AddScoped<AllocationVerifier>();
     builder.Services.AddScoped<DashboardInsights>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
-    builder.Services.AddScoped<IStorageEfficiencyService, StorageEfficiencyService>();
+    builder.Services.AddScoped<StorageMapService>();
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddScoped<IStorageVolumeService, StorageVolumeService>();

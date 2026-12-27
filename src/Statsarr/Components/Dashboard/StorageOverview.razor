@@ -1,4 +1,5 @@
 @using Statsarr.Helpers
+@using Statsarr.Data
 @using Statsarr.Models
 
 <MudPaper Class="pa-4 mb-4" id="storage">
@@ -8,16 +9,13 @@
             <span class="storage-free">@FormattingHelper.FormatSize(Disk.Volume.FreeBytes)</span>
             <span>free of @FormattingHelper.FormatSize(Disk.Volume.TotalBytes) on @Disk.Volume.Label</span>
         </div>
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-            <MudText Typo="Typo.body2" Color="@(Disk.Volume.UsedPercent >= 90 ? Color.Error : Color.Default)">@($"{Disk.Volume.UsedPercent:N0}% used")</MudText>
-            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnRefresh" Disabled="Busy">Refresh disk space</MudButton>
-        </MudStack>
+        <MudText Typo="Typo.body2" Color="@(Disk.Volume.UsedPercent >= 90 ? Color.Error : Color.Default)">@($"{Disk.Volume.UsedPercent:N0}% used")</MudText>
     </div>
 
     <div class="storage-bar" role="img" aria-label="@string.Join(", ", Segments.Select(s => $"{s.Name} {FormattingHelper.FormatSize(s.Size)}"))">
         @foreach (var s in Segments.Where(s => s.Size > 0))
         {
-            <div class="@s.Css" style="@FormattableString.Invariant($"flex-grow:{(double)s.Size / Disk.Volume.TotalBytes:F5}")" title="@($"{s.Name}: {FormattingHelper.FormatSize(s.Size)}")"></div>
+            <div class="@s.Css @(CanOpen(s) ? "seg-open" : null)" @onclick="() => Open(s)" style="@FormattableString.Invariant($"flex-grow:{(double)s.Size / Disk.Volume.TotalBytes:F5}")" title="@($"{s.Name}: {FormattingHelper.FormatSize(s.Size)}")"></div>
         }
     </div>
 
@@ -26,7 +24,7 @@
         {
             <div>
                 <span class="storage-key @s.Css" aria-hidden="true"></span>
-                @if (s.Link != null) { <MudLink Href="@s.Link">@s.Name</MudLink> } else { <span>@s.Name</span> }
+                @if (CanOpen(s)) { <button type="button" class="link-button" aria-controls="storage-details" @onclick="() => Open(s)">@s.Name</button> } else { <span>@s.Name</span> }
                 <div><strong>@FormattingHelper.FormatSize(s.Size)</strong></div>
                 @if (s.Detail != null) { <MudText Typo="Typo.caption" Class="mud-text-secondary">@s.Detail</MudText> }
             </div>
@@ -42,29 +40,59 @@
         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">@FormattingHelper.DescribeForecast(Disk.Volume)</MudText>
     }
 
-    <MudExpansionPanels Elevation="0" Dense="true" Class="mt-2">
-        <MudExpansionPanel Text="@($"All disks ({Disks.Count})")">
-            <MudGrid Spacing="4">
-                @foreach (var disk in Disks)
-                {
-                    <MudItem xs="12" md="6"><VolumeTrend Disk="disk" Days="90" /></MudItem>
-                }
-            </MudGrid>
-        </MudExpansionPanel>
-    </MudExpansionPanels>
+    <MudCollapse Expanded="_open" id="storage-details">
+        @* Loaded the first time it opens. *@
+        @if (_view != null && Files is not { Count: 0 })
+        {
+            <div class="pt-6">
+                <StorageMap DiskName="@Disk.Volume.Label" Files="Files" Breakdown="Breakdown" Matches="Matches" View="_view" />
+            </div>
+        }
+        <MudGrid Spacing="4" Class="mt-4">
+            @foreach (var disk in Disks)
+            {
+                <MudItem xs="12" md="6"><VolumeTrend Disk="disk" Days="90" /></MudItem>
+            }
+        </MudGrid>
+    </MudCollapse>
+
+    <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-3" OnClick="Toggle" aria-controls="storage-details"
+               aria-expanded="@(_open ? "true" : "false")" EndIcon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">
+        @(_open ? "Less" : "More")
+    </MudButton>
 </MudPaper>
 
 @code {
     [Parameter, EditorRequired] public DiskInfo Disk { get; set; } = default!;
     [Parameter, EditorRequired] public List<DiskInfo> Disks { get; set; } = [];
+    /// <summary>Null while they load, like the matches.</summary>
+    [Parameter] public List<MediaFile>? Files { get; set; }
+    [Parameter] public List<MatchedMediaRecord>? Matches { get; set; }
     [Parameter] public StorageBreakdown? Breakdown { get; set; }
     [Parameter] public int? MovieCount { get; set; }
     [Parameter] public int? ShowCount { get; set; }
     [Parameter] public int? UnlinkedCount { get; set; }
-    [Parameter] public bool Busy { get; set; }
-    [Parameter] public EventCallback OnRefresh { get; set; }
 
-    private record Segment(string Name, long Size, string Css, string? Detail = null, string? Link = null);
+    private record Segment(string Name, long Size, string Css, string? Detail = null, StorageKind? Kind = null);
+
+    private bool _open;
+    private StorageMap.Target? _view;
+
+    private bool CanOpen(Segment s) => s is { Kind: not null, Size: > 0 } && Files is not { Count: 0 };
+
+    private void Open(Segment s)
+    {
+        if (!CanOpen(s)) return;
+        _view = new(s.Kind);
+        _open = true;
+    }
+
+    private void Toggle()
+    {
+        _open = !_open;
+        if (_open) _view ??= new(null);
+    }
+
 
     private List<Segment> Segments
     {
@@ -74,11 +102,11 @@
             if (Breakdown is not { ExceedsUsed: false } b) return [new("Used", Disk.Volume.UsedBytes, "seg-other"), free];
             var list = new List<Segment>
             {
-                new("Movies", b.Movies, "seg-movies", MovieCount is { } m ? $"{m:N0} titles" : null, "media"),
-                new("Shows", b.Shows, "seg-shows", ShowCount is { } s ? $"{s:N0} titles" : null, "media")
+                new("Movies", b.Movies, "seg-movies", MovieCount is { } m ? $"{m:N0} titles" : null, StorageKind.Movies),
+                new("Shows", b.Shows, "seg-shows", ShowCount is { } s ? $"{s:N0} titles" : null, StorageKind.Shows)
             };
             if (b.Unlinked is { } unlinked)
-                list.Add(new("Unlinked downloads", unlinked, "seg-unlinked", $"{UnlinkedCount:N0} downloads", "matching?group=torrent-only"));
+                list.Add(new("Unlinked downloads", unlinked, "seg-unlinked", $"{UnlinkedCount:N0} downloads", StorageKind.Unlinked));
             list.Add(new("Other (estimate)", b.Other, "seg-other"));
             list.Add(free);
             return list;

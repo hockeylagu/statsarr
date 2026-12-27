@@ -13,7 +13,7 @@
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageHeader Title="Dashboard" Updated="OldestSync" UpdatedLabel="Oldest sync" OnAction="SyncAllAsync" ActionText="Sync all" Busy="_isSyncing" />
+<PageHeader Title="Dashboard" OnAction="SyncAllAsync" ActionText="Sync all" Busy="_isSyncing" />
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -53,7 +53,8 @@
 {
     <StorageOverview Disk="media.Disk" Disks="_disks" Breakdown="_breakdown" MovieCount="_library.Ready ? _movieCount : null"
                      ShowCount="_library.Ready ? _showCount : null" UnlinkedCount="_matchesLoaded ? _unlinkedCount : null"
-                     Busy="_storage.Busy" OnRefresh="RefreshVolumes" />
+                     Files="@(_library.Ready ? media.Files : _library.Error != null ? [] : null)"
+                     Matches="@(_matchesLoaded || _matching.Error != null ? _matches : null)" />
 }
 else if (_storage.Busy || _library.Busy)
 {
@@ -72,7 +73,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="mb-4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px">
-        <CleanupPanel Matches="_matches" />
+        <CleanupPanel Matches="_matches" OnChanged="ReloadMatches" />
         <LibraryGaps Matches="_matches" />
     </div>
 }
@@ -109,8 +110,6 @@ else if (_activity.Busy)
     private int _days = 30;
     private bool _expanded, _live, _isSyncing;
     private SyncProgress? _syncProgress;
-
-    private DateTime? OldestSync => _health?.Items.Min(i => i.LastSuccessUtc);
 
     private List<(string Text, string Link)> Alerts
     {
@@ -207,6 +206,12 @@ else if (_activity.Busy)
         if (panel.Error != null) Logger.LogError(panel.Error, "Failed to load {Panel}", panel.Name);
         else if (panel == _storage || panel == _library || panel == _matching) UpdateStorage(panel);
         StateHasChanged();
+    }
+
+    private async Task ReloadMatches()
+    {
+        while (_matching.Busy) await Task.Delay(100);
+        await Refresh(_matching);
     }
 
     private async Task ChangePeriod(int days)

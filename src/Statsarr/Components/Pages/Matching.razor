@@ -14,7 +14,7 @@
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
                       OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnClearGroup="ClearGroup" OnClearAll="ClearAllToggles">
     <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
-                    Size="Size.Small" Style="width: 220px;">
+                    Size="Size.Medium" Style="width: 220px;">
         <MudToggleItem Value="MatchViewMode.Analysis" Text="Analysis" />
         <MudToggleItem Value="MatchViewMode.Status" Text="Status" />
     </MudToggleGroup>
@@ -47,7 +47,6 @@ else if (_matches.Any())
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
                           OnShowDetails="ShowAllDetails" OnRefresh="() => LoadMatches(true)" />
     </MudPaper>
-    <Statsarr.Components.Dashboard.LibraryExplorer Matches="_matches" />
 }
 
 <ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches(false)" />

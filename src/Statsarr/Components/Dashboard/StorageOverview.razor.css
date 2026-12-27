@@ -14,7 +14,7 @@
 .storage-bar {
     display: flex;
     gap: 2px;
-    height: 28px;
+    height: 36px;
     margin: 12px 0;
     border-radius: 4px;
     overflow: hidden;
@@ -24,6 +24,9 @@
     flex-basis: 0;
     min-width: 2px;
 }
+
+.seg-open { cursor: pointer; }
+.seg-open:hover { filter: brightness(1.15); }
 
 .storage-legend {
     display: grid;

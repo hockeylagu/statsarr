@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The local database changes on every write, which dotnet watch would treat as an edit. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);*.db;*.db-*;*.db.*;logs/**</DefaultItemExcludes>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
