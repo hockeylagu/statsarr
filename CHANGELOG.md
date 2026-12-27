@@ -4,6 +4,23 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-27
+
+### Added
+
+- Open a title in Plex, Radarr, Sonarr or qBittorrent from its page. **Matching** has open buttons on every title and in its details, which also cover Tautulli and Seer.
+- **Web address** for each service in **Settings**, for links when Statsarr uses an address your browser can't open, such as a container name.
+
+### Changed
+
+- The details in **Matching** show the retention policy and the deletion score together, and list each match reason once.
+- Shows that Sonarr lists as continuing or upcoming are no longer suggested for deletion, unless you mark them yourself.
+
+### Fixed
+
+- The log no longer shows warnings about HTTPS and database queries, or an error when Settings is closed.
+- Searching **Matching** for a name that ends with a slash finds the title.
+
 ## [0.1.2] - 2026-12-27
 
 ### Changed
@@ -48,7 +65,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/hockeylagu/statsarr/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hockeylagu/statsarr/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hockeylagu/statsarr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hockeylagu/statsarr/releases/tag/v0.1.0

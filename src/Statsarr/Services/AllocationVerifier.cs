@@ -55,7 +55,7 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     private async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(CancellationToken ct)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(ct);
+        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
         if (config?.FileScannerLastSync is not { } scannedAt || string.IsNullOrWhiteSpace(config.RootScanFolder)) return ([], default);
         var files = await db.FileRecords.AsNoTracking()
             .Where(f => f.Identity != null)

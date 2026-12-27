@@ -259,6 +259,14 @@ public class DeletionRuleService : IDeletionRuleService
             }
 
             // Stage 1C — Recency & Active-Viewing Safeguards
+            // A new season makes people watch the earlier ones again. A choice made by hand wins.
+            if (_options.ProtectContinuing && entry.RetentionPolicy is not (RetentionPolicyType.Delete or RetentionPolicyType.Disposable)
+                && entry.GroupedEntries.Append(entry).Any(e => (e.SonarrSeries ?? e.SonarrEpisode?.Series)?.IsContinuing == true))
+            {
+                entry.DeletionRule = "Protected: Show is still continuing";
+                return false;
+            }
+
             if (entry.AddedDate.HasValue &&
                 entry.AddedDate.Value > DateTime.MinValue &&
                 entry.AddedDate.Value > now.AddDays(-_options.AddedGraceDays))

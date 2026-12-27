@@ -1,10 +1,11 @@
 @page "/qbit"
 @inject Statsarr.Services.IQbittorrentService QbitService
+@inject Statsarr.Services.AppLinkService AppLinkService
 @inject ILogger<Qbit> Logger
 @using Microsoft.Extensions.Logging
 @rendermode InteractiveServer
 
-<PageHeader Title="qBittorrent" Updated="LastSync" OnAction="LoadTorrents" Busy="_isLoading" />
+<PageHeader Title="qBittorrent" Updated="LastSync" OnAction="LoadTorrents" Busy="_isLoading"><OpenAppButton App="qBittorrent" Apps="@(_links?.QbittorrentApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -40,7 +41,7 @@ else
                     <Columns>
                         <HierarchyColumn T="TorrentRecord" />
                         <PropertyColumn Property="x => x.Name" Title="Name">
-                            <CellTemplate><div class="break-any file-name">@context.Item.Name</div></CellTemplate>
+                            <CellTemplate><div class="break-any file-name">@context.Item.Name <OpenInApp Href="@_links?.Qbittorrent(context.Item)" App="qBittorrent" /></div></CellTemplate>
                         </PropertyColumn>
                         <PropertyColumn Property="x => QbittorrentState.Label(x.State)" Title="State">
                             <CellTemplate>
@@ -105,6 +106,7 @@ else
 
 @code {
     private bool _loadFailed;
+    private Statsarr.Services.AppLinks? _links;
     private List<Statsarr.Data.QbittorrentInstance> _instances = new();
     private Dictionary<int, List<Statsarr.Data.TorrentRecord>> _torrentsByInstance = new();
     private bool _isLoading;
@@ -137,6 +139,7 @@ else
         _loadFailed = false;
         try
         {
+            _links = await AppLinkService.GetAsync();
             _instances = await QbitService.GetInstancesAsync();
             var allCached = await QbitService.GetTorrentsAsync();
             

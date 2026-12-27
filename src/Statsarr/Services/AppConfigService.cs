@@ -18,7 +18,7 @@ public class AppConfigService : IAppConfigService
     public async Task<AppConfig> GetConfigAsync(CancellationToken ct = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
+        var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
         if (config == null)
         {
             config = new AppConfig { Id = 1 };
@@ -37,14 +37,14 @@ public class AppConfigService : IAppConfigService
         else
         {
             if (stored.TautulliUrl != config.TautulliUrl) { stored.HistoryImported = false; stored.TautulliLastSync = null; }
-            if (stored.PlexUrl != config.PlexUrl) stored.PlexLastSync = null;
+            if (stored.PlexUrl != config.PlexUrl) { stored.PlexLastSync = null; stored.PlexMachineId = null; }
             if (stored.PlexToken != config.PlexToken) stored.PlexLastError = null;
             if (stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
             // Settings forms may have been open during a sync.
             foreach (var property in db.Entry(stored).Properties)
                 if (!property.Metadata.Name.Contains("Last")
                     && !property.Metadata.Name.StartsWith("Matches", StringComparison.Ordinal)
-                    && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier))
+                    && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier) or nameof(AppConfig.PlexMachineId))
                     && property.Metadata.Name != "Id")
                     property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
             stored.MatchesStale = true;

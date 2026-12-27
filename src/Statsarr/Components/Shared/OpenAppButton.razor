@@ -1,0 +1,24 @@
+@using Statsarr.Services
+@* Opens an app, or a title in one. With several choices, it asks which one. *@
+@if (Apps.Count == 1)
+{
+    <MudIconButton Href="@Apps.First().Url" Target="_blank" Rel="noopener noreferrer" Icon="@Icons.Material.Filled.OpenInNew" Size="Size" title="@Label" aria-label="@Label" />
+}
+else if (Apps.Count > 1)
+{
+    <MudMenu Icon="@Icons.Material.Filled.OpenInNew" Size="Size" MaxHeight="400" title="@Label" AriaLabel="@Label" Dense="true"
+             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        @foreach (var app in Apps)
+        {
+            <MudMenuItem Href="@app.Url" Target="_blank" rel="noopener noreferrer">@app.Name</MudMenuItem>
+        }
+    </MudMenu>
+}
+
+@code {
+    [Parameter] public Size Size { get; set; } = Size.Medium;
+    [Parameter, EditorRequired] public string App { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyCollection<AppLink> Apps { get; set; } = [];
+
+    private string Label => Apps.Count == 1 && App != Apps.First().Name && Size == Size.Small ? $"Open {App} in {Apps.First().Name}" : $"Open {App}";
+}

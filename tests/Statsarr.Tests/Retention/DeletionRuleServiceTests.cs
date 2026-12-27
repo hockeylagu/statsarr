@@ -445,6 +445,29 @@ public class DeletionRuleServiceTests
     }
 
     [Theory]
+    [InlineData("continuing", RetentionPolicyType.Standard, false)]
+    [InlineData("upcoming", RetentionPolicyType.Standard, false)]
+    [InlineData("ended", RetentionPolicyType.Standard, true)]
+    // Not synced since the update.
+    [InlineData(null, RetentionPolicyType.Standard, true)]
+    [InlineData("continuing", RetentionPolicyType.Delete, true)]
+    public async Task AContinuingShowIsOnlySuggestedWhenMarkedByHand(string? status, RetentionPolicyType policy, bool suggested)
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var season = CreateSeason(1);
+        // Only the episodes know their series.
+        foreach (var episode in season.GroupedEntries)
+            episode.SonarrEpisode = new() { Series = new() { Title = "Show", Status = status } };
+        if (policy != RetentionPolicyType.Standard) await policies.SetPolicyAsync(season, policy);
+
+        await CreateService(retentionPolicyService: policies).PopulateDeletionPrioritiesAsync([season]);
+
+        Assert.Equal(suggested, season.DeletionScore > 0);
+        Assert.Equal(!suggested, season.DeletionRule == "Protected: Show is still continuing");
+    }
+
+    [Theory]
     [InlineData(true, "MONITORED")]
     [InlineData(false, "UNMONITORED")]
     public async Task AShowIsMonitoredOnlyWhenTheSeriesIs(bool series, string code)

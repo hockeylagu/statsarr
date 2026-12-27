@@ -71,6 +71,26 @@ public class PlexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Sync_StoresTheServerIdForLinksUntilTheAddressChanges()
+    {
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
+        _client.Setup(c => c.GetMachineIdAsync(It.IsAny<PlexServer>(), It.IsAny<CancellationToken>())).ReturnsAsync("abc");
+        var settings = new AppConfigService(_factory, NullLogger<AppConfigService>.Instance);
+        // Settings opened before the sync don't know the id yet.
+        var open = await settings.GetConfigAsync();
+        await _service.SyncPlexDataAsync();
+
+        open.PlexWebUrl = "http://tower:32400";
+        await settings.UpdateConfigAsync(open);
+        var saved = await settings.GetConfigAsync();
+        Assert.Equal(("abc", "http://tower:32400"), (saved.PlexMachineId, saved.PlexWebUrl));
+
+        saved.PlexUrl = "http://other";
+        await settings.UpdateConfigAsync(saved);
+        Assert.Null((await settings.GetConfigAsync()).PlexMachineId);
+    }
+
+    [Fact]
     public async Task Sync_RemovesTitlesOfLibrariesDeletedInPlex()
     {
         AddMovie(library: "gone");

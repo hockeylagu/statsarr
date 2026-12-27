@@ -16,6 +16,9 @@ public class SonarrSeriesRecord
     /// <summary>Its names in other languages, one per line.</summary>
     public string? OtherTitles { get; set; }
 
+    /// <summary>Its name in the address of its Sonarr page.</summary>
+    public string? TitleSlug { get; set; }
+
     public int Year { get; set; }
 
     [Required]
@@ -26,6 +29,12 @@ public class SonarrSeriesRecord
     public string? TagIds { get; set; }
 
     public bool Monitored { get; set; }
+
+    /// <summary>"continuing", "upcoming", "ended" or "deleted".</summary>
+    public string? Status { get; set; }
+
+    /// <summary>More episodes are expected.</summary>
+    public bool IsContinuing => Status is "continuing" or "upcoming";
 
     public int SonarrInstanceId { get; set; }
 

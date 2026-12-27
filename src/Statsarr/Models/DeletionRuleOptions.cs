@@ -26,4 +26,6 @@ public class DeletionRuleOptions
     public bool EnableSyncFreshnessGate { get; set; } = true;
     public bool ProtectActiveSeeding { get; set; } = true;
     public bool ProtectMonitored { get; set; } = false;
+    /// <summary>Keeps shows that Sonarr expects more episodes of.</summary>
+    public bool ProtectContinuing { get; set; } = true;
 }

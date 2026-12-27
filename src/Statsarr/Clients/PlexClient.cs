@@ -50,6 +50,10 @@ public class PlexClient : IPlexClient
         return string.IsNullOrEmpty(token) ? null : token;
     }
 
+    public async Task<string?> GetMachineIdAsync(PlexServer server, CancellationToken cancellationToken = default) =>
+        (await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(server.Url)}/identity", server.ClientIdentifier, server.Token, cancellationToken))
+            ?.MediaContainer?.MachineIdentifier;
+
     public async Task<List<PlexLibrary>> GetLibrariesAsync(PlexServer server, CancellationToken cancellationToken = default)
     {
         var response = await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(server.Url)}/library/sections",

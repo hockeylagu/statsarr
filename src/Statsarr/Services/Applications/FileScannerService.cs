@@ -168,7 +168,7 @@ public class FileScannerService : IFileScannerService
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        var config = await dbContext.AppConfigs.FirstOrDefaultAsync(cancellationToken);
+        var config = await dbContext.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, cancellationToken);
         if (config == null || string.IsNullOrEmpty(config.RootScanFolder))
         {
             _logger.LogWarning("No root scan folder configured.");

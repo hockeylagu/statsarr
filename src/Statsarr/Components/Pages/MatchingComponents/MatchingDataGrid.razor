@@ -35,6 +35,7 @@
                                 }
                             </MudText>
                         </MudTooltip>
+                        <OpenAppButton App="@context.Item.FileName" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" />
                         @if (context.Item.SeerRequest != null)
                         {
                             <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
@@ -196,6 +197,7 @@ else
                                 }
                             </MudText>
                         </MudTooltip>
+                        <OpenAppButton App="@context.Item.FileName" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" />
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -301,6 +303,11 @@ else
     [Parameter] public EventCallback OnRefresh { get; set; }
 
     [Inject] private IDialogService DialogService { get; set; } = null!;
+    [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
+
+    private Statsarr.Services.AppLinks? _links;
+
+    protected override async Task OnInitializedAsync() => _links = await AppLinkService.GetAsync();
 
     private async Task OpenFixMatchDialog(MatchedMediaEntry entry)
     {

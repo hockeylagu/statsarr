@@ -83,6 +83,7 @@ try
     builder.Services.AddScoped<DashboardInsights>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<StorageMapService>();
+    builder.Services.AddScoped<AppLinkService>();
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddHostedService<ScheduledSyncWorker>();
@@ -141,7 +142,10 @@ try
         app.UseHsts();
     }
     app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-    app.UseHttpsRedirection();
+    // The container only serves HTTP, and then there is nothing to redirect to.
+    if (!string.IsNullOrEmpty(app.Configuration["HTTPS_PORTS"]) || !string.IsNullOrEmpty(app.Configuration["HTTPS_PORT"])
+        || app.Configuration["URLS"]?.Contains("https://", StringComparison.OrdinalIgnoreCase) == true)
+        app.UseHttpsRedirection();
 
     app.UseAntiforgery();
 

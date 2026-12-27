@@ -15,6 +15,8 @@ public interface IPlexClient
     Task<string?> CheckOAuthPinAsync(string pinId, string clientIdentifier, CancellationToken cancellationToken = default);
     /// <summary>Exchanges an account token for the token of the server at <paramref name="url"/>, or null if the account has no such server.</summary>
     Task<string?> GetServerTokenAsync(string url, string accountToken, string clientIdentifier, CancellationToken cancellationToken = default);
+    /// <summary>The id of the server itself, used in links to its titles.</summary>
+    Task<string?> GetMachineIdAsync(PlexServer server, CancellationToken cancellationToken = default);
     Task<List<PlexLibrary>> GetLibrariesAsync(PlexServer server, CancellationToken cancellationToken = default);
     Task<List<PlexMovie>> GetMoviesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);
     Task<List<PlexShow>> GetShowsAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);

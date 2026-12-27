@@ -56,6 +56,7 @@
         <ConnectionTest @key="_editingInstance" @ref="_connectionForm" Test="() => QbittorrentService.TestConnectionAsync(_editingInstance.Url, _editingInstance.Username, _editingInstance.Password)">
             <Fields>
                 <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:8080" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.WebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:8080" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.Username" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.Password" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
             </Fields>
@@ -159,6 +160,7 @@
             Id = instance.Id,
             Name = instance.Name,
             Url = instance.Url,
+            WebUrl = instance.WebUrl,
             Username = instance.Username,
             Password = instance.Password,
             LastSync = instance.LastSync

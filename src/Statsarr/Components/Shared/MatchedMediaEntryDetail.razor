@@ -1,6 +1,7 @@
 @using Statsarr.Models
 @using Statsarr.Data
 @using Statsarr.Helpers
+@inject Statsarr.Services.AppLinkService AppLinkService
 
 <div class="px-4 py-2">
         <MudStack Row="true" Class="mb-2">
@@ -25,7 +26,10 @@
             </GroupHeaderTemplate>
             <RowTemplate>
                 <MudTd DataLabel="Service">
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Style="@GetChipStyle(row.Service)" Icon="@row.Icon">@row.Service</MudChip>
+                    <div class="d-flex align-center justify-space-between flex-nowrap gap-1">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Style="@GetChipStyle(row.Service)" Icon="@row.Icon">@row.Service</MudChip>
+                        <OpenInApp Href="@row.Link" App="@row.Service" />
+                    </div>
                 </MudTd>
                 <MudTd DataLabel="Details">@row.Details</MudTd>
                 <MudTd DataLabel="Info">
@@ -46,10 +50,19 @@
     [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnFixMatchClick { get; set; }
 
+    private Statsarr.Services.AppLinks? _links;
     private List<DetailRow> _rows = new();
     private TableGroupDefinition<DetailRow>? _groupDefinition;
 
-    protected override void OnParametersSet()
+    protected override async Task OnInitializedAsync()
+    {
+        _links = await AppLinkService.GetAsync();
+        BuildRows();
+    }
+
+    protected override void OnParametersSet() => BuildRows();
+
+    private void BuildRows()
     {
         _rows.Clear();
         if (Entry.IsSeasonGroup || Entry.IsTorrentGroup)
@@ -87,7 +100,8 @@
                 $"{totalViews} views ({uniqueUsers} users)",
                 $"Last: {lastView.User} at {FormattingHelper.FormatDate(lastView.WatchedAt)}\n{lastView.Duration / 60}m watched, {lastView.PercentComplete}%",
                 "—",
-                ServiceIcons.Tautulli
+                ServiceIcons.Tautulli,
+                _links?.Tautulli(entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey ?? lastView.PlexKey)
             ));
         }
 
@@ -100,7 +114,8 @@
                 entry.PlexMovie?.Title ?? entry.PlexEpisode?.Title ?? "Unknown",
                 entry.PlexFile?.FilePath ?? entry.PlexEpisodeFile?.FilePath ?? "",
                 FormattingHelper.FormatSize(entry.PlexFile?.Size ?? entry.PlexEpisodeFile?.Size ?? 0),
-                ServiceIcons.Plex
+                ServiceIcons.Plex,
+                _links?.Plex(entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey)
             ));
         }
 
@@ -115,7 +130,8 @@
                     ? $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}"
                     : (entry.IsManualMatch ? "Manual match" : "Not in history"),
                 "—",
-                ServiceIcons.Radarr
+                ServiceIcons.Radarr,
+                _links?.Radarr(entry.RadarrMovie)
             ));
         }
 
@@ -135,7 +151,8 @@
                     ? $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}"
                     : (entry.IsManualMatch ? "Manual match" : "Not in history"),
                 "—",
-                ServiceIcons.Sonarr
+                ServiceIcons.Sonarr,
+                _links?.Sonarr(entry.SonarrSeries ?? entry.SonarrEpisode?.Series ?? Entry.SonarrSeries)
             ));
         }
 
@@ -148,7 +165,8 @@
                 entry.Torrent?.Name ?? "Unknown",
                 $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
                 FormattingHelper.FormatSize(entry.TorrentFile.Size),
-                ServiceIcons.QBittorrent
+                ServiceIcons.QBittorrent,
+                _links?.Qbittorrent(entry.Torrent)
             ));
         }
 
@@ -161,7 +179,8 @@
                 entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", 4 => "Failed", 5 => "Completed", _ => "Unknown" },
                 $"Requested by: {entry.SeerRequest.RequestedByUsername}\nDate: {FormattingHelper.FormatDate(entry.SeerRequest.CreatedAt)}",
                 "—",
-                ServiceIcons.Seer
+                ServiceIcons.Seer,
+                _links?.Seer(entry.SeerRequest)
             ));
         }
     }
@@ -172,5 +191,5 @@
         return $"color: {color} !important; background-color: {ColorHelper.Tint(color)} !important; font-weight: 500;";
     }
 
-    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, string Icon);
+    private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, string Icon, string? Link);
 }

@@ -87,10 +87,12 @@ else if (_matches.Any())
 
     private Func<MatchedMediaEntry, bool> QuickFilter => x =>
     {
-        if (string.IsNullOrWhiteSpace(Search))
+        // Names copied from a folder path can end with a slash.
+        var search = Search?.Trim().TrimEnd('/', '\\');
+        if (string.IsNullOrEmpty(search))
             return true;
 
-        bool Contains(string? value) => value?.Contains(Search, StringComparison.OrdinalIgnoreCase) == true;
+        bool Contains(string? value) => value?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
         return Contains(x.FileName) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
             || Contains(x.RadarrMovie?.Title) || Contains(x.SonarrSeries?.Title) || Contains(x.SonarrEpisode?.Title)
             || Contains(x.Torrent?.Name) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);

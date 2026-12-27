@@ -50,12 +50,18 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("PlexLastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PlexMachineId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PlexToken")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PlexUrl")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlexWebUrl")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("RootScanFolder")
@@ -80,6 +86,9 @@ namespace Statsarr.Migrations
                     b.Property<string>("SeerUrl")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SeerWebUrl")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SyncSchedule")
                         .HasColumnType("TEXT");
 
@@ -98,6 +107,9 @@ namespace Statsarr.Migrations
 
                     b.Property<string>("TautulliUrl")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TautulliWebUrl")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -679,6 +691,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("WebUrl")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("QbittorrentInstances");
@@ -774,6 +789,9 @@ namespace Statsarr.Migrations
 
                     b.Property<string>("Url")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WebUrl")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -1077,6 +1095,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("WebUrl")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.ToTable("SonarrInstances");
@@ -1107,11 +1128,17 @@ namespace Statsarr.Migrations
                     b.Property<int>("SonarrSeriesId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Status")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TagIds")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TitleSlug")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TvdbId")

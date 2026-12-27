@@ -1,11 +1,12 @@
 @page "/radarr"
 @inject Statsarr.Services.IRadarrService RadarrService
+@inject Statsarr.Services.AppLinkService AppLinkService
 @inject ILogger<Radarr> Logger
 @using Microsoft.Extensions.Logging
 @using Statsarr.Data
 @rendermode InteractiveServer
 
-<PageHeader Title="Radarr" Updated="LastSync" OnAction="LoadMovies" Busy="_isLoading" />
+<PageHeader Title="Radarr" Updated="LastSync" OnAction="LoadMovies" Busy="_isLoading"><OpenAppButton App="Radarr" Apps="@(_links?.RadarrApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -55,7 +56,7 @@ else
                         <CellTemplate>
                             @foreach (var record in context.Item.MovieRecords)
                             {
-                                <MudLink Href="@MovieLink(record)" Target="_blank" Typo="Typo.body2" Class="mr-3">@record.RadarrInstance?.Name</MudLink>
+                                <span class="mr-3"><OpenInApp Href="@_links?.Radarr(record)" Text="@record.RadarrInstance?.Name" /></span>
                             }
                         </CellTemplate>
                     </TemplateColumn>
@@ -69,7 +70,7 @@ else
                             <MudTh>Updated</MudTh>
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Instance"><MudLink Href="@MovieLink(record)" Target="_blank" Typo="Typo.body2">@record.RadarrInstance?.Name</MudLink></MudTd>
+                            <MudTd DataLabel="Instance"><OpenInApp Href="@_links?.Radarr(record)" Text="@record.RadarrInstance?.Name" /></MudTd>
                             <MudTd DataLabel="Path" Class="break-any">@record.Path</MudTd>
                             <MudTd DataLabel="Monitored">@(record.Monitored ? "Yes" : "No")</MudTd>
                             <MudTd DataLabel="Updated" Style="white-space:nowrap">@FormattingHelper.FormatDate(record.LastUpdated)</MudTd>
@@ -90,7 +91,9 @@ else
                              QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
                         <HierarchyColumn T="RadarrMovieRecord" />
-                        <PropertyColumn Property="x => x.Title" Title="Title" />
+                        <PropertyColumn Property="x => x.Title" Title="Title">
+                            <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Radarr(context.Item)" App="Radarr" /></CellTemplate>
+                        </PropertyColumn>
                         <PropertyColumn Property="x => x.Year" Title="Year" />
                         <PropertyColumn Property="x => x.Path" Title="Path" CellClass="break-any" />
                         <PropertyColumn Property="x => x.LastUpdated" Title="Updated" CellStyle="white-space:nowrap">
@@ -128,6 +131,7 @@ else
 
 @code {
     private bool _loadFailed;
+    private Statsarr.Services.AppLinks? _links;
     private List<RadarrInstance> _instances = new();
     private Dictionary<int, List<RadarrMovieRecord>> _moviesByInstance = new();
     private List<CombinedMovie> _combinedMovies = new();
@@ -184,6 +188,7 @@ else
         _loadFailed = false;
         try
         {
+            _links = await AppLinkService.GetAsync();
             _instances = await RadarrService.GetInstancesAsync();
             var allCached = await RadarrService.GetMovieRecordsAsync();
 
@@ -275,7 +280,4 @@ else
     }
 
     private DateTime? LastSync => _instances.Min(i => i.LastSync);
-
-    private static string? MovieLink(RadarrMovieRecord movie) => string.IsNullOrWhiteSpace(movie.RadarrInstance?.Url) || movie.TmdbId <= 0
-        ? null : $"{UrlHelper.EnsureScheme(movie.RadarrInstance.Url).TrimEnd('/')}/movie/{movie.TmdbId}";
 }

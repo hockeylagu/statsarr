@@ -13,6 +13,12 @@ public class AppConfig
     [Required]
     public string PlexToken { get; set; } = string.Empty;
 
+    /// <summary>Address for links in the browser, when it differs from the one Statsarr uses.</summary>
+    public string? PlexWebUrl { get; set; }
+
+    /// <summary>Identifies the Plex server in links. Read during a sync.</summary>
+    public string? PlexMachineId { get; set; }
+
     /// <summary>Identifies this installation to Plex. Created once and reused for every request.</summary>
     public string? PlexClientIdentifier { get; set; }
 
@@ -27,9 +33,11 @@ public class AppConfig
 
     public string TautulliUrl { get; set; } = string.Empty;
     public string TautulliApiKey { get; set; } = string.Empty;
+    public string? TautulliWebUrl { get; set; }
 
     public string? SeerUrl { get; set; }
     public string? SeerApiKey { get; set; }
+    public string? SeerWebUrl { get; set; }
 
     public bool HistoryImported { get; set; }
     public DateTime? TautulliLastSync { get; set; }

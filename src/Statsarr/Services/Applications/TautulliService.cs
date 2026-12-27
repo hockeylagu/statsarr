@@ -29,7 +29,7 @@ public class TautulliService : ITautulliService
     {
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-        var config = await db.AppConfigs.FirstOrDefaultAsync(cancellationToken);
+        var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, cancellationToken);
 
         if (config == null || string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey))
         {
@@ -100,7 +100,7 @@ public class TautulliService : ITautulliService
             {
                 // Persist failure independently of any uncommitted, partially imported data.
                 using var failedDb = _dbContextFactory.CreateDbContext();
-                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1);
                 if (failed != null)
                 {
                     failed.TautulliLastAttempt = DateTime.UtcNow;

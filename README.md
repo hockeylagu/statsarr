@@ -57,6 +57,12 @@ Open `http://your-server:8282`, then:
 1. In **Settings**, add your services and set the root folder to `/data`.
 2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks and work out how much space a title would free.
 
+## Links to your apps
+
+Titles have a link that opens them in their own app. When you connect a service by its container name, such as `http://radarr:7878`, your browser can't open that address. Fill in **Web address** for that service in **Settings**, for example `http://your-server:7878`. Links to Plex and Sonarr titles appear after the next sync.
+
+qBittorrent opens the torrent itself only with VueTorrent.
+
 ## Automatic scan and sync
 
 Statsarr syncs every service each day at 6:00, and scans your files every Sunday at 6:00. Each has its own cron expression in **Settings → General**; leave one empty to turn it off. Times use the container's `TZ`.

@@ -1,0 +1,23 @@
+@* Opens a title in its own app, in a new tab. Shows nothing, or only the text, when the address isn't known. *@
+@if (Href == null)
+{
+    @Text
+}
+else if (Text != null)
+{
+    <MudLink Href="@Href" Target="_blank" rel="noopener noreferrer" Typo="Typo.body2">@Text</MudLink>
+}
+else
+{
+    <MudIconButton Href="@Href" Target="_blank" Rel="noopener noreferrer" Icon="@Icons.Material.Filled.OpenInNew"
+                   Size="Size.Small" title="@Label" aria-label="@Label" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Href { get; set; }
+    [Parameter] public string App { get; set; } = "";
+    /// <summary>Shown as a link instead of the icon.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    private string Label => $"Open in {App}";
+}

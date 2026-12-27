@@ -43,10 +43,11 @@ public class ArrServiceTests : IDisposable
         using (var db = Db()) Assert.Equal("Moi, moche et méchant\nDespicable Me", db.RadarrMovieRecords.Single().OtherTitles);
 
         _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new SonarrSeriesResource { Id = 1, Title = "The Parisian Agency", AlternateTitles = [new() { Title = "L’Agence" }] }]);
+            .ReturnsAsync([new SonarrSeriesResource { Id = 1, Title = "The Parisian Agency", TitleSlug = "the-parisian-agency", Status = "continuing", AlternateTitles = [new() { Title = "L’Agence" }] }]);
         _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         await _shows.SyncInstanceAsync(1);
-        using (var db = Db()) Assert.Equal("L’Agence", db.SonarrSeriesRecords.Single().OtherTitles);
+        using (var db = Db()) Assert.Equal(("L’Agence", "the-parisian-agency"), (db.SonarrSeriesRecords.Single().OtherTitles, db.SonarrSeriesRecords.Single().TitleSlug));
+        using (var db = Db()) Assert.True(db.SonarrSeriesRecords.Single().IsContinuing);
     }
 
     [Fact]

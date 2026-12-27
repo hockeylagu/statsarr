@@ -317,8 +317,8 @@ public class RadarrService : IRadarrService
         if (stored == null) return;
         // Another address can be another server, so read everything again. Sync results stay as they are otherwise.
         if (stored.Url != instance.Url) stored.LastSync = null;
-        (stored.Name, stored.Url, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
-            (instance.Name, instance.Url, instance.ApiKey, instance.RemotePath, instance.LocalPath);
+        (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
+            (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey, instance.RemotePath, instance.LocalPath);
         await db.SaveChangesAsync(ct);
     }
 

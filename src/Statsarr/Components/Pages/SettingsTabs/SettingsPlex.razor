@@ -28,6 +28,7 @@
     <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
         <MudTextField @bind-Value="Config.PlexUrl" Label="URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="Config.PlexWebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
         <MudTextField @bind-Value="Config.PlexToken" Label="Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" Placeholder="Sign in to get a token" />
         @if (Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn)
         {
@@ -75,7 +76,7 @@
 
     private async Task SaveConfig()
     {
-        if (ServiceUrl.Validate(Config.PlexUrl) is string error)
+        if ((ServiceUrl.Validate(Config.PlexUrl) ?? ServiceUrl.Validate(Config.PlexWebUrl)) is string error)
         {
             Snackbar.Add(error, Severity.Error);
             return;

@@ -88,6 +88,7 @@ public class PlexService : IPlexService
             var server = new PlexServer(config.PlexUrl, config.PlexToken, await GetClientIdentifierAsync(ct));
             progress?.Report(new SyncProgress { Operation = "Fetching libraries..." });
             var libraries = await _client.GetLibrariesAsync(server, ct);
+            var machineId = await _client.GetMachineIdAsync(server, ct);
             var now = DateTime.UtcNow;
             // An account without access gets an empty list. Never treat that as an emptied server.
             if (libraries.Count == 0 && await db.PlexLibraryRecords.AnyAsync(ct))
@@ -361,6 +362,7 @@ public class PlexService : IPlexService
                 currentConfig.PlexLastAttempt = DateTime.UtcNow;
                 currentConfig.PlexLastError = null;
                 currentConfig.PlexLastSync = now;
+                currentConfig.PlexMachineId = machineId ?? currentConfig.PlexMachineId;
                 await db.SaveChangesAsync(ct);
             }
             
@@ -374,7 +376,7 @@ public class PlexService : IPlexService
             {
                 // Persist failure independently of any uncommitted, partially imported data.
                 using var failedDb = _dbContextFactory.CreateDbContext();
-                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1);
                 if (failed != null)
                 {
                     failed.PlexLastAttempt = DateTime.UtcNow;

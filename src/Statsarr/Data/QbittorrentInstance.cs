@@ -13,6 +13,9 @@ public class QbittorrentInstance
     [Required]
     public string Url { get; set; } = string.Empty;
 
+    /// <summary>Address for links in the browser, when it differs from the one Statsarr uses.</summary>
+    public string? WebUrl { get; set; }
+
     [Required]
     public string Username { get; set; } = string.Empty;
 

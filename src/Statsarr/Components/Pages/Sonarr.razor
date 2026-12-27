@@ -3,9 +3,10 @@
 @using Statsarr.Services
 @inject ILogger<Sonarr> Logger
 @inject ISonarrService SonarrService
+@inject AppLinkService AppLinkService
 @rendermode InteractiveServer
 
-<PageHeader Title="Sonarr" Updated="LastSync" OnAction="SyncAll" Busy="_syncing" />
+<PageHeader Title="Sonarr" Updated="LastSync" OnAction="SyncAll" Busy="_syncing"><OpenAppButton App="Sonarr" Apps="@(_links?.SonarrApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -47,6 +48,7 @@ else
 
 @code {
     private bool _loadFailed;
+    private AppLinks? _links;
     private List<SonarrSeriesRecord>? _seriesRecords;
     private List<SonarrInstance> _instances = new();
     private bool _syncing = false;
@@ -91,6 +93,7 @@ else
 
     private async Task LoadData()
     {
+        _links = await AppLinkService.GetAsync();
         _instances = await SonarrService.GetInstancesAsync();
         _seriesRecords = (await SonarrService.GetSeriesRecordsAsync()).OrderBy(s => s.Title).ToList();
     }
@@ -137,7 +140,9 @@ else
                       QuickFilter="@QuickFilterSeries" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
             <Columns>
                 <HierarchyColumn T="SonarrSeriesRecord" />
-                <PropertyColumn Property="x => x.Title" Title="Title" />
+                <PropertyColumn Property="x => x.Title" Title="Title">
+                    <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Sonarr(context.Item)" App="Sonarr" /></CellTemplate>
+                </PropertyColumn>
                 <PropertyColumn Property="x => x.Year" Title="Year" />
                 @if (showInstance)
                 {

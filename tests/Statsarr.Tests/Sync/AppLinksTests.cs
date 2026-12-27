@@ -1,0 +1,78 @@
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Xunit;
+
+namespace Statsarr.Tests.Sync;
+
+public class AppLinksTests
+{
+    [Theory]
+    [InlineData(null, "192.168.1.10:7878", "http://192.168.1.10:7878")]
+    [InlineData("", "https://radarr.example.com/base/", "https://radarr.example.com/base")]
+    [InlineData(null, "http://localhost:7878", "http://localhost:7878")]
+    [InlineData("192.168.1.10:7878", "http://radarr:7878", "http://192.168.1.10:7878")]
+    [InlineData("http://tower:7878/", "http://radarr:7878", "http://tower:7878")]
+    [InlineData(null, "http://user:secret@192.168.1.10:7878", "http://192.168.1.10:7878")]
+    // Only other containers know these names.
+    [InlineData(null, "http://radarr:7878", null)]
+    [InlineData(null, "http://host.docker.internal:7878", null)]
+    [InlineData(null, "", null)]
+    [InlineData("javascript:alert(1)", "http://192.168.1.10:7878", null)]
+    public void Base_IsAnAddressTheBrowserCanOpen(string? webUrl, string? url, string? expected) =>
+        Assert.Equal(expected, AppLinks.Base(webUrl, url));
+
+    [Fact]
+    public void Titles_OpenInTheRightInstance()
+    {
+        var links = new AppLinks(
+            new AppConfig { PlexUrl = "10.0.0.1:32400", PlexMachineId = "abc", TautulliUrl = "10.0.0.1:8181", SeerUrl = "10.0.0.1:5055" },
+            [new() { Id = 1, Name = "HD", Url = "10.0.0.1:1" }, new() { Id = 2, Name = "4K", Url = "radarr-4k:7878", WebUrl = "10.0.0.1:2" }],
+            [new() { Id = 1, Name = "TV", Url = "10.0.0.1:3" }],
+            [new() { Id = 1, Name = "main", Url = "10.0.0.1:4" }, new() { Id = 2, Name = "vpn", Url = "gluetun:8080" }]);
+
+        Assert.Equal("http://10.0.0.1:32400/web/index.html#!/server/abc/details?key=%2Flibrary%2Fmetadata%2F42", links.Plex("42"));
+        Assert.Equal("http://10.0.0.1:2/movie/603", links.Radarr(new RadarrMovieRecord { RadarrInstanceId = 2, TmdbId = 603 }));
+        Assert.Equal("http://10.0.0.1:3/series/the-office-us", links.Sonarr(new SonarrSeriesRecord { SonarrInstanceId = 1, TitleSlug = "the-office-us" }));
+        Assert.Equal("http://10.0.0.1:4/#/torrent/ff00", links.Qbittorrent(new TorrentRecord { QbittorrentInstanceId = 1, Hash = "ff00" }));
+        Assert.Equal("http://10.0.0.1:8181/info?rating_key=42", links.Tautulli("42"));
+        Assert.Equal("http://10.0.0.1:5055/tv/7", links.Seer(new SeerRequestRecord { MediaType = "tv", TmdbId = 7 }));
+        Assert.Equal(["HD", "4K"], links.RadarrApps.Select(a => a.Name));
+        Assert.Equal(["main"], links.QbittorrentApps.Select(a => a.Name));
+    }
+
+    [Fact]
+    public void For_ListsEveryAppAndTorrentOfATitleOnce()
+    {
+        var links = new AppLinks(new AppConfig { PlexUrl = "10.0.0.1:32400", PlexMachineId = "abc" }, [],
+            [new() { Id = 1, Name = "TV", Url = "10.0.0.1:3" }], [new() { Id = 1, Name = "main", Url = "10.0.0.1:4" }]);
+        TorrentRecord pack = new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "Pack", Category = "tv", State = "stoppedUP" }, seed = new() { QbittorrentInstanceId = 1, Hash = "bb", Name = "Pack", Category = "tv.cross-seed", State = "stalledUP" };
+        MatchedMediaEntry Episode(int number) => new()
+        {
+            PlexEpisode = new() { PlexKey = $"{number}", ShowPlexKey = "show" }, Torrent = pack, LinkedTorrents = [pack, seed],
+            SonarrEpisode = new() { Series = new() { SonarrInstanceId = 1, TitleSlug = "show" } }
+        };
+        var season = new MatchedMediaEntry { IsSeasonGroup = true, PlexEpisode = Episode(1).PlexEpisode, GroupedEntries = [Episode(1), Episode(2)] };
+
+        Assert.Equal(["Plex", "Sonarr", $"qBittorrent: Pack · main · tv · {QbittorrentState.Label("stoppedUP")}", $"qBittorrent: Pack · main · tv.cross-seed · {QbittorrentState.Label("stalledUP")}"], links.For(season).Select(l => l.Name));
+        Assert.EndsWith("metadata%2Fshow", links.For(season).First().Url);
+        // A download that is in no other app.
+        Assert.Equal([new AppLink("qBittorrent", "http://10.0.0.1:4/#/torrent/aa")], links.For(new MatchedMediaEntry { Torrent = pack }));
+    }
+
+    [Fact]
+    public void Titles_WithoutAKnownAddressHaveNoLink()
+    {
+        var links = new AppLinks(new AppConfig { PlexUrl = "10.0.0.1:32400" }, [], [new() { Id = 1, Name = "TV", Url = "10.0.0.1:3" }],
+            [new() { Id = 2, Name = "vpn", Url = "gluetun:8080" }]);
+
+        Assert.Null(links.Plex("42"));
+        Assert.Null(links.Radarr(new RadarrMovieRecord { RadarrInstanceId = 1, TmdbId = 603 }));
+        Assert.Null(links.Sonarr(new SonarrSeriesRecord { SonarrInstanceId = 1 }));
+        Assert.Null(links.Sonarr(null));
+        Assert.Null(links.Qbittorrent(new TorrentRecord { QbittorrentInstanceId = 2, Hash = "ff00" }));
+        Assert.Null(links.Tautulli("42"));
+        Assert.Null(links.Seer(new SeerRequestRecord { MediaType = "movie", TmdbId = 603 }));
+        Assert.Single(links.PlexApps);
+    }
+}

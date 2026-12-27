@@ -43,7 +43,8 @@ public class QbittorrentService : IQbittorrentService
         if (stored == null) return;
         // Another address can be another server. Sync results stay as they are otherwise.
         if (stored.Url != instance.Url) stored.LastSync = null;
-        (stored.Name, stored.Url, stored.Username, stored.Password) = (instance.Name, instance.Url, instance.Username, instance.Password);
+        (stored.Name, stored.Url, stored.WebUrl, stored.Username, stored.Password) =
+            (instance.Name, instance.Url, instance.WebUrl, instance.Username, instance.Password);
         await db.SaveChangesAsync(ct);
     }
 

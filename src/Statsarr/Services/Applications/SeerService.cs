@@ -28,7 +28,7 @@ public class SeerService : ISeerService
     {
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
-        var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
+        var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
 
         if (config == null || string.IsNullOrEmpty(config.SeerUrl) || string.IsNullOrEmpty(config.SeerApiKey))
         {
@@ -89,7 +89,7 @@ public class SeerService : ISeerService
             {
                 // Persist failure independently of any uncommitted, partially imported data.
                 using var failedDb = _dbContextFactory.CreateDbContext();
-                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync();
+                var failed = await failedDb.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1);
                 if (failed != null)
                 {
                     failed.SeerLastAttempt = DateTime.UtcNow;

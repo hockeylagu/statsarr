@@ -18,6 +18,12 @@ public class SonarrSeriesResource
     [JsonPropertyName("path")]
     public string Path { get; set; } = string.Empty;
 
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("titleSlug")]
+    public string? TitleSlug { get; set; }
+
     [JsonPropertyName("tvdbId")]
     public int TvdbId { get; set; }
 

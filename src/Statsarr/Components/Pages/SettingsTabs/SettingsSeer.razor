@@ -27,6 +27,7 @@
         <ConnectionTest @ref="_connectionForm" Test="() => SeerService.TestConnectionAsync(Config.SeerUrl!, Config.SeerApiKey!)">
             <Fields>
                 <MudTextField @bind-Value="Config.SeerUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.SeerWebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="Config.SeerApiKey" Label="API key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" autocomplete="off" />
             </Fields>
         </ConnectionTest>

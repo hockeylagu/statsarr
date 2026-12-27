@@ -2,6 +2,7 @@
 @using Statsarr.Components.Pages.SettingsTabs
 @using Statsarr.Services
 @using Statsarr.Helpers
+@implements IDisposable
 @inject ILogger<Settings> Logger
 @inject NavigationManager Navigation
 @inject IAppConfigService ConfigService
@@ -55,10 +56,14 @@ else
     [SupplyParameterFromQuery] public string? Tab { get; set; }
     private int ActiveTab => Math.Max(0, Array.IndexOf(Tabs, Tab?.ToLowerInvariant()));
 
+    private bool _closed;
+
+    public void Dispose() => _closed = true;
+
     private void ChangeTab(int index)
     {
-        // While the page is first built, the tabs report the first one as they are added. That is not a click.
-        if (RendererInfo.IsInteractive && index >= 0 && index < Tabs.Length && index != ActiveTab)
+        // The tabs also report a change while the page is built or closed. Those are not clicks.
+        if (RendererInfo.IsInteractive && !_closed && index >= 0 && index < Tabs.Length && index != ActiveTab)
             Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", Tabs[index]));
     }
 
