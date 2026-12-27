@@ -1,0 +1,38 @@
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-3" Style="overflow-wrap:anywhere"><strong>@Name</strong></MudText>
+        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" Class="mb-3">
+            @foreach (var reason in Reasons)
+            {
+                <MudChip T="string" Size="Size.Small" Color="@(_reason == reason ? Color.Primary : Color.Default)"
+                         Variant="@(_reason == reason ? Variant.Filled : Variant.Outlined)" OnClick="() => _reason = reason">@reason</MudChip>
+            }
+        </MudStack>
+        <MudTextField @bind-Value="_reason" Label="Reason" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" Class="mb-3" />
+        <MudSelect @bind-Value="_months" Label="For" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem Value="0">Always</MudSelectItem>
+            <MudSelectItem Value="3">3 months</MudSelectItem>
+            <MudSelectItem Value="6">6 months</MudSelectItem>
+            <MudSelectItem Value="12">1 year</MudSelectItem>
+        </MudSelect>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="string.IsNullOrWhiteSpace(_reason)" OnClick="Save">Remove</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public sealed record Choice(string Reason, DateOnly? Until);
+
+    private static readonly string[] Reasons = ["Want to watch", "Favorite", "Someone asked for it", "Hard to find again"];
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    private string _reason = "";
+    private int _months;
+
+    private void Save() => Dialog.Close(new Choice(_reason.Trim(),
+        _months == 0 ? null : DateOnly.FromDateTime(DateTime.Today).AddMonths(_months)));
+}

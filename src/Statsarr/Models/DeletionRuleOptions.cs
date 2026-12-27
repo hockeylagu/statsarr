@@ -11,10 +11,13 @@ public class DeletionRuleOptions
     public int RequestGraceDays { get; set; } = 90;
     public int RecentWatchProtectionDays { get; set; } = 60;
     public int ActiveSeasonProgressionDays { get; set; } = 90;
+    public int ShowProgressionDays { get; set; } = 180;
     public int MinRepeatGapHours { get; set; } = 24;
     public int StaleSyncThresholdDays { get; set; } = 2;
     public Dictionary<string, int> FreshnessHours { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> RetentionTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>qBittorrent tags or categories of torrents to keep, even when stopped. Values from configuration are added to these.</summary>
+    public List<string> KeepTorrentLabels { get; set; } = ["lts", "upload", "to-reupload"];
     public double Hours(string source) => FreshnessHours.TryGetValue(source, out var hours) && hours > 0
         ? hours : Math.Max(1, StaleSyncThresholdDays) * 24;
     public bool EnableSyncFreshnessGate { get; set; } = true;

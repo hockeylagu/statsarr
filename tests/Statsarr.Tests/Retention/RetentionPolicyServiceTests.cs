@@ -135,4 +135,88 @@ public class RetentionPolicyServiceTests
         var saved = Assert.Single(await policies.GetPoliciesAsync());
         Assert.Contains("tmdb:555", RetentionPolicyService.PolicyKeys(saved));
     }
+
+    private static MatchedMediaEntry CreateSeason(int season) => new()
+    {
+        FileName = $"Friends - Season {season:D2}",
+        IsSeasonGroup = true,
+        SeasonNumber = season,
+        EpisodeCount = 2,
+        SonarrSeries = new SonarrSeriesRecord { TvdbId = 7 },
+        PlexEpisode = new PlexEpisodeRecord { ShowPlexKey = "friends", SeasonNumber = season },
+        GroupedEntries = [.. Enumerable.Range(1, 2).Select(n => new MatchedMediaEntry
+        {
+            PlexEpisode = new PlexEpisodeRecord { PlexKey = $"{season}-{n}", ShowPlexKey = "friends", SeasonNumber = season, EpisodeNumber = n, AddedAt = DateTime.UtcNow.AddYears(-3) },
+            PlexEpisodeFile = new PlexEpisodeFileRecord { Size = 100 }
+        })]
+    };
+
+    private static MatchedMediaRecord Row(MatchedMediaEntry e) => new()
+    {
+        FileName = e.FileName, IsSeasonGroup = e.IsSeasonGroup, SeasonNumber = e.SeasonNumber, StableKey = RetentionPolicyService.Keys(e).First()
+    };
+
+    [Fact]
+    public async Task KeepingOneSeasonLeavesTheOthersAndCanBeUndone()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var second = CreateSeason(2);
+        var third = CreateSeason(3);
+
+        var key = await policies.KeepAsync(Row(second), " Want to watch ");
+        await engine.PopulateDeletionPrioritiesAsync([second, third]);
+
+        Assert.True(second.IsPolicyProtected);
+        Assert.Equal("Want to watch", second.RetentionSource);
+        Assert.Equal(0, second.DeletionScore);
+        Assert.False(third.IsPolicyProtected);
+        Assert.True(third.DeletionScore > 0);
+
+        await policies.DeletePolicyAsync(key);
+        await engine.PopulateDeletionPrioritiesAsync([second]);
+        Assert.False(second.IsPolicyProtected);
+        Assert.True(second.DeletionScore > 0);
+    }
+
+    [Fact]
+    public async Task KeepingAMovieEndsOnItsDate()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var movie = CreateMovie(tmdbId: 5);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+
+        await policies.KeepAsync(Row(movie), "Favorite", today.AddMonths(6));
+        await engine.PopulateDeletionPrioritiesAsync([movie]);
+        Assert.Equal(today.AddMonths(6), movie.RetentionKeepUntil);
+
+        await policies.KeepAsync(Row(movie), "Favorite", today.AddDays(-1));
+        await engine.PopulateDeletionPrioritiesAsync([movie]);
+        Assert.False(movie.IsPolicyProtected);
+        Assert.Single(await policies.GetPoliciesAsync());
+    }
+
+    [Fact]
+    public async Task StandardPolicyInTheDetailsPanelReleasesAKeptRow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var season = CreateSeason(2);
+        await policies.KeepAsync(Row(season), "Favorite");
+        await policies.KeepAsync(Row(CreateSeason(3)), "Favorite");
+
+        await policies.SetPolicyAsync(season, RetentionPolicyType.Standard);
+
+        Assert.Equal("Friends - Season 03", Assert.Single(await policies.GetPoliciesAsync()).Title);
+    }
+
+    [Fact]
+    public async Task KeepingNeedsAReason()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        await Assert.ThrowsAsync<ArgumentException>(() => new RetentionPolicyService(factory).KeepAsync(Row(CreateMovie()), " "));
+    }
 }

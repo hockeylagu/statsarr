@@ -2,6 +2,10 @@
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
+@inject IRetentionPolicyService Policies
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<CleanupPanel> Logger
 
 @if (_recommended.Count + _paused + _candidates + _protected + _favorites > 0)
 {
@@ -26,12 +30,18 @@
             }
             @foreach (var entry in _recommended.Take(5))
             {
-                <div class="py-2" style="overflow-wrap:anywhere">
+                <div class="d-flex align-start justify-space-between py-2" @key="entry.Id">
+                  <div style="overflow-wrap:anywhere">
                     <MudLink Href="@($"matching?view=analysis&q={Uri.EscapeDataString(entry.FileName)}")">@entry.FileName</MudLink>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
                         @entry.TopDeletionReason · score @entry.DeletionScore/100 ·
                         @(entry.VerifiedBytes > 0 ? FormattingHelper.FormatSize(entry.VerifiedBytes!.Value) : "size unverified")
                     </MudText>
+                  </div>
+                  <MudTooltip Text="Remove from list">
+                      <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => KeepAsync(entry)"
+                                     aria-label="@($"Remove {entry.FileName} from list")" />
+                  </MudTooltip>
                 </div>
             }
         }
@@ -54,6 +64,10 @@
 
 @code {
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    // Hidden at once, while the suggestions are calculated again.
+    private readonly HashSet<(string, string)> _removed = [];
 
     private List<MatchedMediaRecord>? _source;
     private List<MatchedMediaRecord> _recommended = [];
@@ -64,14 +78,22 @@
     {
         if (ReferenceEquals(_source, Matches)) return;
         _source = Matches;
+        Summarize();
+    }
 
+    private void Summarize()
+    {
         var recommended = new List<MatchedMediaRecord>();
-        var protectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long savings = 0;
-        int paused = 0, seeding = 0, candidates = 0, favorites = 0;
+        int paused = 0, seeding = 0, candidates = 0, favorites = 0, kept = 0;
 
         foreach (var m in Matches)
         {
+            if (_removed.Contains((m.StableKey, m.FileName)))
+            {
+                kept++;
+                continue;
+            }
             if (DashboardFilter.Includes(m, "recommended"))
             {
                 recommended.Add(m);
@@ -80,7 +102,7 @@
             if (m.IsDeletionPausedDueToStaleSync) paused++;
             if (m.DeletionRule == DeletionRuleService.SeedingRule) seeding++;
             if (m.DeletionLevel != DeletionPriority.None) candidates++;
-            if (m.IsPolicyProtected) protectedKeys.Add(m.StableKey);
+            if (m.IsPolicyProtected) kept++;
             if (DashboardFilter.Includes(m, "favorites")) favorites++;
         }
 
@@ -89,7 +111,43 @@
         _paused = paused;
         _seeding = seeding;
         _candidates = candidates;
-        _protected = protectedKeys.Count;
+        _protected = kept;
         _favorites = favorites;
+    }
+
+    private async Task KeepAsync(MatchedMediaRecord entry)
+    {
+        var dialog = await Dialogs.ShowAsync<KeepDialog>("Remove from list", new DialogParameters<KeepDialog> { { d => d.Name, entry.FileName } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false, Data: KeepDialog.Choice choice }) return;
+
+        var id = (entry.StableKey, entry.FileName);
+        string key;
+        try
+        {
+            key = await Policies.KeepAsync(entry, choice.Reason, choice.Until);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not remove {Title} from the suggestions", entry.FileName);
+            Snackbar.Add($"Could not remove {entry.FileName}. Try again.", Severity.Error);
+            return;
+        }
+
+        _removed.Add(id);
+        Summarize();
+        Snackbar.Add($"Removed {entry.FileName}", Severity.Success, options =>
+        {
+            options.Action = "Undo";
+            options.OnClick = _ => InvokeAsync(() => UndoAsync(id, key));
+        });
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task UndoAsync((string, string) id, string key)
+    {
+        await Policies.DeletePolicyAsync(key);
+        _removed.Remove(id);
+        await OnChanged.InvokeAsync();
     }
 }

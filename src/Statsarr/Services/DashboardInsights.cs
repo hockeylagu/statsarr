@@ -9,6 +9,12 @@ public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, in
 public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped);
 public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent);
 public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
+public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest);
+public record ActivityViewer(string User, int Plays, TimeSpan Time);
+public record OpenRequest(string Title, string User, DateTime CreatedAt);
+public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<OpenRequest> OpenRequests);
+/// <summary>A movie or an episode. Episodes carry the title of their show, so they are listed as one row per show.</summary>
+public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode);
 public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
 
 public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IServiceHealthService health)
@@ -100,6 +106,47 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 
     public async Task<Activity> LoadAsync(int days) =>
         BuildActivity(await LoadSnapshotAsync(), days);
+
+    public async Task<ActivityDetails> LoadDetailsAsync(int days)
+    {
+        var now = DateTime.UtcNow;
+        var start = now.AddDays(-days);
+        using var db = await factory.CreateDbContextAsync();
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var items = await db.PlexMovieRecords.Select(m => new NamedItem(m.PlexKey, m.Title, m.AddedAt, false)).ToListAsync();
+        items.AddRange(await (from e in db.PlexEpisodeRecords
+            join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey
+            select new NamedItem(e.PlexKey, show.Title, e.AddedAt, true)).ToListAsync());
+        var plays = await db.TautulliHistoryRecords.Where(h => h.WatchedAt >= start && h.WatchedAt <= now).ToListAsync();
+        var requests = await db.SeerRequestRecords.Where(r => r.CreatedAt >= start && r.CreatedAt <= now).ToListAsync();
+        // Seer does not always give a title, so prefer the one Radarr or Sonarr has.
+        var movieTitles = (await db.RadarrMovieRecords.Select(m => new { m.TmdbId, m.Title }).ToListAsync()).ToLookup(m => m.TmdbId, m => m.Title);
+        var showTitles = (await db.SonarrSeriesRecords.Select(s => new { s.TvdbId, s.Title }).ToListAsync()).ToLookup(s => s.TvdbId, s => s.Title);
+        foreach (var r in requests)
+            r.Title = (r.MediaType == "movie" ? movieTitles[r.TmdbId ?? 0] : showTitles[r.TvdbId ?? 0]).FirstOrDefault() ?? r.Title;
+        return BuildDetails(items, plays, requests, start, now);
+    }
+
+    public static ActivityDetails BuildDetails(List<NamedItem> items, List<TautulliHistoryRecord> plays,
+        List<SeerRequestRecord> requests, DateTime start, DateTime now)
+    {
+        var byKey = items.Where(i => !string.IsNullOrWhiteSpace(i.Key)).DistinctBy(i => i.Key).ToDictionary(i => i.Key);
+        var added = byKey.Values.Where(i => i.Added >= start && i.Added <= now)
+            .GroupBy(i => (i.Title, i.IsEpisode))
+            .Select(g => new ActivityTitle(g.Key.Title, g.Key.IsEpisode ? g.Count() : 0, 0, g.Max(i => i.Added)))
+            .OrderByDescending(t => t.Latest).ToList();
+        var watched = plays.Where(p => p.PercentComplete >= 80 && byKey.ContainsKey(p.PlexKey))
+            .GroupBy(p => (byKey[p.PlexKey].Title, byKey[p.PlexKey].IsEpisode))
+            .Select(g => new ActivityTitle(g.Key.Title, g.Count(), g.Select(p => p.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(), g.Max(p => p.WatchedAt)))
+            .OrderByDescending(t => t.Viewers).ThenByDescending(t => t.Items).ThenBy(t => t.Title).ToList();
+        var viewers = plays.Where(p => !string.IsNullOrWhiteSpace(p.User))
+            .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new ActivityViewer(g.Key, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
+            .OrderByDescending(v => v.Time).ToList();
+        var open = requests.Where(r => !r.Available && r.Status != 3).OrderByDescending(r => r.CreatedAt)
+            .Select(r => new OpenRequest(r.Title, r.RequestedByUsername, r.CreatedAt)).ToList();
+        return new(added, watched, viewers, open);
+    }
 
     public async Task<LibraryCounts> LoadLibraryCountsAsync()
     {

@@ -242,7 +242,7 @@ public class DeletionRuleServiceTests
         Assert.Contains("Paused", plexMovie.DeletionRule);
 
         Assert.False(qbitOrphan.IsDeletionPausedDueToStaleSync);
-        Assert.Equal(DeletionPriority.Normal, qbitOrphan.DeletionLevel); // 45 pts
+        Assert.Equal(60, qbitOrphan.DeletionScore); // Stopped and used by nothing: recommended
     }
 
     [Fact]
@@ -351,6 +351,118 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
         Assert.Equal(0, movie.DeletionScore);
+    }
+
+    [Theory]
+    [InlineData("lts", "movies")]
+    [InlineData("cross-seed, LTS", "movies")]
+    [InlineData("", "upload.cross-seed")]
+    [InlineData("noHL", "to-reupload")]
+    public async Task KeptTorrentsAreProtectedWhenStopped(string tags, string category)
+    {
+        var movie = CreateMovieEntry();
+        movie.LinkedTorrents.Add(new TorrentRecord { State = "stoppedUP", Tags = tags, Category = category });
+        var other = CreateMovieEntry(tmdbId: 2);
+        other.LinkedTorrents.Add(new TorrentRecord { State = "stoppedUP", Tags = "issue", Category = "movies" });
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie, other]);
+
+        Assert.Equal(0, movie.DeletionScore);
+        Assert.StartsWith("Protected: Torrent marked", movie.DeletionRule);
+        Assert.Equal(65, other.DeletionScore);
+    }
+
+    private static MatchedMediaEntry CreateEpisode(int season, int episode) => new()
+    {
+        FileName = $"S{season}E{episode}",
+        PlexEpisode = new() { PlexKey = $"{season}-{episode}", ShowPlexKey = "show", SeasonNumber = season, EpisodeNumber = episode, AddedAt = DateTime.UtcNow.AddDays(-1000) },
+        PlexEpisodeFile = new() { Size = GiB }
+    };
+
+    private static MatchedMediaEntry CreateSeason(int season) => new()
+    {
+        FileName = $"Show - Season {season}",
+        IsSeasonGroup = true,
+        SeasonNumber = season,
+        EpisodeCount = 2,
+        PlexEpisode = CreateEpisode(season, 1).PlexEpisode,
+        GroupedEntries = [CreateEpisode(season, 1), CreateEpisode(season, 2)]
+    };
+
+    private static void Watch(MatchedMediaEntry episode, string user, int daysAgo) => episode.TautulliHistory.Add(
+        new() { PlexKey = episode.PlexEpisode!.PlexKey, User = user, WatchedAt = DateTime.UtcNow.AddDays(-daysAgo), Duration = 2500, PercentComplete = 100 });
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(200, false)]
+    public async Task LaterSeasonsAreProtectedWhileAShowIsInProgress(int daysAgo, bool isProtected)
+    {
+        var first = CreateSeason(1);
+        var second = CreateSeason(2);
+        var third = CreateSeason(3);
+        first.GroupedEntries.ForEach(e => Watch(e, "Alice", 900));
+        second.GroupedEntries.ForEach(e => Watch(e, "Alice", daysAgo));
+
+        await CreateService().PopulateDeletionPrioritiesAsync([first, second, third]);
+
+        Assert.Equal(isProtected, third.DeletionRule.StartsWith("Protected: Earlier part of the show"));
+        Assert.True(first.DeletionScore > 0); // Seasons already passed can still go
+    }
+
+    [Fact]
+    public async Task ASeasonTheViewerFinishedAfterwardsIsNotNext()
+    {
+        var first = CreateSeason(1);
+        var second = CreateSeason(2);
+        first.GroupedEntries.ForEach(e => Watch(e, "Alice", 150));
+        second.GroupedEntries.ForEach(e => Watch(e, "Alice", 120));
+
+        await CreateService().PopulateDeletionPrioritiesAsync([first, second]);
+
+        Assert.DoesNotContain("Protected", second.DeletionRule);
+    }
+
+    [Fact]
+    public async Task ASingleEpisodeAfterTheLastWatchedOneIsProtected()
+    {
+        var watched = CreateEpisode(1, 3);
+        Watch(watched, "Alice", 100);
+        var next = CreateEpisode(1, 4);
+        var previous = CreateEpisode(1, 2);
+
+        await CreateService().PopulateDeletionPrioritiesAsync([watched, next, previous]);
+
+        Assert.StartsWith("Protected: Earlier part of the show", next.DeletionRule);
+        Assert.DoesNotContain("Protected", previous.DeletionRule);
+    }
+
+    [Fact]
+    public async Task UnlinkedDownloadIsRecommendedOnlyOnceItStopsSeeding()
+    {
+        MatchedMediaEntry Download(string state) => new()
+        {
+            Status = MatchStatus.QbitOnly,
+            Torrent = new() { Hash = state, State = state, Size = GiB, AddedOn = DateTimeOffset.UtcNow.AddDays(-100).ToUnixTimeSeconds() }
+        };
+        var stopped = Download("stoppedUP");
+        var seeding = Download("stalledUP");
+
+        await CreateService().PopulateDeletionPrioritiesAsync([stopped, seeding]);
+
+        Assert.True(DashboardFilter.Includes(stopped, "recommended"));
+        Assert.Equal(DeletionRuleService.SeedingRule, seeding.DeletionRule);
+    }
+
+    [Fact]
+    public async Task PartlyWatchedMonitoredTitleSaysSo()
+    {
+        var movie = CreateMovieEntry(monitored: true, addedAt: DateTime.UtcNow.AddDays(-1000));
+        movie.TautulliHistory.Add(new() { PlexKey = "plex-1001", User = "Alice", WatchedAt = DateTime.UtcNow.AddDays(-365), Duration = 3000, PercentComplete = 60 });
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal("Started but not finished, last played 365 days ago · monitored, may download again", movie.TopDeletionReason);
+        Assert.Equal(30, movie.DeletionScore); // 40 (365 days) - 10 (monitored)
     }
 
     [Fact]

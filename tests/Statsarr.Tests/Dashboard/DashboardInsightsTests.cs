@@ -173,4 +173,25 @@ public class DashboardInsightsTests
     [InlineData("pausedUP", false)]
     public void TorrentStatesFollowQbittorrent(string state, bool active) =>
         Assert.Equal(active, QbittorrentState.IsActive(state));
+
+    [Fact]
+    public void DetailsGroupEpisodesByShowAndKeepToThePeriod()
+    {
+        var now = new DateTime(2026, 6, 30, 0, 0, 0, DateTimeKind.Utc);
+        DateTime Ago(int days) => now.AddDays(-days);
+        TautulliHistoryRecord Play(string key, string user, int percent = 100) =>
+            new() { PlexKey = key, User = user, WatchedAt = Ago(2), PercentComplete = percent, Duration = 1800 };
+        SeerRequestRecord Request(string title, bool available, int status = 2) =>
+            new() { Title = title, RequestedByUsername = "Alice", Available = available, Status = status, CreatedAt = Ago(3) };
+
+        var details = DashboardInsights.BuildDetails(
+            [new("m1", "Movie", Ago(1), false), new("e1", "Show", Ago(5), true), new("e2", "Show", Ago(4), true), new("old", "Old", Ago(90), false)],
+            [Play("e1", "Alice"), Play("e2", "Alice"), Play("e1", "Bob"), Play("m1", "Bob", 30), Play("gone", "Bob")],
+            [Request("Waiting", false), Request("Done", true), Request("Declined", false, 3)], Ago(30), now);
+
+        Assert.Equal([("Movie", 0), ("Show", 2)], details.Added.Select(t => (t.Title, t.Items)));
+        Assert.Equal([("Show", 3, 2)], details.Watched.Select(t => (t.Title, t.Items, t.Viewers))); // A partial play is not watched
+        Assert.Equal([("Bob", 2, 1.5), ("Alice", 2, 1.0)], details.Viewers.Select(v => (v.User, v.Plays, v.Time.TotalHours)));
+        Assert.Equal("Waiting", Assert.Single(details.OpenRequests).Title);
+    }
 }

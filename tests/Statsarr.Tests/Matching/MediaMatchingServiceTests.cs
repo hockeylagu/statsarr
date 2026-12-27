@@ -745,7 +745,7 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetDeletionCandidatesAsync_QbitOnly_ReturnsNormal()
+    public async Task GetDeletionCandidatesAsync_StoppedQbitOnly_ReturnsImportant()
     {
         // Arrange
         using var db = CreateContext();
@@ -771,7 +771,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel); // QbitOnly (+45)
+        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // Stopped QbitOnly (+60)
         Assert.Equal(MatchStatus.QbitOnly, candidate.Status);
     }
 
@@ -1247,6 +1247,29 @@ public class MediaMatchingServiceTests
 
         Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 1 && r.Status == MatchStatus.PlexAndSonarr);
         Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 2 && r.Status == MatchStatus.SonarrOnly);
+    }
+
+    [Fact]
+    public async Task GetMatchedMediaAsync_SeasonMissingOneFile_IsOneRow()
+    {
+        using var db = CreateContext();
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
+        for (int i = 1; i <= 3; i++)
+        {
+            db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = i, SonarrEpisodeId = 100 + i, SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = i, Title = $"E{i}" });
+            if (i == 3) continue; // No file, and not monitored
+            var file = $"Show.S01E0{i}.mkv";
+            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, SonarrEpisodeRecordId = i, EventType = "downloadFolderImported", ImportedPath = file, SourcePath = file, Date = DateTime.UtcNow });
+            db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = $"p{i}", Title = $"E{i}", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file, Size = 10 } } });
+        }
+        await db.SaveChangesAsync();
+
+        var season = Assert.Single(await CreateService().GetMatchedMediaAsync());
+
+        Assert.True(season.IsSeasonGroup);
+        Assert.True(season.IncompleteSeason);
+        Assert.Equal("2 of 3", season.EpisodeCountText);
+        Assert.Equal(20, season.TotalSize);
     }
 
     [Fact]

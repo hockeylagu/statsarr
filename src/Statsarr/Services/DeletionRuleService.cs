@@ -7,6 +7,8 @@ namespace Statsarr.Services;
 public class DeletionRuleService : IDeletionRuleService
 {
     public const string SeedingRule = "Protected: Actively seeding";
+    /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
+    public const int RulesVersion = 2;
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -102,14 +104,14 @@ public class DeletionRuleService : IDeletionRuleService
             entry.RetentionSource = string.Empty;
             entry.IsSuggestedFavorite = false;
             entry.IsDeletionPausedDueToStaleSync = false;
-            var matches = RetentionPolicyService.Identities(entry).SelectMany(k => policyDict[k]).Distinct();
+            var matches = RetentionPolicyService.Identities(entry).Concat(RetentionPolicyService.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
             foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
             {
                 if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < todayLocal) continue;
                 if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
                 entry.RetentionPolicy = rec.Policy;
                 entry.RetentionKeepUntil = rec.KeepUntilDate;
-                entry.RetentionSource = $"Manual ({rec.MediaType})";
+                entry.RetentionSource = string.IsNullOrWhiteSpace(rec.Notes) ? $"Manual ({rec.MediaType})" : rec.Notes;
             }
             var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
             var source = entry.RadarrMovie is { } movie ? $"Radarr-{movie.RadarrInstanceId}" : $"Sonarr-{series?.SonarrInstanceId}";
@@ -131,6 +133,8 @@ public class DeletionRuleService : IDeletionRuleService
         // Nothing is known about plays before the first recorded one, so unwatched days start there at the earliest.
         var historyStart = entries.SelectMany(e => e.TautulliHistory).Select(h => h.WatchedAt)
             .Where(d => d > DateTime.MinValue).DefaultIfEmpty(DateTime.MinValue).Min();
+
+        var showPlays = CollectShowPlays(entries);
 
         // Pass 2: Evaluate every entry
         foreach (var entry in entries)
@@ -189,6 +193,12 @@ public class DeletionRuleService : IDeletionRuleService
             if (_options.ProtectActiveSeeding && entry.IsSeeding)
             {
                 entry.DeletionRule = SeedingRule;
+                continue;
+            }
+
+            if (KeptTorrentLabel(entry) is { } keepLabel)
+            {
+                entry.DeletionRule = $"Protected: Torrent marked {keepLabel}";
                 continue;
             }
 
@@ -277,6 +287,12 @@ public class DeletionRuleService : IDeletionRuleService
                 continue;
             }
 
+            if (IsNextForAViewer(entry, showPlays, completedWatches, now))
+            {
+                entry.DeletionRule = $"Protected: Earlier part of the show watched within {_options.ShowProgressionDays} days";
+                continue;
+            }
+
             entry.VerifiedBytes = verifiedBytes;
             // Stage 2 — Additive Scoring
             var reasons = new List<DeletionReason>();
@@ -285,8 +301,10 @@ public class DeletionRuleService : IDeletionRuleService
             // 2A. Structural orphans (reviewed separately from Plex inactivity)
             if (entry.Status == MatchStatus.QbitOnly)
             {
-                reasons.Add(new DeletionReason("ORPHAN_QBIT", "Unmatched qBittorrent download (not in Plex/Arr)", 45));
-                rawScore += 45;
+                // A stopped download that nothing uses is ready to go. One that still seeds has a use.
+                int points = entry.IsSeeding ? 45 : 60;
+                reasons.Add(new DeletionReason("ORPHAN_QBIT", entry.IsSeeding ? "Not in Plex, Radarr or Sonarr" : "Stopped seeding, not in Plex, Radarr or Sonarr", points));
+                rawScore += points;
             }
             else if (entry.Status == MatchStatus.RadarrAndQbit || entry.Status == MatchStatus.SonarrAndQbit)
             {
@@ -302,11 +320,15 @@ public class DeletionRuleService : IDeletionRuleService
                     if (entry.AddedDate.HasValue && entry.AddedDate.Value > DateTime.MinValue)
                     {
                         var unwatchedSince = entry.AddedDate.Value > historyStart ? entry.AddedDate.Value : historyStart;
+                        var lastPartial = inProgressWatches.Select(h => h.WatchedAt).DefaultIfEmpty(DateTime.MinValue).Max();
+                        if (lastPartial > unwatchedSince) unwatchedSince = lastPartial;
                         double daysUnwatched = Math.Max(0, (now - unwatchedSince).TotalDays);
                         int agePoints = (int)Math.Round(InterpolateCurve(daysUnwatched, UnwatchedCurve));
                         if (agePoints > 0)
                         {
-                            reasons.Add(new DeletionReason("AGE_UNWATCHED", $"Unwatched for {(int)daysUnwatched} days", agePoints));
+                            reasons.Add(new DeletionReason("AGE_UNWATCHED", inProgressWatches.Count > 0
+                                ? $"Started but not finished, last played {(int)(now - lastPartial).TotalDays} days ago"
+                                : $"Unwatched for {(int)daysUnwatched} days", agePoints));
                             rawScore += agePoints;
                         }
                     }
@@ -385,7 +407,7 @@ public class DeletionRuleService : IDeletionRuleService
             {
                 if (entry.IsMonitored)
                 {
-                    reasons.Add(new DeletionReason("MONITORED", "Monitored in Arr", -10));
+                    reasons.Add(new DeletionReason("MONITORED", entry.MayDownloadAgain ? "Monitored, may download again" : "Monitored in Arr", -10));
                     rawScore -= 10;
                 }
                 else
@@ -412,7 +434,7 @@ public class DeletionRuleService : IDeletionRuleService
                          entry.SeerRequest.CreatedAt > DateTime.MinValue &&
                          entry.SeerRequest.CreatedAt < now.AddDays(-_options.RequestGraceDays))
                 {
-                    reasons.Add(new DeletionReason("REQUEST_UNWATCHED", $"Requested by {entry.SeerRequest.RequestedByUsername} and unwatched", 10));
+                    reasons.Add(new DeletionReason("REQUEST_UNWATCHED", $"Requested by {entry.SeerRequest.RequestedByUsername} and {(inProgressWatches.Count > 0 ? "not finished" : "unwatched")}", 10));
                     rawScore += 10;
                 }
             }
@@ -532,6 +554,42 @@ public class DeletionRuleService : IDeletionRuleService
             .Any(g => g.Select(h => h.WatchedAt.Year).Distinct().Count() >= 2);
 
         return (totalRepeats, repeatingUsers.Count >= 2, isSeasonal);
+    }
+
+    private string? KeptTorrentLabel(MatchedMediaEntry entry) => TorrentsOf(entry)
+        .SelectMany(t => t.Tags.Split(',', StringSplitOptions.TrimEntries).Append(t.Category.Split('.')[0]))
+        .FirstOrDefault(label => _options.KeepTorrentLabels.Contains(label, StringComparer.OrdinalIgnoreCase));
+
+    private static IEnumerable<TorrentRecord> TorrentsOf(MatchedMediaEntry entry) =>
+        entry.LinkedTorrents.Append(entry.Torrent).OfType<TorrentRecord>().Concat(entry.GroupedEntries.SelectMany(TorrentsOf));
+
+    private sealed record ShowPlay(string User, int Season, int Episode, DateTime WatchedAt);
+
+    private static IEnumerable<string> ShowKeys(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry)
+        .Where(k => k.StartsWith("tvdb:") || k.StartsWith("plex-show:")).Distinct();
+
+    private static IEnumerable<MatchedMediaEntry> Episodes(MatchedMediaEntry entry) =>
+        (entry.IsSeasonGroup ? entry.GroupedEntries : [entry]).Where(e => e.PlexEpisode != null);
+
+    private ILookup<string, ShowPlay> CollectShowPlays(List<MatchedMediaEntry> entries) => entries
+        .SelectMany(entry => ShowKeys(entry).SelectMany(key => Episodes(entry)
+            .SelectMany(e => e.TautulliHistory
+                .Where(h => !string.IsNullOrWhiteSpace(h.User) && (IsCompletedWatch(h) || IsInProgressWatch(h)))
+                .Select(h => (Key: key, Play: new ShowPlay(h.User, e.PlexEpisode!.SeasonNumber, e.PlexEpisode.EpisodeNumber, h.WatchedAt))))))
+        .ToLookup(x => x.Key, x => x.Play);
+
+    /// <summary>Someone recently watched an earlier season, or an earlier episode for a single episode, and has not finished this one since.</summary>
+    private bool IsNextForAViewer(MatchedMediaEntry entry, ILookup<string, ShowPlay> showPlays, List<TautulliHistoryRecord> completedWatches, DateTime now)
+    {
+        if (entry.PlexEpisode == null && !entry.IsSeasonGroup) return false;
+        var season = entry.SeasonNumber ?? entry.PlexEpisode?.SeasonNumber ?? 0;
+        if (season <= 0) return false;
+        var cutoff = now.AddDays(-_options.ShowProgressionDays);
+        return ShowKeys(entry).SelectMany(k => showPlays[k])
+            .Where(p => p.WatchedAt > cutoff && p.Season > 0 && (p.Season < season ||
+                (!entry.IsSeasonGroup && p.Season == season && p.Episode < entry.PlexEpisode!.EpisodeNumber)))
+            .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
+            .Any(viewer => !CompletedTitle(entry, completedWatches, viewer.Key, viewer.Max(p => p.WatchedAt)));
     }
 
     private bool IsAnyViewerProgressingThroughSeason(MatchedMediaEntry seasonEntry, DateTime now)

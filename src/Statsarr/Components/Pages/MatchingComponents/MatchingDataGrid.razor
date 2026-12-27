@@ -23,11 +23,11 @@
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
+                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCountText} episodes)" : context.Item.FileName)">
                             <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
-                                    @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
+                                    @($"{context.Item.FileName} ({context.Item.EpisodeCountText} eps)")
                                 }
                                 else
                                 {
@@ -184,11 +184,11 @@ else
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCount} episodes)" : context.Item.FileName)">
+                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCountText} episodes)" : context.Item.FileName)">
                             <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
                                 @if (context.Item.IsSeasonGroup)
                                 {
-                                    @($"{context.Item.FileName} ({context.Item.EpisodeCount} eps)")
+                                    @($"{context.Item.FileName} ({context.Item.EpisodeCountText} eps)")
                                 }
                                 else
                                 {

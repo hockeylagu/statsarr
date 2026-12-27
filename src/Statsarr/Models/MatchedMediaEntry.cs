@@ -34,6 +34,9 @@ public class MatchedMediaEntry
     public bool IsManualMatch { get; set; }
     public int? SeasonNumber { get; set; }
     public int EpisodeCount { get; set; }
+    public string EpisodeCountText => IncompleteSeason
+        ? $"{GroupedEntries.SelectMany(e => e.AdditionalSonarrEpisodes.Append(e.SonarrEpisode).Append(e.SonarrEpisode2)).OfType<SonarrEpisodeRecord>().DistinctBy(e => e.Id).Count()} of {EpisodeCount}"
+        : EpisodeCount.ToString();
     public List<MatchedMediaEntry> GroupedEntries { get; set; } = new();
 
     public long TotalSize
@@ -87,6 +90,16 @@ public class MatchedMediaEntry
         (LinkedTorrents.Count > 0 && LinkedTorrents.Any(t => t.IsActive)) ||
         (GroupedEntries.Count > 0 && GroupedEntries.Any(e => e.IsSeeding));
     public bool IsDownloaded => PlexFile != null || PlexEpisodeFile != null || (Torrent != null && Torrent.IsFinished) || (IsSeasonGroup && GroupedEntries.Any(e => e.IsDownloaded));
+
+    /// <summary>Radarr or Sonarr would look for this title again after a deletion. Sonarr needs both the series and the episode monitored.</summary>
+    public bool MayDownloadAgain =>
+        RadarrMovie?.Monitored == true ||
+        ((SonarrSeries ?? SonarrEpisode?.Series)?.Monitored == true && SonarrEpisode?.Monitored == true) ||
+        GroupedEntries.Any(e => e.MayDownloadAgain);
+
+    public string? TopDeletionReason => DeletionReasons.MaxBy(r => r.ScoreDelta) is { } reason
+        ? MayDownloadAgain ? $"{reason.Description} · monitored, may download again" : reason.Description
+        : null;
 
     public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
     public int DeletionScore { get; set; }

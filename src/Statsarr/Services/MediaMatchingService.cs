@@ -20,6 +20,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ILogger<MediaMatchingService> _logger;
     private readonly IMatchStore? _matchStore;
     private readonly IServiceHealthService? _healthService;
+    private readonly IRetentionPolicyService? _retentionPolicyService;
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
@@ -74,7 +75,8 @@ public class MediaMatchingService : IMediaMatchingService
         IManualMatchService manualMatchService,
         ILogger<MediaMatchingService> logger,
         IMatchStore? matchStore = null,
-        IServiceHealthService? healthService = null)
+        IServiceHealthService? healthService = null,
+        IRetentionPolicyService? retentionPolicyService = null)
     {
         _plexService = plexService;
         _qbitService = qbitService;
@@ -87,6 +89,7 @@ public class MediaMatchingService : IMediaMatchingService
         _logger = logger;
         _matchStore = matchStore;
         _healthService = healthService;
+        _retentionPolicyService = retentionPolicyService;
     }
 
     public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default)
@@ -147,7 +150,7 @@ public class MediaMatchingService : IMediaMatchingService
             DeletionLevel = e.DeletionLevel,
             DeletionScore = e.DeletionScore,
             DeletionRule = e.DeletionRule,
-            TopDeletionReason = e.DeletionReasons.MaxBy(r => r.ScoreDelta)?.Description,
+            TopDeletionReason = e.TopDeletionReason,
             RetentionPolicy = e.RetentionPolicy,
             RetentionKeepUntil = e.RetentionKeepUntil,
             RetentionSource = e.RetentionSource,
@@ -167,7 +170,14 @@ public class MediaMatchingService : IMediaMatchingService
 
     private async Task<string> BuildStateKeyAsync(CancellationToken ct)
     {
-        var day = DateOnly.FromDateTime(DateTime.Now).ToString("O");
+        // Stored suggestions are only valid for the rules that made them.
+        var day = $"{DateOnly.FromDateTime(DateTime.Now):O}|rules{DeletionRuleService.RulesVersion}";
+        // A policy can change while matches are being calculated, so the result must name the policies it used.
+        if (_retentionPolicyService != null)
+        {
+            var policies = await _retentionPolicyService.GetPoliciesAsync(ct);
+            day += $"|policies{policies.Count}:{policies.Select(p => p.UpdatedAt.Ticks).DefaultIfEmpty().Max()}";
+        }
         if (_healthService == null) return day;
         var summary = await _healthService.GetHealthSummaryAsync(ct);
         var states = string.Join(";", summary.Items.OrderBy(i => i.Name, StringComparer.Ordinal).Select(i => $"{i.Name}={(int)i.State}"));
@@ -1182,9 +1192,10 @@ public class MediaMatchingService : IMediaMatchingService
             bool isAllSonarrOnly = groupStatuses.Count == 1 && groupStatuses[0] == MatchStatus.SonarrOnly;
             bool isAllMatched = groupStatuses.All(s => s == MatchStatus.AllThreeSonarr || s == MatchStatus.PlexAndSonarr);
 
+            // Episodes without a file (not aired, or missing) do not stop the others from forming one row.
+            bool isComplete = episodesInGroup == totalInSeason;
             bool allMatched = totalInSeason > 1 &&
-                              episodesInGroup == totalInSeason &&
-                              (isAllSonarrOnly || isAllMatched);
+                              (isAllMatched ? isComplete || group.Count() > 1 : isAllSonarrOnly && isComplete);
 
             if (allMatched)
             {
@@ -1196,6 +1207,7 @@ public class MediaMatchingService : IMediaMatchingService
                     SonarrSeries = first.SonarrSeries,
                     Status = isAllSonarrOnly ? MatchStatus.SonarrOnly : (groupList.All(e => e.Status == MatchStatus.AllThreeSonarr) ? MatchStatus.AllThreeSonarr : MatchStatus.PlexAndSonarr),
                     IsSeasonGroup = true,
+                    IncompleteSeason = !isComplete,
                     IsManualMatch = groupList.Any(e => e.IsManualMatch),
                     SeasonNumber = group.Key.SeasonNumber,
                     EpisodeCount = totalInSeason,

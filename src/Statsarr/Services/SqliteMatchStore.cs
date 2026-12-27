@@ -282,7 +282,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 DeletionLevel = entry.DeletionLevel,
                 DeletionScore = entry.DeletionScore,
                 DeletionRule = entry.DeletionRule,
-                TopDeletionReason = entry.DeletionReasons.MaxBy(r => r.ScoreDelta)?.Description,
+                TopDeletionReason = entry.TopDeletionReason,
                 RetentionPolicy = entry.RetentionPolicy,
                 RetentionKeepUntil = entry.RetentionKeepUntil,
                 RetentionSource = entry.RetentionSource,

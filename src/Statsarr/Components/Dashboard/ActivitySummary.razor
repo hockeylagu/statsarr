@@ -1,4 +1,6 @@
 @using Statsarr.Services
+@inject DashboardInsights Insights
+@inject ILogger<ActivitySummary> Logger
 
 @if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null)
 {
@@ -35,6 +37,40 @@
                 </MudItem>
             }
         </MudGrid>
+
+        <MudCollapse Expanded="_open" id="activity-details">
+            @if (_failed)
+            {
+                <LoadError Resource="activity details" Retry="LoadAsync" Busy="_loading" />
+            }
+            else if (_loaded)
+            {
+                <MudGrid Spacing="4" Class="mt-0">
+                    @if (Value.PlexCurrent)
+                    {
+                        <ActivityList Title="Recently added" Linked="true" Rows="_added" />
+                    }
+                    @if (Value.CanMeasure)
+                    {
+                        <ActivityList Title="Most watched" Linked="true" Rows="_watched" />
+                        <ActivityList Title="Viewers" Rows="_viewers" />
+                    }
+                    @if (Value.Requests != null)
+                    {
+                        <ActivityList Title="Open requests" Rows="_requests" />
+                    }
+                </MudGrid>
+            }
+            else
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-4" aria-label="Loading" />
+            }
+        </MudCollapse>
+
+        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-3" OnClick="ToggleAsync" aria-controls="activity-details"
+                   aria-expanded="@(_open ? "true" : "false")" EndIcon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">
+            @(_open ? "Less" : "More")
+        </MudButton>
     </MudPaper>
 }
 
@@ -42,4 +78,47 @@
     [Parameter, EditorRequired] public Activity Value { get; set; } = default!;
     [Parameter] public int Days { get; set; }
     [Parameter] public EventCallback<int> DaysChanged { get; set; }
+
+    private bool _open, _loading, _loaded, _failed;
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [];
+    private Activity? _source;
+
+    // A new period or a sync gives a new value.
+    protected override Task OnParametersSetAsync() => _open && !ReferenceEquals(_source, Value) ? LoadAsync() : Task.CompletedTask;
+
+    private Task ToggleAsync()
+    {
+        _open = !_open;
+        return _open && !ReferenceEquals(_source, Value) ? LoadAsync() : Task.CompletedTask;
+    }
+
+    private async Task LoadAsync()
+    {
+        var source = _source = Value;
+        _loading = true;
+        try
+        {
+            var details = await Insights.LoadDetailsAsync(Days);
+            if (!ReferenceEquals(source, _source)) return; // Another period was chosen meanwhile.
+            _added = details.Added.Select(t => new ActivityList.Row(t.Title, $"{(t.Items > 0 ? $"{Count(t.Items, "episode")} · " : "")}{Day(t.Latest)}")).ToList();
+            _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{Count(t.Viewers, "viewer")} · {Count(t.Items, "play")}")).ToList();
+            _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
+            _requests = details.OpenRequests.Select(r => new ActivityList.Row(r.Title, $"{r.User} · {Day(r.CreatedAt)}")).ToList();
+            _loaded = true;
+            _failed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the activity details");
+            if (ReferenceEquals(source, _source)) (_failed, _source) = (true, null);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Count(int n, string noun) => $"{n:N0} {noun}{(n == 1 ? "" : "s")}";
+
+    private static string Day(DateTime utc) => $"{utc.ToLocalTime():yyyy-MM-dd}";
 }

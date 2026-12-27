@@ -36,7 +36,11 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (policy == RetentionPolicyType.KeepUntilDate && !keepUntilDate.HasValue)
             throw new ArgumentException("Select a retention date.");
         var keys = Identities(entry);
-        var related = (await db.RetentionPolicies.ToListAsync(ct))
+        var all = await db.RetentionPolicies.ToListAsync(ct);
+        // A choice made here replaces an earlier "remove from suggestions" on the same row.
+        var kept = all.Where(p => ItemKeys(entry).Contains(p.StableKey)).ToList();
+        db.RetentionPolicies.RemoveRange(kept);
+        var related = all
             .Where(p => PolicyKeys(p).Intersect(keys).Any()).ToList();
         if (related.Count > 1 || IsAmbiguous(entry))
             throw new InvalidOperationException("Resolve conflicting matches before changing retention.");
@@ -44,9 +48,9 @@ public class RetentionPolicyService : IRetentionPolicyService
 
         if (policy == RetentionPolicyType.Standard && string.IsNullOrWhiteSpace(notes))
         {
-            if (existing != null)
+            if (existing != null) db.RetentionPolicies.Remove(existing);
+            if (existing != null || kept.Count > 0)
             {
-                db.RetentionPolicies.Remove(existing);
                 await db.SaveChangesAsync(ct);
                 if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
             }
@@ -79,6 +83,24 @@ public class RetentionPolicyService : IRetentionPolicyService
 
         await db.SaveChangesAsync(ct);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+    }
+
+    public async Task<string> KeepAsync(MatchedMediaRecord row, string reason, DateOnly? until = null, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        var key = ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var record = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == key, ct);
+        if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
+        record.MediaType = IsShowKey(row.StableKey) ? "series" : row.StableKey.StartsWith("tmdb:") || row.StableKey.StartsWith("plex-movie:") || row.StableKey.StartsWith("radarr:") ? "movie" : "file";
+        record.Title = row.FileName;
+        record.Policy = until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever;
+        record.KeepUntilDate = until;
+        record.Notes = reason.Trim();
+        record.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+        return key;
     }
 
     public async Task DeletePolicyAsync(string stableKey, CancellationToken ct = default)
@@ -119,6 +141,16 @@ public class RetentionPolicyService : IRetentionPolicyService
         var keys = Keys(entry).Distinct().ToArray();
         return keys.Length == 1 ? keys : keys[..^1];
     }
+
+    private static bool IsShowKey(string key) => key.StartsWith("tvdb:") || key.StartsWith("plex-show:") || key.StartsWith("sonarr:");
+
+    // Show keys cover every season, so one season or episode needs a key of its own.
+    private static string ItemKey(string key, int? season, string fileName) => !IsShowKey(key) ? $"item:{key}"
+        : season.HasValue ? $"item:{key}:s{season}"
+        : $"item:file:{fileName.ToLowerInvariant()}";
+
+    public static IEnumerable<string> ItemKeys(MatchedMediaEntry entry) => Identities(entry)
+        .Select(k => ItemKey(k, entry.IsSeasonGroup ? entry.SeasonNumber : null, entry.FileName)).Distinct();
 
     public static IEnumerable<string> PolicyKeys(RetentionPolicyRecord p) =>
         (p.Aliases ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Prepend(p.StableKey);

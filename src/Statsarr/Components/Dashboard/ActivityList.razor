@@ -1,0 +1,37 @@
+@if (Rows.Count > 0)
+{
+    <MudItem xs="12" md="6">
+        <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-1"><strong>@Title</strong></MudText>
+        @foreach (var row in Rows.Take(Shown))
+        {
+            <div class="d-flex justify-space-between py-1" style="gap:12px;border-top:1px solid var(--mud-palette-lines-default)">
+                <span style="overflow-wrap:anywhere">
+                    @if (Linked)
+                    {
+                        <MudLink Href="@($"matching?view=analysis&q={Uri.EscapeDataString(row.Name)}")">@row.Name</MudLink>
+                    }
+                    else
+                    {
+                        @row.Name
+                    }
+                </span>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@row.Detail</MudText>
+            </div>
+        }
+        @if (Rows.Count > Shown)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">and @((Rows.Count - Shown).ToString("N0")) more</MudText>
+        }
+    </MudItem>
+}
+
+@code {
+    public sealed record Row(string Name, string Detail);
+
+    private const int Shown = 8;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public List<Row> Rows { get; set; } = [];
+    /// <summary>Links each name to its matches.</summary>
+    [Parameter] public bool Linked { get; set; }
+}
