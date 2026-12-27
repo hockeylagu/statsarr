@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -7,36 +6,30 @@ using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Sync;
 
 public class PlexServiceTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly Mock<IDbContextFactory<AppDbContext>> _factory = new();
+    private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateSqlite();
     private readonly Mock<IPlexClient> _client = new();
-    private readonly DbContextOptions<AppDbContext> _options;
     private readonly PlexService _service;
 
     public PlexServiceTests()
     {
-        _connection.Open();
-        _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
         using var db = Db();
-        db.Database.EnsureCreated();
         var config = db.AppConfigs.Single();
         (config.PlexUrl, config.PlexToken, config.PlexLastSync) = ("http://plex", "token", DateTime.UtcNow.AddDays(-1));
         db.SaveChanges();
-        _factory.Setup(f => f.CreateDbContext()).Returns(Db);
-        _factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Db);
-        _service = new PlexService(_client.Object, _factory.Object, NullLogger<PlexService>.Instance);
+        _service = new PlexService(_client.Object, _factory, NullLogger<PlexService>.Instance);
         _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _client.Setup(c => c.GetShowsAsync(It.IsAny<PlexServer>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
 
-    private AppDbContext Db() => new(_options);
-    public void Dispose() => _connection.Dispose();
+    private AppDbContext Db() => _factory.CreateDbContext();
+    public void Dispose() => _factory.Dispose();
 
     private void Libraries(params PlexLibrary[] libraries) =>
         _client.Setup(c => c.GetLibrariesAsync(It.IsAny<PlexServer>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. libraries]);
@@ -111,11 +104,11 @@ public class PlexServiceTests : IDisposable
 
         await Assert.ThrowsAsync<PlexAuthenticationException>(() => _service.SyncPlexDataAsync());
 
-        var health = await new ServiceHealthService(_factory.Object).GetHealthSummaryAsync();
+        var health = await new ServiceHealthService(_factory).GetHealthSummaryAsync();
         Assert.Equal(ServiceHealthItem.SignInRequired, health.Items.Single(i => i.Name == "Plex").LastError);
         Assert.Contains("Sign in", await _service.TestConnectionAsync("http://plex", "token"));
 
-        var configs = new AppConfigService(_factory.Object, NullLogger<AppConfigService>.Instance);
+        var configs = new AppConfigService(_factory, NullLogger<AppConfigService>.Instance);
         var config = await configs.GetConfigAsync();
         config.PlexToken = "new-token";
         await configs.UpdateConfigAsync(config);
@@ -128,7 +121,7 @@ public class PlexServiceTests : IDisposable
         var used = new List<string>();
         _client.Setup(c => c.GetOAuthPinAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, CancellationToken>((id, _) => used.Add(id)).ReturnsAsync(("1", "a b"));
-        var configs = new AppConfigService(_factory.Object, NullLogger<AppConfigService>.Instance);
+        var configs = new AppConfigService(_factory, NullLogger<AppConfigService>.Instance);
         var openForm = await configs.GetConfigAsync();
 
         var first = await _service.StartSignInAsync();

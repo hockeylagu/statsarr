@@ -1,4 +1,5 @@
 using Statsarr.Helpers;
+using Statsarr.Models;
 using Xunit;
 
 namespace Statsarr.Tests.Storage;
@@ -13,4 +14,41 @@ public class FormattingHelperTests
     [InlineData(47_993_732_796_416L, 43.65, "TiB")]
     public void FormatSize_UsesBinaryMathWithBinaryLabels(long bytes, double value, string unit) =>
         Assert.Equal($"{value:N2}\u00A0{unit}", FormattingHelper.FormatSize(bytes));
+
+    [Fact]
+    public void FormatDate_FormatsUtcTimestampInLocalTime()
+    {
+        var utc = new DateTime(2026, 6, 15, 14, 30, 0, DateTimeKind.Utc);
+
+        Assert.Equal(utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), FormattingHelper.FormatDate(utc));
+    }
+
+    [Fact]
+    public void DescribeForecast_CoversStaleProjectedWarmupAndFlatStates()
+    {
+        VolumeSpaceInfo Volume(bool stale, int daysCount, double? growth, int? daysRemaining) =>
+            new("/media", "Media", 1000, 500, "Radarr", stale ? DateTime.UtcNow.AddDays(-5) : DateTime.UtcNow, daysCount, growth, daysRemaining);
+
+        Assert.Equal("Reading overdue, forecast paused", FormattingHelper.DescribeForecast(Volume(true, 30, 1024, 10)));
+        Assert.Contains("Full in about 12 days at 1.00\u00A0GiB per day", FormattingHelper.DescribeForecast(Volume(false, 30, 1L << 30, 12)));
+        Assert.Equal("Forecast available after 10 more daily readings", FormattingHelper.DescribeForecast(Volume(false, 20, null, null)));
+        Assert.Equal("No growth over the last 30 readings", FormattingHelper.DescribeForecast(Volume(false, 30, 0, null)));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData("192.168.2.10:8181", true)]
+    [InlineData("radarr.local:7878", true)]
+    [InlineData("http://localhost:7878", true)]
+    [InlineData("https://seer.example.com/app", true)]
+    [InlineData("ftp://192.168.2.10", false)]
+    [InlineData("http://", false)]
+    [InlineData("not a valid host:abc:def", false)]
+    public void ServiceUrl_Validate_AcceptsValidUrlsAndBareHostsOnly(string? input, bool expectedValid)
+    {
+        var error = ServiceUrl.Validate(input);
+        Assert.Equal(expectedValid, error == null);
+    }
 }

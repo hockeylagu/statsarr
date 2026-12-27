@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -6,36 +5,30 @@ using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Sync;
 
 public class QbittorrentServiceTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateSqlite();
     private readonly Mock<IQbittorrentClient> _client = new();
     private readonly QbittorrentService _service;
 
     public QbittorrentServiceTests()
     {
-        _connection.Open();
-        _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
         using var db = Db();
-        db.Database.EnsureCreated();
         db.QbittorrentInstances.AddRange(
             new QbittorrentInstance { Id = 1, Name = "main", Url = "http://q1", Username = "u", Password = "p", LastSync = DateTime.UtcNow },
             new QbittorrentInstance { Id = 2, Name = "vpn", Url = "http://q2", Username = "u", Password = "p", LastSync = DateTime.UtcNow });
         db.SaveChanges();
-        var factory = new Mock<IDbContextFactory<AppDbContext>>();
-        factory.Setup(f => f.CreateDbContext()).Returns(Db);
-        factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Db);
-        _service = new QbittorrentService(_client.Object, factory.Object, NullLogger<QbittorrentService>.Instance);
+        _service = new QbittorrentService(_client.Object, _factory, NullLogger<QbittorrentService>.Instance);
         _client.Setup(c => c.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("");
     }
 
-    private AppDbContext Db() => new(_options);
-    public void Dispose() => _connection.Dispose();
+    private AppDbContext Db() => _factory.CreateDbContext();
+    public void Dispose() => _factory.Dispose();
 
     private void Torrents(string url, params QbitTorrentItem[] torrents) =>
         _client.Setup(c => c.GetTorrentsAsync(url, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. torrents]);
