@@ -17,9 +17,24 @@ public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Wat
 public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode);
 public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
 
+/// <summary>Files that take space again because they aren't hardlinks to <see cref="Original"/>.</summary>
+public record MissingHardlink(string Original, List<string> Copies, long Size);
+
 public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IServiceHealthService health)
 {
     public static readonly int[] Periods = [7, 30, 90, 365];
+
+    /// <summary>What the last scan found, largest first.</summary>
+    public async Task<List<MissingHardlink>> LoadMissingHardlinksAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        var copies = await db.FileRecords.AsNoTracking().Where(f => f.CopyOf != null).ToListAsync();
+        return copies.GroupBy(f => f.CopyOf!)
+            .Select(g => new MissingHardlink(g.Key, g.Select(f => f.FilePath).Order(StringComparer.Ordinal).ToList(),
+                // Paths that already share their space with each other count once.
+                g.DistinctBy(f => f.Identity).Sum(f => f.Allocated)))
+            .OrderByDescending(m => m.Size).ToList();
+    }
 
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
     {

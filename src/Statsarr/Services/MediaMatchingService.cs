@@ -25,7 +25,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
-    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm"
     };

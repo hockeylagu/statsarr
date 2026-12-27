@@ -10,6 +10,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 
 - **Storage:** shows disk use as a treemap, by service and title.
 - **Suggestions:** scores titles by watch history, requests, age and seeding, with the reasons for each score.
+- **Missing hardlinks:** finds videos stored twice on the same disk that could be one file. Statsarr never changes your files.
 - **Matching:** links each Plex title to its Radarr or Sonarr entry and its torrent, including cross-seeds and hardlinks.
 - **Gaps:** lists downloads that aren't linked to anything, and titles Radarr and Sonarr don't manage.
 
@@ -31,7 +32,7 @@ Radarr, Sonarr and qBittorrent can each have several instances.
 2. In the **Docker** tab, select **Add Container** and choose **statsarr** under **Template**.
 3. Check that **Data** is the folder that holds both your media and your downloads, then select **Apply**.
 
-To update, select **Update** in the Docker tab.
+To update, select **Update** in the Docker tab. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## Install with Docker
 
@@ -56,6 +57,18 @@ Open `http://your-server:8282`, then:
 1. In **Settings**, add your services and set the root folder to `/data`.
 2. On the **Dashboard**, select **Sync all**.
 3. On **Files**, select **Scan now**. Statsarr needs it to find hardlinks and work out how much space a title would free.
+
+## Automatic scan and sync
+
+Statsarr syncs every service each day at 6:00, and scans your files every Sunday at 6:00. Each has its own cron expression in **Settings → General**; leave one empty to turn it off. Times use the container's `TZ`.
+
+| Schedule | Runs |
+|---|---|
+| `0 6 * * *` | Every day at 6:00 |
+| `0 */6 * * *` | Every 6 hours |
+| `0 6 * * 0` | Every Sunday at 6:00 |
+
+A sync only calls the services. A scan reads every folder, which can wake sleeping disks. On Unraid, the Dynamix Cache Directories plugin can avoid most of that by keeping folder listings in memory.
 
 ## Go back to an earlier version
 
@@ -100,7 +113,14 @@ dotnet test
 
 The app opens on http://localhost:5010 and keeps its database in `src/Statsarr`. If you scan over a network share, Statsarr can't see hardlinks outside the scanned folder.
 
-Pushing a version tag such as `v0.1.0` runs the tests and publishes the image.
+To release a version:
+
+1. Add its changes to `CHANGELOG.md` under **Unreleased** as you make them.
+2. Rename **Unreleased** to the version and date, add a new empty **Unreleased** above it, and update the links at the bottom.
+3. Set the same version in `Statsarr.csproj`, then commit.
+4. Push a tag such as `v0.1.1`.
+
+The tag runs the tests, publishes the image and creates the GitHub release with those notes. It stops if the changelog doesn't have the version.
 
 ## License
 

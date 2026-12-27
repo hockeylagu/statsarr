@@ -42,6 +42,39 @@ public class StorageVolumeServiceTests
     }
 
     [Fact]
+    public async Task WithoutServices_OnlyTheDiskOfTheRootFolderIsShown()
+    {
+        using var factory = TestDbContextFactory.CreateSqlite();
+        var service = new StorageVolumeService(factory, Mock.Of<IRadarrClient>(), Mock.Of<ISonarrClient>(),
+            NullLogger<StorageVolumeService>.Instance);
+
+        // No root folder yet: the only disks here are the container's own.
+        Assert.Empty(await service.CaptureDailySnapshotsAsync());
+        Assert.Empty(await service.GetVolumesAsync());
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        using (var db = factory.CreateDbContext())
+        {
+            // Stored by an earlier version before the root folder was set.
+            db.StorageSnapshots.Add(new StorageSnapshotRecord
+            {
+                Source = "LocalDrive", VolumePath = "/old", Label = "/old", TotalBytes = 1000, FreeBytes = 500, CapturedAt = DateTime.UtcNow
+            });
+            var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1);
+            if (config == null) db.AppConfigs.Add(config = new AppConfig { Id = 1 });
+            config.RootScanFolder = root;
+            await db.SaveChangesAsync();
+        }
+
+        var expected = OperatingSystem.IsWindows() ? Path.GetPathRoot(root) : root;
+        Assert.Equal(expected, Assert.Single(await service.GetVolumesAsync()).VolumePath);
+        var captured = Assert.Single(await service.CaptureDailySnapshotsAsync());
+        Assert.Equal(expected, captured.VolumePath);
+        Assert.True(captured.TotalBytes > 0);
+        Assert.Equal(expected, Assert.Single(await service.GetVolumesAsync()).VolumePath);
+    }
+
+    [Fact]
     public async Task CaptureDailySnapshotsAsync_UpsertsSameDayReadingInsteadOfDuplicating()
     {
         using var factory = TestDbContextFactory.CreateInMemory();

@@ -28,6 +28,28 @@ public class SynchronizationServiceTests
     }
 
     [Fact]
+    public async Task SyncAllAsync_RunsOneAtATime()
+    {
+        int running = 0, most = 0;
+        var plex = new Mock<IPlexService>();
+        plex.Setup(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                most = Math.Max(most, Interlocked.Increment(ref running));
+                await Task.Delay(50);
+                Interlocked.Decrement(ref running);
+            });
+        // Each page and the schedule have their own instance.
+        SynchronizationService Create() => new(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
+            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance);
+
+        await Task.WhenAll(Create().SyncAllAsync(), Create().SyncAllAsync());
+
+        Assert.Equal(1, most);
+        plex.Verify(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task SyncAllAsync_ReturnsPartialFailureResult_WhenOneServiceThrows()
     {
         var plexMock = new Mock<IPlexService>();

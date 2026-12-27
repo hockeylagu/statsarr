@@ -33,18 +33,12 @@ public class StorageVolumeService : IStorageVolumeService
         }
 
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var snapshots = await db.StorageSnapshots
-            .AsNoTracking()
-            .OrderByDescending(s => s.CapturedAt)
-            .ToListAsync(ct);
+        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
+        var snapshots = await ReadSnapshotsAsync(db, config, ct);
+        if (snapshots.Count > 0) return BuildVolumeSummaries(snapshots);
 
-        if (snapshots.Count == 0)
-        {
-            // Fall back to local drive info without hitting external APIs on initial load
-            return ReadLocalDrives(await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct));
-        }
-
-        return BuildVolumeSummaries(snapshots);
+        // Fall back to the local disk without hitting external APIs on initial load
+        return ReadLocalDisk(config) is { } local ? [local] : [];
     }
 
     public async Task<List<VolumeSpaceInfo>> CaptureDailySnapshotsAsync(CancellationToken ct = default)
@@ -100,8 +94,8 @@ public class StorageVolumeService : IStorageVolumeService
             }
         }
 
-        // 3. Local DriveInfo fallback (especially useful on local Unraid/Linux/Windows deployment)
-        foreach (var local in ReadLocalDrives(config))
+        // 3. The disk of the root folder, which works without any service
+        if (ReadLocalDisk(config) is { } local)
         {
             collected.Add((local.VolumePath, local.Label, local.TotalBytes, local.FreeBytes, local.Source));
         }
@@ -146,8 +140,7 @@ public class StorageVolumeService : IStorageVolumeService
         }
 
         if (failed) throw new IOException("One or more volume readings failed. Previous readings retained.");
-        var allSnapshots = await db.StorageSnapshots.AsNoTracking().OrderByDescending(s => s.CapturedAt).ToListAsync(ct);
-        return BuildVolumeSummaries(allSnapshots);
+        return BuildVolumeSummaries(await ReadSnapshotsAsync(db, config, ct));
     }
 
     public static List<VolumeSpaceInfo> BuildVolumeSummaries(List<StorageSnapshotRecord> snapshots)
@@ -257,51 +250,42 @@ public class StorageVolumeService : IStorageVolumeService
         return (best.Key with { Volume = mount }, best.ToList());
     }
 
-    private static List<VolumeSpaceInfo> ReadLocalDrives(AppConfig? config)
+    private const string LocalSource = "LocalDrive";
+
+    /// <summary>Stored readings, without local disks other than the one of the current root folder.</summary>
+    private static Task<List<StorageSnapshotRecord>> ReadSnapshotsAsync(AppDbContext db, AppConfig? config, CancellationToken ct)
     {
-        var result = new List<VolumeSpaceInfo>();
+        var localPath = LocalPath(config);
+        return db.StorageSnapshots.AsNoTracking()
+            .Where(s => s.Source != LocalSource || s.VolumePath == localPath)
+            .OrderByDescending(s => s.CapturedAt)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// The path that stands for the disk of the root folder, or null when no root folder is set: in a container,
+    /// the other disks are the container's own. Linux measures any folder; Windows needs the drive.
+    /// </summary>
+    private static string? LocalPath(AppConfig? config) =>
+        string.IsNullOrWhiteSpace(config?.RootScanFolder) ? null
+        : OperatingSystem.IsWindows() ? Path.GetPathRoot(config.RootScanFolder)
+        : Path.TrimEndingDirectorySeparator(config.RootScanFolder);
+
+    private static VolumeSpaceInfo? ReadLocalDisk(AppConfig? config)
+    {
         try
         {
-            if (config != null && !string.IsNullOrWhiteSpace(config.RootScanFolder) && Directory.Exists(config.RootScanFolder))
-            {
-                var root = DriveInfo.GetDrives().Where(d => Path.GetFullPath(config.RootScanFolder)
-                        .StartsWith(d.Name, StringComparison.Ordinal)).MaxBy(d => d.Name.Length)?.Name
-                    ?? Path.GetPathRoot(config.RootScanFolder);
-                if (!string.IsNullOrEmpty(root))
-                {
-                    var drive = new DriveInfo(root);
-                    if (drive.IsReady && drive.TotalSize > 0)
-                    {
-                        result.Add(new VolumeSpaceInfo(
-                            drive.Name,
-                            string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name : drive.VolumeLabel,
-                            drive.TotalSize,
-                            drive.AvailableFreeSpace,
-                            "LocalDrive",
-                            DateTime.UtcNow));
-                        return result;
-                    }
-                }
-            }
-
-            foreach (var drive in DriveInfo.GetDrives())
-            {
-                if (!drive.IsReady || drive.TotalSize <= 0) continue;
-                if (drive.DriveType is not (DriveType.Fixed or DriveType.Network)) continue;
-                result.Add(new VolumeSpaceInfo(
-                    drive.Name,
-                    string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name : drive.VolumeLabel,
-                    drive.TotalSize,
-                    drive.AvailableFreeSpace,
-                    "LocalDrive",
-                    DateTime.UtcNow));
-            }
+            if (LocalPath(config) is not { Length: > 0 } path || !Directory.Exists(config!.RootScanFolder)) return null;
+            var drive = new DriveInfo(path);
+            return drive.IsReady && drive.TotalSize > 0
+                ? new VolumeSpaceInfo(path, string.IsNullOrWhiteSpace(drive.VolumeLabel) ? path : drive.VolumeLabel,
+                    drive.TotalSize, drive.AvailableFreeSpace, LocalSource, DateTime.UtcNow)
+                : null;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Ignore drive enumeration failures in restricted environments
+            // A network path has no drive to read.
+            return null;
         }
-
-        return result;
     }
 }

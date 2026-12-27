@@ -148,6 +148,38 @@ public sealed class FileScannerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ScanDirectoryAsync_ShowsOnlyTheScannedFolderAtTheTop()
+    {
+        var (scanner, factory, provider) = CreateService();
+        using var _ = factory;
+        using var __ = provider;
+        var movies = Directory.CreateDirectory(Path.Combine(_tempRoot, "Movies")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(movies, "Dune.mkv"), "content");
+        // Stored by an earlier version, which kept the folders above the scanned one.
+        using (var db = factory.CreateDbContext())
+        {
+            db.DirectoryRecords.Add(new DirectoryRecord
+            {
+                Name = Path.GetFileName(_tempRoot), FullPath = _tempRoot,
+                Parent = new DirectoryRecord { Name = "", FullPath = Path.GetDirectoryName(_tempRoot)! }
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await scanner.ScanDirectoryAsync(movies);
+        Assert.Equal(movies, Assert.Single(await scanner.GetRootDirectoriesAsync()).Name);
+
+        await scanner.ScanDirectoryAsync(_tempRoot);
+        await scanner.ScanDirectoryAsync(_tempRoot);
+
+        var root = Assert.Single(await scanner.GetRootDirectoriesAsync());
+        Assert.Equal(_tempRoot, root.Name);
+        Assert.Equal("Movies", Assert.Single(await scanner.GetSubdirectoriesAsync(root.Id)).Name);
+        using var check = factory.CreateDbContext();
+        Assert.Equal(2, await check.DirectoryRecords.CountAsync());
+    }
+
+    [Fact]
     public async Task Scan_KeepsStoredFilesWhenTheFolderIsMissingOrEmpty()
     {
         var (scanner, factory, provider) = CreateService();

@@ -19,6 +19,12 @@ public class AppConfig
     [Required]
     public string RootScanFolder { get; set; } = string.Empty;
 
+    /// <summary>Cron expression for the sync of every service. Empty turns it off.</summary>
+    public string? SyncSchedule { get; set; } = Helpers.SyncSchedule.Default;
+
+    /// <summary>Cron expression for the file scan. Empty turns it off.</summary>
+    public string? ScanSchedule { get; set; } = Helpers.SyncSchedule.DefaultScan;
+
     public string TautulliUrl { get; set; } = string.Empty;
     public string TautulliApiKey { get; set; } = string.Empty;
 

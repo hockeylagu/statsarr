@@ -63,3 +63,13 @@ a.mud-link.mud-link-underline-hover:hover {
 .toolbar-row > .mud-toggle-group {
     height: 40px;
 }
+
+/* In the normal font the spaces nearly vanish, and 0 6 * * * looks like a hidden password. */
+.cron-field input {
+    font-family: ui-monospace, Consolas, Menlo, monospace;
+}
+
+/* The title gets the focus after each navigation so screen readers announce the page. It is not a control. */
+h1:focus {
+    outline: none;
+}

@@ -62,6 +62,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ScanSchedule")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SeerApiKey")
                         .HasColumnType("TEXT");
 
@@ -75,6 +78,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SeerUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SyncSchedule")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TautulliApiKey")
@@ -107,6 +113,8 @@ namespace Statsarr.Migrations
                             PlexToken = "",
                             PlexUrl = "",
                             RootScanFolder = "",
+                            ScanSchedule = "0 6 * * 0",
+                            SyncSchedule = "0 6 * * *",
                             TautulliApiKey = "",
                             TautulliUrl = ""
                         });
@@ -147,11 +155,17 @@ namespace Statsarr.Migrations
                     b.Property<long>("Allocated")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("CopyOf")
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("DirectoryRecordId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("FilePath")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Fingerprint")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("HardlinkCount")

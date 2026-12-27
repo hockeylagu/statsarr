@@ -17,6 +17,10 @@ public class FileRecord
     /// <summary>The same for all paths that share the same space on disk. Null when it couldn't be read.</summary>
     public string? Identity { get; set; }
     public long Allocated { get; set; }
+    /// <summary>The path of a separate file with the same content, which this one could be a hardlink to.</summary>
+    public string? CopyOf { get; set; }
+    /// <summary>When the file last changed and a fingerprint of its content, so a sleeping disk isn't woken to read it again.</summary>
+    public string? Fingerprint { get; set; }
     public DateTime LastScanned { get; set; }
 
     public int? DirectoryRecordId { get; set; }

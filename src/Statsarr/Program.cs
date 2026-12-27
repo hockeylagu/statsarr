@@ -4,6 +4,7 @@ using Statsarr.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Statsarr.Data;
 using Statsarr.Services;
 using Statsarr.Clients;
@@ -84,6 +85,7 @@ try
     builder.Services.AddScoped<StorageMapService>();
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
+    builder.Services.AddHostedService<ScheduledSyncWorker>();
     builder.Services.AddScoped<IStorageVolumeService, StorageVolumeService>();
     builder.Services.AddSingleton(builder.Configuration.GetSection("Deletion").Get<DeletionRuleOptions>() ?? new DeletionRuleOptions());
     builder.Services.AddScoped<IServiceHealthService, ServiceHealthService>();
@@ -116,7 +118,16 @@ try
         app.Logger.LogInformation("Statsarr {Version}", AppVersion.Current);
         if (DatabaseBackup.BeforeMigration(db) is { } backup)
             app.Logger.LogInformation("Database copied to {Backup} before the update", backup);
-        db.Database.Migrate();
+        if (db.Database.GetAppliedMigrations().Any()) db.Database.Migrate();
+        else
+        {
+            // Some steps rebuild a table, and Entity Framework warns that stopping halfway leaves them unfinished.
+            // A new database has nothing to lose. On an existing one the warning stays, next to the copy made above.
+            var options = scope.ServiceProvider.GetRequiredService<DbContextOptions<AppDbContext>>();
+            using var newDb = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>(options)
+                .ConfigureWarnings(w => w.Ignore(RelationalEventId.NonTransactionalMigrationOperationWarning)).Options);
+            newDb.Database.Migrate();
+        }
         db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
         app.Logger.LogInformation("SQLite database ready at {DataSource} with WAL journal mode enabled", csb.DataSource);
     }

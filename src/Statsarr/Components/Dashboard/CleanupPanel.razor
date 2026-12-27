@@ -7,7 +7,7 @@
 @inject ISnackbar Snackbar
 @inject ILogger<CleanupPanel> Logger
 
-@if (_recommended.Count + _marked.Count + _paused + _candidates + _protected + _favorites > 0)
+@if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _candidates + _protected + _favorites > 0)
 {
     <MudPaper Class="pa-4" Style="height:100%">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
@@ -87,6 +87,28 @@
             </MudCollapse>
         }
 
+        @if (MissingHardlinks.Count > 0)
+        {
+            <div class="d-flex justify-space-between py-1" style="gap:12px">
+                <button type="button" class="link-button" aria-expanded="@(_showHardlinks ? "true" : "false")" aria-controls="missing-hardlinks"
+                        @onclick="() => _showHardlinks = !_showHardlinks">Should be hardlinked</button>
+                <strong>@MissingHardlinks.Count.ToString("N0") · @FormattingHelper.FormatSize(MissingHardlinks.Sum(m => m.Size))</strong>
+            </div>
+            <MudCollapse Expanded="_showHardlinks" id="missing-hardlinks">
+            @foreach (var item in MissingHardlinks)
+            {
+                <div class="py-1 break-any" @key="item.Original">
+                    <MudText Typo="Typo.body2">@item.Original</MudText>
+                    @foreach (var copy in item.Copies)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@copy</MudText>
+                    }
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(item.Size)</MudText>
+                </div>
+            }
+            </MudCollapse>
+        }
+
         @if (_seeding > 0)
         {
             <div class="d-flex justify-space-between py-1"><span>Held back: still seeding</span><strong>@_seeding.ToString("N0")</strong></div>
@@ -105,6 +127,7 @@
 
 @code {
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
+    [Parameter] public List<MissingHardlink> MissingHardlinks { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
     // Hidden at once, while the suggestions are calculated again.
@@ -112,7 +135,7 @@
 
     private List<MatchedMediaRecord>? _source;
     private List<CleanupItem> _recommended = [], _marked = [];
-    private bool _showMarked;
+    private bool _showMarked, _showHardlinks;
     private long _savings;
     private int _paused, _seeding, _candidates, _protected, _favorites;
 

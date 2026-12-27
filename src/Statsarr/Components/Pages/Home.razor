@@ -42,7 +42,7 @@
         }
     </MudPaper>
 }
-@if (_sources.Ready && (_health == null || _health.TotalConfiguredCount == 0))
+@if (_sources.Ready && (_health == null || _health.Items.All(i => i.SettingsTab == "general")))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
         <MudLink Href="settings">Connect a service</MudLink>
@@ -73,7 +73,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="mb-4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px">
-        <CleanupPanel Matches="_matches" OnChanged="ReloadMatches" />
+        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" OnChanged="ReloadMatches" />
         <LibraryGaps Matches="_matches" />
     </div>
 }
@@ -101,6 +101,7 @@ else if (_activity.Busy)
     private int _movieCount, _showCount, _unlinkedCount;
     private List<MediaFile> _files = [];
     private List<MatchedMediaRecord> _matches = [];
+    private List<MissingHardlink> _missingHardlinks = [];
     private bool _matchesLoaded;
 
     private DashboardPanel[] _panels = [];
@@ -152,6 +153,7 @@ else if (_activity.Busy)
             }),
             _matching = new("matching and cleanup", async () =>
             {
+                _missingHardlinks = await Insights.LoadMissingHardlinksAsync();
                 _matches = await MatchingService.GetMatchSummaryAsync();
                 _matchesLoaded = true;
             }),

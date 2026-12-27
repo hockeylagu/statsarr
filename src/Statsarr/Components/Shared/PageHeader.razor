@@ -1,11 +1,14 @@
+@using Microsoft.AspNetCore.Components.Sections
 <PageTitle>@Title</PageTitle>
 
-<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
-    <MudText Typo="Typo.h3" HtmlTag="h1" tabindex="-1">@Title</MudText>
+@* Shown in the app bar, so every page starts with its own content. *@
+<SectionContent SectionName="page-header">
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="ml-3" tabindex="-1">@Title</MudText>
+    <MudSpacer />
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
         @if (Updated is { } updated)
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">@UpdatedLabel @FormattingHelper.FormatDate(updated)</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary d-none d-sm-flex">@UpdatedLabel @FormattingHelper.FormatDate(updated)</MudText>
         }
         @if (OnAction.HasDelegate)
         {
@@ -15,7 +18,7 @@
         }
         @ChildContent
     </MudStack>
-</MudStack>
+</SectionContent>
 
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";

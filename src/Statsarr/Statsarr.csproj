@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The local database changes on every write, which dotnet watch would treat as an edit. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);*.db;*.db-*;*.db.*;logs/**;backups/**</DefaultItemExcludes>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Cronos" Version="0.13.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

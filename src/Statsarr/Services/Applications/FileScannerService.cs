@@ -13,6 +13,8 @@ namespace Statsarr.Services;
 
 public class FileScannerService : IFileScannerService
 {
+    // Two scans at once would add the same files twice, so the second one waits.
+    private static readonly SemaphoreSlim ScanLock = new(1, 1);
     private readonly ILogger<FileScannerService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IMatchStore? _matchStore;
@@ -25,6 +27,13 @@ public class FileScannerService : IFileScannerService
     }
 
     public async Task ScanDirectoryAsync(string directoryPath, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        await ScanLock.WaitAsync(cancellationToken);
+        try { await ScanCoreAsync(directoryPath, progress, cancellationToken); }
+        finally { ScanLock.Release(); }
+    }
+
+    private async Task ScanCoreAsync(string directoryPath, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
     {
         using var invalidate = _matchStore.MarkStaleWhenDone();
         directoryPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
@@ -39,36 +48,38 @@ public class FileScannerService : IFileScannerService
         // Cache directory records by their full path to avoid excessive DB lookups
         var dirCache = dbContext.DirectoryRecords.ToDictionary(d => d.FullPath, PathComparer);
 
+        // The scanned folder is the top of the tree. Earlier versions also stored the folders above it.
+        if (!dirCache.TryGetValue(directoryPath, out var top))
+        {
+            dirCache[directoryPath] = top = new DirectoryRecord { FullPath = directoryPath };
+            dbContext.DirectoryRecords.Add(top);
+        }
+        top.Name = directoryPath;
+        top.Parent = null;
+
         DirectoryRecord? GetOrCreateDirectoryRecord(string? path)
         {
             if (string.IsNullOrEmpty(path)) return null;
 
-            path = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
             if (dirCache.TryGetValue(path, out var record))
-                return record;
-
-            var parentPath = Path.GetDirectoryName(path);
-            DirectoryRecord? parentRecord = null;
-
-            // prevent infinite loop on root, root's parent is null
-            if (!string.IsNullOrEmpty(parentPath) && !string.Equals(parentPath, path, StringComparison.OrdinalIgnoreCase))
             {
-                parentRecord = GetOrCreateDirectoryRecord(parentPath);
+                // It was the top of the tree when a smaller folder was scanned.
+                if (record != top && record.Parent == null)
+                {
+                    record.Name = Path.GetFileName(path);
+                    record.Parent = GetOrCreateDirectoryRecord(Path.GetDirectoryName(path));
+                }
+                return record;
             }
 
             var newRecord = new DirectoryRecord
             {
                 Name = Path.GetFileName(path),
                 FullPath = path,
-                Parent = parentRecord
+                Parent = GetOrCreateDirectoryRecord(Path.GetDirectoryName(path))
             };
-
-            // If it's a root directory, name might be empty, so use full path
-            if (string.IsNullOrEmpty(newRecord.Name))
-            {
-                newRecord.Name = path;
-            }
 
             _logger.LogDebug("Creating new directory record for {FullPath}", path);
 
@@ -97,6 +108,7 @@ public class FileScannerService : IFileScannerService
 
         var now = DateTime.UtcNow;
         var usedDirectories = new HashSet<DirectoryRecord>();
+        var records = new List<FileRecord>(files.Count);
         foreach (var file in files)
         {
             if (!storedByPath.TryGetValue(file.Path, out var record))
@@ -106,12 +118,16 @@ public class FileScannerService : IFileScannerService
             record.Allocated = file.Allocation?.Allocated ?? 0;
             record.HardlinkCount = file.Allocation is { } a ? (int)Math.Max(a.Links, paths[a.Identity]) : 1;
             record.LastScanned = now;
+            records.Add(record);
             var directory = GetOrCreateDirectoryRecord(Path.GetDirectoryName(file.Path));
             record.Directory = directory;
             for (; directory != null && usedDirectories.Add(directory); directory = directory.Parent) { }
         }
         dbContext.DirectoryRecords.RemoveRange(dirCache.Values.Where(d => !usedDirectories.Contains(d)));
         int fileCount = files.Count;
+
+        progress?.Report(new SyncProgress { Operation = "Looking for copies that could be hardlinks..." });
+        await Task.Run(() => UnlinkedCopies.Mark(records, directoryPath, ct: cancellationToken), cancellationToken);
 
         _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, usedDirectories.Count);
         await dbContext.SaveChangesAsync(cancellationToken);

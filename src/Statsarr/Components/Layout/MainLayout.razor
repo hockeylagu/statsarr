@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Components.Sections
 @inherits LayoutComponentBase
 @inject IConfiguration Configuration
 
@@ -11,14 +12,13 @@
 <MudLayout>
     <MudAppBar Elevation="1">
         <MudIconButton aria-label="Toggle navigation" aria-expanded="@(_drawerOpen ? "true" : "false")" Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
-        <MudText Typo="Typo.h5" HtmlTag="span" Class="ml-3">Statsarr</MudText>
-        <MudSpacer />
+        <SectionOutlet SectionName="page-header" />
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always">
         <NavMenu />
     </MudDrawer>
     <MudMainContent>
-        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-6 pt-6">
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-4">
             @Body
         </MudContainer>
     </MudMainContent>

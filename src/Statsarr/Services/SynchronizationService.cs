@@ -5,6 +5,8 @@ namespace Statsarr.Services;
 
 public class SynchronizationService : ISynchronizationService
 {
+    // A scheduled sync and one started by hand would write the same rows, so the second one waits.
+    private static readonly SemaphoreSlim SyncLock = new(1, 1);
     private readonly IPlexService _plexService;
     private readonly IRadarrService _radarrService;
     private readonly ISonarrService _sonarrService;
@@ -43,6 +45,13 @@ public class SynchronizationService : ISynchronizationService
     public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        await SyncLock.WaitAsync(ct);
+        try { return await SyncAllCoreAsync(forceFullSync, progress, ct); }
+        finally { SyncLock.Release(); }
+    }
+
+    private async Task<SyncResult> SyncAllCoreAsync(bool forceFullSync, IProgress<SyncProgress>? progress, CancellationToken ct)
+    {
         _logger.LogInformation("Starting global synchronization...");
 
         var totalSw = Stopwatch.StartNew();
