@@ -30,12 +30,13 @@
                         <MudSelectItem Value="RetentionPolicyType.HighReplayValue">High replay value (manual review)</MudSelectItem>
                         <MudSelectItem Value="RetentionPolicyType.KeepUntilDate">Keep until date</MudSelectItem>
                         <MudSelectItem Value="RetentionPolicyType.Disposable">Disposable (+10 after completion)</MudSelectItem>
+                        <MudSelectItem Value="RetentionPolicyType.Delete">Mark for deletion@(Entry.IsSeasonGroup ? " (this season)" : "")</MudSelectItem>
                     </MudSelect>
                     @if (_selectedPolicy == RetentionPolicyType.KeepUntilDate)
                     {
                         <MudDatePicker Label="Protect until" @bind-Date="_keepUntilDateTime" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 190px;" />
                     }
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePolicyAsync" Disabled="@_isSavingPolicy">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePolicyAsync" Disabled="@(_isSavingPolicy || (_selectedPolicy == RetentionPolicyType.Delete && Entry.RetentionPolicy == RetentionPolicyType.Delete))">
                         @(_isSavingPolicy ? "Saving..." : "Save policy")
                     </MudButton>
                 </MudStack>
@@ -197,7 +198,8 @@
             DateOnly? keepUntil = _selectedPolicy == RetentionPolicyType.KeepUntilDate && _keepUntilDateTime.HasValue
                 ? DateOnly.FromDateTime(_keepUntilDateTime.Value)
                 : null;
-            await RetentionPolicyService.SetPolicyAsync(Entry, _selectedPolicy, keepUntil);
+            if (_selectedPolicy == RetentionPolicyType.Delete) await RetentionPolicyService.MarkForDeletionAsync(Entry);
+            else await RetentionPolicyService.SetPolicyAsync(Entry, _selectedPolicy, keepUntil);
             Snackbar.Add($"Saved retention policy: {_selectedPolicy}", Severity.Success);
             await OnPolicyChanged.InvokeAsync();
         }

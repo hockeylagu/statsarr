@@ -172,7 +172,7 @@ public class RetentionPolicyServiceTests
         Assert.Equal("Want to watch", second.RetentionSource);
         Assert.Equal(0, second.DeletionScore);
         Assert.False(third.IsPolicyProtected);
-        Assert.True(third.DeletionScore > 0);
+        Assert.StartsWith("Waiting for the rest of the show", third.DeletionRule);
 
         await policies.DeletePolicyAsync(key);
         await engine.PopulateDeletionPrioritiesAsync([second]);
@@ -218,5 +218,96 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         await Assert.ThrowsAsync<ArgumentException>(() => new RetentionPolicyService(factory).KeepAsync(Row(CreateMovie()), " "));
+    }
+
+    [Fact]
+    public async Task MarkingASeasonForDeletionMovesOnlyThatSeasonOutOfTheSuggestions()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var second = CreateSeason(2);
+        var third = CreateSeason(3);
+
+        var key = await policies.MarkForDeletionAsync(Row(second));
+        await engine.PopulateDeletionPrioritiesAsync([second, third]);
+
+        Assert.True(DashboardFilter.Includes(second, "marked"));
+        Assert.False(DashboardFilter.Includes(second, "recommended"));
+        Assert.False(second.IsPolicyProtected);
+        Assert.True(second.DeletionScore > 0);
+        Assert.False(DashboardFilter.Includes(third, "marked"));
+        Assert.Equal(key, RetentionPolicyService.ItemKey(Row(second)));
+
+        await policies.KeepAsync(Row(second), "Favorite"); // The last choice counts.
+        await engine.PopulateDeletionPrioritiesAsync([second]);
+        Assert.True(second.IsPolicyProtected);
+        Assert.False(DashboardFilter.Includes(second, "marked"));
+    }
+
+    private static List<CleanupItem> Items(List<MatchedMediaEntry> entries, string filter)
+    {
+        var rows = entries.Select(e =>
+        {
+            var row = Row(e);
+            (row.TotalSize, row.DeletionScore, row.RetentionPolicy) = (e.TotalSize, e.DeletionScore, e.RetentionPolicy);
+            return row;
+        }).ToList();
+        return CleanupItem.Group(rows.Where(r => filter == "all" || DashboardFilter.Includes(r, filter)), rows);
+    }
+
+    [Fact]
+    public async Task AShowIsMarkedKeptAndReleasedAsOneItem()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
+        var item = Assert.Single(Items(show, "all"));
+        Assert.Equal(("Friends", 2), (item.Row.FileName, item.Seasons));
+
+        await policies.MarkForDeletionAsync(item.Row);
+        await engine.PopulateDeletionPrioritiesAsync(show);
+        Assert.Equal(2, Assert.Single(Items(show, "marked")).Parts.Count);
+
+        await policies.UnmarkAsync(item.Parts);
+        Assert.Empty(await policies.GetPoliciesAsync());
+
+        await policies.KeepAsync(item.Row, "Favorite");
+        await engine.PopulateDeletionPrioritiesAsync(show);
+        Assert.All(show, s => Assert.True(s.IsPolicyProtected));
+        // One season cannot lift the protection of the show.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => policies.MarkForDeletionAsync(show[0]));
+    }
+
+    [Fact]
+    public async Task ASeasonMarkedAloneIsListedAlone()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
+        await policies.MarkForDeletionAsync(show[0]);
+        await CreateRuleService(policies).PopulateDeletionPrioritiesAsync(show);
+
+        var item = Assert.Single(Items(show, "marked"));
+        Assert.Equal("Friends - Season 01", item.Row.FileName);
+        await policies.UnmarkAsync(item.Parts);
+        Assert.Empty(await policies.GetPoliciesAsync());
+    }
+
+    [Fact]
+    public async Task AMarkEndsWhenTheTitleIsDownloadedAgain()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var movie = CreateMovie(tmdbId: 5);
+        await policies.MarkForDeletionAsync(Row(movie));
+        await engine.PopulateDeletionPrioritiesAsync([movie]);
+        Assert.Equal(RetentionPolicyType.Delete, movie.RetentionPolicy);
+
+        movie.PlexMovie!.AddedAt = DateTime.UtcNow.AddMinutes(1);
+        await engine.PopulateDeletionPrioritiesAsync([movie]);
+        Assert.Equal(RetentionPolicyType.Standard, movie.RetentionPolicy);
     }
 }

@@ -745,7 +745,7 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetDeletionCandidatesAsync_StoppedQbitOnly_ReturnsImportant()
+    public async Task GetDeletionCandidatesAsync_StoppedQbitOnlyOutsideTheLibrary_ReturnsNormal()
     {
         // Arrange
         using var db = CreateContext();
@@ -771,7 +771,7 @@ public class MediaMatchingServiceTests
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Important, candidate.DeletionLevel); // Stopped QbitOnly (+60)
+        Assert.Equal(DeletionPriority.Normal, candidate.DeletionLevel); // Not in the library (+45)
         Assert.Equal(MatchStatus.QbitOnly, candidate.Status);
     }
 

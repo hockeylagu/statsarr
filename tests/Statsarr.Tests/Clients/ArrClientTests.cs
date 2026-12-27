@@ -26,6 +26,18 @@ public class ArrClientTests
     }
 
     [Fact]
+    public async Task HistorySince_TakesAStoredDateAsUtc()
+    {
+        var handler = StubHttpMessageHandler.Json("[]");
+        var stored = new DateTime(2026, 12, 27, 4, 9, 23, DateTimeKind.Unspecified); // As read from SQLite
+
+        await new RadarrClient(new HttpClient(handler), NullLogger<RadarrClient>.Instance).GetHistorySinceAsync("http://r1", "k", stored);
+        Assert.EndsWith("date=2026-12-27T04%3A09%3A23Z", handler.LastRequest!.RequestUri!.AbsoluteUri);
+        await new SonarrClient(new HttpClient(handler), NullLogger<SonarrClient>.Instance).GetHistorySinceAsync("http://s1", "k", stored);
+        Assert.EndsWith("date=2026-12-27T04%3A09%3A23Z", handler.LastRequest!.RequestUri!.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task RadarrClient_GetHistorySinceAsync_FormatsDateInUtc()
     {
         var handler = StubHttpMessageHandler.Json("[]");

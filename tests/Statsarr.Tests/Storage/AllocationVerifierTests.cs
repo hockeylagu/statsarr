@@ -119,6 +119,103 @@ public class AllocationVerifierTests
         Assert.True(allocation.Links > 0);
     }
 
+    private static MatchedMediaEntry Download(string hash, string name, string state = "stoppedUP") => new()
+    {
+        FileName = name,
+        Status = MatchStatus.QbitOnly,
+        Torrent = new TorrentRecord { Hash = hash, Name = name, SavePath = "/data/torrents/movies", State = state, AddedOn = 1_600_000_000 },
+        TorrentFile = new TorrentFileRecord { TorrentHash = hash, Name = name, Size = 100 }
+    };
+
+    [Fact]
+    public void ACrossSeedUnderAnotherNameKeepsItsTitleSeeding()
+    {
+        var movie = Movie("/data/movies/Up/up.mkv", torrent: Torrent("h1"));
+        var crossSeed = Download("h2", "Up.Other.Name.mkv", "stalledUP");
+        var copy = Download("h3", "Up.Copy.mkv");
+        List<MatchedMediaEntry> entries = [movie, crossSeed, copy];
+        List<FileRecord> files =
+        [
+            File("/media/movies/Up/up.mkv", "1", 3), File("/torrents/movies/Up.Release.mkv", "1", 3),
+            File("/torrents/movies/Up.Other.Name.mkv", "1", 3), File("/torrents/movies/Up.Copy.mkv", "2")
+        ];
+
+        MediaMatchingService.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries, files));
+
+        Assert.Equal([movie, copy], entries);
+        Assert.True(movie.IsSeeding);
+        Assert.Equal(["h2"], movie.LinkedTorrents.Select(t => t.Hash));
+
+        // Deleting the title with both of its torrents frees the file once.
+        Assign([movie], files, ("h1", "Up.Release.mkv"), ("h2", "Up.Other.Name.mkv"));
+        Assert.Equal(4096L, movie.VerifiedBytes);
+    }
+
+    [Fact]
+    public void TwoUnlinkedDownloadsOfOneFileAreOneEntry()
+    {
+        var stopped = Download("h1", "Départ.mkv");
+        var seeding = Download("h2", "Depart.mkv", "stalledUP");
+        List<MatchedMediaEntry> entries = [stopped, seeding];
+        MediaMatchingService.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries,
+            [File("/torrents/movies/Départ.mkv", "1", 2), File("/torrents/movies/Depart.mkv", "1", 2)]));
+
+        Assert.Same(seeding, Assert.Single(entries));
+        Assert.Contains(seeding.LinkedTorrents, t => t.Hash == "h1");
+    }
+
+    [Fact]
+    public void ADownloadWithoutItsFileIsMissing()
+    {
+        var present = Download("h1", "A.mkv");
+        var missing = Download("h2", "B.mkv");
+        List<FileRecord> files = [File("/torrents/movies/A.mkv", "1")];
+        void Run(List<MatchedMediaEntry> entries, DateTime scannedAt)
+        {
+            foreach (var e in entries) e.IsMissingOnDisk = false;
+            AllocationVerifier.Assign(entries, files, Array.Empty<string>().ToLookup(h => h, h => (h, 0L)), scannedAt);
+        }
+
+        Run([present, missing], DateTime.UtcNow);
+        Assert.False(present.IsMissingOnDisk);
+        Assert.True(missing.IsMissingOnDisk);
+
+        // Added after the scan, or in a folder the scan did not cover.
+        Run([present, missing], DateTime.UnixEpoch);
+        Assert.False(missing.IsMissingOnDisk);
+        Run([missing], DateTime.UtcNow);
+        Assert.False(missing.IsMissingOnDisk);
+    }
+
+    [Fact]
+    public async Task ATorrentWithSeveralSeasonsIsFreedWithTheWholeShow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var pack = Torrent("pack");
+        MatchedMediaEntry Season(int n) => new()
+        {
+            FileName = $"Show - Season {n:D2}", IsSeasonGroup = true, SeasonNumber = n, Status = MatchStatus.PlexAndSonarr,
+            GroupedEntries = [new() { PlexEpisodeFile = new() { FilePath = $"/data/tv/Show/s{n}.mkv", Size = 100 }, Torrent = pack }]
+        };
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = Root, FileScannerLastSync = DateTime.UtcNow });
+            foreach (var n in new[] { 1, 2 })
+            {
+                db.FileRecords.AddRange(File($"/media/tv/Show/s{n}.mkv", $"{n}", 2), File($"/torrents/tv/Pack/s{n}.mkv", $"{n}", 2));
+                db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "pack", Name = $"Pack/s{n}.mkv", Size = 100 });
+            }
+            await db.SaveChangesAsync();
+        }
+        List<MatchedMediaEntry> seasons = [Season(1), Season(2)];
+        var show = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = seasons.SelectMany(s => s.GroupedEntries).ToList() };
+
+        await new AllocationVerifier(factory).VerifyAsync(seasons, [show], CancellationToken.None);
+
+        Assert.All(seasons, s => Assert.Null(s.VerifiedBytes));
+        Assert.Equal(8192L, show.VerifiedBytes);
+    }
+
     [Fact]
     public async Task VerifyAsync_NeedsAScan()
     {

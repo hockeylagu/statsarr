@@ -29,6 +29,26 @@ public class RadarrMovieResource
 
     [JsonPropertyName("movieFile")]
     public ArrFileResource? MovieFile { get; set; }
+
+    [JsonPropertyName("originalTitle")]
+    public string? OriginalTitle { get; set; }
+
+    [JsonPropertyName("alternateTitles")]
+    public List<ArrTitleResource>? AlternateTitles { get; set; }
+}
+
+public class ArrTitleResource
+{
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    /// <summary>One name per line, or null when there are none.</summary>
+    public static string? Join(IEnumerable<ArrTitleResource>? titles, params string?[] more)
+    {
+        var names = (titles ?? []).Select(t => t.Title).Concat(more).Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t!.ReplaceLineEndings(" ").Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return names.Count == 0 ? null : string.Join('\n', names);
+    }
 }
 
 public class ArrFileResource

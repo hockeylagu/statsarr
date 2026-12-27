@@ -25,6 +25,14 @@ public class TorrentRecord
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool IsActive => Models.QbittorrentState.IsActive(State);
 
+    /// <summary>qbit_manage gives the tag "issue" to torrents whose tracker reports an error.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool HasTrackerError => Tags.Split(',', StringSplitOptions.TrimEntries).Contains("issue", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Downloads or seeds. A finished torrent whose tracker reports an error no longer seeds to anyone.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsInUse => IsActive && !(IsFinished && HasTrackerError);
+
     public long Size { get; set; }
     public double Ratio { get; set; }
     public long Downloaded { get; set; }

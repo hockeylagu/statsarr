@@ -785,6 +785,9 @@ namespace Statsarr.Migrations
                     b.Property<bool>("Monitored")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("OtherTitles")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Path")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1076,6 +1079,9 @@ namespace Statsarr.Migrations
 
                     b.Property<bool>("Monitored")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("OtherTitles")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Path")
                         .IsRequired()

@@ -8,7 +8,7 @@ public class DeletionRuleService : IDeletionRuleService
 {
     public const string SeedingRule = "Protected: Actively seeding";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 2;
+    public const int RulesVersion = 9;
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -71,8 +71,9 @@ public class DeletionRuleService : IDeletionRuleService
         Task<AppConfig?> configTask = _options.EnableSyncFreshnessGate && _appConfigService != null
             ? _appConfigService.GetConfigAsync(ct).ContinueWith<AppConfig?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
             : Task.FromResult<AppConfig?>(null);
+        var shows = GroupShows(entries);
         var verifyTask = verifyAllocation && _verifier != null
-            ? _verifier.VerifyAsync(entries, ct)
+            ? _verifier.VerifyAsync(entries, shows.Select(s => s.Show).ToList(), ct)
             : Task.CompletedTask;
 
         await Task.WhenAll(mappingsTask, policiesTask, healthTask, configTask, verifyTask);
@@ -108,6 +109,8 @@ public class DeletionRuleService : IDeletionRuleService
             foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
             {
                 if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < todayLocal) continue;
+                // Downloaded again after it was marked, so someone wants it.
+                if (rec.Policy == RetentionPolicyType.Delete && entry.AddedDate > rec.UpdatedAt) continue;
                 if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
                 entry.RetentionPolicy = rec.Policy;
                 entry.RetentionKeepUntil = rec.KeepUntilDate;
@@ -135,9 +138,10 @@ public class DeletionRuleService : IDeletionRuleService
             .Where(d => d > DateTime.MinValue).DefaultIfEmpty(DateTime.MinValue).Min();
 
         var showPlays = CollectShowPlays(entries);
+        var library = new LibraryTitles(entries);
 
-        // Pass 2: Evaluate every entry
-        foreach (var entry in entries)
+        // Pass 2: Evaluate every title. Returns false when something protects it.
+        bool Evaluate(MatchedMediaEntry entry)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -149,23 +153,23 @@ public class DeletionRuleService : IDeletionRuleService
             entry.DeletionReasons = new List<DeletionReason>();
 
             // Stage 0 — No files on disk
-            if (entry.TotalSize <= 0)
+            if (entry.TotalSize <= 0 || entry.IsMissingOnDisk)
             {
-                entry.DeletionRule = "No files on disk (0 B)";
-                continue;
+                entry.DeletionRule = entry.TotalSize <= 0 ? "No files on disk (0 B)" : "No files on disk";
+                return false;
             }
 
             // Stage 1A — Explicit Retention Policy Protections
             if (entry.RetentionPolicy == RetentionPolicyType.KeepForever)
             {
                 entry.DeletionRule = "Protected: Keep forever";
-                continue;
+                return false;
             }
 
             if (entry.RetentionPolicy == RetentionPolicyType.HighReplayValue)
             {
                 entry.DeletionRule = "Protected: High replay value (manual review only)";
-                continue;
+                return false;
             }
 
             if (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate &&
@@ -173,7 +177,7 @@ public class DeletionRuleService : IDeletionRuleService
                 todayLocal <= entry.RetentionKeepUntil.Value)
             {
                 entry.DeletionRule = $"Protected: Keep until {entry.RetentionKeepUntil.Value:yyyy-MM-dd}";
-                continue;
+                return false;
             }
 
             // Shared torrent/pack protection
@@ -181,31 +185,31 @@ public class DeletionRuleService : IDeletionRuleService
                 (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate && !entry.RetentionKeepUntil.HasValue))
             {
                 entry.DeletionRule = "Review required: uncertain identity or retention date";
-                continue;
+                return false;
             }
             if (SharesProtectedTorrent(entry, protectedTorrentHashes))
             {
                 entry.DeletionRule = "Protected: Shares torrent pack with a protected title";
-                continue;
+                return false;
             }
 
             // Stage 1B — Active seeding / transfer protection
             if (_options.ProtectActiveSeeding && entry.IsSeeding)
             {
                 entry.DeletionRule = SeedingRule;
-                continue;
+                return false;
             }
 
             if (KeptTorrentLabel(entry) is { } keepLabel)
             {
                 entry.DeletionRule = $"Protected: Torrent marked {keepLabel}";
-                continue;
+                return false;
             }
 
             if (_options.ProtectMonitored && entry.IsMonitored)
             {
                 entry.DeletionRule = "Protected: Monitored in Arr";
-                continue;
+                return false;
             }
 
             // Gather watch history
@@ -217,6 +221,17 @@ public class DeletionRuleService : IDeletionRuleService
 
             var completedWatches = historySource.Where(IsCompletedWatch).ToList();
             var inProgressWatches = historySource.Where(IsInProgressWatch).ToList();
+
+            // A few episodes tried long ago, and nothing since: the show counts as unwatched.
+            string? abandoned = null;
+            if (entry.IsSeasonGroup && completedWatches.Count + inProgressWatches.Count > 0)
+            {
+                var plays = completedWatches.Concat(inProgressWatches).ToList();
+                int tried = plays.Select(h => h.PlexKey).Distinct().Count(), episodes = EpisodeKeys(entry).Count;
+                double idleDays = (now - plays.Max(h => h.WatchedAt)).TotalDays;
+                if (tried * 100 < episodes * _options.AbandonedMaxPercent && idleDays > _options.AbandonedAfterDays)
+                    abandoned = $"{tried} of {episodes} episodes played, last {(int)idleDays} days ago";
+            }
 
             // Check repeat / seasonal favorite signals (even if later protected, so owner sees Suggested Favorites!)
             var replayStats = AnalyzeReplayValue(completedWatches);
@@ -240,7 +255,7 @@ public class DeletionRuleService : IDeletionRuleService
             {
                 entry.IsDeletionPausedDueToStaleSync = true;
                 entry.DeletionRule = blocker != null ? $"Paused: {blocker.Name} is {blocker.State}" : "Paused: Tautulli viewing history is incomplete or stale";
-                continue;
+                return false;
             }
 
             // Stage 1C — Recency & Active-Viewing Safeguards
@@ -249,7 +264,7 @@ public class DeletionRuleService : IDeletionRuleService
                 entry.AddedDate.Value > now.AddDays(-_options.AddedGraceDays))
             {
                 entry.DeletionRule = $"Protected: Added within {_options.AddedGraceDays} days";
-                continue;
+                return false;
             }
 
             if (entry.SeerRequest != null &&
@@ -257,7 +272,7 @@ public class DeletionRuleService : IDeletionRuleService
                 entry.SeerRequest.CreatedAt > now.AddDays(-_options.RequestGraceDays))
             {
                 entry.DeletionRule = $"Protected: Requested within {_options.RequestGraceDays} days";
-                continue;
+                return false;
             }
 
             if (completedWatches.Count > 0)
@@ -266,7 +281,7 @@ public class DeletionRuleService : IDeletionRuleService
                 if (latestCompleted > now.AddDays(-_options.RecentWatchProtectionDays))
                 {
                     entry.DeletionRule = $"Protected: Watched within {_options.RecentWatchProtectionDays} days";
-                    continue;
+                    return false;
                 }
             }
 
@@ -276,7 +291,7 @@ public class DeletionRuleService : IDeletionRuleService
                 if (latestPartial > now.AddDays(-_options.InProgressProtectionDays))
                 {
                     entry.DeletionRule = $"Protected: Playback in progress within {_options.InProgressProtectionDays} days";
-                    continue;
+                    return false;
                 }
             }
 
@@ -284,16 +299,21 @@ public class DeletionRuleService : IDeletionRuleService
             if (entry.IsSeasonGroup && entry.GroupedEntries.Count > 1 && IsAnyViewerProgressingThroughSeason(entry, now))
             {
                 entry.DeletionRule = $"Protected: Viewer actively progressing through season";
-                continue;
+                return false;
             }
 
             if (IsNextForAViewer(entry, showPlays, completedWatches, now))
             {
                 entry.DeletionRule = $"Protected: Earlier part of the show watched within {_options.ShowProgressionDays} days";
-                continue;
+                return false;
             }
 
             entry.VerifiedBytes = verifiedBytes;
+            if (abandoned != null)
+            {
+                completedWatches = [];
+                inProgressWatches = [];
+            }
             // Stage 2 — Additive Scoring
             var reasons = new List<DeletionReason>();
             double rawScore = 0;
@@ -301,9 +321,15 @@ public class DeletionRuleService : IDeletionRuleService
             // 2A. Structural orphans (reviewed separately from Plex inactivity)
             if (entry.Status == MatchStatus.QbitOnly)
             {
-                // A stopped download that nothing uses is ready to go. One that still seeds has a use.
-                int points = entry.IsSeeding ? 45 : 60;
-                reasons.Add(new DeletionReason("ORPHAN_QBIT", entry.IsSeeding ? "Not in Plex, Radarr or Sonarr" : "Stopped seeding, not in Plex, Radarr or Sonarr", points));
+                // Verified space means the scan found every hardlink, and all of them belong to this stopped download:
+                // nothing else uses the files. Without that proof it is only likely. One that still seeds has a use,
+                // and one that is not in the library can be the only copy, so neither is recommended.
+                var stopped = entry.Torrent?.IsActive == true ? "tracker error" : "stopped";
+                var (points, reason) = entry.IsSeeding ? (45, "Not in Plex, Radarr or Sonarr")
+                    : !library.Has(entry) ? (45, "Stopped seeding, not found in your library")
+                    : entry.HasVerifiedSavings ? (100, $"Orphaned: {stopped}, no hardlinks or cross-seeds")
+                    : (60, "Stopped seeding, not in Plex, Radarr or Sonarr");
+                reasons.Add(new DeletionReason("ORPHAN_QBIT", reason, points));
                 rawScore += points;
             }
             else if (entry.Status == MatchStatus.RadarrAndQbit || entry.Status == MatchStatus.SonarrAndQbit)
@@ -326,9 +352,9 @@ public class DeletionRuleService : IDeletionRuleService
                         int agePoints = (int)Math.Round(InterpolateCurve(daysUnwatched, UnwatchedCurve));
                         if (agePoints > 0)
                         {
-                            reasons.Add(new DeletionReason("AGE_UNWATCHED", inProgressWatches.Count > 0
+                            reasons.Add(new DeletionReason("AGE_UNWATCHED", abandoned ?? (inProgressWatches.Count > 0
                                 ? $"Started but not finished, last played {(int)(now - lastPartial).TotalDays} days ago"
-                                : $"Unwatched for {(int)daysUnwatched} days", agePoints));
+                                : $"Unwatched for {(int)daysUnwatched} days"), agePoints));
                             rawScore += agePoints;
                         }
                     }
@@ -462,7 +488,7 @@ public class DeletionRuleService : IDeletionRuleService
             }
 
             // 2H. Verified recoverable space bonus (only when score > 0 and space is verified recoverable)
-            if (rawScore > 0 && entry.HasVerifiedSavings)
+            if (rawScore is > 0 and < 100 && entry.HasVerifiedSavings)
             {
                 double sizeGiB = entry.VerifiedBytes.GetValueOrDefault() / (1024.0 * 1024.0 * 1024.0);
                 if (sizeGiB >= 25.0)
@@ -495,7 +521,11 @@ public class DeletionRuleService : IDeletionRuleService
                 entry.DeletionRule = string.Join(" | ", reasons.Select(r => $"{r.Description} ({(r.ScoreDelta >= 0 ? "+" : "")}{r.ScoreDelta})"))
                     + $" [Score: {finalScore}]";
             }
+            return true;
         }
+
+        foreach (var entry in entries.Except(shows.SelectMany(s => s.Parts))) Evaluate(entry);
+        foreach (var (show, parts) in shows) EvaluateShow(show, parts, Evaluate);
 
         var summary = entries.GroupBy(e => e.DeletionLevel)
             .Select(g => new { Level = g.Key, Count = g.Count() })
@@ -504,6 +534,73 @@ public class DeletionRuleService : IDeletionRuleService
         foreach (var s in summary)
         {
             _logger.LogInformation("Flagged {Count} items for deletion priority: {Level}", s.Count, s.Level);
+        }
+    }
+
+    /// <summary>
+    /// The seasons and loose episodes of each show, with the show as one title. A season on its own is not suggested:
+    /// it would leave a hole in the show.
+    /// </summary>
+    private static List<(MatchedMediaEntry Show, List<MatchedMediaEntry> Parts)> GroupShows(List<MatchedMediaEntry> entries) => entries
+        .Where(e => e.TotalSize > 0)
+        .GroupBy(e => RetentionPolicyService.Keys(e).First())
+        .Where(g => RetentionPolicyService.IsShowKey(g.Key))
+        .Select(g =>
+        {
+            var parts = g.ToList();
+            if (parts.Count == 1) return (parts[0], parts);
+            var main = parts.FirstOrDefault(p => p.PlexEpisode != null) ?? parts[0];
+            return (new MatchedMediaEntry
+            {
+                FileName = main.FileName,
+                IsSeasonGroup = true,
+                Status = main.Status,
+                MatchConfidence = main.MatchConfidence,
+                PlexEpisode = main.PlexEpisode,
+                PlexShowTvdbId = main.PlexShowTvdbId,
+                SonarrSeries = parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null),
+                SeerRequest = parts.Select(p => p.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt),
+                TautulliHistory = parts.SelectMany(p => p.TautulliHistory).ToList(),
+                GroupedEntries = parts.SelectMany(p => p.GroupedEntries.Count > 0 ? p.GroupedEntries : [p]).ToList(),
+                EpisodeCount = parts.Sum(p => p.IsSeasonGroup ? p.EpisodeCount : 1)
+            }, parts);
+        }).ToList();
+
+    /// <summary>Every part must be free to go before the show is suggested, and then all parts carry the show's score.</summary>
+    private static void EvaluateShow(MatchedMediaEntry show, List<MatchedMediaEntry> parts, Func<MatchedMediaEntry, bool> evaluate)
+    {
+        var held = parts.Where(p => !evaluate(p)).ToList();
+        if (parts.Count == 1) return;
+
+        // A season marked by hand stands on its own.
+        var open = parts.Except(held).Where(p => p.RetentionPolicy != RetentionPolicyType.Delete).ToList();
+        if (open.Count == 0) return;
+
+        if (held.Count > 0)
+        {
+            var rule = (held.FirstOrDefault(p => p.DeletionRule == SeedingRule) ?? held[0]).DeletionRule;
+            show.DeletionRule = $"Waiting for the rest of the show: {rule.Replace("Protected: ", "")}";
+            show.VerifiedBytes = null;
+        }
+        else
+        {
+            // A torrent with several seasons is only freed with the whole show, so the show can free more than its seasons.
+            show.VerifiedBytes = Math.Max(show.VerifiedBytes ?? 0, parts.Sum(p => p.VerifiedBytes ?? 0));
+            show.RetentionPolicy = open.All(p => p.RetentionPolicy == open[0].RetentionPolicy) ? open[0].RetentionPolicy : RetentionPolicyType.Standard;
+            evaluate(show);
+            var shared = parts.Where(p => p.VerifiedBytes == null).ToList();
+            var rest = (show.VerifiedBytes ?? 0) - parts.Sum(p => p.VerifiedBytes ?? 0);
+            if (rest > 0)
+                foreach (var part in shared) part.VerifiedBytes = (long)((double)rest * part.TotalSize / shared.Sum(p => p.TotalSize));
+        }
+
+        foreach (var part in open)
+        {
+            part.DeletionScore = show.DeletionScore;
+            part.DeletionLevel = show.DeletionLevel;
+            part.DeletionRule = show.DeletionRule;
+            part.DeletionReasons = show.DeletionReasons;
+            if (show.VerifiedBytes == null) part.VerifiedBytes = null;
         }
     }
 
@@ -615,9 +712,10 @@ public class DeletionRuleService : IDeletionRuleService
 
     private static int Strength(RetentionPolicyType policy) => policy switch
     {
-        RetentionPolicyType.KeepForever => 5,
-        RetentionPolicyType.HighReplayValue => 4,
-        RetentionPolicyType.KeepUntilDate => 3,
+        RetentionPolicyType.KeepForever => 6,
+        RetentionPolicyType.HighReplayValue => 5,
+        RetentionPolicyType.KeepUntilDate => 4,
+        RetentionPolicyType.Delete => 3,
         RetentionPolicyType.Disposable => 2,
         _ => 1
     };

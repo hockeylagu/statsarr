@@ -121,7 +121,7 @@ public class SonarrClient : ISonarrClient
     public async Task<List<SonarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);
-        var dateStr = sinceDate.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+        var dateStr = UrlHelper.UtcDate(sinceDate);
         var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/since?date={Uri.EscapeDataString(dateStr)}";
 
         try

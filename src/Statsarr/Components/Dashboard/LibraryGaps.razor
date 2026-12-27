@@ -32,8 +32,11 @@
             if (DashboardFilter.Includes(m, "missing-torrent")) noTorrent++;
             if (DashboardFilter.Includes(m, "torrent-only")) torrentOnly++;
             if (DashboardFilter.Includes(m, "downloads")) downloads++;
-            if (m.Status == MatchStatus.RadarrOnly) radarrOnly++;
-            if (m.Status == MatchStatus.SonarrOnly) sonarrOnly++;
+            if (DashboardFilter.Includes(m, "arr-only"))
+            {
+                if (m.Status == MatchStatus.RadarrOnly) radarrOnly++;
+                else sonarrOnly++;
+            }
             if (DashboardFilter.Includes(m, "unmanaged")) unmanaged++;
         }
 
@@ -41,8 +44,8 @@
         [
             ("Downloads not linked to anything", torrentOnly, "matching?group=torrent-only"),
             ("Downloaded, not in Plex", downloads, "matching?group=downloads"),
-            ("Movies only in Radarr", radarrOnly, "matching?group=arr-only&radarr=true"),
-            ("TV only in Sonarr", sonarrOnly, "matching?group=arr-only&sonarr=true"),
+            ("In Radarr, not in Plex", radarrOnly, "matching?group=arr-only&radarr=true"),
+            ("In Sonarr, not in Plex", sonarrOnly, "matching?group=arr-only&sonarr=true"),
             ("In Plex, not in Radarr or Sonarr", unmanaged, "matching?group=unmanaged"),
             ("Managed without a torrent", noTorrent, "matching?group=missing-torrent")
         ];

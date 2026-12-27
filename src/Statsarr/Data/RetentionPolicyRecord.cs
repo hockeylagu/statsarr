@@ -8,7 +8,9 @@ public enum RetentionPolicyType
     KeepForever = 1,
     HighReplayValue = 2,
     KeepUntilDate = 3,
-    Disposable = 4
+    Disposable = 4,
+    /// <summary>The owner chose to delete it. Statsarr only keeps the list; it deletes nothing.</summary>
+    Delete = 5
 }
 
 public class RetentionPolicyRecord

@@ -16,6 +16,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly IDeletionRuleService _deletionRuleService;
+    private readonly AllocationVerifier? _allocationVerifier;
     private readonly IManualMatchService _manualMatchService;
     private readonly ILogger<MediaMatchingService> _logger;
     private readonly IMatchStore? _matchStore;
@@ -76,8 +77,10 @@ public class MediaMatchingService : IMediaMatchingService
         ILogger<MediaMatchingService> logger,
         IMatchStore? matchStore = null,
         IServiceHealthService? healthService = null,
-        IRetentionPolicyService? retentionPolicyService = null)
+        IRetentionPolicyService? retentionPolicyService = null,
+        AllocationVerifier? allocationVerifier = null)
     {
+        _allocationVerifier = allocationVerifier;
         _plexService = plexService;
         _qbitService = qbitService;
         _radarrService = radarrService;
@@ -631,6 +634,9 @@ public class MediaMatchingService : IMediaMatchingService
         // 6.8 Tier 4: Exact Byte-Size Fallback (qBit ↔ Plex) for remaining QbitOnly entries (> 10 MiB)
         ApplyExactSizeFallback(results);
         MergeManualMatches(results);
+        // 6.9 Same file on disk, whatever its name
+        if (_allocationVerifier != null)
+            LinkSharedFiles(results, await _allocationVerifier.FindSharedFilesAsync(results, ct));
         RemoveExtrasOfLinkedTorrents(results);
 
         // 7. Add unmatched Radarr movies
@@ -947,6 +953,41 @@ public class MediaMatchingService : IMediaMatchingService
         int removed = results.RemoveAll(e =>
             e.Status == MatchStatus.QbitOnly && !e.IsManualMatch && e.Torrent != null && linked.Contains(e.Torrent.Hash));
         if (removed > 0) _logger.LogInformation("Skipped {Count} extra files that belong to linked torrents.", removed);
+    }
+
+    /// <summary>
+    /// A cross-seed under another name is the same file, so it belongs to the title: it keeps that title seeding,
+    /// and its space counts once.
+    /// </summary>
+    public static void LinkSharedFiles(List<MatchedMediaEntry> results, List<List<MatchedMediaEntry>> shared)
+    {
+        var merged = new HashSet<MatchedMediaEntry>();
+        foreach (var group in shared)
+        {
+            var downloads = group.Where(e => e.Status == MatchStatus.QbitOnly && !e.IsManualMatch && e.Torrent != null)
+                .OrderByDescending(e => e.IsSeeding).ToList();
+            var targets = group.Where(e => e.Status != MatchStatus.QbitOnly).ToList();
+            if (targets.Count == 0)
+            {
+                targets = downloads.Take(1).ToList();
+                downloads = downloads.Skip(1).ToList();
+            }
+            if (targets.Count == 0 || downloads.Count == 0) continue;
+
+            foreach (var target in targets)
+            {
+                foreach (var download in downloads)
+                {
+                    var torrents = download.LinkedTorrents.Append(download.Torrent!).DistinctBy(t => t.Hash, StringComparer.OrdinalIgnoreCase);
+                    target.LinkedTorrents.AddRange(torrents.ExceptBy(target.LinkedTorrents.Select(t => t.Hash), t => t.Hash, StringComparer.OrdinalIgnoreCase).ToList());
+                    if (target.Torrent == null) (target.Torrent, target.TorrentFile) = (download.Torrent, download.TorrentFile);
+                }
+                target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.CrossSeed, "Same file on disk"));
+                target.Status = ComputeStatus(target);
+            }
+            merged.UnionWith(downloads);
+        }
+        results.RemoveAll(merged.Contains);
     }
 
     private void ApplyExactSizeFallback(List<MatchedMediaEntry> results)

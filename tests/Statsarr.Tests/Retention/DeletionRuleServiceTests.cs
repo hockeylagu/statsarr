@@ -242,7 +242,7 @@ public class DeletionRuleServiceTests
         Assert.Contains("Paused", plexMovie.DeletionRule);
 
         Assert.False(qbitOrphan.IsDeletionPausedDueToStaleSync);
-        Assert.Equal(60, qbitOrphan.DeletionScore); // Stopped and used by nothing: recommended
+        Assert.Equal(45, qbitOrphan.DeletionScore); // Stopped, but perhaps the only copy: a candidate
     }
 
     [Fact]
@@ -406,7 +406,87 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync([first, second, third]);
 
         Assert.Equal(isProtected, third.DeletionRule.StartsWith("Protected: Earlier part of the show"));
-        Assert.True(first.DeletionScore > 0); // Seasons already passed can still go
+        Assert.Equal(!isProtected, first.DeletionScore > 0); // The show goes as a whole, or waits.
+        Assert.Equal(third.DeletionScore, first.DeletionScore);
+    }
+
+    [Fact]
+    public async Task AShowWaitsUntilNoSeasonIsSeeding()
+    {
+        var first = CreateSeason(1);
+        var second = CreateSeason(2);
+        first.GroupedEntries[0].Torrent = new TorrentRecord { Hash = "h1", State = "stalledUP" };
+
+        await CreateService().PopulateDeletionPrioritiesAsync([first, second]);
+        Assert.Equal(DeletionRuleService.SeedingRule, first.DeletionRule);
+        Assert.Equal("Waiting for the rest of the show: Actively seeding", second.DeletionRule);
+        Assert.Equal(0, second.DeletionScore);
+
+        first.GroupedEntries[0].Torrent!.State = "stoppedUP";
+        await CreateService().PopulateDeletionPrioritiesAsync([first, second]);
+        Assert.True(first.DeletionScore > 0);
+        Assert.Equal(first.DeletionScore, second.DeletionScore);
+    }
+
+    [Theory]
+    [InlineData(1, 391, true)]   // Tried once, long ago
+    [InlineData(1, 300, false)]  // Not long enough ago
+    [InlineData(4, 391, true)]   // Below a quarter of the show
+    [InlineData(5, 391, false)]  // Watched more than a try
+    public async Task AFewEpisodesTriedLongAgoCountAsUnwatched(int watched, int daysAgo, bool abandoned)
+    {
+        var seasons = Enumerable.Range(1, 10).Select(CreateSeason).ToList(); // 20 episodes
+        foreach (var episode in seasons.SelectMany(s => s.GroupedEntries).Take(watched)) Watch(episode, "Alice", daysAgo);
+
+        await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+
+        Assert.All(seasons, s => Assert.Equal(abandoned, s.DeletionReasons.Any(r => r.Description.StartsWith($"{watched} of 20 episodes played"))));
+        Assert.All(seasons, s => Assert.Equal(!abandoned, s.DeletionReasons.Any(r => r.Code == "AGE_INACTIVE")));
+    }
+
+    [Theory]
+    [InlineData(true, "MONITORED")]
+    [InlineData(false, "UNMONITORED")]
+    public async Task AShowIsMonitoredOnlyWhenTheSeriesIs(bool series, string code)
+    {
+        var season = CreateSeason(1);
+        season.SonarrSeries = new() { Title = "Show", Monitored = series };
+        foreach (var episode in season.GroupedEntries)
+        {
+            episode.SonarrSeries = season.SonarrSeries;
+            episode.SonarrEpisode = new() { Monitored = true, Series = season.SonarrSeries };
+        }
+
+        await CreateService().PopulateDeletionPrioritiesAsync([season]);
+
+        Assert.Contains(season.DeletionReasons, r => r.Code == code);
+    }
+
+    [Theory]
+    [InlineData("stalledUP", "", true)]
+    [InlineData("stalledUP", "cross-seed, issue", false)]
+    [InlineData("stalledUP", "no-issues", true)]     // Another tag
+    [InlineData("downloading", "issue", true)]       // Not finished yet
+    public async Task ATrackerErrorDoesNotCountAsSeeding(string state, string tags, bool isProtected)
+    {
+        var movie = CreateMovieEntry();
+        movie.Torrent = new() { Hash = "h1", State = state, Tags = tags };
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal(isProtected, movie.DeletionRule == DeletionRuleService.SeedingRule);
+    }
+
+    [Fact]
+    public async Task ATrackerErrorKeepsTheTitleWhileAnotherTorrentSeeds()
+    {
+        var movie = CreateMovieEntry();
+        movie.Torrent = new() { Hash = "h1", State = "stalledUP", Tags = "issue" };
+        movie.LinkedTorrents.Add(new() { Hash = "h2", State = "stalledUP" });
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal(DeletionRuleService.SeedingRule, movie.DeletionRule);
     }
 
     [Fact]
@@ -441,16 +521,48 @@ public class DeletionRuleServiceTests
     {
         MatchedMediaEntry Download(string state) => new()
         {
+            FileName = "Movie.mkv",
             Status = MatchStatus.QbitOnly,
             Torrent = new() { Hash = state, State = state, Size = GiB, AddedOn = DateTimeOffset.UtcNow.AddDays(-100).ToUnixTimeSeconds() }
         };
         var stopped = Download("stoppedUP");
         var seeding = Download("stalledUP");
 
-        await CreateService().PopulateDeletionPrioritiesAsync([stopped, seeding]);
+        await CreateService().PopulateDeletionPrioritiesAsync([stopped, seeding, CreateMovieEntry("Movie")]);
 
         Assert.True(DashboardFilter.Includes(stopped, "recommended"));
         Assert.Equal(DeletionRuleService.SeedingRule, seeding.DeletionRule);
+    }
+
+    [Theory]
+    [InlineData(1, "Movie.mkv", 100)] // Only the download itself
+    [InlineData(2, "Movie.mkv", 60)]  // Another link that the scan did not find
+    [InlineData(1, "Course.mkv", 55)] // Perhaps the only copy: not recommended, whatever its size
+    public async Task AStoppedDownloadNothingElseUsesScores100(int links, string name, int score)
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = "/data", FileScannerLastSync = DateTime.UtcNow });
+            db.FileRecords.Add(new FileRecord { FilePath = "/data/torrents/a.mkv", Size = 30 * GiB, Allocated = 30 * GiB, Identity = "1", HardlinkCount = links });
+            db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB });
+            await db.SaveChangesAsync();
+        }
+        var mappings = new Mock<IUserMappingService>();
+        mappings.Setup(m => m.GetMappingsAsync()).ReturnsAsync([]);
+        var download = new MatchedMediaEntry
+        {
+            FileName = name,
+            Status = MatchStatus.QbitOnly,
+            Torrent = new() { Hash = "h1", State = "stoppedUP", SavePath = "/data/torrents", AddedOn = DateTimeOffset.UtcNow.AddDays(-100).ToUnixTimeSeconds() },
+            TorrentFile = new() { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB }
+        };
+
+        await new DeletionRuleService(mappings.Object, new Mock<ILogger<DeletionRuleService>>().Object, verifier: new AllocationVerifier(factory))
+            .PopulateDeletionPrioritiesAsync([download, CreateMovieEntry("Movie")]);
+
+        Assert.Equal(score, download.DeletionScore);
+        Assert.Equal(score >= 60, DashboardFilter.Includes(download, "recommended"));
     }
 
     [Fact]

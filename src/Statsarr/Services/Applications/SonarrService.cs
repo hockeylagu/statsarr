@@ -82,6 +82,7 @@ public class SonarrService : ISonarrService
                     db.SonarrSeriesRecords.Add(record);
                 }
                 record.Title = s.Title ?? "";
+                record.OtherTitles = ArrTitleResource.Join(s.AlternateTitles);
                 record.Year = s.Year;
                 record.Path = s.Path ?? "";
                 record.TvdbId = s.TvdbId;

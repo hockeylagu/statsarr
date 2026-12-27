@@ -85,22 +85,64 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
-    public async Task<string> KeepAsync(MatchedMediaRecord row, string reason, DateOnly? until = null, CancellationToken ct = default)
+    public Task<string> KeepAsync(MatchedMediaRecord row, string reason, DateOnly? until = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        var key = ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
+        return SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever, reason.Trim(), until, ct);
+    }
+
+    public Task<string> MarkForDeletionAsync(MatchedMediaRecord row, CancellationToken ct = default) =>
+        SetItemAsync(row, RetentionPolicyType.Delete, null, null, ct);
+
+    public async Task<string> MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default)
+    {
+        // A protection of the title wins over the mark. For a show it covers the other seasons too, so it is not dropped here.
+        var keys = Identities(entry);
+        if ((await GetPoliciesAsync(ct)).Any(p => p.Policy is not (RetentionPolicyType.Delete or RetentionPolicyType.Standard or RetentionPolicyType.Disposable)
+            && PolicyKeys(p).Intersect(keys).Any()))
+        {
+            if (IsShowKey(keys[0])) throw new InvalidOperationException("The whole show is kept. Set it to Standard first.");
+            await SetPolicyAsync(entry, RetentionPolicyType.Standard, ct: ct);
+        }
+        return await MarkForDeletionAsync(new MatchedMediaRecord
+        {
+            FileName = entry.FileName, StableKey = ResolveStableKey(entry), IsSeasonGroup = entry.IsSeasonGroup, SeasonNumber = entry.SeasonNumber
+        }, ct);
+    }
+
+    /// <summary>The key of the choice made for this row alone, or for all of its show.</summary>
+    public static string ItemKey(MatchedMediaRecord row) => row.IsWholeShow ? row.StableKey : ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
+
+    private async Task<string> SetItemAsync(MatchedMediaRecord row, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
+    {
+        var key = ItemKey(row);
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var record = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == key, ct);
+        var record = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == key, ct)
+            // The show can be stored under another of its ids.
+            ?? (row.IsWholeShow ? (await db.RetentionPolicies.ToListAsync(ct)).FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
         if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
         record.MediaType = IsShowKey(row.StableKey) ? "series" : row.StableKey.StartsWith("tmdb:") || row.StableKey.StartsWith("plex-movie:") || row.StableKey.StartsWith("radarr:") ? "movie" : "file";
         record.Title = row.FileName;
-        record.Policy = until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever;
+        record.Policy = policy;
         record.KeepUntilDate = until;
-        record.Notes = reason.Trim();
+        record.Notes = notes;
         record.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
-        return key;
+        return record.StableKey;
+    }
+
+    public async Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default)
+    {
+        // The mark can be on the row or on its show.
+        var keys = rows.Select(ItemKey).Concat(rows.Select(r => r.StableKey)).ToHashSet();
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        var marks = (await db.RetentionPolicies.Where(p => p.Policy == RetentionPolicyType.Delete).ToListAsync(ct))
+            .Where(p => PolicyKeys(p).Any(keys.Contains)).ToList();
+        if (marks.Count == 0) return;
+        db.RetentionPolicies.RemoveRange(marks);
+        await db.SaveChangesAsync(ct);
+        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
     public async Task DeletePolicyAsync(string stableKey, CancellationToken ct = default)
@@ -142,7 +184,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         return keys.Length == 1 ? keys : keys[..^1];
     }
 
-    private static bool IsShowKey(string key) => key.StartsWith("tvdb:") || key.StartsWith("plex-show:") || key.StartsWith("sonarr:");
+    public static bool IsShowKey(string key) => key.StartsWith("tvdb:") || key.StartsWith("plex-show:") || key.StartsWith("sonarr:");
 
     // Show keys cover every season, so one season or episode needs a key of its own.
     private static string ItemKey(string key, int? season, string fileName) => !IsShowKey(key) ? $"item:{key}"

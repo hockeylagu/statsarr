@@ -83,13 +83,16 @@ public class MatchedMediaEntry
     public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? FileName : PlexEpisode?.Title ?? string.Empty);
     public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
     public string QbitName => Torrent?.Name ?? string.Empty;
-    public bool IsMonitored => (RadarrMovie?.Monitored ?? false) || (SonarrSeries?.Monitored ?? false) || (SonarrEpisode?.Monitored ?? false) || (GroupedEntries.Any() && GroupedEntries.Any(e => e.IsMonitored));
+    /// <summary>Episodes keep their own setting when Sonarr stops monitoring the series, but only the series decides.</summary>
+    public bool IsMonitored => RadarrMovie?.Monitored == true ||
+        ((SonarrSeries ?? SonarrEpisode?.Series)?.Monitored ?? SonarrEpisode?.Monitored) == true ||
+        GroupedEntries.Any(e => e.IsMonitored);
     
     public bool IsSeeding =>
-        (Torrent != null && Torrent.IsActive) ||
-        (LinkedTorrents.Count > 0 && LinkedTorrents.Any(t => t.IsActive)) ||
+        (Torrent != null && Torrent.IsInUse) ||
+        (LinkedTorrents.Count > 0 && LinkedTorrents.Any(t => t.IsInUse)) ||
         (GroupedEntries.Count > 0 && GroupedEntries.Any(e => e.IsSeeding));
-    public bool IsDownloaded => PlexFile != null || PlexEpisodeFile != null || (Torrent != null && Torrent.IsFinished) || (IsSeasonGroup && GroupedEntries.Any(e => e.IsDownloaded));
+    public bool IsDownloaded => PlexFile != null || PlexEpisodeFile != null || !string.IsNullOrEmpty(RadarrMovie?.FilePath) || !string.IsNullOrEmpty(SonarrEpisode?.FilePath) || (Torrent != null && Torrent.IsFinished) || (IsSeasonGroup && GroupedEntries.Any(e => e.IsDownloaded));
 
     /// <summary>Radarr or Sonarr would look for this title again after a deletion. Sonarr needs both the series and the episode monitored.</summary>
     public bool MayDownloadAgain =>
@@ -112,6 +115,8 @@ public class MatchedMediaEntry
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }
     public long? VerifiedBytes { get; set; }
+    /// <summary>The last file scan covered this download's folder and did not find it.</summary>
+    public bool IsMissingOnDisk { get; set; }
     public bool HasVerifiedSavings => VerifiedBytes > 0;
     public int? PlexShowTvdbId { get; set; }
     public bool IsPolicyProtected => RetentionPolicy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate;

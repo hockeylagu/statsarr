@@ -12,6 +12,9 @@ public class DeletionRuleOptions
     public int RecentWatchProtectionDays { get; set; } = 60;
     public int ActiveSeasonProgressionDays { get; set; } = 90;
     public int ShowProgressionDays { get; set; } = 180;
+    /// <summary>A show counts as unwatched when less than this share of it was watched, and nothing in the last <see cref="AbandonedAfterDays"/> days.</summary>
+    public int AbandonedMaxPercent { get; set; } = 25;
+    public int AbandonedAfterDays { get; set; } = 365;
     public int MinRepeatGapHours { get; set; } = 24;
     public int StaleSyncThresholdDays { get; set; } = 2;
     public Dictionary<string, int> FreshnessHours { get; set; } = new(StringComparer.OrdinalIgnoreCase);

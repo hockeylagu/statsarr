@@ -13,6 +13,9 @@ public class SonarrSeriesRecord
     [Required]
     public string Title { get; set; } = string.Empty;
 
+    /// <summary>Its names in other languages, one per line.</summary>
+    public string? OtherTitles { get; set; }
+
     public int Year { get; set; }
 
     [Required]

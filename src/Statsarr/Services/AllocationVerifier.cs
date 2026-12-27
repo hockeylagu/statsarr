@@ -13,31 +13,19 @@ public record FileAllocation(string Identity, long Size, long Allocated, long Li
 /// </summary>
 public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
 {
-    public async Task VerifyAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
+    public Task VerifyAsync(List<MatchedMediaEntry> entries, CancellationToken ct) => VerifyAsync(entries, [], ct);
+
+    /// <summary>Verifies each entry on its own, and each show as if all of its seasons went together.</summary>
+    public async Task VerifyAsync(List<MatchedMediaEntry> entries, List<MatchedMediaEntry> shows, CancellationToken ct)
     {
-        foreach (var entry in entries) entry.VerifiedBytes = null;
-        using (var db = await factory.CreateDbContextAsync(ct))
+        shows = shows.Except(entries).ToList();
+        foreach (var entry in entries.Concat(shows))
         {
-            var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(ct);
-            if (config?.FileScannerLastSync == null || string.IsNullOrWhiteSpace(config.RootScanFolder)) return;
+            entry.VerifiedBytes = null;
+            entry.IsMissingOnDisk = false;
         }
 
-        var scannedTask = Task.Run(async () =>
-        {
-            using var db = await factory.CreateDbContextAsync(ct);
-            return await db.FileRecords.AsNoTracking()
-                .Where(f => f.Identity != null)
-                .Select(f => new FileRecord
-                {
-                    Id = f.Id,
-                    FilePath = f.FilePath,
-                    Size = f.Size,
-                    HardlinkCount = f.HardlinkCount,
-                    Identity = f.Identity,
-                    Allocated = f.Allocated
-                })
-                .ToListAsync(ct);
-        }, ct);
+        var scannedTask = Task.Run(() => LoadScanAsync(ct), ct);
 
         var torrentFilesTask = Task.Run(async () =>
         {
@@ -48,11 +36,58 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         }, ct);
 
         await Task.WhenAll(scannedTask, torrentFilesTask);
-        var scanned = await scannedTask;
+        var (scanned, scannedAt) = await scannedTask;
         if (scanned.Count == 0) return;
         var torrentFiles = await torrentFilesTask;
-        await Task.Run(() => Assign(entries, scanned,
-            torrentFiles.ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase)), ct);
+        await Task.Run(() =>
+        {
+            var files = torrentFiles.ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase);
+            Assign(entries, scanned, files, scannedAt);
+            if (shows.Count == 0) return;
+            // Everything else stays in, so a file or torrent shared with another title is still seen.
+            var grouped = shows.SelectMany(s => s.GroupedEntries).ToHashSet();
+            var others = entries.Where(e => !grouped.Contains(e) && !e.GroupedEntries.Any(grouped.Contains)).Select(e => e.CopyForScoring());
+            Assign([.. shows, .. others], scanned, files, scannedAt);
+        }, ct);
+    }
+
+    /// <summary>The files of the last scan. Empty without one.</summary>
+    private async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(CancellationToken ct)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(ct);
+        if (config?.FileScannerLastSync is not { } scannedAt || string.IsNullOrWhiteSpace(config.RootScanFolder)) return ([], default);
+        var files = await db.FileRecords.AsNoTracking()
+            .Where(f => f.Identity != null)
+            .Select(f => new FileRecord
+            {
+                Id = f.Id,
+                FilePath = f.FilePath,
+                Size = f.Size,
+                HardlinkCount = f.HardlinkCount,
+                Identity = f.Identity,
+                Allocated = f.Allocated
+            })
+            .ToListAsync(ct);
+        return (files, scannedAt);
+    }
+
+    /// <summary>
+    /// Entries that are the same file on disk under different names, such as a cross-seed of a renamed release.
+    /// Expects one entry per file, so before seasons and torrents are grouped.
+    /// </summary>
+    public async Task<List<List<MatchedMediaEntry>>> FindSharedFilesAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
+    {
+        if (entries.All(e => e.Status != MatchStatus.QbitOnly)) return [];
+        var (scanned, _) = await LoadScanAsync(ct);
+        return scanned.Count == 0 ? [] : await Task.Run(() => FindSharedFiles(entries, scanned), ct);
+    }
+
+    public static List<List<MatchedMediaEntry>> FindSharedFiles(List<MatchedMediaEntry> entries, List<FileRecord> scanned)
+    {
+        var index = new ScanIndex(scanned);
+        return entries.Select(e => (Entry: e, LocateFile(e, index)?.Identity)).Where(x => x.Identity != null)
+            .GroupBy(x => x.Identity, x => x.Entry).Where(g => g.Count() > 1).Select(g => g.ToList()).ToList();
     }
 
     private static IEnumerable<MatchedMediaEntry> Leaves(MatchedMediaEntry entry) =>
@@ -62,12 +97,15 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         .SelectMany(e => e.LinkedTorrents.Append(e.Torrent)).OfType<TorrentRecord>().Select(t => t.Hash)
         .Distinct(StringComparer.OrdinalIgnoreCase);
 
-    public static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, ILookup<string, (string Name, long Size)> torrentFiles)
+    public static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, ILookup<string, (string Name, long Size)> torrentFiles,
+        DateTime scannedAt = default)
     {
         var index = new ScanIndex(scanned);
         var owners = new Dictionary<string, HashSet<MatchedMediaEntry>>();
         var torrentOwners = new Dictionary<string, HashSet<MatchedMediaEntry>>(StringComparer.OrdinalIgnoreCase);
         var found = new Dictionary<MatchedMediaEntry, List<FileRecord>>();
+        var scannedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var absent = new List<MatchedMediaEntry>();
         foreach (var entry in entries)
         {
             entry.VerifiedBytes = null;
@@ -85,9 +123,16 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
                 if (!owners.TryGetValue(file.Identity!, out var set)) owners[file.Identity!] = set = [];
                 set.Add(entry);
                 files.Add(file);
+                if (leaf is { Status: MatchStatus.QbitOnly, Torrent: { } torrent }) scannedFolders.Add(torrent.SavePath);
             }
             if (known && files.Count > 0) found[entry] = files;
+            if (entry.Status == MatchStatus.QbitOnly && !entry.IsSeeding && Leaves(entry).All(l => l is { Torrent: { } t, TorrentFile: { } f } &&
+                DateTimeOffset.FromUnixTimeSeconds(t.AddedOn).UtcDateTime < scannedAt && !index.Contains(f.Name, f.Size))) absent.Add(entry);
         }
+
+        // Such as a cross-seed that never got its data. Only trusted when the scan did see other downloads of that folder.
+        foreach (var entry in absent)
+            entry.IsMissingOnDisk = Leaves(entry).All(l => scannedFolders.Contains(l.Torrent!.SavePath));
 
         foreach (var (entry, files) in found)
         {
@@ -127,6 +172,9 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         }
 
         public List<FileRecord> Paths(string identity) => _byIdentity[identity];
+
+        public bool Contains(string path, long size) =>
+            Split(path) is { Length: > 0 } parts && _byName[parts[^1]].Any(c => c.File.Size == size);
 
         public FileRecord? Find(string path, long size)
         {

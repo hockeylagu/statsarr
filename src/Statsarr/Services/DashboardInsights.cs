@@ -257,12 +257,12 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 public static class DashboardFilter
 {
     public static bool Includes(MatchedMediaEntry m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, filter);
 
     public static bool Includes(MatchedMediaRecord m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, filter);
 
-    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, string? filter) => filter switch
+    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, string? filter) => filter switch
     {
         "matched" => status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
         "missing-plex" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
@@ -271,9 +271,11 @@ public static class DashboardFilter
         "missing-torrent" => status is MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr,
         "plex-only" => status == MatchStatus.PlexOnly,
         "unmanaged" => status is MatchStatus.PlexAndQbit or MatchStatus.PlexOnly,
-        "arr-only" => status is MatchStatus.RadarrOnly or MatchStatus.SonarrOnly,
+        // Without a file it is only wanted or not released yet, which is for Radarr and Sonarr to follow.
+        "arr-only" => status is (MatchStatus.RadarrOnly or MatchStatus.SonarrOnly) && isDownloaded,
         "torrent-only" => status == MatchStatus.QbitOnly,
-        "recommended" => deletionScore >= 60,
+        "recommended" => deletionScore >= 60 && !isMarked,
+        "marked" => isMarked,
         "protected" => isPolicyProtected,
         "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true
@@ -282,6 +284,41 @@ public static class DashboardFilter
     public static long Savings(IEnumerable<MatchedMediaEntry> entries) => entries
         .Where(e => Includes(e, "recommended") && !e.IsPolicyProtected && !e.IsSeeding)
         .Sum(e => e.VerifiedBytes ?? 0);
+}
+
+/// <summary>One line of the cleanup list: a movie, a download, a whole show, or a season that was marked on its own.</summary>
+public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord> Parts)
+{
+    public long Size => Parts.Sum(p => p.VerifiedBytes ?? 0);
+    public int Score => Parts.Max(p => p.DeletionScore);
+    public int Seasons => Row.IsWholeShow ? Parts.Where(p => p.IsSeasonGroup).Select(p => p.SeasonNumber).Distinct().Count() : 0;
+    /// <summary>The longest one also warns that the title may be downloaded again.</summary>
+    public string? Reason => Parts.Select(p => p.TopDeletionReason).MaxBy(r => r?.Length ?? 0);
+    /// <summary>What protects it now, if anything does.</summary>
+    public string? HeldBy => Parts.FirstOrDefault(p => p.DeletionScore == 0 && p.DeletionRule != "")?.DeletionRule;
+
+    /// <summary>Joins the seasons of a show when all of them are in <paramref name="rows"/>.</summary>
+    public static List<CleanupItem> Group(IEnumerable<MatchedMediaRecord> rows, IEnumerable<MatchedMediaRecord> all)
+    {
+        var parts = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsShowKey(m.StableKey))
+            .GroupBy(m => m.StableKey).ToDictionary(g => g.Key, g => g.Count());
+        return rows.GroupBy(m => m.StableKey).SelectMany(g => parts.TryGetValue(g.Key, out var count) && count == g.Count()
+                ? [Show(g.ToList())]
+                : g.Select(m => new CleanupItem(m, [m])))
+            .OrderByDescending(i => i.Score).ThenByDescending(i => i.Size).ToList();
+    }
+
+    private static CleanupItem Show(List<MatchedMediaRecord> parts)
+    {
+        var name = (parts.FirstOrDefault(p => p.IsSeasonGroup) ?? parts[0]).FileName;
+        return new(new MatchedMediaRecord
+        {
+            Id = parts[0].Id,
+            FileName = System.Text.RegularExpressions.Regex.Replace(name, @" - Season \d+$", ""),
+            StableKey = parts[0].StableKey,
+            IsWholeShow = true
+        }, parts);
+    }
 }
 
 public sealed class DashboardPanel(string name, Func<Task> load)

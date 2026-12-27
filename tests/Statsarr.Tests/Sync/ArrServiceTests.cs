@@ -31,6 +31,24 @@ public class ArrServiceTests : IDisposable
         EpisodeHistory();
     }
 
+    [Fact]
+    public async Task TheOtherNamesOfATitleAreStored()
+    {
+        var movie = System.Text.Json.JsonSerializer.Deserialize<RadarrMovieResource>("""
+            {"id":1,"title":"Despicable Me","path":"/m/1","tmdbId":1,"originalTitle":"Despicable Me",
+             "alternateTitles":[{"title":"Moi, moche et méchant"},{"title":" "},{"title":"moi, moche et méchant"}]}
+            """)!;
+        Movies(movie);
+        await _movies.SyncInstanceAsync(1);
+        using (var db = Db()) Assert.Equal("Moi, moche et méchant\nDespicable Me", db.RadarrMovieRecords.Single().OtherTitles);
+
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SonarrSeriesResource { Id = 1, Title = "The Parisian Agency", AlternateTitles = [new() { Title = "L’Agence" }] }]);
+        _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await _shows.SyncInstanceAsync(1);
+        using (var db = Db()) Assert.Equal("L’Agence", db.SonarrSeriesRecords.Single().OtherTitles);
+    }
+
     private AppDbContext Db() => _factory.CreateDbContext();
     public void Dispose() => _factory.Dispose();
 
@@ -88,6 +106,20 @@ public class ArrServiceTests : IDisposable
         Assert.Equal("HASH-NEW", Assert.Single(lookup.DownloadIdToImportedFile).Key);
         Assert.Equal("New renamed.mkv", lookup.SourceToImportedMap["new.release.mkv"]);
         Assert.Equal("New renamed.mkv", lookup.SourceToImportedMap["New.mkv"]);
+    }
+
+    [Fact]
+    public async Task Radarr_AFileReplacedByHandKeepsItsOwnNameWhenTheOldDownloadHadTheSame()
+    {
+        const string current = "Lilo & Stitch (2002) MULTi VF2 [1080p] BluRay x264-PopHD.mkv";
+        Movies(Movie(1, 18, current));
+        MovieHistory(Import(1, 1, 17, "HASH", current, "Lilo & Stitch (2002).mkv", day: 1));
+
+        await _movies.SyncInstanceAsync(1);
+        var lookup = await _movies.GetMovieFileLookupAsync();
+
+        Assert.Equal(current, Assert.Single(lookup.MovieByImportedFile).Key);
+        Assert.False(lookup.SourceToImportedMap.ContainsKey(current)); // Plex would look for the old name
     }
 
     [Fact]

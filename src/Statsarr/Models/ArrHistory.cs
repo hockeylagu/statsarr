@@ -69,8 +69,11 @@ public static class ArrHistory
         }
         else if (!current.Equals(imported, StringComparison.OrdinalIgnoreCase))
         {
-            // The history describes another file, for example one that was replaced by hand.
+            // The history describes another file, for example one that was replaced by hand. When the new file is named
+            // like the old download, that name must no longer lead to the old file.
             (record, downloadId) = (null, null);
+            if (sourceToImported.TryGetValue(current, out var old) && old.Equals(imported, StringComparison.OrdinalIgnoreCase))
+                sourceToImported.Remove(current);
         }
         return (current, downloadId, record);
 

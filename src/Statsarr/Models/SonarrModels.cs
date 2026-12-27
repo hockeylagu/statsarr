@@ -26,6 +26,9 @@ public class SonarrSeriesResource
 
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
+
+    [JsonPropertyName("alternateTitles")]
+    public List<ArrTitleResource>? AlternateTitles { get; set; }
 }
 
 public class SonarrEpisodeResource

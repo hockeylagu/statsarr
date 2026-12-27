@@ -123,7 +123,7 @@ public class DashboardInsightsTests
                 MatchStatus.RadarrOnly, MatchStatus.SonarrOnly, MatchStatus.QbitOnly, MatchStatus.PlexOnly,
                 MatchStatus.RadarrAndQbit, MatchStatus.SonarrAndQbit
             })
-            .Select((s, i) => new MatchedMediaEntry { Status = s, FileName = i.ToString() })
+            .Select((s, i) => new MatchedMediaEntry { Status = s, FileName = i.ToString(), RadarrMovie = new() { FilePath = "/movies/a.mkv" } })
             .ToList();
 
         string[] groups = ["matched", "missing-plex", "missing-arr", "missing-torrent", "plex-only", "arr-only", "torrent-only"];
@@ -131,6 +131,8 @@ public class DashboardInsightsTests
         Assert.All(rows, row => Assert.Single(groups, g => DashboardFilter.Includes(row, g)));
         Assert.Equal(rows.Take(76), rows.Where(r => DashboardFilter.Includes(r, "missing-torrent")));
         Assert.Equal(rows.Skip(76).Take(2), rows.Where(r => DashboardFilter.Includes(r, "matched")));
+        // Wanted or not released yet: nothing to match.
+        Assert.False(DashboardFilter.Includes(new MatchedMediaEntry { Status = MatchStatus.RadarrOnly, RadarrMovie = new() }, "arr-only"));
     }
 
     [Fact]

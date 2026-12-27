@@ -81,6 +81,7 @@ public class RadarrService : IRadarrService
                     db.RadarrMovieRecords.Add(record);
                 }
                 record.Title = m.Title ?? "";
+                record.OtherTitles = ArrTitleResource.Join(m.AlternateTitles, m.OriginalTitle);
                 record.Year = m.Year;
                 record.Path = m.Path ?? "";
                 record.TmdbId = m.TmdbId;

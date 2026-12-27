@@ -46,6 +46,10 @@ public class MatchedMediaRecord
     public string RetentionSource { get; set; } = string.Empty;
     public string StableKey { get; set; } = string.Empty;
 
+    /// <summary>Stands for every season of the show, not for a stored row.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsWholeShow { get; set; }
+
     // Hydration foreign keys & serialized detail lists (for Matching page)
     public int? PlexMovieId { get; set; }
     public int? PlexMovieFileId { get; set; }
