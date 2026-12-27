@@ -10,7 +10,7 @@
         </CardHeaderContent>
     </MudCardHeader>
     <MudCardContent>
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
             <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.SeerUsername" Label="Seer username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
             <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.TautulliUsername" Label="Tautulli username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMapping">Add</MudButton>

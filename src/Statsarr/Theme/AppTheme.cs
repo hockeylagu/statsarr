@@ -50,14 +50,22 @@ public record AppTheme(string Name)
         ("qbit", "#3A86F5"), ("tautulli", "#FF5C5C"), ("seer", "#C395FC")
     ];
 
+    /// <summary>Tells the instances of a service apart: warm for Radarr, cool for Sonarr, and distinct when colour blind.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Instances = new Dictionary<string, string[]>
+    {
+        ["radarr"] = ["#FFC230", "#D9731A", "#FFE9A8"],
+        ["sonarr"] = ["#00C0F0", "#8E7BFF", "#5EE0B5"]
+    };
+
     public static readonly IReadOnlyList<AppTheme> All =
     [
         new("Midnight")
         {
-            Background = "#0A1019", Surface = "#121B29", Navigation = "#111B29", Line = "#3D5373", FieldLine = "#7089AA",
+            Background = "#0A1019", Surface = "#182437", Navigation = "#111B29", Line = "#2B3C54", FieldLine = "#7089AA",
             Text = "#EDF2F9", MutedText = "#AEBCCD", OnColor = "#06192E",
             Primary = "#7DBDFF", Link = "#A6D2FF", Success = "#45D6A0", Warning = "#FFB84D", Error = "#FF7B86", Info = "#6FD6E8",
-            Unlinked = "#FF7B86", Other = "#8497AE", Free = "#4A6283"
+            Unlinked = "#FF7B86", Other = "#8497AE", Free = "#4A6283",
+            OutlinedCards = false
         },
         new("Classic")
         {
@@ -128,6 +136,7 @@ public record AppTheme(string Name)
     public string ToCss() => ":root{color-scheme:dark;" + string.Concat(
         new[] { ("accent", Primary), ("link", Link), ("unlinked", Unlinked), ("other", Other), ("free", Free), ("on-color", OnColor) }
             .Concat(Services.Select(s => ("service-" + s.Name, s.Color)))
+            .Concat(Instances.SelectMany(s => s.Value.Select((color, i) => ($"service-{s.Key}-{i + 1}", color))))
             .Concat(Chart.Select((color, i) => ($"chart-{i + 1}", color)))
             .Select(v => $"--app-{v.Item1}:{v.Item2};")) + "}";
 }

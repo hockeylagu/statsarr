@@ -7,15 +7,15 @@
 
 <MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
            Class="mud-drawer-fixed">
-    <MudDrawerHeader Style="height:auto" Class="align-center">
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="break-any">@Title</MudText>
-        <MudSpacer />
-        <MudIconButton aria-label="Close details" Icon="@Icons.Material.Filled.Close" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
+    <MudDrawerHeader Style="height:auto; min-height:unset;" Class="pa-4 align-start gap-2">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="break-any flex-grow-1">@Title</MudText>
+        <MudIconButton aria-label="Close details" Icon="@Icons.Material.Filled.Close" Size="Size.Small" Class="mt-1" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
     </MudDrawerHeader>
-    <MudDrawerContainer>
+    <MudDivider />
+    <div class="pa-4 overflow-y-auto">
         @if (Entry != null)
         {
-            <MudPaper Elevation="0" Class="pa-4 mb-2" Outlined="true">
+            <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
                     <MudText Typo="Typo.subtitle1"><strong>Retention policy</strong></MudText>
                     @if (Entry.IsSuggestedFavorite)
@@ -23,7 +23,7 @@
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
                     }
                 </div>
-                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="toolbar-row">
                     <MudSelect T="RetentionPolicyType" Label="Policy" @bind-Value="_selectedPolicy" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px;">
                         <MudSelectItem Value="RetentionPolicyType.Standard">Standard</MudSelectItem>
                         <MudSelectItem Value="RetentionPolicyType.KeepForever">Keep forever</MudSelectItem>
@@ -35,7 +35,7 @@
                     {
                         <MudDatePicker Label="Protect until" @bind-Date="_keepUntilDateTime" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 190px;" />
                     }
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="SavePolicyAsync" Disabled="@_isSavingPolicy">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePolicyAsync" Disabled="@_isSavingPolicy">
                         @(_isSavingPolicy ? "Saving..." : "Save policy")
                     </MudButton>
                 </MudStack>
@@ -160,7 +160,7 @@
         {
             <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
         }
-    </MudDrawerContainer>
+    </div>
 </MudDrawer>
 
 @code {

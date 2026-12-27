@@ -26,3 +26,40 @@ a.mud-link.mud-link-underline-hover {
 a.mud-link.mud-link-underline-hover:hover {
     text-decoration-thickness: 2px;
 }
+
+/* Looks like a link, for a button that opens something on the same page. */
+.link-button {
+    padding: 0;
+    color: var(--app-link);
+    text-align: start;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.link-button:hover {
+    text-decoration-thickness: 2px;
+}
+
+.link-button:focus-visible {
+    outline: 2px solid var(--app-link);
+    outline-offset: 2px;
+}
+
+/* Align dense outlined MudBlazor inputs with adjacent buttons and toggle groups in horizontal rows. */
+.toolbar-row .mud-input-control,
+.toolbar-row .mud-input-control > .mud-input-control-input-container {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.toolbar-row .mud-input-control > .mud-input-control-helper-container {
+    margin-top: 0;
+    min-height: 0;
+}
+
+.toolbar-row > .mud-button,
+.toolbar-row > .mud-toggle-group {
+    height: 40px;
+}

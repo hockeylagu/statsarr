@@ -33,7 +33,7 @@ else if (!_libraries.Any())
 }
 else
 {
-    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
         <SearchField @bind-Value="_searchQuery" Placeholder="Title or year" />
         <div style="flex: 0 1 260px;">
             <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged"
