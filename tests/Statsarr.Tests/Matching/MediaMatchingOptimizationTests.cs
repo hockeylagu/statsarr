@@ -48,7 +48,7 @@ public class MediaMatchingOptimizationTests
 
     private AppDbContext CreateContext() => new(_options);
 
-    private MediaMatchingService CreateService(IMediaMatchCache? matchCache = null)
+    private MediaMatchingService CreateService(IMatchStore? matchStore = null, IServiceHealthService? healthService = null, IDeletionRuleService? deletionOverride = null)
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
@@ -60,7 +60,7 @@ public class MediaMatchingOptimizationTests
         var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
         var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
         var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
-        var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
+        var deletionRuleService = deletionOverride ?? new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
 
         return new MediaMatchingService(
             plexService,
@@ -72,7 +72,8 @@ public class MediaMatchingOptimizationTests
             deletionRuleService,
             _manualMatchService.Object,
             _matchingLogger.Object,
-            matchCache);
+            matchStore,
+            healthService);
     }
 
     [Fact]
@@ -189,7 +190,7 @@ public class MediaMatchingOptimizationTests
     }
 
     [Fact]
-    public async Task MediaMatchCache_ReturnsCachedResultsOnRepeatCalls_AndRecomputesAfterInvalidate()
+    public async Task SqliteMatchStore_PersistsAndHydratesMatches_AndRecomputesAfterMarkStale()
     {
         // Arrange
         using (var db = CreateContext())
@@ -198,85 +199,105 @@ public class MediaMatchingOptimizationTests
             {
                 PlexKey = "movie-1",
                 Title = "First Movie",
-                MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "First.Movie.mkv" } }
+                MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "First.Movie.mkv", Size = 100 } }
             });
             await db.SaveChangesAsync();
         }
 
-        var cache = new MediaMatchCache();
-        var service = CreateService(cache);
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
 
-        // Act 1: Cold cache computes from DB
+        var store = new SqliteMatchStore(dbFactory.Object);
+        var service = CreateService(store);
+
+        // Act 1: Cold store computes and persists to SQLite
         var firstCall = await service.GetMatchedMediaAsync();
         Assert.Single(firstCall);
 
-        // Add a second movie directly to DB without invalidating cache
+        // Add a second movie directly to DB without marking stale
         using (var db = CreateContext())
         {
             db.PlexMovieRecords.Add(new PlexMovieRecord
             {
                 PlexKey = "movie-2",
                 Title = "Second Movie",
-                MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "Second.Movie.mkv" } }
+                MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "Second.Movie.mkv", Size = 200 } }
             });
             await db.SaveChangesAsync();
         }
 
-        // Act 2: Warm cache returns cached snapshot (still 1 item) and isolates caller mutations
+        // Act 2: Fresh store returns materialized rows from SQLite (still 1 item)
         var secondCall = await service.GetMatchedMediaAsync();
         Assert.Single(secondCall);
-        secondCall.Clear(); // Mutating caller's copy must not affect cached list
+        Assert.Equal("First.Movie.mkv", secondCall[0].FileName);
+        Assert.Equal("First Movie", secondCall[0].PlexMovie?.Title);
+        Assert.Single(await service.GetMatchSummaryAsync());
 
-        var thirdCall = await service.GetMatchedMediaAsync();
-        Assert.Single(thirdCall);
-
-        // Act 3: After Invalidate(), service recomputes and picks up the second movie
-        cache.Invalidate();
-        var afterInvalidate = await service.GetMatchedMediaAsync();
-        Assert.Equal(2, afterInvalidate.Count);
+        // Act 3: After MarkStale(), service recomputes and persists both movies
+        await store.MarkStaleAsync();
+        var afterStale = await service.GetMatchedMediaAsync();
+        Assert.Equal(2, afterStale.Count);
+        Assert.Equal(2, (await service.GetMatchSummaryAsync()).Count);
     }
 
     [Fact]
-    public async Task CachedScoreRechecksTimeAndFailure()
+    public async Task MaterializedScoreRechecksTimeAndFailure()
     {
-        var app = new Mock<IAppConfigService>();
-        var config = new AppConfig
+        using (var db = CreateContext())
         {
-            TautulliUrl = "url",
-            TautulliApiKey = "key",
-            HistoryImported = true,
-            TautulliLastSync = DateTime.UtcNow
-        };
-        app.Setup(x => x.GetConfigAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
+            foreach (var r in db.RadarrInstances) r.LastSync = DateTime.UtcNow;
+            foreach (var s in db.SonarrInstances) s.LastSync = DateTime.UtcNow;
+            db.AppConfigs.Add(new AppConfig
+            {
+                Id = 1,
+                TautulliUrl = "url",
+                TautulliApiKey = "key",
+                HistoryImported = true,
+                TautulliLastSync = DateTime.UtcNow
+            });
+            db.PlexMovieRecords.Add(new PlexMovieRecord
+            {
+                PlexKey = "a",
+                Title = "Old Movie",
+                AddedAt = DateTime.UtcNow.AddYears(-3),
+                MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = "a.mkv", Size = 100 } }
+            });
+            await db.SaveChangesAsync();
+        }
 
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
+
+        var appConfig = new AppConfigService(dbFactory.Object, NullLogger<AppConfigService>.Instance);
+        var health = new ServiceHealthService(dbFactory.Object);
+        var store = new SqliteMatchStore(dbFactory.Object);
         var deletionService = new DeletionRuleService(
             _mappingService.Object,
             NullLogger<DeletionRuleService>.Instance,
-            appConfigService: app.Object);
+            appConfigService: appConfig,
+            health: health);
 
-        var cache = new MediaMatchCache();
-        cache.Set([new MatchedMediaEntry
-        {
-            FileName = "a",
-            Status = MatchStatus.PlexOnly,
-            PlexMovie = new PlexMovieRecord { PlexKey = "a", AddedAt = DateTime.UtcNow.AddYears(-3) },
-            PlexFile = new PlexMovieFileRecord { FilePath = "a", Size = 100 }
-        }]);
-
-        var service = new MediaMatchingService(
-            null!, null!, null!, null!, null!, null!,
-            deletionService,
-            null!,
-            NullLogger<MediaMatchingService>.Instance,
-            cache);
+        var service = CreateService(store, health, deletionService);
 
         Assert.True((await service.GetMatchedMediaAsync()).Single().DeletionScore > 0);
 
-        config.TautulliLastSync = DateTime.UtcNow.AddHours(-49);
+        using (var db = CreateContext())
+        {
+            var cfg = await db.AppConfigs.SingleAsync();
+            cfg.TautulliLastSync = DateTime.UtcNow.AddHours(-49);
+            await db.SaveChangesAsync();
+        }
         Assert.True((await service.GetMatchedMediaAsync()).Single().IsDeletionPausedDueToStaleSync);
 
-        config.TautulliLastSync = DateTime.UtcNow;
-        config.TautulliLastError = "Failed";
+        using (var db = CreateContext())
+        {
+            var cfg = await db.AppConfigs.SingleAsync();
+            cfg.TautulliLastSync = DateTime.UtcNow;
+            cfg.TautulliLastError = "Failed";
+            await db.SaveChangesAsync();
+        }
         Assert.True((await service.GetMatchedMediaAsync()).Single().IsDeletionPausedDueToStaleSync);
     }
 }

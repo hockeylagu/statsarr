@@ -33,6 +33,7 @@ public class AppDbContext : DbContext
     public DbSet<ManualMatch> ManualMatches { get; set; }
     public DbSet<RetentionPolicyRecord> RetentionPolicies { get; set; }
     public DbSet<StorageSnapshotRecord> StorageSnapshots { get; set; }
+    public DbSet<MatchedMediaRecord> MatchedMediaRecords { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -161,5 +162,12 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<StorageSnapshotRecord>()
             .HasIndex(s => new { s.VolumePath, s.CapturedAt });
+
+        modelBuilder.Entity<MatchedMediaRecord>(entity =>
+        {
+            entity.HasIndex(m => m.ParentId);
+            entity.HasIndex(m => m.Status);
+            entity.HasIndex(m => m.DeletionScore);
+        });
     }
 }

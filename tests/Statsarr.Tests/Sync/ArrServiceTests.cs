@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -14,8 +13,7 @@ namespace Statsarr.Tests.Sync;
 public class ArrServiceTests : IDisposable
 {
     private static readonly DateTime Day = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateSqlite();
     private readonly Mock<IRadarrClient> _radarr = new();
     private readonly Mock<ISonarrClient> _sonarr = new();
     private readonly RadarrService _movies;
@@ -23,24 +21,18 @@ public class ArrServiceTests : IDisposable
 
     public ArrServiceTests()
     {
-        _connection.Open();
-        _options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options;
         using var db = Db();
-        db.Database.EnsureCreated();
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k", LastSync = Day });
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k", LastSync = Day });
         db.SaveChanges();
-        var factory = new Mock<IDbContextFactory<AppDbContext>>();
-        factory.Setup(f => f.CreateDbContext()).Returns(Db);
-        factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Db);
-        _movies = new RadarrService(_radarr.Object, factory.Object, NullLogger<RadarrService>.Instance);
-        _shows = new SonarrService(_sonarr.Object, factory.Object, NullLogger<SonarrService>.Instance);
+        _movies = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance);
+        _shows = new SonarrService(_sonarr.Object, _factory, NullLogger<SonarrService>.Instance);
         MovieHistory();
         EpisodeHistory();
     }
 
-    private AppDbContext Db() => new(_options);
-    public void Dispose() => _connection.Dispose();
+    private AppDbContext Db() => _factory.CreateDbContext();
+    public void Dispose() => _factory.Dispose();
 
     private void Movies(params RadarrMovieResource[] movies) =>
         _radarr.Setup(c => c.GetMoviesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. movies]);
@@ -247,21 +239,20 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task SyncingOneServiceDiscardsSavedMatchesEvenWhenItFails()
+    public async Task SyncingOneServiceMarksSavedMatchesStaleEvenWhenItFails()
     {
-        var cache = new MediaMatchCache();
-        var factory = new Mock<IDbContextFactory<AppDbContext>>();
-        factory.Setup(f => f.CreateDbContext()).Returns(Db);
-        var service = new RadarrService(_radarr.Object, factory.Object, NullLogger<RadarrService>.Instance, cache);
+        var store = new SqliteMatchStore(_factory);
+        var service = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance, store);
 
         Movies(Movie(1));
-        cache.Set([]);
+        await store.SaveAsync([], "state-1");
+        Assert.True(await store.IsFreshAsync("state-1"));
         await service.SyncInstanceAsync(1);
-        Assert.False(cache.TryGet(out _));
+        Assert.False(await store.IsFreshAsync("state-1"));
 
         Movies();
-        cache.Set([]);
+        await store.SaveAsync([], "state-1");
         await Assert.ThrowsAsync<InvalidDataException>(() => service.SyncInstanceAsync(1));
-        Assert.False(cache.TryGet(out _));
+        Assert.False(await store.IsFreshAsync("state-1"));
     }
 }

@@ -10,24 +10,25 @@ namespace Statsarr.Tests.Data;
 public class UserMappingServiceTests
 {
     [Fact]
-    public async Task AddAndDeleteMapping_PersistChangesAndInvalidateMatchCache()
+    public async Task AddAndDeleteMapping_PersistChangesAndMarkMatchesStale()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var cache = new MediaMatchCache();
-        var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance, cache);
+        var store = new SqliteMatchStore(factory);
+        var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance, store);
 
-        cache.Set([new MatchedMediaEntry { FileName = "cached.mkv" }]);
+        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1");
+        Assert.True(await store.IsFreshAsync("state-1"));
 
         var mapping = new UserMapping { SeerUsername = "seer_alice", TautulliUsername = "plex_alice" };
         await service.AddMappingAsync(mapping);
 
-        Assert.False(cache.TryGet(out _));
+        Assert.False(await store.IsFreshAsync("state-1"));
         Assert.Equal("plex_alice", await service.GetTautulliUserAsync("seer_alice"));
 
-        cache.Set([new MatchedMediaEntry { FileName = "cached.mkv" }]);
+        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1");
         await service.DeleteMappingAsync(mapping.Id);
 
-        Assert.False(cache.TryGet(out _));
+        Assert.False(await store.IsFreshAsync("state-1"));
         Assert.Null(await service.GetTautulliUserAsync("seer_alice"));
         Assert.Empty(await service.GetMappingsAsync());
     }

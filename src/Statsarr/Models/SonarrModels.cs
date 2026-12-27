@@ -101,6 +101,7 @@ public class SonarrLookupResult
     public Dictionary<string, string> SourceToImportedMap { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, List<string>> DownloadIdToImportedFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<SonarrSeriesRecord> AllSeries { get; set; } = new();
+    public List<SonarrEpisodeRecord> AllEpisodes { get; set; } = new();
 }
 public class SonarrSystemStatus
 {

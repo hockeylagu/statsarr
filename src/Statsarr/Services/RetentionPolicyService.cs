@@ -7,12 +7,12 @@ namespace Statsarr.Services;
 public class RetentionPolicyService : IRetentionPolicyService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
-    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMediaMatchCache? matchCache = null)
+    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMatchStore? matchStore = null)
     {
         _dbContextFactory = dbContextFactory;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task<List<RetentionPolicyRecord>> GetPoliciesAsync(CancellationToken ct = default)
@@ -48,7 +48,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             {
                 db.RetentionPolicies.Remove(existing);
                 await db.SaveChangesAsync(ct);
-                _matchCache?.Invalidate();
+                if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
             }
             return;
         }
@@ -78,7 +78,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         }
 
         await db.SaveChangesAsync(ct);
-        _matchCache?.Invalidate();
+        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
     public async Task DeletePolicyAsync(string stableKey, CancellationToken ct = default)
@@ -89,7 +89,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         {
             db.RetentionPolicies.Remove(existing);
             await db.SaveChangesAsync(ct);
-            _matchCache?.Invalidate();
+            if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
         }
     }
 

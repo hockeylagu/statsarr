@@ -18,7 +18,8 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IDeletionRuleService _deletionRuleService;
     private readonly IManualMatchService _manualMatchService;
     private readonly ILogger<MediaMatchingService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
+    private readonly IServiceHealthService? _healthService;
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
@@ -72,7 +73,8 @@ public class MediaMatchingService : IMediaMatchingService
         IDeletionRuleService deletionRuleService,
         IManualMatchService manualMatchService,
         ILogger<MediaMatchingService> logger,
-        IMediaMatchCache? matchCache = null)
+        IMatchStore? matchStore = null,
+        IServiceHealthService? healthService = null)
     {
         _plexService = plexService;
         _qbitService = qbitService;
@@ -83,24 +85,126 @@ public class MediaMatchingService : IMediaMatchingService
         _deletionRuleService = deletionRuleService;
         _manualMatchService = manualMatchService;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
+        _healthService = healthService;
     }
 
     public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default)
     {
-        if (_matchCache != null && _matchCache.TryGet(out var cached))
+        if (_matchStore != null)
         {
-            _logger.LogDebug("Returning {Count} cached media match entries.", cached.Count);
-            var refreshed = cached.Select(entry => entry.CopyForScoring()).ToList();
-            await _deletionRuleService.PopulateDeletionPrioritiesAsync(refreshed, ct);
-            return refreshed;
+            var stateKey = await BuildStateKeyAsync(ct);
+            if (await _matchStore.IsFreshAsync(stateKey, ct))
+            {
+                _logger.LogDebug("Loading hydrated media matches from SQLite store.");
+                return await _matchStore.LoadHydratedAsync(ct);
+            }
+
+            var computed = await ComputeMatchesAsync(ct);
+            await _matchStore.SaveAsync(computed, stateKey, ct);
+            return computed;
         }
 
+        return await ComputeMatchesAsync(ct);
+    }
+
+    public async Task<List<MatchedMediaRecord>> GetMatchSummaryAsync(CancellationToken ct = default)
+    {
+        if (_matchStore != null)
+        {
+            var stateKey = await BuildStateKeyAsync(ct);
+            if (!await _matchStore.IsFreshAsync(stateKey, ct))
+            {
+                var computed = await ComputeMatchesAsync(ct);
+                await _matchStore.SaveAsync(computed, stateKey, ct);
+            }
+
+            return await _matchStore.LoadTopLevelAsync(ct);
+        }
+
+        var entries = await ComputeMatchesAsync(ct);
+        return entries.Select((e, i) => new MatchedMediaRecord
+        {
+            Id = i + 1,
+            SortOrder = i,
+            FileName = e.FileName,
+            Status = e.Status,
+            MatchConfidence = e.MatchConfidence,
+            IsSeasonGroup = e.IsSeasonGroup,
+            IsTorrentGroup = e.IsTorrentGroup,
+            IncompleteSeason = e.IncompleteSeason,
+            IsManualMatch = e.IsManualMatch,
+            SeasonNumber = e.SeasonNumber,
+            EpisodeCount = e.EpisodeCount,
+            TotalSize = e.TotalSize,
+            VerifiedBytes = e.VerifiedBytes,
+            PlexShowTvdbId = e.PlexShowTvdbId,
+            IsSeeding = e.IsSeeding,
+            IsDownloaded = e.IsDownloaded,
+            IsPolicyProtected = e.IsPolicyProtected,
+            IsSuggestedFavorite = e.IsSuggestedFavorite,
+            IsDeletionPausedDueToStaleSync = e.IsDeletionPausedDueToStaleSync,
+            DeletionLevel = e.DeletionLevel,
+            DeletionScore = e.DeletionScore,
+            DeletionRule = e.DeletionRule,
+            TopDeletionReason = e.DeletionReasons.MaxBy(r => r.ScoreDelta)?.Description,
+            RetentionPolicy = e.RetentionPolicy,
+            RetentionKeepUntil = e.RetentionKeepUntil,
+            RetentionSource = e.RetentionSource,
+            StableKey = RetentionPolicyService.Keys(e).First()
+        }).ToList();
+    }
+
+    public async Task RebuildMatchesAsync(CancellationToken ct = default)
+    {
+        var stateKey = await BuildStateKeyAsync(ct);
+        var computed = await ComputeMatchesAsync(ct);
+        if (_matchStore != null)
+        {
+            await _matchStore.SaveAsync(computed, stateKey, ct);
+        }
+    }
+
+    private async Task<string> BuildStateKeyAsync(CancellationToken ct)
+    {
+        var day = DateOnly.FromDateTime(DateTime.Now).ToString("O");
+        if (_healthService == null) return day;
+        var summary = await _healthService.GetHealthSummaryAsync(ct);
+        var states = string.Join(";", summary.Items.OrderBy(i => i.Name, StringComparer.Ordinal).Select(i => $"{i.Name}={(int)i.State}"));
+        return $"{day}|{states}";
+    }
+
+    private async Task<List<MatchedMediaEntry>> ComputeMatchesAsync(CancellationToken ct)
+    {
         _logger.LogInformation("Starting media matching...");
 
+        // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers)
+        var radarrLookupTask = _radarrService.GetMovieFileLookupAsync(ct);
+        var sonarrLookupTask = _sonarrService.GetEpisodeFileLookupAsync(ct);
+        var plexMoviesTask = _plexService.GetMovieRecordsAsync(ct);
+        var plexEpisodesTask = _plexService.GetEpisodeRecordsAsync(ct: ct);
+        var tautulliHistoryTask = _tautulliService.GetHistoryRecordsAsync(ct);
+        var torrentsTask = _qbitService.GetTorrentsAsync(ct);
+        var torrentFilesTask = _qbitService.GetTorrentFileRecordsAsync(ct);
+        var seerRequestsTask = _seerService.GetRequestRecordsAsync(ct);
+        var manualMatchesTask = _manualMatchService.GetManualMatchesAsync(ct);
+        var plexShowsTask = _plexService.GetShowRecordsAsync(ct);
+
+        await Task.WhenAll(
+            radarrLookupTask,
+            sonarrLookupTask,
+            plexMoviesTask,
+            plexEpisodesTask,
+            tautulliHistoryTask,
+            torrentsTask,
+            torrentFilesTask,
+            seerRequestsTask,
+            manualMatchesTask,
+            plexShowsTask);
+
         // 1. Get lookup data
-        var radarrLookup = await _radarrService.GetMovieFileLookupAsync(ct);
-        var sonarrLookup = await _sonarrService.GetEpisodeFileLookupAsync(ct);
+        var radarrLookup = await radarrLookupTask;
+        var sonarrLookup = await sonarrLookupTask;
 
         var radarrByFile = radarrLookup.MovieByImportedFile;
         var sonarrByFile = sonarrLookup.EpisodeByImportedFile;
@@ -109,20 +213,20 @@ public class MediaMatchingService : IMediaMatchingService
         var sonarrBridge = sonarrLookup.SourceToImportedMap;
 
         // 2. Map Plex (Movies and Episodes)
-        var plexMovies = await _plexService.GetMovieRecordsAsync(ct);
-        var plexEpisodes = await _plexService.GetEpisodeRecordsAsync(ct: ct);
+        var plexMovies = await plexMoviesTask;
+        var plexEpisodes = await plexEpisodesTask;
 
         var plexByFile = MapPlexMedia(plexMovies, plexEpisodes, radarrBridge, sonarrBridge);
 
         // 3. Map Tautulli history
-        var tautulliHistory = await _tautulliService.GetHistoryRecordsAsync(ct);
+        var tautulliHistory = await tautulliHistoryTask;
         var tautulliByPlexKey = tautulliHistory
             .GroupBy(t => t.PlexKey)
             .ToDictionary(g => g.Key, g => g.ToList());
 
         // 4. Map qBit torrents (supporting cross-seeds and DownloadId hash bridges)
-        var torrents = await _qbitService.GetTorrentsAsync(ct);
-        var torrentFiles = await _qbitService.GetTorrentFileRecordsAsync(ct);
+        var torrents = await torrentsTask;
+        var torrentFiles = await torrentFilesTask;
         var qbitByFile = MapQbitTorrents(
             torrents,
             torrentFiles,
@@ -132,7 +236,7 @@ public class MediaMatchingService : IMediaMatchingService
             sonarrLookup.DownloadIdToImportedFiles);
 
         // 5. Map Seer requests
-        var seerRequests = (await _seerService.GetRequestRecordsAsync(ct))
+        var seerRequests = (await seerRequestsTask)
             .Where(r => r.Status != 3).OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ExternalId);
         var requestsByTmdbId = seerRequests
             .Where(r => r.TmdbId.HasValue && r.MediaType == "movie")
@@ -143,13 +247,17 @@ public class MediaMatchingService : IMediaMatchingService
             .GroupBy(r => r.TvdbId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        // 5.5. Get manual matches and extra data
-        var manualMatches = await _manualMatchService.GetManualMatchesAsync(ct);
+        // 5.5. Get manual matches and extra data (reuse Sonarr episodes/series already loaded in sonarrLookup)
+        var manualMatches = await manualMatchesTask;
         var manualMatchLookup = manualMatches.ToDictionary(m => m.FileName, StringComparer.OrdinalIgnoreCase);
 
-        var allSonarrEpisodes = await _sonarrService.GetEpisodeRecordsAsync(ct);
-        var allSeriesData = await _sonarrService.GetSeriesRecordsAsync(ct);
-        var plexShows = await _plexService.GetShowRecordsAsync(ct);
+        var allSonarrEpisodes = sonarrLookup.AllEpisodes.Count > 0
+            ? sonarrLookup.AllEpisodes
+            : await _sonarrService.GetEpisodeRecordsAsync(ct);
+        var allSeriesData = sonarrLookup.AllSeries.Count > 0
+            ? sonarrLookup.AllSeries
+            : await _sonarrService.GetSeriesRecordsAsync(ct);
+        var plexShows = await plexShowsTask;
 
         // O(1) lookup for episode matching
         var sonarrEpisodeByKey = new Dictionary<(int SeriesRecordId, int SeasonNumber, int EpisodeNumber), SonarrEpisodeRecord>(allSonarrEpisodes.Count);
@@ -625,9 +733,7 @@ public class MediaMatchingService : IMediaMatchingService
             _logger.LogDebug("Match Status Summary - {Status}: {Count}", s.Status, s.Count);
         }
 
-        var ordered = results.OrderBy(r => r.FileName).ToList();
-        _matchCache?.Set(ordered);
-        return ordered;
+        return results.OrderBy(r => r.FileName).ToList();
     }
 
     private void ApplyExternalIdAndFolderFallbacks(

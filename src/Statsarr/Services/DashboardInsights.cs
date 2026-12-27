@@ -15,30 +15,71 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 {
     public static readonly int[] Periods = [7, 30, 90, 365];
 
-    public async Task<ActivitySnapshot> LoadSnapshotAsync()
+    public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
     {
-        var sources = (await health.GetHealthSummaryAsync()).Items;
-        bool Current(string name) => sources.Any(i => i.Name == name && i.State == SourceHealthState.Healthy);
-        using var db = await factory.CreateDbContextAsync();
-        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-        var movies = await db.PlexMovieRecords.Select(m => new LibraryItem(m.PlexKey, m.AddedAt, m.TmdbId, null, 0, 0)).ToListAsync();
-        var episodes = await (from e in db.PlexEpisodeRecords
-            join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey into shows
-            from show in shows.DefaultIfEmpty()
-            select new LibraryItem(e.PlexKey, e.AddedAt, null, show == null ? null : show.TvdbId, e.SeasonNumber, e.EpisodeNumber)).ToListAsync();
-        var canMeasure = Current("Tautulli") && Current("Plex");
-        List<TautulliHistoryRecord> history = canMeasure ? await db.TautulliHistoryRecords.ToListAsync() : [];
-        var plays = history.ToLookup(h => h.PlexKey);
         var now = DateTime.UtcNow;
-        Dictionary<int, Requests>? requests = null;
-        if (Current("Seer"))
+        var sources = (preloadedHealth ?? await health.GetHealthSummaryAsync()).Items;
+        bool Current(string name) => sources.Any(i => i.Name == name && i.State == SourceHealthState.Healthy);
+        var canMeasure = Current("Tautulli") && Current("Plex");
+        var seerCurrent = Current("Seer");
+
+        var moviesTask = Task.Run(async () =>
         {
-            var records = await db.SeerRequestRecords.ToListAsync();
-            var mappings = await db.UserMappings.ToListAsync();
-            var expected = await (from episode in db.SonarrEpisodeRecords
-                join series in db.SonarrSeriesRecords on episode.SonarrSeriesRecordId equals series.Id
-                select new { series.TvdbId, episode.SeasonNumber, episode.EpisodeNumber }).ToListAsync();
-            var coverage = expected.ToLookup(x => (x.TvdbId, x.SeasonNumber), x => x.EpisodeNumber);
+            using var db = await factory.CreateDbContextAsync();
+            return await db.PlexMovieRecords.AsNoTracking()
+                .Select(m => new LibraryItem(m.PlexKey, m.AddedAt, m.TmdbId, null, 0, 0))
+                .ToListAsync();
+        });
+
+        var episodesTask = Task.Run(async () =>
+        {
+            using var db = await factory.CreateDbContextAsync();
+            return await (from e in db.PlexEpisodeRecords.AsNoTracking()
+                join show in db.PlexShowRecords.AsNoTracking() on e.ShowPlexKey equals show.PlexKey into shows
+                from show in shows.DefaultIfEmpty()
+                select new LibraryItem(e.PlexKey, e.AddedAt, null, show == null ? null : show.TvdbId, e.SeasonNumber, e.EpisodeNumber)).ToListAsync();
+        });
+
+        var historyTask = canMeasure
+            ? Task.Run(async () =>
+            {
+                using var db = await factory.CreateDbContextAsync();
+                return await db.TautulliHistoryRecords.AsNoTracking()
+                    .Select(h => new TautulliHistoryRecord
+                    {
+                        PlexKey = h.PlexKey,
+                        WatchedAt = h.WatchedAt,
+                        Duration = h.Duration,
+                        PercentComplete = h.PercentComplete,
+                        User = h.User
+                    })
+                    .ToListAsync();
+            })
+            : Task.FromResult(new List<TautulliHistoryRecord>());
+
+        Task<(List<SeerRequestRecord> Records, List<UserMapping> Mappings, ILookup<(int, int), int> Coverage)?> seerTask = seerCurrent
+            ? Task.Run(async () =>
+            {
+                using var db = await factory.CreateDbContextAsync();
+                db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+                var records = await db.SeerRequestRecords.ToListAsync();
+                var mappings = await db.UserMappings.ToListAsync();
+                var expected = await (from episode in db.SonarrEpisodeRecords
+                    join series in db.SonarrSeriesRecords on episode.SonarrSeriesRecordId equals series.Id
+                    select new { series.TvdbId, episode.SeasonNumber, episode.EpisodeNumber }).ToListAsync();
+                return ((List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>)?)
+                    (records, mappings, expected.ToLookup(x => (x.TvdbId, x.SeasonNumber), x => x.EpisodeNumber));
+            })
+            : Task.FromResult<(List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>)?>(null);
+
+        await Task.WhenAll(moviesTask, episodesTask, historyTask, seerTask);
+
+        var movies = await moviesTask;
+        var episodes = await episodesTask;
+        var plays = (await historyTask).ToLookup(h => h.PlexKey);
+        Dictionary<int, Requests>? requests = null;
+        if (await seerTask is var (records, mappings, coverage))
+        {
             var tvCurrent = sources.Any(i => i.SettingsTab == "sonarr") &&
                 sources.Where(i => i.SettingsTab == "sonarr").All(i => i.State == SourceHealthState.Healthy);
             requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
@@ -168,20 +209,26 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 
 public static class DashboardFilter
 {
-    public static bool Includes(MatchedMediaEntry m, string? filter) => filter switch
+    public static bool Includes(MatchedMediaEntry m, string? filter) =>
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, filter);
+
+    public static bool Includes(MatchedMediaRecord m, string? filter) =>
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, filter);
+
+    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, string? filter) => filter switch
     {
-        "matched" => m.Status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
-        "missing-plex" => m.Status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
-        "downloads" => Includes(m, "missing-plex") && m.IsDownloaded,
-        "missing-arr" => m.Status == MatchStatus.PlexAndQbit,
-        "missing-torrent" => m.Status is MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr,
-        "plex-only" => m.Status == MatchStatus.PlexOnly,
-        "unmanaged" => m.Status is MatchStatus.PlexAndQbit or MatchStatus.PlexOnly,
-        "arr-only" => m.Status is MatchStatus.RadarrOnly or MatchStatus.SonarrOnly,
-        "torrent-only" => m.Status == MatchStatus.QbitOnly,
-        "recommended" => m.DeletionScore >= 60,
-        "protected" => m.IsPolicyProtected,
-        "favorites" => m.IsSuggestedFavorite && !m.IsPolicyProtected && !m.IsDeletionPausedDueToStaleSync,
+        "matched" => status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
+        "missing-plex" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
+        "downloads" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit && isDownloaded,
+        "missing-arr" => status == MatchStatus.PlexAndQbit,
+        "missing-torrent" => status is MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr,
+        "plex-only" => status == MatchStatus.PlexOnly,
+        "unmanaged" => status is MatchStatus.PlexAndQbit or MatchStatus.PlexOnly,
+        "arr-only" => status is MatchStatus.RadarrOnly or MatchStatus.SonarrOnly,
+        "torrent-only" => status == MatchStatus.QbitOnly,
+        "recommended" => deletionScore >= 60,
+        "protected" => isPolicyProtected,
+        "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true
     };
 

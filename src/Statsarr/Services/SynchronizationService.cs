@@ -12,8 +12,9 @@ public class SynchronizationService : ISynchronizationService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly ILogger<SynchronizationService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
     private readonly IStorageVolumeService? _storageVolumeService;
+    private readonly IMediaMatchingService? _matchingService;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -23,8 +24,9 @@ public class SynchronizationService : ISynchronizationService
         ITautulliService tautulliService,
         ISeerService seerService,
         ILogger<SynchronizationService> logger,
-        IMediaMatchCache? matchCache = null,
-        IStorageVolumeService? storageVolumeService = null)
+        IMatchStore? matchStore = null,
+        IStorageVolumeService? storageVolumeService = null,
+        IMediaMatchingService? matchingService = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -33,8 +35,9 @@ public class SynchronizationService : ISynchronizationService
         _tautulliService = tautulliService;
         _seerService = seerService;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
         _storageVolumeService = storageVolumeService;
+        _matchingService = matchingService;
     }
 
     public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
@@ -63,7 +66,7 @@ public class SynchronizationService : ISynchronizationService
         }
         finally
         {
-            _matchCache?.Invalidate();
+            _matchStore?.MarkStale();
         }
 
         if (_storageVolumeService != null)
@@ -75,6 +78,19 @@ public class SynchronizationService : ISynchronizationService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Failed to capture daily storage snapshots after sync.");
+            }
+        }
+
+        if (_matchingService != null)
+        {
+            try
+            {
+                progress?.Report(new SyncProgress { Operation = "Updating matches..." });
+                await _matchingService.RebuildMatchesAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Failed to rebuild materialized matches after sync.");
             }
         }
 

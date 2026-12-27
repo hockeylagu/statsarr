@@ -16,17 +16,17 @@ public class QbittorrentService : IQbittorrentService
     private readonly IQbittorrentClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<QbittorrentService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
     public QbittorrentService(
         IQbittorrentClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<QbittorrentService> logger, IMediaMatchCache? matchCache = null)
+        ILogger<QbittorrentService> logger, IMatchStore? matchStore = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task AddInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default)
@@ -49,7 +49,7 @@ public class QbittorrentService : IQbittorrentService
 
     public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var instance = await db.QbittorrentInstances.FindAsync(new object[] { id }, ct);
         if (instance != null)
@@ -77,7 +77,7 @@ public class QbittorrentService : IQbittorrentService
 
     public async Task ClearAllDataAsync(CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         await db.TorrentFileRecords.ExecuteDeleteAsync(ct);
         await db.TorrentRecords.ExecuteDeleteAsync(ct);
@@ -109,7 +109,7 @@ public class QbittorrentService : IQbittorrentService
 
     public async Task SyncInstanceTorrentsAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         _logger.LogInformation("Starting synchronization for qBittorrent instance ID: {InstanceId}", instanceId);
 
         using var db = _dbContextFactory.CreateDbContext();

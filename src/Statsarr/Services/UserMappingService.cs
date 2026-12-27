@@ -8,16 +8,16 @@ public class UserMappingService : IUserMappingService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<UserMappingService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
     public UserMappingService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         ILogger<UserMappingService> logger,
-        IMediaMatchCache? matchCache = null)
+        IMatchStore? matchStore = null)
     {
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task<List<UserMapping>> GetMappingsAsync()
@@ -31,7 +31,7 @@ public class UserMappingService : IUserMappingService
         using var db = await _dbContextFactory.CreateDbContextAsync();
         db.UserMappings.Add(mapping);
         await db.SaveChangesAsync();
-        _matchCache?.Invalidate();
+        if (_matchStore != null) await _matchStore.MarkStaleAsync();
         _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
     }
 
@@ -44,7 +44,7 @@ public class UserMappingService : IUserMappingService
             var seerUser = mapping.SeerUsername;
             db.UserMappings.Remove(mapping);
             await db.SaveChangesAsync();
-            _matchCache?.Invalidate();
+            if (_matchStore != null) await _matchStore.MarkStaleAsync();
             _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }

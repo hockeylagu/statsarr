@@ -18,7 +18,10 @@ public class AppThemeTests
             foreach (var surface in new[] { t.Background, t.Surface, t.Navigation })
                 Assert.True(Contrast(color, surface) >= 4.5, $"{color} on {surface}: {Contrast(color, surface):F1}");
         foreach (var surface in new[] { t.Background, t.Surface })
+        {
+            Assert.True(Contrast(t.Link, surface) >= 7, $"link on {surface}: {Contrast(t.Link, surface):F1}");
             Assert.True(Contrast(t.FieldLine, surface) >= 3, $"field outline on {surface}: {Contrast(t.FieldLine, surface):F1}");
+        }
         foreach (var fill in new[] { t.Primary, t.Success, t.Warning, t.Error, t.Info, t.Unlinked })
             Assert.True(Contrast(t.OnColor, fill) >= 4.5, $"{t.OnColor} on {fill}: {Contrast(t.OnColor, fill):F1}");
     }

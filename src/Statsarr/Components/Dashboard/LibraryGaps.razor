@@ -1,41 +1,50 @@
+@using Statsarr.Data
 @using Statsarr.Models
 @using Statsarr.Services
 
-<MudPaper Class="pa-4" Style="height:100%">
-    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
-        <MudText Typo="Typo.h6" HtmlTag="h2">Library gaps</MudText>
-        <MudLink Href="matching">Open Matching</MudLink>
-    </MudStack>
-    @foreach (var (label, count, link) in _rows)
-    {
-        <div class="d-flex justify-space-between py-2" style="gap:12px;border-top:1px solid var(--mud-palette-lines-default)">
-            @if (count > 0) { <MudLink Href="@link">@label</MudLink> } else { <span>@label</span> }
-            <strong>@count.ToString("N0")</strong>
-        </div>
-    }
-    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-        <MudLink Typo="Typo.caption" Href="matching?group=matched">@_matched.ToString("N0") fully matched</MudLink> ·
-        <MudLink Typo="Typo.caption" Href="matching?group=missing-torrent">@_noTorrent.ToString("N0") managed without a torrent</MudLink>
-    </MudText>
-</MudPaper>
+@if (_rows.Any(r => r.Count > 0))
+{
+    <MudPaper Class="pa-4" Style="height:100%">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Library gaps</MudText>
+        @foreach (var (label, count, link) in _rows.Where(r => r.Count > 0))
+        {
+            <div class="d-flex justify-space-between py-2" style="gap:12px;border-top:1px solid var(--mud-palette-lines-default)">
+                <MudLink Href="@link">@label</MudLink>
+                <strong>@count.ToString("N0")</strong>
+            </div>
+        }
+    </MudPaper>
+}
 
 @code {
-    [Parameter, EditorRequired] public List<MatchedMediaEntry> Matches { get; set; } = [];
+    [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
+    private List<MatchedMediaRecord>? _source;
     private List<(string Label, int Count, string Link)> _rows = [];
-    private int _matched, _noTorrent;
 
     protected override void OnParametersSet()
     {
-        int Count(string group) => Matches.Count(m => DashboardFilter.Includes(m, group));
-        _matched = Count("matched");
-        _noTorrent = Count("missing-torrent");
+        if (ReferenceEquals(_source, Matches)) return;
+        _source = Matches;
+
+        int noTorrent = 0, torrentOnly = 0, downloads = 0, radarrOnly = 0, sonarrOnly = 0, unmanaged = 0;
+        foreach (var m in Matches)
+        {
+            if (DashboardFilter.Includes(m, "missing-torrent")) noTorrent++;
+            if (DashboardFilter.Includes(m, "torrent-only")) torrentOnly++;
+            if (DashboardFilter.Includes(m, "downloads")) downloads++;
+            if (m.Status == MatchStatus.RadarrOnly) radarrOnly++;
+            if (m.Status == MatchStatus.SonarrOnly) sonarrOnly++;
+            if (DashboardFilter.Includes(m, "unmanaged")) unmanaged++;
+        }
+
         _rows =
         [
-            ("Downloads not linked to anything", Count("torrent-only"), "matching?group=torrent-only"),
-            ("Downloaded, not in Plex", Count("downloads"), "matching?group=downloads"),
-            ("Movies only in Radarr", Matches.Count(m => m.Status == MatchStatus.RadarrOnly), "matching?group=arr-only&radarr=true"),
-            ("TV only in Sonarr", Matches.Count(m => m.Status == MatchStatus.SonarrOnly), "matching?group=arr-only&sonarr=true"),
-            ("In Plex, not in Radarr or Sonarr", Count("unmanaged"), "matching?group=unmanaged")
+            ("Downloads not linked to anything", torrentOnly, "matching?group=torrent-only"),
+            ("Downloaded, not in Plex", downloads, "matching?group=downloads"),
+            ("Movies only in Radarr", radarrOnly, "matching?group=arr-only&radarr=true"),
+            ("TV only in Sonarr", sonarrOnly, "matching?group=arr-only&sonarr=true"),
+            ("In Plex, not in Radarr or Sonarr", unmanaged, "matching?group=unmanaged"),
+            ("Managed without a torrent", noTorrent, "matching?group=missing-torrent")
         ];
     }
 }

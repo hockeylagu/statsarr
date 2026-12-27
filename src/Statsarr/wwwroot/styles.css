@@ -15,14 +15,14 @@
     }
 }
 
-/* Colour alone is not enough to tell a link from text. */
+/* Links use the theme's link colour, and an underline because colour alone is not enough to tell them from text. */
 a.mud-link.mud-link-underline-hover {
+    --mud-palette-primary: var(--app-link);
     text-decoration: underline;
     text-decoration-thickness: 1px;
-    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
     text-underline-offset: 3px;
 }
 
 a.mud-link.mud-link-underline-hover:hover {
-    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
 }

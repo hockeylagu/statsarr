@@ -22,6 +22,10 @@ public record AppTheme(string Name)
 
     // Accent and states.
     public required string Primary { get; init; }
+
+    /// <summary>A lighter tint of <see cref="Primary"/>: links are small text, so they need more contrast than buttons.</summary>
+    public required string Link { get; init; }
+
     public required string Success { get; init; }
     public required string Warning { get; init; }
     public required string Error { get; init; }
@@ -50,16 +54,16 @@ public record AppTheme(string Name)
     [
         new("Midnight")
         {
-            Background = "#0A1019", Surface = "#1B293D", Navigation = "#111B29", Line = "#3D5373", FieldLine = "#7089AA",
+            Background = "#0A1019", Surface = "#121B29", Navigation = "#111B29", Line = "#3D5373", FieldLine = "#7089AA",
             Text = "#EDF2F9", MutedText = "#AEBCCD", OnColor = "#06192E",
-            Primary = "#7DBDFF", Success = "#45D6A0", Warning = "#FFB84D", Error = "#FF7B86", Info = "#6FD6E8",
+            Primary = "#7DBDFF", Link = "#A6D2FF", Success = "#45D6A0", Warning = "#FFB84D", Error = "#FF7B86", Info = "#6FD6E8",
             Unlinked = "#FF7B86", Other = "#8497AE", Free = "#4A6283"
         },
         new("Classic")
         {
             Background = "#32333D", Surface = "#373740", Navigation = "#27272F", Line = "#4F4F57", FieldLine = "#92929A",
             Text = "#C9C9CC", MutedText = "#A9A9AE", OnColor = "#201B39",
-            Primary = "#B6ADFF", Success = "#71DAAB", Warning = "#FFB74D", Error = "#FF9999", Info = "#80CBFF",
+            Primary = "#B6ADFF", Link = "#D3CDFF", Success = "#71DAAB", Warning = "#FFB74D", Error = "#FF9999", Info = "#80CBFF",
             Unlinked = "#FF9999", Other = "#9B9B9F", Free = "#6F6F78",
             OutlinedCards = false
         },
@@ -67,28 +71,28 @@ public record AppTheme(string Name)
         {
             Background = "#121118", Surface = "#1C1A25", Navigation = "#17151F", Line = "#2D2A3A", FieldLine = "#7C7696",
             Text = "#ECEAF4", MutedText = "#A9A5BA", OnColor = "#1B1033",
-            Primary = "#A78BFA", Success = "#4ADE9B", Warning = "#FBBF4B", Error = "#FB7185", Info = "#5CC8F5",
+            Primary = "#A78BFA", Link = "#C9B8FF", Success = "#4ADE9B", Warning = "#FBBF4B", Error = "#FB7185", Info = "#5CC8F5",
             Unlinked = "#FB7185", Other = "#7D7890", Free = "#383447"
         },
         new("Cinema")
         {
             Background = "#141210", Surface = "#1F1C19", Navigation = "#1A1715", Line = "#322D28", FieldLine = "#857A6D",
             Text = "#F2EDE6", MutedText = "#B0A79B", OnColor = "#2A1D00",
-            Primary = "#F5C451", Success = "#7FD08A", Warning = "#FF9A57", Error = "#FF7A70", Info = "#7DBBE8",
+            Primary = "#F5C451", Link = "#F8D584", Success = "#7FD08A", Warning = "#FF9A57", Error = "#FF7A70", Info = "#7DBBE8",
             Unlinked = "#FF7A70", Other = "#8A8175", Free = "#3E3831"
         },
         new("Lagoon")
         {
             Background = "#0B1616", Surface = "#132323", Navigation = "#0F1C1C", Line = "#223939", FieldLine = "#648A88",
             Text = "#E4F1EF", MutedText = "#9BB3B0", OnColor = "#03211D",
-            Primary = "#3FD6C0", Success = "#9BD85F", Warning = "#FFBE55", Error = "#FF8078", Info = "#74BFF5",
+            Primary = "#3FD6C0", Link = "#86E8DA", Success = "#9BD85F", Warning = "#FFBE55", Error = "#FF8078", Info = "#74BFF5",
             Unlinked = "#FF8078", Other = "#74908D", Free = "#2A4343"
         },
         new("Graphite")
         {
             Background = "#131314", Surface = "#1D1D1F", Navigation = "#18181A", Line = "#303033", FieldLine = "#7E7E84",
             Text = "#EDEDEF", MutedText = "#A8A8AE", OnColor = "#2E0B24",
-            Primary = "#F08BD0", Success = "#5FD79A", Warning = "#FFBD52", Error = "#FF7D66", Info = "#73C2F7",
+            Primary = "#F08BD0", Link = "#F7B8E2", Success = "#5FD79A", Warning = "#FFBD52", Error = "#FF7D66", Info = "#73C2F7",
             Unlinked = "#FF7D66", Other = "#85858C", Free = "#3A3A3E"
         }
     ];
@@ -122,7 +126,7 @@ public record AppTheme(string Name)
 
     /// <summary>The colours MudBlazor has no name for.</summary>
     public string ToCss() => ":root{color-scheme:dark;" + string.Concat(
-        new[] { ("accent", Primary), ("unlinked", Unlinked), ("other", Other), ("free", Free), ("on-color", OnColor) }
+        new[] { ("accent", Primary), ("link", Link), ("unlinked", Unlinked), ("other", Other), ("free", Free), ("on-color", OnColor) }
             .Concat(Services.Select(s => ("service-" + s.Name, s.Color)))
             .Concat(Chart.Select((color, i) => ($"chart-{i + 1}", color)))
             .Select(v => $"--app-{v.Item1}:{v.Item2};")) + "}";

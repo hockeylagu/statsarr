@@ -37,4 +37,8 @@ public class AppConfig
     public DateTime? PlexLastAttempt { get; set; }
     public DateTime? TautulliLastAttempt { get; set; }
     public DateTime? SeerLastAttempt { get; set; }
+
+    public bool MatchesStale { get; set; } = true;
+    public DateTime? MatchesComputedAtUtc { get; set; }
+    public string? MatchesStateKey { get; set; }
 }

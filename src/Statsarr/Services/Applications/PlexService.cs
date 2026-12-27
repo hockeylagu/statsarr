@@ -16,17 +16,17 @@ public class PlexService : IPlexService
     private readonly IPlexClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<PlexService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
     public PlexService(
         IPlexClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<PlexService> logger, IMediaMatchCache? matchCache = null)
+        ILogger<PlexService> logger, IMatchStore? matchStore = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task<PlexSignIn> StartSignInAsync(CancellationToken ct = default)
@@ -71,7 +71,7 @@ public class PlexService : IPlexService
 
     public async Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         _logger.LogInformation("Starting synchronization for Plex...");
 
         using var db = _dbContextFactory.CreateDbContext();
@@ -443,7 +443,7 @@ public class PlexService : IPlexService
 
     public async Task ClearAllPlexDataAsync(CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         await db.PlexLibraryRecords.ExecuteDeleteAsync(ct);
         await db.PlexMovieFileRecords.ExecuteDeleteAsync(ct);

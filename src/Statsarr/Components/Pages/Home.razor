@@ -19,8 +19,7 @@
 
 @if (_panels.Any(p => p.Busy))
 {
-    <MudText Typo="Typo.caption">Loading @string.Join(", ", _panels.Where(p => p.Busy).Select(p => p.Name))</MudText>
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" aria-label="Loading" />
 }
 @foreach (var panel in _panels.Where(p => p.Error != null))
 {
@@ -43,14 +42,10 @@
         }
     </MudPaper>
 }
-else if (_panels.Length > 0 && _panels.All(p => p.Ready) && _health?.TotalConfiguredCount > 0)
-{
-    <MudText Color="Color.Success" Class="mb-3">No outstanding alerts</MudText>
-}
 @if (_sources.Ready && (_health == null || _health.TotalConfiguredCount == 0))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
-        <MudLink Href="settings">Connect a service</MudLink> or configure a scan folder to start tracking your library.
+        <MudLink Href="settings">Connect a service</MudLink>
     </MudAlert>
 }
 
@@ -75,10 +70,11 @@ else if (_storage.Ready)
 
 @if (_matchesLoaded)
 {
-    <MudGrid Spacing="4" Class="mb-4">
-        <MudItem xs="12" md="6"><CleanupPanel Matches="_matches" /></MudItem>
-        <MudItem xs="12" md="6"><LibraryGaps Matches="_matches" /></MudItem>
-    </MudGrid>
+    @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
+    <div class="mb-4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px">
+        <CleanupPanel Matches="_matches" />
+        <LibraryGaps Matches="_matches" />
+    </div>
 }
 else if (_matching.Busy)
 {
@@ -103,7 +99,7 @@ else if (_activity.Busy)
 
     private int _movieCount, _showCount, _unlinkedCount;
     private List<MediaFile> _files = [];
-    private List<MatchedMediaEntry> _matches = [];
+    private List<MatchedMediaRecord> _matches = [];
     private bool _matchesLoaded;
 
     private DashboardPanel[] _panels = [];
@@ -157,7 +153,7 @@ else if (_activity.Busy)
             }),
             _matching = new("matching and cleanup", async () =>
             {
-                _matches = await MatchingService.GetMatchedMediaAsync();
+                _matches = await MatchingService.GetMatchSummaryAsync();
                 _matchesLoaded = true;
             }),
             _activity = new("activity", async () =>
@@ -168,17 +164,30 @@ else if (_activity.Busy)
         ];
     }
 
-    // Storage combines three panels, so rebuild it whenever one of them changes.
-    private void UpdateStorage()
+    // Storage combines three panels, so rebuild only the pieces affected by the panel that finished.
+    private void UpdateStorage(DashboardPanel changed)
     {
-        _disks = StorageVolumeService.GroupDisks(_volumes);
-        _mediaDisk = StorageVolumeService.FindMediaDisk(_disks, _files);
-        var unlinked = _matches.Where(m => DashboardFilter.Includes(m, "torrent-only")).ToList();
-        _unlinkedCount = unlinked.Count;
+        if (changed == _storage)
+            _disks = StorageVolumeService.GroupDisks(_volumes);
+        if (changed == _storage || changed == _library)
+            _mediaDisk = StorageVolumeService.FindMediaDisk(_disks, _files);
+
+        long unlinkedBytes = 0;
+        int unlinkedCount = 0;
+        if (_matchesLoaded)
+        {
+            foreach (var m in _matches)
+            {
+                if (!DashboardFilter.Includes(m, "torrent-only")) continue;
+                unlinkedCount++;
+                unlinkedBytes += m.TotalSize;
+            }
+        }
+        _unlinkedCount = unlinkedCount;
         _breakdown = _library.Ready && _mediaDisk is { } media
             ? StorageBreakdown.Create(media.Disk.Volume.TotalBytes, media.Disk.Volume.FreeBytes,
                 media.Files.Where(f => f.IsMovie).Sum(f => f.Size), media.Files.Where(f => !f.IsMovie).Sum(f => f.Size),
-                _matchesLoaded ? unlinked.Sum(m => m.TotalSize) : null)
+                _matchesLoaded ? unlinkedBytes : null)
             : null;
     }
 
@@ -196,7 +205,7 @@ else if (_activity.Busy)
     {
         await panel.RefreshAsync();
         if (panel.Error != null) Logger.LogError(panel.Error, "Failed to load {Panel}", panel.Name);
-        else if (panel == _storage || panel == _library || panel == _matching) UpdateStorage();
+        else if (panel == _storage || panel == _library || panel == _matching) UpdateStorage(panel);
         StateHasChanged();
     }
 

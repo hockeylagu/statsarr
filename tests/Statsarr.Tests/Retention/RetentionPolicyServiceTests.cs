@@ -102,20 +102,21 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
-    public async Task SetPolicyAsync_ResetToStandardWithoutNotes_RemovesPolicyAndInvalidatesCache()
+    public async Task SetPolicyAsync_ResetToStandardWithoutNotes_RemovesPolicyAndMarksMatchesStale()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var cache = new MediaMatchCache();
-        var policies = new RetentionPolicyService(factory, cache);
+        var store = new SqliteMatchStore(factory);
+        var policies = new RetentionPolicyService(factory, store);
         var entry = CreateMovie("reset.mkv", tmdbId: 77);
 
         await policies.SetPolicyAsync(entry, RetentionPolicyType.KeepForever);
-        cache.Set([entry]);
+        await store.SaveAsync([entry], "state-1");
+        Assert.True(await store.IsFreshAsync("state-1"));
 
         await policies.SetPolicyAsync(entry, RetentionPolicyType.Standard, notes: null);
 
         Assert.Empty(await policies.GetPoliciesAsync());
-        Assert.False(cache.TryGet(out _));
+        Assert.False(await store.IsFreshAsync("state-1"));
     }
 
     [Fact]

@@ -15,18 +15,18 @@ public class FileScannerService : IFileScannerService
 {
     private readonly ILogger<FileScannerService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
-    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMediaMatchCache? matchCache = null)
+    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMatchStore? matchStore = null)
     {
-        _matchCache = matchCache;
+        _matchStore = matchStore;
         _logger = logger;
         _scopeFactory = scopeFactory;
     }
 
     public async Task ScanDirectoryAsync(string directoryPath, IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         directoryPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directoryPath));
         if (!Directory.Exists(directoryPath))
             throw new DirectoryNotFoundException($"The folder {directoryPath} can't be reached.");
@@ -167,7 +167,7 @@ public class FileScannerService : IFileScannerService
 
     public async Task ClearScanDataAsync()
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 

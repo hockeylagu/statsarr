@@ -15,19 +15,19 @@ public class TautulliService : ITautulliService
     private readonly ITautulliClient _tautulliClient;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<TautulliService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
-    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger, IMediaMatchCache? matchCache = null)
+    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger, IMatchStore? matchStore = null)
     {
         _tautulliClient = tautulliClient;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task SyncHistoryAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var config = await db.AppConfigs.FirstOrDefaultAsync(cancellationToken);
 
@@ -178,7 +178,7 @@ public class TautulliService : ITautulliService
     }
     public async Task ClearAllHistoryAsync(CancellationToken cancellationToken = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.HistoryImported, false)
             .SetProperty(c => c.TautulliLastSync, (DateTime?)null), cancellationToken);

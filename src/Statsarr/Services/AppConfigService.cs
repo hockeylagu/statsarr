@@ -42,8 +42,12 @@ public class AppConfigService : IAppConfigService
             if (stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
             // Settings forms may have been open during a sync.
             foreach (var property in db.Entry(stored).Properties)
-                if (!property.Metadata.Name.Contains("Last") && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier)) && property.Metadata.Name != "Id")
+                if (!property.Metadata.Name.Contains("Last")
+                    && !property.Metadata.Name.StartsWith("Matches", StringComparison.Ordinal)
+                    && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier))
+                    && property.Metadata.Name != "Id")
                     property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
+            stored.MatchesStale = true;
         }
         await db.SaveChangesAsync(ct);
         _logger.LogInformation("Application configuration updated.");

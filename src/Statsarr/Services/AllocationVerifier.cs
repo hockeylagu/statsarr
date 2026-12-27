@@ -16,12 +16,41 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     public async Task VerifyAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
     {
         foreach (var entry in entries) entry.VerifiedBytes = null;
-        using var db = await factory.CreateDbContextAsync(ct);
-        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(ct);
-        if (config?.FileScannerLastSync == null || string.IsNullOrWhiteSpace(config.RootScanFolder)) return;
-        var scanned = await db.FileRecords.AsNoTracking().Where(f => f.Identity != null).ToListAsync(ct);
+        using (var db = await factory.CreateDbContextAsync(ct))
+        {
+            var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(ct);
+            if (config?.FileScannerLastSync == null || string.IsNullOrWhiteSpace(config.RootScanFolder)) return;
+        }
+
+        var scannedTask = Task.Run(async () =>
+        {
+            using var db = await factory.CreateDbContextAsync(ct);
+            return await db.FileRecords.AsNoTracking()
+                .Where(f => f.Identity != null)
+                .Select(f => new FileRecord
+                {
+                    Id = f.Id,
+                    FilePath = f.FilePath,
+                    Size = f.Size,
+                    HardlinkCount = f.HardlinkCount,
+                    Identity = f.Identity,
+                    Allocated = f.Allocated
+                })
+                .ToListAsync(ct);
+        }, ct);
+
+        var torrentFilesTask = Task.Run(async () =>
+        {
+            using var db = await factory.CreateDbContextAsync(ct);
+            return await db.TorrentFileRecords.AsNoTracking()
+                .Select(f => new { f.TorrentHash, f.Name, f.Size })
+                .ToListAsync(ct);
+        }, ct);
+
+        await Task.WhenAll(scannedTask, torrentFilesTask);
+        var scanned = await scannedTask;
         if (scanned.Count == 0) return;
-        var torrentFiles = await db.TorrentFileRecords.AsNoTracking().Select(f => new { f.TorrentHash, f.Name, f.Size }).ToListAsync(ct);
+        var torrentFiles = await torrentFilesTask;
         await Task.Run(() => Assign(entries, scanned,
             torrentFiles.ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase)), ct);
     }
@@ -85,10 +114,17 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     /// Finds scanned files by the paths of the services. Each service sees the same folders under another name
     /// (/data/tv in Plex, /data/media/tv in Sonarr, a network path here), so paths are compared from the end.
     /// </summary>
-    private sealed class ScanIndex(List<FileRecord> files)
+    private sealed class ScanIndex
     {
-        private readonly ILookup<string, FileRecord> _byName = files.ToLookup(f => Split(f.FilePath)[^1], StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<FileRecord>> _byIdentity = files.GroupBy(f => f.Identity!).ToDictionary(g => g.Key, g => g.ToList());
+        private readonly ILookup<string, (FileRecord File, string[] Parts)> _byName;
+        private readonly Dictionary<string, List<FileRecord>> _byIdentity;
+
+        public ScanIndex(List<FileRecord> files)
+        {
+            var split = files.Select(f => (File: f, Parts: Split(f.FilePath))).Where(x => x.Parts.Length > 0).ToList();
+            _byName = split.ToLookup(x => x.Parts[^1], StringComparer.OrdinalIgnoreCase);
+            _byIdentity = files.GroupBy(f => f.Identity!).ToDictionary(g => g.Key, g => g.ToList());
+        }
 
         public List<FileRecord> Paths(string identity) => _byIdentity[identity];
 
@@ -96,8 +132,25 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         {
             var parts = Split(path);
             if (parts.Length == 0) return null;
-            var best = _byName[parts[^1]].Where(f => f.Size == size).GroupBy(f => SharedEnd(parts, Split(f.FilePath))).MaxBy(g => g.Key)?.ToList();
-            return best?.DistinctBy(f => f.Identity).Count() == 1 ? best[0] : null;
+            int bestScore = -1;
+            FileRecord? winner = null;
+            bool ambiguous = false;
+            foreach (var candidate in _byName[parts[^1]])
+            {
+                if (candidate.File.Size != size) continue;
+                int score = SharedEnd(parts, candidate.Parts);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    winner = candidate.File;
+                    ambiguous = false;
+                }
+                else if (score == bestScore && winner != null && winner.Identity != candidate.File.Identity)
+                {
+                    ambiguous = true;
+                }
+            }
+            return ambiguous ? null : winner;
         }
 
         public static bool EndsWith(string path, string end)

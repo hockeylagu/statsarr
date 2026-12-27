@@ -57,7 +57,7 @@ try
     builder.Services.AddScoped<ITautulliService, TautulliService>();
     builder.Services.AddHttpClient<ISeerClient, SeerClient>(client => client.Timeout = TimeSpan.FromMinutes(5));
     builder.Services.AddScoped<ISeerService, SeerService>();
-    builder.Services.AddSingleton<IMediaMatchCache, MediaMatchCache>();
+    builder.Services.AddScoped<IMatchStore, SqliteMatchStore>();
     builder.Services.AddScoped<IMediaMatchingService, MediaMatchingService>();
     builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
     builder.Services.AddScoped<IUserMappingService, UserMappingService>();

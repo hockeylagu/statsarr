@@ -11,17 +11,17 @@ public class SonarrService : ISonarrService
     private readonly ISonarrClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<SonarrService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
     public SonarrService(
         ISonarrClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<SonarrService> logger, IMediaMatchCache? matchCache = null)
+        ILogger<SonarrService> logger, IMatchStore? matchStore = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
@@ -50,7 +50,7 @@ public class SonarrService : ISonarrService
 
     public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.SonarrInstances.FindAsync(new object[] { instanceId }, ct);
 
@@ -420,7 +420,7 @@ public class SonarrService : ISonarrService
 
     public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var instance = await db.SonarrInstances.FindAsync(new object[] { id }, ct);
         if (instance != null)
@@ -446,7 +446,7 @@ public class SonarrService : ISonarrService
 
     public async Task ClearAllDataAsync(CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         await db.SonarrHistoryRecords.ExecuteDeleteAsync(ct);
         await db.SonarrEpisodeRecords.ExecuteDeleteAsync(ct);
@@ -468,14 +468,15 @@ public class SonarrService : ISonarrService
             .ToListAsync(ct);
         var seriesById = allSeries.ToDictionary(s => s.Id);
 
-        var result = new SonarrLookupResult { AllSeries = allSeries };
+        var result = new SonarrLookupResult { AllSeries = allSeries, AllEpisodes = episodes };
         foreach (var episode in episodes)
         {
+            var series = seriesById.GetValueOrDefault(episode.SonarrSeriesRecordId);
+            episode.Series = series;
+
             var (fileName, downloadId, record) = ArrHistory.Resolve(history[episode.Id], episode.FileId, episode.FilePath, result.SourceToImportedMap);
             if (fileName == null) continue;
 
-            var series = seriesById.GetValueOrDefault(episode.SonarrSeriesRecordId);
-            episode.Series = series;
             if (record != null)
             {
                 instances.TryGetValue(record.SonarrInstanceId, out var instance);

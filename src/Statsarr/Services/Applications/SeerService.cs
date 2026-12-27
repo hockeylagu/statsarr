@@ -11,22 +11,22 @@ public class SeerService : ISeerService
     private readonly ISeerClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<SeerService> _logger;
-    private readonly IMediaMatchCache? _matchCache;
+    private readonly IMatchStore? _matchStore;
 
     public SeerService(
         ISeerClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<SeerService> logger, IMediaMatchCache? matchCache = null)
+        ILogger<SeerService> logger, IMatchStore? matchStore = null)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _matchCache = matchCache;
+        _matchStore = matchStore;
     }
 
     public async Task SyncRequestsAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(ct);
 
@@ -153,7 +153,7 @@ public class SeerService : ISeerService
 
     public async Task ClearAllRequestsAsync(CancellationToken ct = default)
     {
-        using var invalidate = _matchCache.InvalidateWhenDone();
+        using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         await db.SeerRequestRecords.ExecuteDeleteAsync(ct);
         _logger.LogInformation("Successfully cleared all Seer requests from the database.");

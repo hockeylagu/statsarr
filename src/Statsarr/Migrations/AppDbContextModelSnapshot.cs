@@ -29,6 +29,15 @@ namespace Statsarr.Migrations
                     b.Property<bool>("HistoryImported")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("MatchesComputedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("MatchesStale")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MatchesStateKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PlexClientIdentifier")
                         .HasColumnType("TEXT");
 
@@ -94,6 +103,7 @@ namespace Statsarr.Migrations
                         {
                             Id = 1,
                             HistoryImported = false,
+                            MatchesStale = true,
                             PlexToken = "",
                             PlexUrl = "",
                             RootScanFolder = "",
@@ -211,6 +221,165 @@ namespace Statsarr.Migrations
                         .IsUnique();
 
                     b.ToTable("ManualMatches");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.MatchedMediaRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AdditionalPlexEpisodeIdsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AdditionalSonarrEpisodeIdsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DeletionLevel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DeletionReasonsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeletionRule")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DeletionScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EpisodeCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IncompleteSeason")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsDeletionPausedDueToStaleSync")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsDownloaded")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsManualMatch")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPolicyProtected")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsSeasonGroup")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsSeeding")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsSuggestedFavorite")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsTorrentGroup")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkedTorrentIdsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MatchConfidence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("MatchReasonsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PlexEpisodeFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PlexEpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PlexMovieFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PlexMovieId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("PlexShowTvdbId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("RadarrHistoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("RadarrMovieId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly?>("RetentionKeepUntil")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RetentionPolicy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RetentionSource")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SeasonNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SeerRequestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrEpisode2Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrEpisodeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrHistoryId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StableKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TautulliHistoryIdsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TopDeletionReason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("TorrentFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TorrentId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("TotalSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("VerifiedBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeletionScore");
+
+                    b.HasIndex("ParentId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("MatchedMediaRecords");
                 });
 
             modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>

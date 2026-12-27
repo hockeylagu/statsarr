@@ -43,40 +43,57 @@ public class DeletionRuleService : IDeletionRuleService
         _verifier = verifier;
     }
 
-    public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
+    private async Task<List<RetentionPolicyRecord>> LoadPoliciesAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
+    {
+        await _retentionPolicyService!.RememberAliasesAsync(entries, ct);
+        return await _retentionPolicyService.GetPoliciesAsync(ct);
+    }
+
+    public Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default) =>
+        PopulateDeletionPrioritiesAsync(entries, verifyAllocation: true, ct);
+
+    public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, bool verifyAllocation, CancellationToken ct = default)
     {
         _logger.LogInformation("Calculating deletion priorities for {Count} entries...", entries.Count);
 
         var now = DateTime.UtcNow;
         var todayLocal = DateOnly.FromDateTime(DateTime.Now);
 
-        var userMappings = await _mappingService.GetMappingsAsync();
+        var mappingsTask = _mappingService.GetMappingsAsync();
+        var policiesTask = _retentionPolicyService != null
+            ? LoadPoliciesAsync(entries, ct)
+            : Task.FromResult(new List<RetentionPolicyRecord>());
+        Task<ServiceHealthSummary?> healthTask = _health != null
+            ? _health.GetHealthSummaryAsync(ct).ContinueWith<ServiceHealthSummary?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
+            : Task.FromResult<ServiceHealthSummary?>(null);
+        Task<AppConfig?> configTask = _options.EnableSyncFreshnessGate && _appConfigService != null
+            ? _appConfigService.GetConfigAsync(ct).ContinueWith<AppConfig?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
+            : Task.FromResult<AppConfig?>(null);
+        var verifyTask = verifyAllocation && _verifier != null
+            ? _verifier.VerifyAsync(entries, ct)
+            : Task.CompletedTask;
+
+        await Task.WhenAll(mappingsTask, policiesTask, healthTask, configTask, verifyTask);
+
+        var userMappings = await mappingsTask;
         var mappingDict = userMappings
             .Where(m => !string.IsNullOrWhiteSpace(m.SeerUsername))
             .GroupBy(m => m.SeerUsername, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().TautulliUsername, StringComparer.OrdinalIgnoreCase);
 
-        var policies = new List<RetentionPolicyRecord>();
-        if (_retentionPolicyService != null)
-        {
-            await _retentionPolicyService.RememberAliasesAsync(entries, ct);
-            policies = await _retentionPolicyService.GetPoliciesAsync(ct);
-        }
+        var policies = await policiesTask;
         var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
             .ToLookup(x => x.Key, x => x.Policy, StringComparer.OrdinalIgnoreCase);
 
-        var health = _health == null ? null : await _health.GetHealthSummaryAsync(ct);
+        var health = await healthTask;
         var failures = health?.Items.Where(i => i.State != SourceHealthState.Healthy).ToList() ?? [];
         bool tautulliStale = false;
-        if (_options.EnableSyncFreshnessGate && _appConfigService != null)
+        if (await configTask is { } config)
         {
-            var config = await _appConfigService.GetConfigAsync(ct);
             tautulliStale = string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey)
                 || !config.HistoryImported || config.TautulliLastError != null || !config.TautulliLastSync.HasValue
                 || (now - config.TautulliLastSync.Value).TotalHours > _options.Hours("Tautulli");
         }
-
-        if (_verifier != null) await _verifier.VerifyAsync(entries, ct);
         var protectedTorrentHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
