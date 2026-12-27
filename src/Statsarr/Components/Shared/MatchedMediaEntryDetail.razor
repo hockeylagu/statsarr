@@ -166,20 +166,10 @@
         }
     }
 
-    private string GetChipStyle(string service)
+    private static string GetChipStyle(string service)
     {
-        var (color, bg) = service switch
-        {
-            "Tautulli" => ("#ff5c5c", "rgba(255, 92, 92, 0.15)"),
-            "Plex" => ("#e5a00d", "rgba(229, 160, 13, 0.15)"),
-            "Radarr" => ("#ffc230", "rgba(255, 194, 48, 0.15)"),
-            "Sonarr" => ("#00c0f0", "rgba(0, 192, 240, 0.15)"),
-            "qBit" => ("#3a86f5", "rgba(58, 134, 245, 0.15)"),
-            "Seer" => ("#c395fc", "rgba(195, 149, 252, 0.15)"),
-            _ => ("var(--mud-palette-text-primary)", "var(--mud-palette-background-grey)")
-        };
-
-        return $"color: {color} !important; background-color: {bg} !important; font-weight: 500;";
+        var color = $"var(--app-service-{service.ToLowerInvariant()}, var(--mud-palette-text-primary))";
+        return $"color: {color} !important; background-color: {ColorHelper.Tint(color)} !important; font-weight: 500;";
     }
 
     private record DetailRow(string FileName, string Service, string Details, string FileInfo, string Size, string Icon);

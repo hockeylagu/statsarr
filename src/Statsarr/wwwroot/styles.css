@@ -14,3 +14,15 @@
         min-width: 280px;
     }
 }
+
+/* Colour alone is not enough to tell a link from text. */
+a.mud-link.mud-link-underline-hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+    text-underline-offset: 3px;
+}
+
+a.mud-link.mud-link-underline-hover:hover {
+    text-decoration-color: currentColor;
+}

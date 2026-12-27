@@ -1,5 +1,7 @@
 @inherits LayoutComponentBase
+@inject IConfiguration Configuration
 
+@((MarkupString)$"<style>{_colors.ToCss()}</style>")
 <MudThemeProvider Theme="_theme" @rendermode="InteractiveServer" IsDarkMode="true" />
 <MudDialogProvider @rendermode="InteractiveServer" />
 <MudSnackbarProvider @rendermode="InteractiveServer" />
@@ -23,24 +25,14 @@
 </MudLayout>
 
 @code {
-    private readonly MudTheme _theme = new()
+    private AppTheme _colors = AppTheme.All[0];
+    private MudTheme _theme = new();
+
+    protected override void OnInitialized()
     {
-        PaletteDark = new PaletteDark
-        {
-            Primary = "#B6ADFF",
-            PrimaryContrastText = "#201B39",
-            Secondary = "#FF91B4",
-            SecondaryContrastText = "#341326",
-            Info = "#80CBFF",
-            InfoContrastText = "#0E2335",
-            Warning = "#FFB74D",
-            WarningContrastText = "#2B1900",
-            Success = "#71DAAB",
-            SuccessContrastText = "#0D2C20",
-            Error = "#FF9999",
-            ErrorContrastText = "#350F15"
-        }
-    };
+        _colors = AppTheme.Find(Configuration["Ui:Theme"]);
+        _theme = _colors.ToMudTheme();
+    }
 
     private bool _drawerOpen = true;
 

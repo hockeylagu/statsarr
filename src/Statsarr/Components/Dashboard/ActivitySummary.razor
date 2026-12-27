@@ -1,42 +1,42 @@
 @using Statsarr.Services
 
-<MudPaper Class="pa-4">
-    <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
-        <MudText Typo="Typo.h6" HtmlTag="h2">Activity</MudText>
-        <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
-            @foreach (var days in DashboardInsights.Periods)
-            {
-                <MudToggleItem Value="days" Text="@($"{days} days")" />
-            }
-        </MudToggleGroup>
-    </MudStack>
-    <MudGrid Spacing="4">
-        <MudItem xs="12" sm="4">
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Added to Plex</MudText>
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null)
+{
+    <MudPaper Class="pa-4">
+        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Activity</MudText>
+            <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
+                @foreach (var days in DashboardInsights.Periods)
+                {
+                    <MudToggleItem Value="days" Text="@($"{days} days")" />
+                }
+            </MudToggleGroup>
+        </MudStack>
+        <MudGrid Spacing="4">
             @if (Value.PlexCurrent)
             {
-                <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
+                <MudItem xs="12" sm="4">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Added to Plex</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
+                </MudItem>
             }
-            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
-        </MudItem>
-        <MudItem xs="12" sm="4">
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">First watched</MudText>
             @if (Value.CanMeasure)
             {
-                <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.FirstWatched.ToString("N0") movies · @Value.Episodes.FirstWatched.ToString("N0") episodes</MudText>
+                <MudItem xs="12" sm="4">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">First watched</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.FirstWatched.ToString("N0") movies · @Value.Episodes.FirstWatched.ToString("N0") episodes</MudText>
+                </MudItem>
             }
-            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
-        </MudItem>
-        <MudItem xs="12" sm="4">
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Requests made</MudText>
             @if (Value.Requests is { } r)
             {
-                <MudText Typo="Typo.h6" HtmlTag="p">@r.Available of @r.Total fulfilled</MudText>
+                <MudItem xs="12" sm="4">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Requests made</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@r.Available of @r.Total fulfilled</MudText>
+                </MudItem>
             }
-            else { <MudText Typo="Typo.h6" HtmlTag="p" title="No current data">–</MudText> }
-        </MudItem>
-    </MudGrid>
-</MudPaper>
+        </MudGrid>
+    </MudPaper>
+}
 
 @code {
     [Parameter, EditorRequired] public Activity Value { get; set; } = default!;

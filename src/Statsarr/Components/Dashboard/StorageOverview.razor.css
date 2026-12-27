@@ -39,8 +39,8 @@
     border-radius: 2px;
 }
 
-.seg-movies { background: var(--mud-palette-warning); }
-.seg-shows { background: var(--mud-palette-info); }
-.seg-unlinked { background: var(--mud-palette-error); }
-.seg-other { background: var(--mud-palette-text-secondary); }
-.seg-free { background: var(--mud-palette-lines-inputs); }
+.seg-movies { background: var(--app-service-radarr); }
+.seg-shows { background: var(--app-service-sonarr); }
+.seg-unlinked { background: var(--app-unlinked); }
+.seg-other { background: var(--app-other); }
+.seg-free { background: var(--app-free); }

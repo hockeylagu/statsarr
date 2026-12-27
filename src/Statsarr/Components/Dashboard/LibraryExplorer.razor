@@ -69,8 +69,8 @@
     {
         "Low" => "var(--mud-palette-info)",
         "Normal" => "var(--mud-palette-warning)",
-        "Important" => "var(--mud-palette-error)",
-        "Critical" => "var(--mud-palette-dark)",
+        "Important" => "color-mix(in srgb, var(--mud-palette-error) 60%, var(--mud-palette-surface))",
+        "Critical" => "var(--mud-palette-error)",
         _ => "var(--mud-palette-gray-light)"
     };
 }

@@ -88,9 +88,7 @@
     private string[] _palette = Array.Empty<string>();
     private ChartOptions _chartOptions = new();
 
-    private static readonly string[] DefaultPalette = {
-        "#5470c6", "#91cc75", "#fac858", "#ee6666", "#73c0de", "#3ba272", "#fc8452", "#9a60b4", "#ea7ccc"
-    };
+    private const int ChartColors = 9; // --app-chart-1 to 9
 
     private string GetColor(MediaDonutDataPoint dp, int index)
     {
@@ -102,8 +100,7 @@
         // First layer and Category provided
         if (!_navigationStack.Any() && !string.IsNullOrEmpty(dp.Category))
         {
-            string baseColor = ColorHelper.GetBaseColor(dp.Category);
-            return ColorHelper.GetShade(baseColor, dp.InstanceIndex, dp.Category);
+            return ColorHelper.GetShade(dp.Category, dp.InstanceIndex);
         }
 
         // ColorSelector provided (fallback or override)
@@ -118,8 +115,7 @@
 
         // Fallback to rotation
         // Shift rotation based on Title to make different charts look different
-        int titleHash = Math.Abs(Title.GetHashCode());
-        return DefaultPalette[(index + titleHash) % DefaultPalette.Length];
+        return $"var(--app-chart-{(index + Title.Length) % ChartColors + 1})";
     }
 
     private MediaDonutModel? _lastModel;
