@@ -1,3 +1,5 @@
+<img src="src/Statsarr/wwwroot/icon.svg" alt="" width="72">
+
 # Statsarr
 
 A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, and suggests what you could remove.
@@ -18,27 +20,62 @@ Radarr, Sonarr and qBittorrent can each have several instances.
 - **There is no login.** Anyone who can open Statsarr can use it and change its settings. Keep it on your home network, or behind a proxy that asks for a login.
 - **Its database holds your service tokens, API keys and passwords, unencrypted.** Don't share `statsarr.db` or its backups.
 
-## Run it
+## Install on Unraid
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+1. In the Unraid terminal, download the template:
+
+   ```
+   wget -P /boot/config/plugins/dockerMan/templates-user https://raw.githubusercontent.com/hockeylagu/statsarr/main/unraid/my-statsarr.xml
+   ```
+
+2. In the **Docker** tab, select **Add Container** and choose **statsarr** under **Template**.
+3. Check that **Data** is the folder that holds both your media and your downloads, then select **Apply**.
+
+To update, select **Update** in the Docker tab.
+
+## Install with Docker
 
 ```
-dotnet run --project src/Statsarr --launch-profile http
+docker run -d --name statsarr \
+  --user 99:100 \
+  -p 8282:8080 \
+  -e TZ=America/Toronto \
+  -v /path/to/config:/config \
+  -v /path/to/data:/data:ro \
+  ghcr.io/hockeylagu/statsarr:latest
 ```
 
-Open http://localhost:5010, then:
+- **`--user`** must be able to write to the config folder and read the data folder. `99:100` is Unraid's default. Create the config folder first and give it that owner, because Docker creates missing folders as root.
+- **`/config`** holds the database, its backups, the logs and the session keys. Keep it between updates.
+- **`/data`** holds both media and downloads. Mount them as one folder, or Statsarr can't match hardlinks between them. Read-only is enough.
 
-1. In **Settings**, add your services and the root folder of your media and downloads.
+## First start
+
+Open `http://your-server:8282`, then:
+
+1. In **Settings**, add your services and set the root folder to `/data`.
 2. On the **Dashboard**, select **Sync all**.
 3. On **Files**, select **Scan now**. Statsarr needs it to find hardlinks and work out how much space a title would free.
 
-The scan works best on the server that holds the files. Network shares don't report hardlink counts, so Statsarr can't see links outside the scanned folder.
+## Go back to an earlier version
 
-A Docker image for Unraid is planned.
+When an update changes the database, Statsarr first saves a copy in `/config/backups` and keeps the last five. To go back:
+
+1. Stop the container.
+2. Replace `/config/statsarr.db` with the backup, and delete `statsarr.db-wal` and `statsarr.db-shm` if they are there.
+3. Start the earlier version, for example `ghcr.io/hockeylagu/statsarr:0.1.0`.
 
 ## Configuration
 
-Your services are set up in the app. The suggestion rules can be changed in `src/Statsarr/appsettings.json`:
+Your services are set up in the app. The suggestion rules can be changed with environment variables on the container:
+
+```
+Deletion__AddedGraceDays=45
+Deletion__RecentWatchProtectionDays=60
+Deletion__KeepTorrentLabels__0=my-label
+```
+
+When you run from source, you can use `src/Statsarr/appsettings.json` instead:
 
 ```json
 {
@@ -52,11 +89,18 @@ Your services are set up in the app. The suggestion rules can be changed in `src
 
 Torrents with a label in `KeepTorrentLabels` are kept even when stopped. Your labels are added to the defaults: `lts`, `upload` and `to-reupload`. All the options are in [DeletionRuleOptions.cs](src/Statsarr/Models/DeletionRuleOptions.cs).
 
-## Tests
+## Development
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```
+dotnet watch --project src/Statsarr run --launch-profile http
 dotnet test
 ```
+
+The app opens on http://localhost:5010 and keeps its database in `src/Statsarr`. If you scan over a network share, Statsarr can't see hardlinks outside the scanned folder.
+
+Pushing a version tag such as `v0.1.0` runs the tests and publishes the image.
 
 ## License
 
