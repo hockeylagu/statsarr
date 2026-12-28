@@ -263,6 +263,7 @@ else if (_matches.Any())
         if (entry == null) return [];
         var key = Statsarr.Services.RetentionPolicyService.Keys(entry).First();
         return Statsarr.Services.RetentionPolicyService.IsShowKey(key)
+            || Statsarr.Services.RetentionPolicyService.IsMovieKey(key) && entry.IsVersion
             ? _matches.Where(m => Statsarr.Services.RetentionPolicyService.Keys(m).First() == key).ToList()
             : [entry];
     }

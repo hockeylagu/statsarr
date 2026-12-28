@@ -7,23 +7,18 @@
 @inject ISnackbar Snackbar
 @inject ILogger<DecisionActions> Logger
 @* Mark, unmark or keep a title. As icons in a row, as buttons when it is open. *@
-@if (Entry.RetentionPolicy == RetentionPolicyType.Delete)
+@if (Decided == RetentionPolicyType.Delete)
 {
     if (!OnlyMark) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
 }
-else if (Entry.IsPolicyProtected)
+else if (Decided is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate)
 {
     if (!OnlyMark && !Entry.IsKeptByTag) { @Button("Stop keeping", Icons.Material.Filled.Undo, UnkeepAsync, $"Stop keeping {Name}") }
 }
 else if (Entry.IsDownloaded)
 {
-    @Button(MarkText ?? $"Mark {(_isShow ? "show " : Rows.Count > 1 ? "movie " : Entry.IsVersion ? "this version " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
-    if (!OnlyMark) { @Button(_isShow ? "Keep show" : Entry.IsVersion && Rows.Count == 1 ? "Keep this version" : "Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
-    if (Part != null)
-    {
-        @Button($"Mark only {PartName}", Icons.Material.Filled.Check, () => ChangeAsync(() => Policies.MarkForDeletionAsync(Record(Part))), $"Mark only {PartName} for deletion")
-        @Button($"Keep only {PartName}", Icons.Material.Filled.BookmarkAdd, () => KeepAsync([Record(Part)], $"{Name} · {PartName}"), $"Keep only {PartName}")
-    }
+    @Button(MarkText ?? $"Mark {(Scoped ? "" : _isShow ? "show " : Rows.Count > 1 ? "movie " : Entry.IsVersion ? "this version " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
+    if (!OnlyMark) { @Button(Scoped ? "Keep" : _isShow ? "Keep show" : Entry.IsVersion && Rows.Count == 1 ? "Keep this version" : "Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
 }
 
 @code {
@@ -34,17 +29,21 @@ else if (Entry.IsDownloaded)
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
     [Parameter] public string? MarkText { get; set; }
-    /// <summary>The season or file of the show that is open, to decide on it alone.</summary>
-    [Parameter] public MatchedMediaEntry? Part { get; set; }
+    /// <summary>Decides on these rows alone, and not on their whole show.</summary>
+    [Parameter] public bool OnlyThis { get; set; }
+    /// <summary>A heading says what the buttons are about, so they don't repeat it.</summary>
+    [Parameter] public bool Scoped { get; set; }
+    /// <summary>What was decided, when that is not what the row says.</summary>
+    [Parameter] public RetentionPolicyType? Choice { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _isShow, _busy;
 
-    protected override void OnParametersSet() => _isShow = RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
+    protected override void OnParametersSet() => _isShow = !OnlyThis && RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
 
-    private string PartName => Part!.IsSeasonGroup && Part.SeasonNumber is { } number ? number == 0 ? "specials" : $"season {number}" : "this file";
+    private RetentionPolicyType Decided => Choice ?? Entry.RetentionPolicy;
 
-    private string Name => _isShow ? Row.FileName : TitleRow.NameOf(Entry);
+    private string Name => _isShow ? Row.FileName : OnlyThis && Entry.IsSeasonGroup ? Entry.FileName : Rows.Count > 1 && Entry.Versions == 0 ? Entry.Title : TitleRow.NameOf(Entry);
 
     private RenderFragment Button(string text, string icon, Func<Task> action, string label) => Compact
         ? @<MudTooltip Text="@text"><MudIconButton Icon="@icon" Size="Size.Small" Disabled="_busy" aria-label="@label" OnClick="action" /></MudTooltip>
@@ -53,7 +52,7 @@ else if (Entry.IsDownloaded)
     // A show is decided as a whole, like on the dashboard.
     private MatchedMediaRecord Row => new()
     {
-        FileName = _isShow ? System.Text.RegularExpressions.Regex.Replace(Entry.FileName, @" - Season \d+$", "") : Entry.FileName,
+        FileName = _isShow ? System.Text.RegularExpressions.Regex.Replace(Entry.FileName, @" - Season \d+$", "") : Rows.Count > 1 ? Entry.Title : Entry.FileName,
         StableKey = Policies.ResolveStableKey(Entry),
         IsWholeShow = _isShow
     };

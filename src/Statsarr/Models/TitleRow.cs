@@ -80,13 +80,16 @@ public sealed partial record TitleRow(MatchedMediaEntry Entry, List<MatchedMedia
         }, parts);
     }
 
+    /// <summary>What holds one season back holds the show back, and the other seasons only say that they wait for it.</summary>
+    public static MatchedMediaEntry Decides(IReadOnlyCollection<MatchedMediaEntry> onDisk) =>
+        onDisk.Where(p => p.DeletionLevel == DeletionPriority.None && !p.DeletionRule.StartsWith(DeletionRuleService.WaitingForShow))
+            .OrderByDescending(p => p.DeletionRule == DeletionRuleService.SeedingRule).ThenByDescending(p => p.ShownScore).FirstOrDefault() ?? onDisk.MaxBy(p => p.DeletionScore)!;
+
     private static MatchedMediaEntry Total(MatchedMediaEntry title, List<MatchedMediaEntry> parts)
     {
         var onDisk = parts.Where(p => p.TotalSize > 0).ToList();
         if (onDisk.Count == 0) onDisk = parts;
-        // What holds one season back holds the show back, and the other seasons only say that they wait for it.
-        var decides = onDisk.Where(p => p.DeletionLevel == DeletionPriority.None && !p.DeletionRule.StartsWith(DeletionRuleService.WaitingForShow))
-            .OrderByDescending(p => p.DeletionRule == DeletionRuleService.SeedingRule).ThenByDescending(p => p.ShownScore).FirstOrDefault() ?? onDisk.MaxBy(p => p.DeletionScore)!;
+        var decides = Decides(onDisk);
         var torrents = parts.SelectMany(p => p.GroupedEntries.Append(p)).SelectMany(p => p.LinkedTorrents.Prepend(p.Torrent)).OfType<TorrentRecord>()
             .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).ToList();
         title.SeerRequest = parts.Select(p => p.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt);

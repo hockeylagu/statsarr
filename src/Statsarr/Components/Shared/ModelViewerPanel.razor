@@ -19,40 +19,65 @@
         {
             var apps = _links?.For(Entry) ?? [];
             <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
-                <NextSeasonLine Advice="_next" Series="_series" Stacked="true" OnChanged="OnPolicyChanged" />
-                @if (_next != null)
+                @* Each block is about one thing, and its heading says what the buttons under it change. *@
+                @if (_scope is { } scope)
                 {
-                    <MudDivider Class="my-3" />
-                }
-                <div class="d-flex align-center flex-wrap gap-2">
-                    <div class="mud-width-full">
-                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
-                        @if (Entry.IsPolicyProtected && !Entry.RetentionSource.StartsWith("Manual"))
+                    var isShow = Statsarr.Services.RetentionPolicyService.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
+                    var whole = isShow ? "Whole show" : "Whole movie";
+                    @if (scope.Part != null)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@whole · @(isShow ? $"{TitleRow.SeasonsOnDisk(scope.Rows)} seasons" : $"{scope.Rows.Count} versions") · @FormattingHelper.FormatSize(scope.Rows.Sum(r => r.TotalSize))</MudText>
+                    }
+                    <NextSeasonLine Advice="_next" Series="_series" Stacked="true" Class="mb-3" OnChanged="OnPolicyChanged" />
+                    <div class="d-flex align-center flex-wrap gap-2">
+                        <div class="mud-width-full">
+                            <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+                            @if (scope.Title.IsPolicyProtected && !scope.Title.RetentionSource.StartsWith("Manual"))
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">@scope.Title.RetentionSource</MudText>
+                            }
+                        </div>
+                        @if (Entry.IsSuggestedFavorite)
                         {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@Entry.RetentionSource</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
+                        }
+                        <DecisionActions Entry="scope.Title" Rows="scope.Rows" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
+                        @if (scope.Choice == RetentionPolicyType.Standard)
+                        {
+                            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@(scope.Part != null ? $"More for the {whole.ToLowerInvariant()}" : "More")" Disabled="_isSavingPolicy">
+                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.HighReplayValue)">High replay value (manual review)</MudMenuItem>
+                                @if (scope.Title.RetentionPolicy == RetentionPolicyType.Disposable)
+                                {
+                                    <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Standard)">Not disposable</MudMenuItem>
+                                }
+                                else
+                                {
+                                    <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Disposable)">Disposable (+10 after completion)</MudMenuItem>
+                                }
+                            </MudMenu>
                         }
                     </div>
-                    @if (Entry.IsSuggestedFavorite)
+                    @if (scope.Part is { } part)
                     {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
-                    }
-                    <DecisionActions Entry="Entry" Rows="ActionRows" Part="@(Seasons.Count(s => s.TotalSize > 0) > 1 ? Entry : null)" OnChanged="OnPolicyChanged" />
-                    @if (Entry.RetentionPolicy is RetentionPolicyType.Standard or RetentionPolicyType.Disposable)
-                    {
-                        <MudMenu Label="More" Variant="Variant.Outlined" Size="Size.Small" Dense="true" EndIcon="@Icons.Material.Filled.ArrowDropDown" Disabled="_isSavingPolicy">
-                            <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.HighReplayValue)">High replay value (manual review)</MudMenuItem>
-                            @if (Entry.RetentionPolicy == RetentionPolicyType.Disposable)
+                        <MudDivider Class="my-3" />
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@PartHeading(part, isShow) · @FormattingHelper.FormatSize(part.TotalSize)</MudText>
+                        <div class="d-flex align-center flex-wrap gap-2">
+                            @if (scope.PartFollows)
                             {
-                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Standard)">Not disposable</MudMenuItem>
+                                <MudText Typo="Typo.body2">@(part.IsPolicyProtected ? "Kept" : "Marked") with the @(isShow ? "show" : "movie")</MudText>
                             }
                             else
                             {
-                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Disposable)">Disposable (+10 after completion)</MudMenuItem>
+                                @if (scope.PartChoice != RetentionPolicyType.Standard)
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-width-full">@(part.IsPolicyProtected ? $"Kept · {part.RetentionSource}" : "Marked for deletion")</MudText>
+                                }
+                                <DecisionActions Entry="part" Rows="[part]" Choice="scope.PartChoice" OnlyThis="true" Scoped="true" OnChanged="OnPolicyChanged" />
                             }
-                        </MudMenu>
+                        </div>
                     }
-                </div>
-                <MudDivider Class="my-3" />
+                    <MudDivider Class="my-3" />
+                }
                 <div class="d-flex align-center flex-wrap gap-2">
                     <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Verdict.Label(Entry.DeletionLevel)} · {Entry.DeletionScore}/100")</MudChip>
@@ -166,35 +191,43 @@
     private SonarrSeriesRecord? _series;
     private bool _isSavingPolicy;
 
-    // A mark or a choice to keep can be on this season alone. Otherwise the show is decided as a whole.
-    private List<MatchedMediaEntry> ActionRows => Seasons.Count == 0 || Entry!.IsPolicyProtected || Entry.RetentionPolicy == RetentionPolicyType.Delete ? [Entry!] : Seasons;
+    private DecisionScope? _scope;
+
+    private static string PartHeading(MatchedMediaEntry part, bool isShow) => isShow
+        ? part.IsSeasonGroup && part.SeasonNumber is { } number ? $"Only {(number == 0 ? "the specials" : $"season {number}")} · {part.EpisodeCountText} episodes" : "Only this file"
+        : $"Only this version · {MediaQuality.Of(part)}";
 
     protected override async Task OnInitializedAsync() => _links = await AppLinkService.GetAsync();
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (ReferenceEquals(Entry, _lastEntry)) return;
-        _lastEntry = Entry;
-        if (Entry == null) return;
-        List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [Entry];
-        _verdict = Verdict.For(Entry);
+        // The same title after a change keeps its buttons until the new ones are known.
+        if (Entry?.FileName != _lastEntry?.FileName) _scope = null;
+        var entry = _lastEntry = Entry;
+        if (entry == null) return;
+        List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [entry];
+        var policies = await RetentionPolicyService.GetPoliciesAsync();
+        if (!ReferenceEquals(entry, _lastEntry)) return;
         _next = NextSeason.For(rows, DateTime.UtcNow);
-        _series = _next?.Series ?? Entry.SonarrSeries ?? Entry.SonarrEpisode?.Series;
+        _series = _next?.Series ?? entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
+        _scope = DecisionScope.For(entry, rows, policies);
+        _verdict = Verdict.For(_scope.Title);
     }
 
     private async Task SavePolicyAsync(RetentionPolicyType policy)
     {
-        if (Entry == null) return;
+        if (_scope?.Title is not { } title) return;
         _isSavingPolicy = true;
         try
         {
-            await RetentionPolicyService.SetPolicyAsync(Entry, policy);
+            await RetentionPolicyService.SetPolicyAsync(title, policy);
             await OnPolicyChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Could not change {Title}", Entry.FileName);
-            Snackbar.Add($"Could not change {Entry.Title}: {ex.Message}", Severity.Error);
+            Logger.LogError(ex, "Could not change {Title}", title.FileName);
+            Snackbar.Add($"Could not change {title.Title}: {ex.Message}", Severity.Error);
         }
         finally
         {

@@ -286,6 +286,74 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
+    public async Task TheDetailsKnowWhetherTheShowOrOnlyTheSeasonWasDecided()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2), CreateSeason(3)];
+        async Task<DecisionScope> Scope(int season)
+        {
+            await engine.PopulateDeletionPrioritiesAsync(show);
+            return DecisionScope.For(show[season - 1], show, await policies.GetPoliciesAsync());
+        }
+        const RetentionPolicyType none = RetentionPolicyType.Standard, mark = RetentionPolicyType.Delete, keep = RetentionPolicyType.KeepForever;
+        (RetentionPolicyType, RetentionPolicyType, bool) State(DecisionScope s) => (s.Choice, s.PartChoice, s.PartFollows);
+        var whole = new MatchedMediaRecord { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true };
+
+        Assert.Equal((none, none, false), State(await Scope(1)));
+
+        await policies.MarkForDeletionAsync(Row(show[0]));
+        Assert.Equal((none, mark, false), State(await Scope(1)));
+        Assert.Equal((none, none, false), State(await Scope(2)));
+        // The show is not marked, so one of the others stands for it.
+        Assert.NotEqual(show[0], (await Scope(1)).Title);
+
+        await policies.MarkForDeletionAsync(whole);
+        Assert.Equal((mark, none, true), State(await Scope(2)));
+
+        // Keeping one season is stronger than the mark on the show.
+        await policies.KeepAsync(Row(show[1]), "Favorite");
+        Assert.Equal((mark, keep, false), State(await Scope(2)));
+        Assert.Equal(mark, (await Scope(2)).Title.RetentionPolicy);
+        await policies.UnkeepAsync([Row(show[1])]);
+        Assert.Equal((mark, none, true), State(await Scope(2)));
+
+        await policies.UnmarkAsync([.. show.Select(Row)]);
+        await policies.KeepAsync(whole, "Favorite", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
+        Assert.Equal((RetentionPolicyType.KeepUntilDate, none, true), State(await Scope(3)));
+
+        // One season is the whole show, so there is only one thing to decide on.
+        Assert.Null(DecisionScope.For(show[0], [show[0]], await policies.GetPoliciesAsync()).Part);
+    }
+
+    [Fact]
+    public async Task TheDetailsKnowWhetherTheMovieOrOnlyTheVersionWasDecided()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        List<MatchedMediaEntry> files = [CreateMovie("Movie.1080p.mkv", 5), CreateMovie("Movie.2160p.mkv", 5)];
+        TitleRow.Group(files);
+        async Task<(RetentionPolicyType, RetentionPolicyType, bool)> State(int file)
+        {
+            await engine.PopulateDeletionPrioritiesAsync(files);
+            var scope = DecisionScope.For(files[file], files, await policies.GetPoliciesAsync());
+            return (scope.Choice, scope.PartChoice, scope.PartFollows);
+        }
+
+        await policies.MarkForDeletionAsync(files[0]);
+        Assert.Equal((RetentionPolicyType.Standard, RetentionPolicyType.Delete, false), await State(0));
+        Assert.Equal((RetentionPolicyType.Standard, RetentionPolicyType.Standard, false), await State(1));
+        // Marked one by one, the movie is marked.
+        await policies.MarkForDeletionAsync(files[1]);
+        Assert.Equal((RetentionPolicyType.Delete, RetentionPolicyType.Delete, false), await State(1));
+
+        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Movie", StableKey = "tmdb:5" }, "Favorite");
+        Assert.Equal((RetentionPolicyType.KeepForever, RetentionPolicyType.Standard, true), await State(1));
+    }
+
+    [Fact]
     public async Task KeepingNeedsAReason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
