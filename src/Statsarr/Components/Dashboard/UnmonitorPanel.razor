@@ -29,7 +29,7 @@
         {
             @foreach (var item in _stop.Take(Shown))
             {
-                @Row(item.Title, $"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}", $"{item.Reason} · {FormattingHelper.FormatSize(item.Size)}", item.Series?.MonitoringSteps, item.Series, KeepDialog.KeepMonitored)
+                @Row(item.Title, $"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}", $"{FormattingHelper.FormatSize(item.Size)} · {item.Reason}", item.Series?.MonitoringSteps is var steps && steps != SonarrSeriesRecord.OnlyNextSeasons ? steps : null, item.Series, KeepDialog.KeepMonitored)
             }
             @if (_stop.Count > Shown)
             {
@@ -65,8 +65,8 @@
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
-    // One less than the card beside it, because these rows have a line more. Both cards then end at about the same height.
-    private const int Shown = 4;
+    // As many as the card beside it.
+    private const int Shown = 5;
 
     private List<MatchedMediaRecord>? _source;
     private List<MonitoringItem>? _allToStop, _stop;

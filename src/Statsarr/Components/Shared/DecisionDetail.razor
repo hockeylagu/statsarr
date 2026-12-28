@@ -81,9 +81,10 @@
                     {
                         var part = season.MaxBy(r => r.TotalSize)!;
                         var size = season.Sum(r => r.TotalSize);
-                        <div class="d-flex align-center gap-3" @key="season.Key">
-                            <MudText Typo="Typo.body2" Class="break-any mr-auto">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else { @(size == 0 ? "Not downloaded" : $"{EpisodesOf(season)}{FormattingHelper.FormatSize(size)}") }</MudText>
+                        <div class="d-flex align-center gap-1" @key="season.Key">
+                            <MudText Typo="Typo.body2" Class="@(season.Key.Number == null ? "break-any mr-auto" : "flex-none mr-auto")">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
+                            @* The episodes go above the size when there is no room beside it, so the name stays whole. *@
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
                             <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
@@ -91,7 +92,7 @@
                     {
                         <div class="d-flex justify-space-between gap-3 py-1">
                             <MudText Typo="Typo.body2">Later seasons</MudText>
-                            <MudText Typo="Typo.body2" Class="mr-10" Color="@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? Color.Warning : Color.Default)">@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? "Monitored" : "Not monitored")</MudText>
+                            <MudText Typo="Typo.body2" Class="mr-8" Color="@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? Color.Warning : Color.Default)">@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? "Monitored" : "Not monitored")</MudText>
                         </div>
                     }
                 </div>
@@ -127,8 +128,8 @@
 
     // Files of a season that did not match in the same apps are rows of their own.
     private static string EpisodesOf(IEnumerable<MatchedMediaEntry> season) =>
-        season.Where(r => r.TotalSize > 0).ToList() is { Count: 1 } one ? one[0].IsSeasonGroup ? $"{one[0].EpisodeCountText} eps · " : ""
-            : $"{season.Sum(r => r.TotalSize == 0 ? 0 : r.IsSeasonGroup ? r.GroupedEntries.Count : 1)} files · ";
+        season.Where(r => r.TotalSize > 0).ToList() is { Count: 1 } one ? one[0].IsSeasonGroup ? $"{one[0].EpisodeCountText} eps" : ""
+            : $"{season.Sum(r => r.TotalSize == 0 ? 0 : r.IsSeasonGroup ? r.GroupedEntries.Count : 1)} files";
 
     protected override void OnParametersSet()
     {

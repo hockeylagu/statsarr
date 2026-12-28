@@ -13,16 +13,19 @@
     </div>
     @foreach (var viewer in Progress.Viewers)
     {
-        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1" @key="viewer.User">
-            <MudText Typo="Typo.body2" Class="break-any"><strong>@viewer.User</strong>@(IsRequester(viewer.User) ? " · requester" : "")</MudText>
-            <MudText Typo="Typo.body2">@viewer.Text@(viewer.Position is { } position ? $" · {position}" : "") · @FormattingHelper.FormatDate(viewer.LastWatched)</MudText>
+        <div class="py-1" @key="viewer.User">
+            <div class="d-flex justify-space-between gap-2">
+                <MudText Typo="Typo.body2" Class="break-any"><strong>@viewer.User</strong></MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatDay(viewer.LastWatched)</MudText>
+            </div>
+            <MudText Typo="Typo.body2">@viewer.Text@(viewer.Position is { } position ? $" · {position}" : "")@(IsRequester(viewer.User) ? " · requester" : "")</MudText>
         </div>
     }
     @if (Request != null && !Progress.Viewers.Any(v => IsRequester(v.User)))
     {
-        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1">
-            <MudText Typo="Typo.body2" Class="break-any"><strong>@Request.RequestedByUsername</strong> · requester</MudText>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Never played it</MudText>
+        <div class="py-1">
+            <MudText Typo="Typo.body2" Class="break-any"><strong>@Request.RequestedByUsername</strong></MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Never played it · requester</MudText>
         </div>
     }
     else if (Progress.Viewers.Count == 0)

@@ -17,7 +17,13 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - Keeping a show only protects its files. It no longer hides the show from **Next seasons**.
-- The details of a title have the same buttons as its row in **Cleanup**, instead of a list of policies.
+- Long times are in months and years, such as "Unwatched for 3 years" instead of "1209 days".
+- **Next seasons** on the dashboard says how long ago a show was played instead of the date, and starts with the size like **Free up space**.
+- **Cleanup** says **Never watched** for a title in Plex that nobody played. A dash now only means that it is not in Plex.
+- **Matches** starts with the title of a movie or show instead of its file name, and shows the season in Sonarr instead of the file of one episode.
+- **Added** in the **Matching** table shows the day without the time.
+- **Watched by** shows the day beside each name, and the seasons list keeps each season on one line.
+- The details of a title have the same buttons as its row in **Cleanup**, instead of a list of policies. What applies to the whole show or movie is apart from what applies to only the open season or version.
 
 ### Fixed
 

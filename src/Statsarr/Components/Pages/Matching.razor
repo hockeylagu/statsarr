@@ -49,7 +49,7 @@ else if (_matches.Any())
     <MudPaper Class="mb-4">
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" SortBySize="@(Sort == "size")"
                           OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
-                          PartsOf="PartsOf" ShowOf="SeasonsOf" OnChanged="() => LoadMatches()" />
+                          PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()" />
     </MudPaper>
 }
 
@@ -60,6 +60,7 @@ else if (_matches.Any())
     private List<TitleRow> _titles = [];
     private Dictionary<MatchedMediaEntry, List<MatchedMediaEntry>> _parts = [];
     private bool _isLoading;
+    private bool _hasPlays;
     private bool _loadFailed;
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
@@ -170,6 +171,7 @@ else if (_matches.Any())
         {
             _matches = await MatchingService.GetMatchedMediaAsync();
             Statsarr.Services.CleanupItem.Rank(_matches);
+            _hasPlays = _matches.Any(m => m.TautulliHistory.Count > 0 || m.GroupedEntries.Any(e => e.TautulliHistory.Count > 0));
             _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
             if (_selectedEntry is { } selected)

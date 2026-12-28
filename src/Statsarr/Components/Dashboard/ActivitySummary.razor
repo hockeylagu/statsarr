@@ -10,7 +10,7 @@
             <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
                 @foreach (var days in DashboardInsights.Periods)
                 {
-                    <MudToggleItem Value="days" Text="@($"{days} days")" />
+                    <MudToggleItem Value="days" Class="px-0 px-sm-3" Style="white-space:nowrap" Text="@FormattingHelper.FormatDays(days)" />
                 }
             </MudToggleGroup>
         </MudStack>

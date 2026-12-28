@@ -11,7 +11,7 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 22;
+    public const int RulesVersion = 23;
     public const string UnmonitorRule = "Not watched: unmonitor the next season first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
@@ -283,7 +283,7 @@ public class DeletionRuleService : IDeletionRuleService
                 int tried = plays.Select(h => h.PlexKey).Distinct().Count(), episodes = EpisodeKeys(entry).Count;
                 double idleDays = (now - plays.Max(h => h.WatchedAt)).TotalDays;
                 if (tried * 100 < episodes * _options.AbandonedMaxPercent && idleDays > _options.AbandonedAfterDays)
-                    abandoned = $"{tried} of {episodes} episodes played, last {(int)idleDays} days ago";
+                    abandoned = $"{tried} of {episodes} episodes played, last {FormattingHelper.FormatDays(idleDays)} ago";
             }
 
             // Check repeat / seasonal favorite signals (even if later protected, so owner sees Suggested Favorites!)
@@ -325,7 +325,7 @@ public class DeletionRuleService : IDeletionRuleService
                 entry.AddedDate.Value > DateTime.MinValue &&
                 entry.AddedDate.Value > now.AddDays(-_options.AddedGraceDays))
             {
-                entry.DeletionRule = $"Protected: Added within {_options.AddedGraceDays} days";
+                entry.DeletionRule = $"Protected: Added within {FormattingHelper.FormatDays(_options.AddedGraceDays)}";
                 return false;
             }
 
@@ -333,7 +333,7 @@ public class DeletionRuleService : IDeletionRuleService
                 entry.SeerRequest.CreatedAt > DateTime.MinValue &&
                 entry.SeerRequest.CreatedAt > now.AddDays(-_options.RequestGraceDays))
             {
-                entry.DeletionRule = $"Protected: Requested within {_options.RequestGraceDays} days";
+                entry.DeletionRule = $"Protected: Requested within {FormattingHelper.FormatDays(_options.RequestGraceDays)}";
                 return false;
             }
 
@@ -342,7 +342,7 @@ public class DeletionRuleService : IDeletionRuleService
                 var latestCompleted = completedWatches.Max(h => h.WatchedAt);
                 if (latestCompleted > now.AddDays(-_options.RecentWatchProtectionDays))
                 {
-                    entry.DeletionRule = $"Protected: Watched within {_options.RecentWatchProtectionDays} days";
+                    entry.DeletionRule = $"Protected: Watched within {FormattingHelper.FormatDays(_options.RecentWatchProtectionDays)}";
                     return false;
                 }
             }
@@ -352,7 +352,7 @@ public class DeletionRuleService : IDeletionRuleService
                 var latestPartial = inProgressWatches.Max(h => h.WatchedAt);
                 if (latestPartial > now.AddDays(-_options.InProgressProtectionDays))
                 {
-                    entry.DeletionRule = $"Protected: Playback in progress within {_options.InProgressProtectionDays} days";
+                    entry.DeletionRule = $"Protected: Playback in progress within {FormattingHelper.FormatDays(_options.InProgressProtectionDays)}";
                     return false;
                 }
             }
@@ -366,7 +366,7 @@ public class DeletionRuleService : IDeletionRuleService
 
             if (IsNextForAViewer(entry, showPlays, completedWatches, now))
             {
-                entry.DeletionRule = $"Protected: Earlier part of the show watched within {_options.ShowProgressionDays} days";
+                entry.DeletionRule = $"Protected: Earlier part of the show watched within {FormattingHelper.FormatDays(_options.ShowProgressionDays)}";
                 return false;
             }
 
@@ -425,10 +425,10 @@ public class DeletionRuleService : IDeletionRuleService
                         if (agePoints > 0)
                         {
                             reasons.Add(new DeletionReason("AGE_UNWATCHED", abandoned ?? (dropped != null && inProgressWatches.Count == 0
-                                ? $"Tried, then dropped {(int)(now - dropped.Value).TotalDays} days ago"
+                                ? $"Tried, then dropped {FormattingHelper.FormatDays((now - dropped.Value).TotalDays)} ago"
                                 : inProgressWatches.Count > 0
-                                ? $"Started but not finished, last played {(int)(now - lastPartial).TotalDays} days ago"
-                                : $"Unwatched for {(int)daysUnwatched} days"), agePoints));
+                                ? $"Started but not finished, last played {FormattingHelper.FormatDays((now - lastPartial).TotalDays)} ago"
+                                : $"Unwatched for {FormattingHelper.FormatDays(daysUnwatched)}"), agePoints));
                             rawScore += agePoints;
                         }
                     }
@@ -440,7 +440,7 @@ public class DeletionRuleService : IDeletionRuleService
                     int agePoints = (int)Math.Round(InterpolateCurve(daysSinceWatch, CompletedCurve));
                     if (agePoints > 0)
                     {
-                        reasons.Add(new DeletionReason("AGE_INACTIVE", $"Last completed {(int)daysSinceWatch} days ago", agePoints));
+                        reasons.Add(new DeletionReason("AGE_INACTIVE", $"Last completed {FormattingHelper.FormatDays(daysSinceWatch)} ago", agePoints));
                         rawScore += agePoints;
                     }
                 }

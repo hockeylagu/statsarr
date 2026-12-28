@@ -48,6 +48,9 @@ public class SonarrSeriesRecord
     /// <summary>Monitored seasons that have files and get more episodes.</summary>
     public string? AiringSeasons { get; set; }
 
+    /// <summary>The steps when no season is waiting yet, which is what the button to unmonitor says too.</summary>
+    public const string OnlyNextSeasons = "Unmonitor next seasons";
+
     /// <summary>What to unmonitor so that a new season is only downloaded after someone requests it.</summary>
     public string MonitoringSteps
     {

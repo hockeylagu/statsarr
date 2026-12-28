@@ -23,6 +23,17 @@ public class FormattingHelperTests
         Assert.Equal(utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), FormattingHelper.FormatDate(utc));
     }
 
+    [Theory]
+    [InlineData(0.5, "0 days")]
+    [InlineData(1, "1 day")]
+    [InlineData(59.9, "59 days")]
+    [InlineData(60, "2 months")]
+    [InlineData(365, "12 months")]
+    [InlineData(729, "24 months")]
+    [InlineData(730, "2 years")]
+    [InlineData(1209, "3 years")]
+    public void LongTimesAreInMonthsAndYears(double days, string text) => Assert.Equal(text, FormattingHelper.FormatDays(days));
+
     [Fact]
     public void DescribeForecast_CoversStaleProjectedWarmupAndFlatStates()
     {

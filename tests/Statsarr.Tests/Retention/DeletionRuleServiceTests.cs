@@ -543,7 +543,7 @@ public class DeletionRuleServiceTests
         {
             var item = Assert.Single(items); // One line for the whole show.
             Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
-            Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · last play ", item.Reason);
+            Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · last played ", item.Reason);
         }
         if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));
         else Assert.All(seasons, s => Assert.DoesNotContain("continuing", s.DeletionRule));
@@ -667,7 +667,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
-        Assert.Equal("Watched within 60 days", Assert.Single(movie.DeletionReasons).Description);
+        Assert.Equal("Watched within 2 months", Assert.Single(movie.DeletionReasons).Description);
         Assert.Equal(0, movie.ShownScore);
         Assert.Equal(DeletionRuleService.SeedingRule, movie.DeletionRule);
     }
@@ -695,7 +695,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync(seasons);
 
-        Assert.All(seasons, s => Assert.Contains(s.DeletionReasons, r => r is { Code: "AGE_UNWATCHED", Description: "Tried, then dropped 200 days ago", ScoreDelta: 27 }));
+        Assert.All(seasons, s => Assert.Contains(s.DeletionReasons, r => r is { Code: "AGE_UNWATCHED", Description: "Tried, then dropped 6 months ago", ScoreDelta: 27 }));
     }
 
     [Fact]
@@ -794,7 +794,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
-        Assert.Equal("Started but not finished, last played 365 days ago · monitored, may download again", movie.TopDeletionReason);
+        Assert.Equal("Started but not finished, last played 12 months ago · monitored, may download again", movie.TopDeletionReason);
         Assert.Equal(30, movie.DeletionScore); // 40 (365 days) - 10 (monitored)
     }
 

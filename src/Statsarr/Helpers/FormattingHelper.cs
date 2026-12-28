@@ -19,11 +19,25 @@ public static class FormattingHelper
     /// <summary>Stored times are UTC; every page shows local time in this format.</summary>
     public static string FormatDate(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
+    /// <summary>The local day alone, where the time says nothing more.</summary>
+    public static string FormatDay(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd");
+
+    /// <summary>Days up to two months, then months up to two years, then years. Rounded down.</summary>
+    public static string FormatDays(double days) => (int)days switch
+    {
+        >= 730 and var n => $"{n / 365} years",
+        >= 60 and var n => $"{n / 30} months",
+        1 => "1 day",
+        var n => $"{n} days"
+    };
+
+    public static string FormatAgo(DateTime utc) => (DateTime.UtcNow - utc).TotalDays is var days and >= 1 ? $"{FormatDays(days)} ago" : "today";
+
     public static string DescribeForecast(Statsarr.Models.VolumeSpaceInfo volume) => volume switch
     {
         { IsStale: true } => "Reading overdue, forecast paused",
         { EstimatedDaysRemaining: int days, DailyGrowthBytes: double growth } =>
-            $"Full in about {days} days at {FormatSize((long)growth)} per day",
+            $"Full in about {FormatDays(days)} at {FormatSize((long)growth)} per day",
         { SnapshotDaysCount: < 30 } => $"Forecast available after {30 - volume.SnapshotDaysCount} more daily readings",
         _ => "No growth over the last 30 readings"
     };

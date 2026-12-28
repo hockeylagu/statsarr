@@ -93,7 +93,7 @@ public class MatchedMediaEntry
     public static string MovieTitle(string title, int? year) => year > 0 && !title.EndsWith($"({year})") ? $"{title} ({year})" : title;
 
     public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? FileName : PlexEpisode?.Title ?? string.Empty);
-    public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
+    public string ArrTitle => RadarrMovie?.Title ?? ((SonarrSeries ?? SonarrEpisode?.Series)?.Title is { } show ? show + (IsSeasonGroup && SeasonNumber is { } season ? $" - Season {season:D2}" : "") : string.Empty);
     public string QbitName => Torrent?.Name ?? string.Empty;
     /// <summary>Episodes keep their own setting when Sonarr stops monitoring the series, but only the series decides.</summary>
     public bool IsMonitored => RadarrMovie?.Monitored == true ||

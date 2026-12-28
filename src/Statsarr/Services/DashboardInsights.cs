@@ -410,7 +410,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
     public string Reason => string.Join(" · ", new[]
     {
         Interest == null ? null : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched{(Interest.User != null ? $" by {Interest.User}" : "")}",
-        Interest?.LastWatched is { } last ? $"last play {last.ToLocalTime():yyyy-MM-dd}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
+        Interest?.LastWatched is { } last ? $"last played {FormattingHelper.FormatAgo(last)}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
     }.OfType<string>());
 
     /// <summary>Shows to stop: nobody finished the latest season. The largest first, because their next season is likely large too.</summary>
