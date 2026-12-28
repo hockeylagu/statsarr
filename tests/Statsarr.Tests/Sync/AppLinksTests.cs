@@ -1,6 +1,7 @@
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Sync;
@@ -67,6 +68,66 @@ public class AppLinksTests
         Assert.EndsWith("metadata%2Fshow", links.For(season).First().Url);
         // A download that is in no other app.
         Assert.Equal([new AppLink("qBittorrent", "http://10.0.0.1:4/#/torrent/aa")], links.For(new MatchedMediaEntry { Torrent = pack }));
+    }
+
+    [Fact]
+    public async Task WhereToDelete_ListsEveryPlaceOfAShow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        SonarrSeriesRecord hd = new() { SonarrInstanceId = 1, SonarrSeriesId = 5, TvdbId = 70, Title = "Show", TitleSlug = "show" };
+        using (var db = factory.CreateDbContext())
+        {
+            var config = db.AppConfigs.FirstOrDefault(c => c.Id == 1);
+            if (config == null) db.AppConfigs.Add(config = new() { Id = 1 });
+            (config.PlexUrl, config.PlexMachineId) = ("10.0.0.1:32400", "abc");
+            db.SonarrInstances.AddRange(new() { Id = 1, Name = "TV", Url = "10.0.0.1:3" }, new() { Id = 2, Name = "French", Url = "sonarr-french:8989" });
+            db.QbittorrentInstances.Add(new() { Id = 1, Name = "main", Url = "10.0.0.1:4" });
+            db.SonarrSeriesRecords.AddRange(hd,
+                new() { SonarrInstanceId = 2, SonarrSeriesId = 6, TvdbId = 70, Title = "Show", TitleSlug = "show" },
+                new() { SonarrInstanceId = 1, SonarrSeriesId = 7, TvdbId = 71, Title = "Other", TitleSlug = "other" });
+            db.SaveChanges();
+        }
+        TorrentRecord pack = new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "Pack" }, single = new() { QbittorrentInstanceId = 1, Hash = "bb", Name = "Single" };
+        MatchedMediaEntry Season(int number, params TorrentRecord[] torrents) => new()
+        {
+            IsSeasonGroup = true, SeasonNumber = number, FileName = $"Show - Season {number:D2}", SonarrSeries = hd, PlexEpisode = new() { PlexKey = $"{number}", ShowPlexKey = "9", SeasonNumber = number }, LinkedTorrents = [.. torrents]
+        };
+        var (first, second) = (Season(1, pack), Season(2, pack, single));
+        var service = new AppLinkService(factory);
+
+        var all = await service.WhereToDeleteAsync([first, second], [], whole: true);
+        Assert.Equal(["Sonarr TV", "Sonarr French", "qBittorrent Pack", "qBittorrent Single"], all.Select(p => $"{p.App} {p.Name}"));
+        Assert.Equal("http://10.0.0.1:3/series/show", all[0].Url);
+        // Listed all the same, because it has to be deleted there too.
+        Assert.Null(all[1].Url);
+        Assert.DoesNotContain(all, p => p.HasOthers);
+
+        var one = await service.WhereToDeleteAsync([second], [first], whole: false);
+        Assert.Equal(["Sonarr TV", "qBittorrent Pack", "qBittorrent Single"], one.Select(p => $"{p.App} {p.Name}"));
+        Assert.Equal("Only season 2", one[0].Detail);
+        Assert.Equal("Pack", Assert.Single(one, p => p.HasOthers).Name);
+    }
+
+    [Fact]
+    public async Task WhereToDelete_ListsOneVersionOrEveryRadarrOfAMovie()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        RadarrMovieRecord hd = new() { RadarrInstanceId = 1, RadarrMovieId = 1, TmdbId = 603, Title = "Movie", FilePath = "/movies/a.mkv" };
+        using (var db = factory.CreateDbContext())
+        {
+            db.RadarrInstances.AddRange(new() { Id = 1, Name = "HD", Url = "10.0.0.1:1" }, new() { Id = 2, Name = "4K", Url = "10.0.0.1:2" });
+            db.RadarrMovieRecords.AddRange(hd, new() { RadarrInstanceId = 2, RadarrMovieId = 1, TmdbId = 603, Title = "Movie" });
+            db.SaveChanges();
+        }
+        var service = new AppLinkService(factory);
+        List<MatchedMediaEntry> rows = [new() { RadarrMovie = hd, PlexMovie = new() { PlexKey = "4" } }];
+
+        Assert.Equal([("HD", "")], (await service.WhereToDeleteAsync(rows, [], whole: false)).Select(p => (p.Name, p.Detail)));
+        Assert.Equal([("HD", ""), ("4K", "No file")], (await service.WhereToDeleteAsync(rows, [], whole: true)).Select(p => (p.Name, p.Detail)));
+        // Another version that only Plex knows.
+        rows.Add(new() { PlexMovie = new() { PlexKey = "4" } });
+        Assert.Equal(["HD", "4K", "Plex"], (await service.WhereToDeleteAsync(rows, [], whole: true)).Select(p => p.Name));
+        Assert.Equal([("Plex", "Only this version")], (await service.WhereToDeleteAsync([rows[1]], [], whole: false)).Select(p => (p.Name, p.Detail)));
     }
 
     [Fact]

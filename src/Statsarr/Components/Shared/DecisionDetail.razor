@@ -12,7 +12,7 @@
         {
             <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
         }
-        <DecisionActions Entry="Entry" Rows="Rows" OnChanged="OnChanged" />
+        <DecisionActions Entry="Entry" Rows="Rows" Show="Show" OnChanged="OnChanged" />
     </div>
 
     @* Every title has the same boxes and lines in the same place, so rows can be compared at a glance. *@

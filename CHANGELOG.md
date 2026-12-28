@@ -4,6 +4,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Delete** on a title marked for deletion lists everywhere to delete it, with a link to each: Radarr or Sonarr, every torrent in qBittorrent, and Plex for a title that neither Radarr nor Sonarr has. **Refresh** then syncs everything and scans the files. Statsarr itself still deletes nothing.
+
+### Changed
+
+- A title that you mark for deletion in **Matching** stays in its place until you change the filters, so that you can delete it right away.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added

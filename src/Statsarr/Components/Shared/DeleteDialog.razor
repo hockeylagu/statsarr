@@ -1,0 +1,63 @@
+@using Statsarr.Helpers
+@using Statsarr.Services
+@inject SyncMonitor Monitor
+@implements IDisposable
+@* Every place to delete a title in. Statsarr deletes nothing itself, so each line opens the title in its own app. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-3 break-any"><strong>@Name</strong></MudText>
+        @if (Places.Count == 0)
+        {
+            <MudText Typo="Typo.body2">Not found in any app</MudText>
+        }
+        @foreach (var place in Places)
+        {
+            <div class="d-flex align-center gap-3 py-2">
+                <MudIcon Icon="@IconOf(place.App)" Size="Size.Small" Class="flex-none" />
+                <div class="mr-auto break-any">
+                    @if (place.Url != null)
+                    {
+                        <MudLink Href="@place.Url" Target="_blank" rel="noopener noreferrer" Typo="Typo.body2">@place.Name</MudLink>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2">@place.Name</MudText>
+                    }
+                    @if (place.Detail != "")
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@place.Detail</MudText>
+                    }
+                    @if (place.HasOthers)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons that aren't marked</MudText>
+                    }
+                </div>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Refresh" Disabled="Monitor.IsRunning"
+                   OnClick="() => Dialog.Close()">@(Monitor.IsRunning ? "Syncing" : "Refresh")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<DeletePlace> Places { get; set; } = [];
+
+    protected override void OnInitialized() => Monitor.RunsChanged += OnRunsChanged;
+
+    private void OnRunsChanged(SyncRun run) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
+
+    private static string IconOf(string app) => app switch
+    {
+        "Radarr" => ServiceIcons.Radarr,
+        "Sonarr" => ServiceIcons.Sonarr,
+        "qBittorrent" => ServiceIcons.QBittorrent,
+        _ => ServiceIcons.Plex
+    };
+}

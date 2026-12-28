@@ -4,12 +4,21 @@
 @using Statsarr.Services
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
+@inject AppLinkService Links
+@inject ISynchronizationService SyncService
 @inject ISnackbar Snackbar
 @inject ILogger<DecisionActions> Logger
 @* Mark, unmark or keep a title. As icons in a row, as buttons when it is open. *@
 @if (Decided == RetentionPolicyType.Delete)
 {
-    if (!OnlyMark) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
+    if (!OnlyMark)
+    {
+        @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}")
+        if (!Compact)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Delete</MudButton>
+        }
+    }
 }
 else if (Decided is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate)
 {
@@ -25,6 +34,8 @@ else if (Entry.IsDownloaded)
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
     /// <summary>The seasons of a show, the files of a movie, or the title alone.</summary>
     [Parameter, EditorRequired] public List<MatchedMediaEntry> Rows { get; set; } = [];
+    /// <summary>All rows of the same show, when <see cref="Rows"/> can be only some of them.</summary>
+    [Parameter] public List<MatchedMediaEntry> Show { get; set; } = [];
     [Parameter] public bool Compact { get; set; }
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
@@ -69,6 +80,30 @@ else if (Entry.IsDownloaded)
     });
 
     private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList(), OnlyThis));
+
+    // Lists where to delete it, and reads the apps and files again once that is done.
+    private async Task DeleteAsync()
+    {
+        _busy = true;
+        try
+        {
+            var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
+            var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
+            var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole);
+            var dialog = await Dialogs.ShowAsync<DeleteDialog>("Delete", new DialogParameters<DeleteDialog> { { d => d.Name, Name }, { d => d.Places, places } },
+                new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+            if (await dialog.Result is { Canceled: false }) await SyncService.SyncAllAsync(scanFiles: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not list where to delete {Title}, or refresh it", Entry.FileName);
+            Snackbar.Add($"Could not refresh {Entry.Title}. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private Task UnkeepAsync() => ChangeAsync(() => Policies.UnkeepAsync(Rows.Select(Record).ToList(), OnlyThis));
 

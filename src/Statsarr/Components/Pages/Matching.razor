@@ -59,6 +59,8 @@ else if (_matches.Any())
     private List<MatchedMediaEntry> _matches = new();
     private List<TitleRow> _titles = [];
     private Dictionary<MatchedMediaEntry, List<MatchedMediaEntry>> _parts = [];
+    private readonly JustMarked _justMarked = new();
+    private object? _filters;
     private bool _isLoading;
     private bool _hasPlays;
     private bool _loadFailed;
@@ -116,7 +118,20 @@ else if (_matches.Any())
 
     private List<MatchedMediaEntry> PartsOf(MatchedMediaEntry entry) => _parts.GetValueOrDefault(entry) ?? [entry];
 
-    private IEnumerable<MatchedMediaEntry> Filter(IEnumerable<MatchedMediaEntry> rows) => rows
+    protected override void OnParametersSet()
+    {
+        var filters = (Group, Search, Candidates, Dropped, Incomplete, Downloaded, (Plex, Radarr, Sonarr, Qbit));
+        if (!filters.Equals(_filters)) _justMarked.Clear();
+        _filters = filters;
+    }
+
+    private IEnumerable<MatchedMediaEntry> Filter(IEnumerable<MatchedMediaEntry> rows)
+    {
+        var fits = Fits(rows).ToHashSet();
+        return rows.Where(m => fits.Contains(m) || _justMarked.Contains(m));
+    }
+
+    private IEnumerable<MatchedMediaEntry> Fits(IEnumerable<MatchedMediaEntry> rows) => rows
             .Where(m => Statsarr.Services.DashboardFilter.Includes(m, Group))
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m => Dropped == null || m.IsDropped == Dropped)
@@ -186,8 +201,10 @@ else if (_matches.Any())
 
         try
         {
+            var unmarked = JustMarked.Unmarked(FilteredMatches.SelectMany(PartsOf));
             _matches = await MatchingService.GetMatchedMediaAsync();
             Statsarr.Services.CleanupItem.Rank(_matches);
+            _justMarked.Update(unmarked, _matches);
             _hasPlays = _matches.Any(m => m.TautulliHistory.Count > 0 || m.GroupedEntries.Any(e => e.TautulliHistory.Count > 0));
             _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
