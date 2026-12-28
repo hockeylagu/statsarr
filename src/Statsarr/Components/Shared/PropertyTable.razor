@@ -2,13 +2,13 @@
 
 @if (Object != null)
 {
-    <MudTable Items="@GetProperties(Object)" Dense="true" Hover="true" Elevation="0" Class="mb-4 border-1">
+    <MudTable Items="@GetProperties(Object)" Dense="true" Hover="true" Breakpoint="Breakpoint.None" Elevation="0" Class="compact-table mb-4 border-1">
         <HeaderContent>
             <MudTh>Property</MudTh>
             <MudTh>Value</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Property" Style="font-weight: 500; width: 30%;">@Label(context.Name)</MudTd>
+            <MudTd DataLabel="Property" Style="font-weight: 500; width: 35%;">@Label(context.Name)</MudTd>
             <MudTd DataLabel="Value" Class="break-any">@Format(context.Value)</MudTd>
         </RowTemplate>
     </MudTable>

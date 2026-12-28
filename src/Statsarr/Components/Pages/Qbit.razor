@@ -37,7 +37,7 @@ else
         {
             <MudTabPanel Text="@instance.Name" @key="instance.Id">
                 <MudDataGrid Items="@_torrentsByInstance.GetValueOrDefault(instance.Id, [])" T="TorrentRecord" Hover="true" Dense="true" Elevation="0"
-                             QuickFilter="@QuickFilterTorrents" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                             QuickFilter="@QuickFilterTorrents" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
                         <HierarchyColumn T="TorrentRecord" />
                         <PropertyColumn Property="x => x.Name" Title="Name">
@@ -55,16 +55,16 @@ else
                             <CellTemplate>@(context.Item.Ratio < 0 ? "∞" : context.Item.Ratio.ToString("N2"))</CellTemplate>
                         </PropertyColumn>
                         <PropertyColumn Property="x => x.Category" Title="Category" />
-                        <PropertyColumn Property="x => x.AddedOn" Title="Added" CellStyle="white-space:nowrap">
+                        <PropertyColumn Property="x => x.AddedOn" Title="Added" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow" CellStyle="white-space:nowrap">
                             <CellTemplate>@FormatUnixTime(context.Item.AddedOn)</CellTemplate>
                         </PropertyColumn>
-                        <PropertyColumn Property="x => x.CompletionOn" Title="Completed" CellStyle="white-space:nowrap">
+                        <PropertyColumn Property="x => x.CompletionOn" Title="Completed" HeaderClass="hide-below-medium" CellClass="hide-below-medium" CellStyle="white-space:nowrap">
                             <CellTemplate>@FormatUnixTime(context.Item.CompletionOn)</CellTemplate>
                         </PropertyColumn>
-                        <PropertyColumn Property="x => x.Tags" Title="Tags">
+                        <PropertyColumn Property="x => x.Tags" Title="Tags" HeaderClass="hide-below-medium" CellClass="hide-below-medium">
                             <CellTemplate>@string.Join(", ", context.Item.Tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))</CellTemplate>
                         </PropertyColumn>
-                        <PropertyColumn Property="x => x.SavePath" Title="Save path" CellClass="break-any" />
+                        <PropertyColumn Property="x => x.SavePath" Title="Save path" HeaderClass="hide-below-wide" CellClass="break-any hide-below-wide" />
                     </Columns>
                     <ChildRowContent>
                         @{

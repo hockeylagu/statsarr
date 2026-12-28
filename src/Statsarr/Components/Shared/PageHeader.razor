@@ -3,7 +3,7 @@
 
 @* Shown in the app bar, so every page starts with its own content. *@
 <SectionContent SectionName="page-header">
-    <MudText Typo="Typo.h5" HtmlTag="h1" Class="ml-3" tabindex="-1">@Title</MudText>
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="ml-3 text-truncate" tabindex="-1">@Title</MudText>
     <MudSpacer />
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
         @if (Updated is { } updated)
@@ -12,9 +12,12 @@
         }
         @if (OnAction.HasDelegate)
         {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@ActionIcon" OnClick="OnAction" Disabled="Busy">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@ActionIcon" OnClick="OnAction" Disabled="Busy" Class="d-none d-sm-flex">
                 @(Busy ? BusyText : ActionText)
             </MudButton>
+            @* The text does not fit beside the title on a phone. *@
+            <MudIconButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Icon="@ActionIcon" OnClick="OnAction" Disabled="Busy" Class="d-sm-none"
+                           title="@(Busy ? BusyText : ActionText)" aria-label="@(Busy ? BusyText : ActionText)" />
         }
         @ChildContent
     </MudStack>

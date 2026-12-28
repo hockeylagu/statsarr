@@ -137,7 +137,7 @@ else
 
     private RenderFragment SeriesGrid(IEnumerable<SonarrSeriesRecord> items, bool showInstance) =>
         @<MudDataGrid Items="@items" T="SonarrSeriesRecord" Hover="true" Dense="true" Elevation="0"
-                      QuickFilter="@QuickFilterSeries" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                      QuickFilter="@QuickFilterSeries" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
             <Columns>
                 <HierarchyColumn T="SonarrSeriesRecord" />
                 <PropertyColumn Property="x => x.Title" Title="Title">

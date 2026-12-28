@@ -49,7 +49,7 @@ else
     </MudStack>
     <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="Movies">
-            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+            <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="PlexMovieRecord" />
                     <PropertyColumn Property="x => x.Title" Title="Title">
@@ -90,7 +90,7 @@ else
             </MudDataGrid>
         </MudTabPanel>
         <MudTabPanel Text="Shows">
-            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+            <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="PlexShowRecord" />
                     <PropertyColumn Property="x => x.Title" Title="Title">

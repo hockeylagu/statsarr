@@ -8,10 +8,96 @@
     overflow-wrap: anywhere;
 }
 
-/* Keeps names readable in wide tables; on phones the rows are stacked instead. */
+/* Fits as many filters on a row as there is room for. Two on a phone. */
+.filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(180px, 45%), 1fr));
+    gap: 12px 8px;
+}
+
+/* Cards side by side. A card that hides itself leaves its place to the other, which MudGrid cannot do. */
+.panel-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+
+.seer-slot {
+    width: 20px;
+    height: 20px;
+}
+
+.filter-wide {
+    grid-column: span 2;
+}
+
+/* The big tables. On phones their rows are stacked instead. */
 @media (min-width: 600px) {
     .file-name {
-        min-width: 280px;
+        flex: 1 1 auto;
+        min-width: 200px;
+    }
+
+    .match-name {
+        min-width: 130px;
+    }
+
+    .mud-data-grid.mud-table-dense .mud-table-row > .mud-table-cell {
+        padding-inline: 12px 8px;
+    }
+
+    /* The sort arrow only takes room on a sorted column, or when reached with the keyboard. Selecting the title sorts too. */
+    .mud-data-grid .column-options .sort-direction-icon:not(.mud-direction-asc, .mud-direction-desc, :focus-visible) {
+        width: 0;
+        margin-inline: 0;
+        padding-inline: 0;
+        overflow: hidden;
+    }
+
+    .mud-data-grid .mud-sort-index.invisible {
+        display: none;
+    }
+
+    /* Less important columns step aside when the table itself is narrow, with or without the navigation menu. */
+    .mud-data-grid > .mud-table-container {
+        container-type: inline-size;
+    }
+
+    @container (max-width: 1500px) {
+        .hide-below-wide {
+            display: none;
+        }
+    }
+
+    @container (max-width: 1150px) {
+        .hide-below-medium {
+            display: none;
+        }
+    }
+
+    @container (max-width: 1080px) {
+        .file-name {
+            min-width: 120px;
+        }
+
+        .match-name {
+            min-width: 100px;
+        }
+    }
+
+    @container (max-width: 900px) {
+        .hide-below-narrow {
+            display: none;
+        }
+
+        .match-status.gap-2 {
+            gap: 2px !important;
+        }
+    }
+
+    @container (max-width: 700px) {
+        .file-name {
+            min-width: 72px;
+        }
     }
 }
 
@@ -27,7 +113,7 @@ a.mud-link.mud-link-underline-hover:hover {
     text-decoration-thickness: 2px;
 }
 
-/* Looks like a link, for a button that opens something on the same page. */
+/* Looks like a link, for a button that opens something on the same page. A MudLink without an address cannot be reached with the keyboard. */
 .link-button {
     padding: 0;
     color: var(--app-link);
@@ -48,7 +134,8 @@ a.mud-link.mud-link-underline-hover:hover {
 }
 
 /* Align dense outlined MudBlazor inputs with adjacent buttons and toggle groups in horizontal rows. */
-.toolbar-row .mud-input-control,
+/* The class is repeated to win over MudBlazor's own margins, which put the input 2px below the buttons. */
+.toolbar-row .mud-input-control.mud-input-control,
 .toolbar-row .mud-input-control > .mud-input-control-input-container {
     margin-top: 0;
     margin-bottom: 0;
@@ -72,4 +159,33 @@ a.mud-link.mud-link-underline-hover:hover {
 /* The title gets the focus after each navigation so screen readers announce the page. It is not a control. */
 h1:focus {
     outline: none;
+}
+
+/* Phones: table rows are stacked as "label value". The rows follow the screen's width, and long values wrap beside their label. */
+@media (max-width: 599.98px) {
+    :is(.mud-xs-table, .mud-sm-table) :is(.mud-table-root, .mud-table-body, .mud-table-row) {
+        display: block;
+        width: 100%;
+    }
+
+    :is(.mud-xs-table, .mud-sm-table) .mud-table-cell {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    :is(.mud-xs-table, .mud-sm-table) .mud-table-cell[data-label]::before {
+        flex-shrink: 0;
+        margin-right: 12px;
+        white-space: nowrap;
+    }
+
+    .match-detail {
+        width: 100%;
+        min-width: 0;
+    }
+
+    /* Small tables that keep their columns. */
+    .compact-table.mud-table-dense .mud-table-row .mud-table-cell {
+        padding-inline: 6px;
+    }
 }

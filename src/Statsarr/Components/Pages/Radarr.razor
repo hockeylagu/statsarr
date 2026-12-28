@@ -46,7 +46,7 @@ else
     <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="All movies">
             <MudDataGrid Items="@_combinedMovies" T="CombinedMovie" Hover="true" Dense="true" Elevation="0"
-                         QuickFilter="@QuickFilterCombinedMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                         QuickFilter="@QuickFilterCombinedMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
                     <HierarchyColumn T="CombinedMovie" />
                     <PropertyColumn Property="x => x.Title" Title="Title" />
@@ -88,7 +88,7 @@ else
         {
             <MudTabPanel Text="@instance.Name" @key="instance.Id">
                 <MudDataGrid Items="@_moviesByInstance.GetValueOrDefault(instance.Id, [])" T="RadarrMovieRecord" Hover="true" Dense="true" Elevation="0"
-                             QuickFilter="@QuickFilterMovies" Filterable="true" SortMode="SortMode.Multiple" RowsPerPage="25">
+                             QuickFilter="@QuickFilterMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
                         <HierarchyColumn T="RadarrMovieRecord" />
                         <PropertyColumn Property="x => x.Title" Title="Title">
