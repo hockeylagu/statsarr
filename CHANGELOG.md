@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-28
+
 ### Added
 
 - **Delete** on a title marked for deletion lists everywhere to delete it, with a link to each: Radarr or Sonarr, every torrent in qBittorrent, and Plex for a title that neither Radarr nor Sonarr has. **Refresh** then syncs everything and scans the files. Statsarr itself still deletes nothing.
@@ -165,7 +167,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/hockeylagu/statsarr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/hockeylagu/statsarr/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hockeylagu/statsarr/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/hockeylagu/statsarr/compare/v0.1.2...v0.1.3
