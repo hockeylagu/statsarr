@@ -45,6 +45,10 @@ public class AppConfig
     public DateTime? SeerLastSync { get; set; }
     public DateTime? FileScannerLastSync { get; set; }
 
+    /// <summary>When the last sync of every service started, quick or full.</summary>
+    public DateTime? LastSyncAll { get; set; }
+    public DateTime? LastFullSync { get; set; }
+
     public string? PlexLastError { get; set; }
     public string? TautulliLastError { get; set; }
     public string? SeerLastError { get; set; }

@@ -63,7 +63,7 @@ public class RadarrService : IRadarrService
 
         try
         {
-            _logger.LogInformation("Starting synchronization for Radarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            _logger.Log(QuickSync.LogLevel, "Starting synchronization for Radarr instance: {Name} ({Url})", instance.Name, instance.Url);
             var now = DateTime.UtcNow;
 
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing movies...", Detail = instance.Name });
@@ -120,7 +120,8 @@ public class RadarrService : IRadarrService
                     if (historyCount >= response.TotalRecords) break;
                 }
                 // Every event still in Radarr was just updated.
-                await db.RadarrHistoryRecords.Where(h => h.RadarrInstanceId == instance.Id && h.LastUpdated < now).ExecuteDeleteAsync(ct);
+                // Untouched events are only written in a full sync, so their dates can't tell in a quick one.
+                if (QuickSync.Current == null) await db.RadarrHistoryRecords.Where(h => h.RadarrInstanceId == instance.Id && h.LastUpdated < now).ExecuteDeleteAsync(ct);
             }
             else
             {
@@ -139,7 +140,7 @@ public class RadarrService : IRadarrService
                 await db.SaveChangesAsync(ct);
             }
 
-            _logger.LogInformation("Successfully synced Radarr instance {Name}: {MovieCount} movies, {HistoryCount} history records.",
+            _logger.Log(QuickSync.LogLevel, "Successfully synced Radarr instance {Name}: {MovieCount} movies, {HistoryCount} history records.",
                 instance.Name, movies.Count, historyCount);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

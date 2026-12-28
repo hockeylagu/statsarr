@@ -57,6 +57,11 @@ public class SonarrSeriesResource
     // On a break, a season has episodes to come without a date. Earlier seasons only have ones that were skipped.
     private int LastSeasonWithFiles => (Seasons ?? []).Where(s => s.Statistics is { EpisodeFileCount: > 0 }).Max(s => (int?)s.SeasonNumber) ?? 0;
 
+    /// <summary>Changes when episodes were added, downloaded, upgraded, deleted or unmonitored, so they have to be read again.</summary>
+    public string EpisodesKey => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+        string.Join(";", (Seasons ?? []).Select(s => FormattableString.Invariant(
+            $"{s.SeasonNumber},{s.Monitored},{s.Statistics?.EpisodeFileCount},{s.Statistics?.EpisodeCount},{s.Statistics?.TotalEpisodeCount},{s.Statistics?.SizeOnDisk},{s.Statistics?.NextAiring:O}"))))))[..16];
+
     private IEnumerable<SonarrSeasonResource> MonitoredSeasons => (Seasons ?? []).Where(s => s is { SeasonNumber: > 0, Monitored: true });
 }
 
@@ -84,6 +89,9 @@ public class SonarrSeasonStatistics
     /// <summary>Every episode, also those that are not out yet.</summary>
     [JsonPropertyName("totalEpisodeCount")]
     public int TotalEpisodeCount { get; set; }
+
+    [JsonPropertyName("sizeOnDisk")]
+    public long SizeOnDisk { get; set; }
 
     [JsonPropertyName("nextAiring")]
     public DateTime? NextAiring { get; set; }

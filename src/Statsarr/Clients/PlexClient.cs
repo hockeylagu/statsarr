@@ -59,7 +59,17 @@ public class PlexClient : IPlexClient
         var response = await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(server.Url)}/library/sections",
             server.ClientIdentifier, server.Token, cancellationToken);
         return (response?.MediaContainer?.Directory ?? [])
-            .Select(d => new PlexLibrary { Id = d.Key ?? "", Title = d.Title ?? "", Type = d.Type ?? "" }).ToList();
+            .Select(d => new PlexLibrary { Id = d.Key ?? "", Title = d.Title ?? "", Type = d.Type ?? "", ChangedAt = $"{d.ContentChangedAt}|{d.ScannedAt}|{d.UpdatedAt}" }).ToList();
+    }
+
+    public async Task<string?> GetContentKeyAsync(PlexServer server, PlexLibrary library, CancellationToken cancellationToken = default)
+    {
+        // The number of items and the newest change are read too, because Plex doesn't document what moves the dates of a library.
+        var type = library.Type.Equals("movie", StringComparison.OrdinalIgnoreCase) ? 1 : 4;
+        var newest = (await SendAsync<PlexRootResponse>(HttpMethod.Get,
+            $"{BaseUrl(server.Url)}/library/sections/{Uri.EscapeDataString(library.Id)}/all?type={type}&sort=updatedAt:desc",
+            server.ClientIdentifier, server.Token, cancellationToken, start: 0, size: 1))?.MediaContainer;
+        return newest?.TotalSize is { } total ? $"{library.ChangedAt}|{total}|{newest.Metadata?.FirstOrDefault()?.UpdatedAt}" : null;
     }
 
     public async Task<List<PlexMovie>> GetMoviesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default) =>
@@ -131,7 +141,7 @@ public class PlexClient : IPlexClient
         }
     }
 
-    private async Task<T?> SendAsync<T>(HttpMethod method, string url, string clientIdentifier, string? token, CancellationToken ct, int? start = null)
+    private async Task<T?> SendAsync<T>(HttpMethod method, string url, string clientIdentifier, string? token, CancellationToken ct, int? start = null, int size = PageSize)
     {
         using var request = new HttpRequestMessage(method, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -141,7 +151,7 @@ public class PlexClient : IPlexClient
         if (start != null)
         {
             request.Headers.Add("X-Plex-Container-Start", start.Value.ToString());
-            request.Headers.Add("X-Plex-Container-Size", PageSize.ToString());
+            request.Headers.Add("X-Plex-Container-Size", size.ToString());
         }
 
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

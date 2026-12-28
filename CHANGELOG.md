@@ -4,6 +4,11 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- Statsarr syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync runs in the background and reads only what changed in Plex, Sonarr and Tautulli. It doesn't scan the files. The scheduled sync and **Sync all** still read everything, and so does opening Statsarr when that is more than 36 hours ago.
+- The dashboard says how long ago the data was updated.
+
 ## [0.2.3] - 2026-12-28
 
 ### Added

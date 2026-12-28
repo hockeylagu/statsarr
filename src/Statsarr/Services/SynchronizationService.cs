@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Statsarr.Data;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -19,6 +21,7 @@ public class SynchronizationService : ISynchronizationService
     private readonly IMediaMatchingService? _matchingService;
     private readonly IFileScannerService? _fileScanner;
     private readonly SyncMonitor? _monitor;
+    private readonly IDbContextFactory<AppDbContext>? _dbContextFactory;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -32,7 +35,8 @@ public class SynchronizationService : ISynchronizationService
         IStorageVolumeService? storageVolumeService = null,
         IMediaMatchingService? matchingService = null,
         IFileScannerService? fileScanner = null,
-        SyncMonitor? monitor = null)
+        SyncMonitor? monitor = null,
+        IDbContextFactory<AppDbContext>? dbContextFactory = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -46,6 +50,7 @@ public class SynchronizationService : ISynchronizationService
         _matchingService = matchingService;
         _fileScanner = fileScanner;
         _monitor = monitor;
+        _dbContextFactory = dbContextFactory;
     }
 
     public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, bool scanFiles = false, CancellationToken ct = default)
@@ -71,12 +76,75 @@ public class SynchronizationService : ISynchronizationService
         finally { SyncLock.Release(); }
     }
 
+    public async Task<bool> RefreshAsync(CancellationToken ct = default)
+    {
+        await SyncLock.WaitAsync(ct);
+        try
+        {
+            if (_monitor == null) return await RefreshCoreAsync(ct);
+            var changed = false;
+            await _monitor.RunAsync("Quick sync", null, async run =>
+            {
+                run.HasChanges = changed = await RefreshCoreAsync(ct);
+                return null;
+            }, background: true);
+            return changed;
+        }
+        finally { SyncLock.Release(); }
+    }
+
+    private async Task<bool> RefreshCoreAsync(CancellationToken ct)
+    {
+        using var quick = QuickSync.Start();
+        var startedAt = DateTime.UtcNow;
+        // Someone is waiting to see it, and it asks each app for little.
+        using var semaphore = new SemaphoreSlim(4, 4);
+        Task<ServiceSyncResult[]> RunAsync(params (string Name, Func<Task> Action)[] jobs) =>
+            Task.WhenAll(jobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, null, ct)));
+
+        // Radarr, qBittorrent and Seer give everything in a few quick answers.
+        ServiceSyncResult[] results =
+        [
+            .. await RunAsync(("Plex", () => _plexService.RefreshAsync(ct)), ("Radarr", () => _radarrService.SyncAllInstancesAsync(ct: ct)),
+                ("Sonarr", () => _sonarrService.RefreshAllInstancesAsync(ct)), ("qBittorrent", () => _qbitService.SyncAllInstancesAsync(ct: ct))),
+            // They look up their titles in what Plex and Sonarr just gave.
+            .. await RunAsync(("Tautulli", () => _tautulliService.RefreshAsync(ct)), ("Seer", () => _seerService.SyncRequestsAsync(ct: ct)))
+        ];
+        var changed = quick.Changed;
+        try
+        {
+            if (_matchingService != null) changed |= await _matchingService.UpdateMatchesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to update the matches after a quick sync.");
+        }
+        await SaveDatesAsync(startedAt, full: false, ct);
+
+        var failed = results.Where(r => !r.Success).Select(r => r.ServiceName).ToList();
+        _logger.Log(failed.Count > 0 ? LogLevel.Warning : changed ? LogLevel.Information : LogLevel.Debug,
+            "Quick sync finished in {Duration}: {Result}", DateTime.UtcNow - startedAt,
+            failed.Count > 0 ? $"{string.Join(", ", failed)} failed" : changed ? "found changes" : "nothing changed");
+        return changed;
+    }
+
+    private async Task SaveDatesAsync(DateTime startedAt, bool full, CancellationToken ct)
+    {
+        if (_dbContextFactory == null) return;
+        using var db = await _dbContextFactory.CreateDbContextAsync(ct);
+        if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
+        config.LastSyncAll = startedAt;
+        if (full) config.LastFullSync = startedAt;
+        await db.SaveChangesAsync(ct);
+    }
+
     private const string Files = "Files";
 
     private async Task<SyncResult> SyncAllCoreAsync(bool forceFullSync, IProgress<SyncProgress>? progress, bool scanFiles, CancellationToken ct)
     {
         _logger.LogInformation("Starting global synchronization...");
 
+        var startedAt = DateTime.UtcNow;
         var totalSw = Stopwatch.StartNew();
         using var semaphore = new SemaphoreSlim(3, 3);
 
@@ -135,6 +203,7 @@ public class SynchronizationService : ISynchronizationService
             }
         }
 
+        await SaveDatesAsync(startedAt, full: true, ct);
         totalSw.Stop();
 
         var syncResult = new SyncResult

@@ -6,6 +6,10 @@
     <MudText Typo="Typo.h5" HtmlTag="h1" Class="ml-3 text-truncate" tabindex="-1">@Title</MudText>
     <MudSpacer />
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+        @if (OnRefreshed.HasDelegate || KeepFresh)
+        {
+            <DataAge OnRefreshed="OnRefreshed" Repeat="KeepFresh" />
+        }
         @if (Updated is { } updated)
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary d-none d-sm-flex">@UpdatedLabel @FormattingHelper.FormatDate(updated)</MudText>
@@ -27,6 +31,10 @@
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public DateTime? Updated { get; set; }
     [Parameter] public string UpdatedLabel { get; set; } = "Last sync";
+    /// <summary>Set to refresh old data when the page opens. Says whether that changed the matches.</summary>
+    [Parameter] public EventCallback<bool> OnRefreshed { get; set; }
+    /// <summary>Refreshes while the page is open too, and shows how old the data is.</summary>
+    [Parameter] public bool KeepFresh { get; set; }
     [Parameter] public EventCallback OnAction { get; set; }
     [Parameter] public string ActionText { get; set; } = "Sync now";
     [Parameter] public string BusyText { get; set; } = "Syncing...";

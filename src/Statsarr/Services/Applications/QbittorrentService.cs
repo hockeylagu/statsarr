@@ -125,7 +125,7 @@ public class QbittorrentService : IQbittorrentService
             _logger.LogWarning("qBit instance with ID {InstanceId} not found in database.", instanceId);
             return;
         }
-        _logger.LogInformation("Starting synchronization for qBittorrent instance: {Name} ({Url})", instance.Name, instance.Url);
+        _logger.Log(QuickSync.LogLevel, "Starting synchronization for qBittorrent instance: {Name} ({Url})", instance.Name, instance.Url);
 
         try
         {
@@ -203,7 +203,7 @@ public class QbittorrentService : IQbittorrentService
             instance.LastSyncError = null;
             instance.LastSync = now;
             await db.SaveChangesAsync(ct);
-            _logger.LogInformation("Successfully synced qBittorrent instance {Name}: {Count} torrents.", instance.Name, current.Count);
+            _logger.Log(QuickSync.LogLevel, "Successfully synced qBittorrent instance {Name}: {Count} torrents.", instance.Name, current.Count);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

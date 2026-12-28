@@ -8,6 +8,12 @@ public class AppDbContext : DbContext
     {
     }
 
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        Services.QuickSync.Current?.Look(ChangeTracker);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
     public DbSet<AppConfig> AppConfigs { get; set; }
     public DbSet<QbittorrentInstance> QbittorrentInstances { get; set; }
     public DbSet<FileRecord> FileRecords { get; set; }

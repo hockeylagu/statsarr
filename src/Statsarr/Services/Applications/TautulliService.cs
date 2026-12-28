@@ -25,7 +25,14 @@ public class TautulliService : ITautulliService
         _matchStore = matchStore;
     }
 
-    public async Task SyncHistoryAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
+    private const int NewestPlays = 100;
+
+    public Task SyncHistoryAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        SyncAsync(false, progress, cancellationToken);
+
+    public Task RefreshAsync(CancellationToken cancellationToken = default) => SyncAsync(true, null, cancellationToken);
+
+    private async Task SyncAsync(bool quick, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
     {
         using var turn = await SyncTurn.TakeAsync("tautulli", progress, cancellationToken);
         using var invalidate = _matchStore.MarkStaleWhenDone();
@@ -38,11 +45,14 @@ public class TautulliService : ITautulliService
             return;
         }
 
-        _logger.LogInformation("Starting synchronization for Tautulli...");
+        _logger.Log(QuickSync.LogLevel, "Starting synchronization for Tautulli...");
 
         try
         {
-            var (entries, complete) = await FetchHistoryAsync(config.TautulliUrl, config.TautulliApiKey, progress, cancellationToken);
+            var newest = quick && config.HistoryImported && config.TautulliLastSync != null
+                ? await FetchNewestAsync(db, config.TautulliUrl, config.TautulliApiKey, cancellationToken) : null;
+            var (entries, complete) = newest != null ? (newest, false)
+                : await FetchHistoryAsync(config.TautulliUrl, config.TautulliApiKey, progress, cancellationToken);
             using var plays = await SyncTurn.TakeAsync(SyncTurn.Plays, progress, cancellationToken);
             var stored = await db.TautulliHistoryRecords.ToListAsync(cancellationToken);
 
@@ -58,7 +68,7 @@ public class TautulliService : ITautulliService
             }
             var gone = stored.Where(r => !parts.TryGetValue(r.TautulliRowId, out var e) ||
                 r.WatchedAt < ToUtc(e.Started ?? e.Date!.Value) || r.WatchedAt > ToUtc(e.Date!.Value)).ToList();
-            if (stored.Count > 0 && entries.Count == 0 || stored.Count >= 20 && gone.Count * 2 > stored.Count)
+            if (newest == null && (stored.Count > 0 && entries.Count == 0 || stored.Count >= 20 && gone.Count * 2 > stored.Count))
                 throw new InvalidOperationException($"Tautulli no longer has {gone.Count} of the {stored.Count} stored plays. If that is right, clear the Tautulli data and sync again.");
 
             var plexKeys = await PlexKeyResolver.LoadAsync(db, cancellationToken);
@@ -99,7 +109,7 @@ public class TautulliService : ITautulliService
 
             await db.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Successfully synced Tautulli: {Count} plays changed, {Total} in total.", upsertedCount, entries.Count);
+            _logger.Log(QuickSync.LogLevel, "Successfully synced Tautulli: {Count} plays changed, {Total} in total.", upsertedCount, entries.Count);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -126,17 +136,8 @@ public class TautulliService : ITautulliService
         string url, string apiKey, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
     {
         const int length = 1000;
-        var parameters = new Dictionary<string, string>
-        {
-            // A viewing that was stopped and resumed is one play, with its total time and highest percentage.
-            ["grouping"] = "1",
-            // Both default to settings that would add plays in progress or leave out archived users.
-            ["include_activity"] = "0",
-            ["include_archived"] = "1",
-            // Oldest first, so a play that ends during the sync doesn't shift the pages.
-            ["order_column"] = "date",
-            ["order_dir"] = "asc"
-        };
+        // Oldest first, so a play that ends during the sync doesn't shift the pages.
+        var parameters = Parameters("asc");
 
         var seen = new HashSet<long>();
         var plays = new Dictionary<long, TautulliHistoryEntry>();
@@ -148,18 +149,43 @@ public class TautulliService : ITautulliService
 
             foreach (var entry in page.Data)
             {
-                // reference_id is the first part of a play and stays the same when it is resumed; row_id doesn't.
-                if ((entry.ReferenceId ?? entry.RowId) is not { } playId) continue;
+                if (IdOf(entry) is not { } playId) continue;
                 seen.Add(playId);
-                // Live TV and music have no title in the libraries.
-                if (entry.Date.HasValue && entry.RatingKey > 0 && entry.Live != 1 &&
-                    entry.MediaType is "movie" or "episode")
-                    plays[playId] = entry;
+                if (IsTitle(entry)) plays[playId] = entry;
             }
 
             if (page.Data.Count < length) return (plays, seen.Count >= page.RecordsFiltered);
         }
     }
+
+    /// <summary>Null when the newest plays don't reach the ones that are stored, or most of those are gone.</summary>
+    private async Task<Dictionary<long, TautulliHistoryEntry>?> FetchNewestAsync(AppDbContext db, string url, string apiKey, CancellationToken ct)
+    {
+        var page = await _tautulliClient.GetHistoryAsync(url, apiKey, 0, NewestPlays, Parameters("desc"), ct)
+            ?? throw new InvalidDataException("Missing history response.");
+        var stored = await db.TautulliHistoryRecords.CountAsync(ct);
+        var last = await db.TautulliHistoryRecords.MaxAsync(r => (DateTime?)r.WatchedAt, ct);
+        if (page.RecordsFiltered * 2 < stored || !page.Data.Any(e => e.Date.HasValue && ToUtc(e.Date.Value) <= last)) return null;
+        return page.Data.Where(e => IdOf(e) != null && IsTitle(e)).DistinctBy(IdOf).ToDictionary(e => IdOf(e)!.Value);
+    }
+
+    private static Dictionary<string, string> Parameters(string direction) => new()
+    {
+        // A viewing that was stopped and resumed is one play, with its total time and highest percentage.
+        ["grouping"] = "1",
+        // Both default to settings that would add plays in progress or leave out archived users.
+        ["include_activity"] = "0",
+        ["include_archived"] = "1",
+        ["order_column"] = "date",
+        ["order_dir"] = direction
+    };
+
+    // reference_id is the first part of a play and stays the same when it is resumed; row_id doesn't.
+    private static long? IdOf(TautulliHistoryEntry entry) => entry.ReferenceId ?? entry.RowId;
+
+    // Live TV and music have no title in the libraries.
+    private static bool IsTitle(TautulliHistoryEntry entry) =>
+        entry.Date.HasValue && entry.RatingKey > 0 && entry.Live != 1 && entry.MediaType is "movie" or "episode";
 
     private static DateTime ToUtc(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
 

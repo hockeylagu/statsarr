@@ -18,6 +18,8 @@ public interface IPlexClient
     /// <summary>The id of the server itself, used in links to its titles.</summary>
     Task<string?> GetMachineIdAsync(PlexServer server, CancellationToken cancellationToken = default);
     Task<List<PlexLibrary>> GetLibrariesAsync(PlexServer server, CancellationToken cancellationToken = default);
+    /// <summary>A small answer that changes when a movie or episode was added, replaced or removed.</summary>
+    Task<string?> GetContentKeyAsync(PlexServer server, PlexLibrary library, CancellationToken cancellationToken = default);
     Task<List<PlexMovie>> GetMoviesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);
     Task<List<PlexShow>> GetShowsAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);
     Task<List<PlexEpisode>> GetEpisodesAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);

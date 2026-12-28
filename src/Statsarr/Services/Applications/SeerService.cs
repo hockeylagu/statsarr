@@ -39,7 +39,7 @@ public class SeerService : ISeerService
 
         try
         {
-            _logger.LogInformation("Starting synchronization for Seer...");
+            _logger.Log(QuickSync.LogLevel, "Starting synchronization for Seer...");
 
             var now = DateTime.UtcNow;
             var (requests, complete) = await FetchRequestsAsync(config.SeerUrl, config.SeerApiKey, progress, ct);
@@ -84,7 +84,7 @@ public class SeerService : ISeerService
             config.SeerLastSync = now;
             await db.SaveChangesAsync(ct);
 
-            _logger.LogInformation("Successfully synced Seer: {RequestCount} requests.", requests.Count);
+            _logger.Log(QuickSync.LogLevel, "Successfully synced Seer: {RequestCount} requests.", requests.Count);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

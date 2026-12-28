@@ -15,11 +15,12 @@
     {
         Monitor.RunsChanged += Show;
         Monitor.Progressed += Show;
-        _runs = [.. Monitor.Running];
+        _runs = [.. Monitor.Running.Where(r => !r.IsBackground)];
     }
 
     private void Show(SyncRun run) => _ = InvokeAsync(() =>
     {
+        if (run.IsBackground) return;
         if (!_runs.Contains(run))
         {
             // The result of an earlier run stays until the next one starts.

@@ -6,7 +6,7 @@
 @inject AppLinkService AppLinkService
 @rendermode InteractiveServer
 
-<PageHeader Title="Sonarr" Updated="LastSync" OnAction="SyncAll" Busy="_syncing"><OpenAppButton App="Sonarr" Apps="@(_links?.SonarrApps ?? [])" /></PageHeader>
+<PageHeader OnRefreshed="LoadInitialSeries" Title="Sonarr" Updated="LastSync" OnAction="SyncAll" Busy="_syncing"><OpenAppButton App="Sonarr" Apps="@(_links?.SonarrApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 

@@ -29,6 +29,12 @@ namespace Statsarr.Migrations
                     b.Property<bool>("HistoryImported")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("LastFullSync")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSyncAll")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("MatchesComputedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -562,6 +568,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContentKey")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
@@ -1187,6 +1196,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("EmptySeasons")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EpisodesKey")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("LastUpdated")

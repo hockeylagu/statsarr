@@ -20,6 +20,8 @@ public class PlexLibrary
     public string Id { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
+    /// <summary>Moves when Plex scans the library or its content changes.</summary>
+    public string ChangedAt { get; set; } = string.Empty;
 }
 
 public class PlexMovie
@@ -89,10 +91,14 @@ public class PlexDirectoryDto
     public string? Key { get; set; }
     public string? Title { get; set; }
     public string? Type { get; set; }
+    public long? UpdatedAt { get; set; }
+    public long? ScannedAt { get; set; }
+    public long? ContentChangedAt { get; set; }
 }
 
 public class PlexMetadataDto
 {
+    public long? UpdatedAt { get; set; }
     public string? RatingKey { get; set; }
     public string? GrandparentRatingKey { get; set; }
     public string? Title { get; set; }

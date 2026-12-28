@@ -16,5 +16,8 @@ public class PlexLibraryRecord
     [Required]
     public string Type { get; set; } = string.Empty;
 
+    /// <summary>What Plex said about its content when its titles were last read. Different now means that something changed.</summary>
+    public string? ContentKey { get; set; }
+
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 }

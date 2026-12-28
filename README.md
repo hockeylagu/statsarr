@@ -73,6 +73,8 @@ Statsarr syncs every service each day at 6:00, and scans your files every Sunday
 | `0 */6 * * *` | Every 6 hours |
 | `0 6 * * 0` | Every Sunday at 6:00 |
 
+Statsarr also syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync reads only what changed.
+
 A sync only calls the services. A scan reads every folder, which can wake sleeping disks. On Unraid, the Dynamix Cache Directories plugin can avoid most of that by keeping folder listings in memory.
 
 ## Go back to an earlier version

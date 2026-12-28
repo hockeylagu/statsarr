@@ -7,7 +7,7 @@
 @using Statsarr.Data
 @rendermode InteractiveServer
 
-<PageHeader Title="Plex" Updated="_config?.PlexLastSync" OnAction="RefreshMedia" Busy="_isLoading"><OpenAppButton App="Plex" Apps="@(_links?.PlexApps ?? [])" /></PageHeader>
+<PageHeader OnRefreshed="LoadCachedMedia" Title="Plex" Updated="_config?.PlexLastSync" OnAction="RefreshMedia" Busy="_isLoading"><OpenAppButton App="Plex" Apps="@(_links?.PlexApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 

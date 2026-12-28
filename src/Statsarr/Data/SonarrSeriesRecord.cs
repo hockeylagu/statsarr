@@ -89,6 +89,9 @@ public class SonarrSeriesRecord
     /// <summary>Such as "season 3" or "seasons 3, 4".</summary>
     public static string SeasonNames(string seasons) => $"season{(seasons.Contains(',') ? "s" : "")} {seasons.Replace(",", ", ")}";
 
+    /// <summary><see cref="Models.SonarrSeriesResource.EpisodesKey"/> when its episodes were last read.</summary>
+    public string? EpisodesKey { get; set; }
+
     /// <summary>More episodes will be downloaded when they come out.</summary>
     public bool WillDownloadMore => IsContinuing && (MonitorsNext ?? Monitored);
 

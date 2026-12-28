@@ -6,7 +6,7 @@
 @using Statsarr.Data
 @rendermode InteractiveServer
 
-<PageHeader Title="Radarr" Updated="LastSync" OnAction="LoadMovies" Busy="_isLoading"><OpenAppButton App="Radarr" Apps="@(_links?.RadarrApps ?? [])" /></PageHeader>
+<PageHeader OnRefreshed="LoadCachedMovies" Title="Radarr" Updated="LastSync" OnAction="LoadMovies" Busy="_isLoading"><OpenAppButton App="Radarr" Apps="@(_links?.RadarrApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 

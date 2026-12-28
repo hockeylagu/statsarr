@@ -164,6 +164,14 @@ public class MediaMatchingService : IMediaMatchingService
     public async Task RebuildMatchesAsync(CancellationToken ct = default) =>
         await ComputeAndSaveAsync(await BuildStateKeyAsync(ct), ct);
 
+    public async Task<bool> UpdateMatchesAsync(CancellationToken ct = default)
+    {
+        var stateKey = await BuildStateKeyAsync(ct);
+        if (_matchStore == null || await _matchStore.IsFreshAsync(stateKey, ct)) return false;
+        await ComputeAndSaveAsync(stateKey, ct);
+        return true;
+    }
+
     private async Task<List<MatchedMediaEntry>> ComputeAndSaveAsync(string stateKey, CancellationToken ct)
     {
         var revision = _matchStore != null ? await _matchStore.GetRevisionAsync(ct) : 0;

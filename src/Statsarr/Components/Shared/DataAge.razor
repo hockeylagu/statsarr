@@ -1,0 +1,59 @@
+@using Statsarr.Services
+@inject LiveData Live
+@inject SyncMonitor Monitor
+@inject IJSRuntime JS
+@implements IDisposable
+@* Refreshes old data when a page opens. The dashboard also does it while it is open. *@
+@if (Repeat && (_updating || _syncedAt != null))
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary d-none d-sm-flex">@(_updating ? "Updating..." : $"Updated {FormattingHelper.FormatSince(_syncedAt!.Value)}")</MudText>
+}
+
+@code {
+    /// <summary>A refresh ended. Says whether it changed something that the suggestions use.</summary>
+    [Parameter] public EventCallback<bool> OnRefreshed { get; set; }
+    [Parameter] public bool Repeat { get; set; }
+
+    private readonly PeriodicTimer _timer = new(TimeSpan.FromSeconds(15));
+    private DateTime? _syncedAt;
+    private bool _updating;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            do
+            {
+                // A browser tab in the background doesn't show anything to keep up to date.
+                if (await JS.GetValueAsync<string>("document.visibilityState") == "visible") await RefreshAsync();
+                else StateHasChanged(); // The age still has to be right when it is shown again.
+            }
+            while (Repeat && await _timer.WaitForNextTickAsync());
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+        {
+            // The page was closed.
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var before = _syncedAt ?? await Live.GetSyncedAtAsync();
+        _syncedAt = before;
+        var refresh = Live.RefreshIfOldAsync();
+        // Mostly there is nothing to do, which must not flash.
+        if (await Task.WhenAny(refresh, Task.Delay(300)) != refresh)
+        {
+            _updating = true;
+            StateHasChanged();
+        }
+        var changed = await refresh;
+        _updating = false;
+        _syncedAt = await Live.GetSyncedAtAsync();
+        StateHasChanged();
+        if (_syncedAt != before) await OnRefreshed.InvokeAsync(changed);
+    }
+
+    public void Dispose() => _timer.Dispose();
+}

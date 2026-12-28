@@ -18,10 +18,14 @@ public interface IMatchStore
 public static class MatchStoreExtensions
 {
     /// <summary>Marks materialized matches stale when the returned scope ends, even after a partial failure.</summary>
-    public static IDisposable MarkStaleWhenDone(this IMatchStore? store) => new Scope(store);
+    /// <remarks>A quick sync that found nothing new leaves them as they are.</remarks>
+    public static IDisposable MarkStaleWhenDone(this IMatchStore? store) => new Scope(store, QuickSync.Current);
 
-    private sealed class Scope(IMatchStore? store) : IDisposable
+    private sealed class Scope(IMatchStore? store, QuickSync? quick) : IDisposable
     {
-        public void Dispose() => store?.MarkStale();
+        public void Dispose()
+        {
+            if (quick is not { Changed: false }) store?.MarkStale();
+        }
     }
 }

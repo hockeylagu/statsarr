@@ -11,6 +11,8 @@ public record PlexSignIn(string PinId, string AuthUrl);
 public interface IPlexService
 {
     Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
+    /// <summary>Reads only the libraries that changed since they were last read.</summary>
+    Task RefreshAsync(CancellationToken ct = default);
     Task<List<PlexLibraryRecord>> GetLibraryRecordsAsync(CancellationToken ct = default);
     Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
     Task<List<PlexShowRecord>> GetShowRecordsAsync(CancellationToken ct = default);

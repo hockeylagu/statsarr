@@ -11,7 +11,7 @@
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageHeader Title="Matching" OnAction="SyncAll" ActionText="Sync all" Busy="@(_isLoading || _isSyncing || Monitor.IsRunning)" BusyText="@(_isSyncing || Monitor.IsRunning ? "Syncing..." : "Loading...")" />
+<PageHeader Title="Matching" OnAction="SyncAll" ActionText="Sync all" OnRefreshed="Refreshed" Busy="@(_isLoading || _isSyncing || Monitor.IsRunning)" BusyText="@(_isSyncing || Monitor.IsRunning ? "Syncing..." : "Loading...")" />
 
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
                       OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnGroupChanged="ChangeGroup" OnClearAll="ClearAllToggles">
@@ -179,12 +179,16 @@ else if (_matches.Any())
     // Also when another page or the schedule started it.
     private void OnRunsChanged(Statsarr.Services.SyncRun run) => _ = InvokeAsync(async () =>
     {
+        // A quick sync for another page would move the rows while someone works here.
+        if (run.IsBackground) return;
         if (!run.IsRunning)
         {
             await LoadMatches();
         }
         StateHasChanged();
     });
+
+    private Task Refreshed(bool changed) => changed ? LoadMatches() : Task.CompletedTask;
 
     public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
 

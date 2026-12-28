@@ -93,6 +93,7 @@ try
     builder.Services.AddSingleton(builder.Configuration.GetSection("Deletion").Get<DeletionRuleOptions>() ?? new DeletionRuleOptions());
     builder.Services.AddScoped<IServiceHealthService, ServiceHealthService>();
     builder.Services.AddSingleton<SyncMonitor>();
+    builder.Services.AddSingleton<LiveData>();
     builder.Services.AddScoped<ISynchronizationService, SynchronizationService>();
 
     var memorySink = new MemorySink();

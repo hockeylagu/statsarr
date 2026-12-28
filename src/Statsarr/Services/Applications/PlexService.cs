@@ -69,11 +69,16 @@ public class PlexService : IPlexService
         return config.PlexClientIdentifier;
     }
 
-    public async Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public Task SyncPlexDataAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default) =>
+        SyncAsync(false, progress, ct);
+
+    public Task RefreshAsync(CancellationToken ct = default) => SyncAsync(true, null, ct);
+
+    private async Task SyncAsync(bool quick, IProgress<SyncProgress>? progress, CancellationToken ct)
     {
         using var turn = await SyncTurn.TakeAsync("plex", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
-        _logger.LogInformation("Starting synchronization for Plex...");
+        _logger.Log(QuickSync.LogLevel, "Starting synchronization for Plex...");
 
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
@@ -98,6 +103,14 @@ public class PlexService : IPlexService
             // 1. Sync Libraries
             progress?.Report(new SyncProgress { Operation = "Syncing libraries...", Total = libraries.Count });
             var existingLibraries = await db.PlexLibraryRecords.ToDictionaryAsync(l => l.LibraryKey, ct);
+            // Read before the titles, so that a change during the sync is found by the next one.
+            var contentKeys = new Dictionary<string, string?>();
+            foreach (var l in libraries.Where(l => l.Type.ToLowerInvariant() is "movie" or "show"))
+                contentKeys[l.Id] = await _client.GetContentKeyAsync(server, l, ct);
+            var unchanged = quick && config.PlexLastSync != null
+                ? contentKeys.Where(k => k.Value != null && existingLibraries.GetValueOrDefault(k.Key)?.ContentKey == k.Value).Select(k => k.Key).ToHashSet() : [];
+            // Titles are also deleted without being loaded first.
+            if (contentKeys.Count > unchanged.Count) QuickSync.Current?.MarkChanged();
             for (int i = 0; i < libraries.Count; i++)
             {
                 var l = libraries[i];
@@ -133,7 +146,7 @@ public class PlexService : IPlexService
             // 2. Sync Movies
             var emptied = new List<PlexLibrary>();
             int movieCount = 0;
-            var movieLibraries = libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)).ToList();
+            var movieLibraries = libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase) && !unchanged.Contains(l.Id)).ToList();
             for (int libIdx = 0; libIdx < movieLibraries.Count; libIdx++)
             {
                 var lib = movieLibraries[libIdx];
@@ -222,7 +235,7 @@ public class PlexService : IPlexService
 
             // 3. Sync Shows and Episodes
             int showCount = 0;
-            var showLibraries = libraries.Where(l => l.Type.Equals("show", StringComparison.OrdinalIgnoreCase)).ToList();
+            var showLibraries = libraries.Where(l => l.Type.Equals("show", StringComparison.OrdinalIgnoreCase) && !unchanged.Contains(l.Id)).ToList();
             for (int libIdx = 0; libIdx < showLibraries.Count; libIdx++)
             {
                 var lib = showLibraries[libIdx];
@@ -364,8 +377,9 @@ public class PlexService : IPlexService
             if (emptied.Count > 0) emptied = await RemoveMovedAsync(db, emptied, ct);
 
             // Plays of a title that was added again belong to its new id.
-            using (await SyncTurn.TakeAsync(SyncTurn.Plays, progress, ct))
+            if (contentKeys.Count > unchanged.Count)
             {
+                using var plays = await SyncTurn.TakeAsync(SyncTurn.Plays, progress, ct);
                 var plexKeys = await PlexKeyResolver.LoadAsync(db, ct);
                 foreach (var play in await db.TautulliHistoryRecords.Where(p => p.Title != "").ToListAsync(ct))
                     play.PlexKey = plexKeys.Resolve(play);
@@ -375,6 +389,9 @@ public class PlexService : IPlexService
 
             // Only now, so that the other libraries are up to date.
             if (emptied.Count > 0) throw Emptied(emptied);
+
+            foreach (var library in await db.PlexLibraryRecords.ToListAsync(ct))
+                library.ContentKey = contentKeys.GetValueOrDefault(library.LibraryKey);
 
             var currentConfig = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
             if (currentConfig != null)
@@ -386,7 +403,7 @@ public class PlexService : IPlexService
                 await db.SaveChangesAsync(ct);
             }
             
-            _logger.LogInformation("Successfully synced Plex: {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows.",
+            _logger.Log(QuickSync.LogLevel, "Successfully synced Plex: {LibraryCount} libraries, {MovieCount} movies, {ShowCount} shows.",
                 libraries.Count, movieCount, showCount);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

@@ -14,10 +14,11 @@ public sealed class SyncMonitor(ILogger<SyncMonitor> logger)
     public event Action<SyncRun>? RunsChanged;
 
     public IReadOnlyList<SyncRun> Running { get { lock (_lock) return [.. _running]; } }
-    public bool IsRunning { get { lock (_lock) return _running.Count > 0; } }
+    /// <summary>Quick syncs don't count: nobody has to wait for them.</summary>
+    public bool IsRunning { get { lock (_lock) return _running.Any(r => !r.IsBackground); } }
 
     /// <summary>Shows <paramref name="work"/> until it ends. Work that is part of another run reports to that one.</summary>
-    public async Task RunAsync(string name, IProgress<SyncProgress>? progress, Func<IProgress<SyncProgress>, Task<SyncProgress?>> work)
+    public async Task RunAsync(string name, IProgress<SyncProgress>? progress, Func<SyncRun, Task<SyncProgress?>> work, bool background = false)
     {
         if (progress is SyncRun parent)
         {
@@ -25,7 +26,7 @@ public sealed class SyncMonitor(ILogger<SyncMonitor> logger)
             return;
         }
 
-        var run = new SyncRun($"Starting {name.ToLowerInvariant()}...", progress, r => Notify(Progressed, r));
+        var run = new SyncRun($"Starting {name.ToLowerInvariant()}...", progress, r => Notify(Progressed, r)) { IsBackground = background };
         lock (_lock) _running.Add(run);
         Notify(RunsChanged, run);
         SyncProgress? result = null;
@@ -64,6 +65,9 @@ public sealed class SyncRun(string operation, IProgress<SyncProgress>? also, Act
 
     public SyncProgress Progress { get; private set; } = new() { Operation = operation };
     public bool IsRunning { get; private set; } = true;
+    /// <summary>A quick sync that no one asked for, so it isn't shown as one that runs.</summary>
+    public bool IsBackground { get; init; }
+    public bool HasChanges { get; set; } = true;
 
     public void Report(SyncProgress value)
     {

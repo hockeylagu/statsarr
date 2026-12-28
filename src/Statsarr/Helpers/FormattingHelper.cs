@@ -33,6 +33,17 @@ public static class FormattingHelper
 
     public static string FormatAgo(DateTime utc) => (DateTime.UtcNow - utc).TotalDays is var days and >= 1 ? $"{FormatDays(days)} ago" : "today";
 
+    /// <summary>For something that just happened, such as a sync.</summary>
+    public static string FormatSince(DateTime utc) => (DateTime.UtcNow - utc) switch
+    {
+        { TotalMinutes: < 1 } => "just now",
+        { TotalMinutes: < 2 } => "1 minute ago",
+        { TotalHours: < 1 } and var t => $"{(int)t.TotalMinutes} minutes ago",
+        { TotalHours: < 2 } => "1 hour ago",
+        { TotalDays: < 1 } and var t => $"{(int)t.TotalHours} hours ago",
+        var t => $"{FormatDays(t.TotalDays)} ago"
+    };
+
     public static string DescribeForecast(Statsarr.Models.VolumeSpaceInfo volume) => volume switch
     {
         { IsStale: true } => "Reading overdue, forecast paused",

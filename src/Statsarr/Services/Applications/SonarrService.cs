@@ -25,7 +25,12 @@ public class SonarrService : ISonarrService
         _matchStore = matchStore;
     }
 
-    public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default) =>
+        SyncAllAsync(forceFullSync, false, progress, ct);
+
+    public Task RefreshAllInstancesAsync(CancellationToken ct = default) => SyncAllAsync(false, true, null, ct);
+
+    private async Task SyncAllAsync(bool forceFullSync, bool quick, IProgress<SyncProgress>? progress, CancellationToken ct)
     {
         var instances = await GetInstancesAsync(ct);
         progress?.Report(new SyncProgress { Operation = "Syncing all Sonarr instances...", Total = instances.Count });
@@ -36,7 +41,7 @@ public class SonarrService : ISonarrService
             progress?.Report(new SyncProgress { Operation = $"Syncing {instance.Name}...", Current = i + 1, Total = instances.Count, Detail = instance.Name });
             try
             {
-                await SyncInstanceAsync(instance.Id, forceFullSync, progress, ct);
+                await SyncAsync(instance.Id, forceFullSync, quick, progress, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -48,7 +53,10 @@ public class SonarrService : ISonarrService
             throw new InvalidOperationException(string.Join(" ", failures.Select(f => f.Message)), new AggregateException(failures));
     }
 
-    public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
+    public Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default) =>
+        SyncAsync(instanceId, forceFullSync, false, progress, ct);
+
+    private async Task SyncAsync(int instanceId, bool forceFullSync, bool quick, IProgress<SyncProgress>? progress, CancellationToken ct)
     {
         using var turn = await SyncTurn.TakeAsync($"sonarr {instanceId}", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
@@ -63,7 +71,7 @@ public class SonarrService : ISonarrService
 
         try
         {
-            _logger.LogInformation("Starting synchronization for Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
+            _logger.Log(QuickSync.LogLevel, "Starting synchronization for Sonarr instance: {Name} ({Url})", instance.Name, instance.Url);
             var now = DateTime.UtcNow;
 
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing series...", Detail = instance.Name });
@@ -99,7 +107,15 @@ public class SonarrService : ISonarrService
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
 
-            // Sonarr only lists episodes per series. Read them all: new, edited and unmonitored episodes leave no history.
+            // Sonarr only lists episodes per series. A full sync reads them all: some edits show neither in the series nor in the history.
+            var episodeKeys = series.ToDictionary(s => s.Id, s => s.EpisodesKey);
+            List<SonarrHistoryResource>? recent = null;
+            if (quick && instance.LastSync is { } lastSync)
+            {
+                recent = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, lastSync.AddHours(-1), ct);
+                var inHistory = recent.Select(h => h.SeriesId).ToHashSet();
+                seriesRecords.RemoveAll(s => s.EpisodesKey == episodeKeys[s.SonarrSeriesId] && !inHistory.Contains(s.SonarrSeriesId));
+            }
             int done = 0;
             foreach (var batch in seriesRecords.Chunk(20))
             {
@@ -128,6 +144,8 @@ public class SonarrService : ISonarrService
                     }
                     db.SonarrEpisodeRecords.RemoveRange(existingEpisodes.Values);
                 }
+                foreach (var read in await db.SonarrSeriesRecords.Where(s => ids.Contains(s.Id)).ToListAsync(ct))
+                    read.EpisodesKey = episodeKeys[read.SonarrSeriesId];
                 // Only what changed gets a new date, so the rest isn't written again.
                 foreach (var entry in db.ChangeTracker.Entries<SonarrEpisodeRecord>())
                     if (entry.State is EntityState.Added or EntityState.Modified) entry.Entity.LastUpdated = now;
@@ -159,11 +177,12 @@ public class SonarrService : ISonarrService
                     if (historyCount >= response.TotalRecords) break;
                 }
                 // Every event still in Sonarr was just updated.
-                await db.SonarrHistoryRecords.Where(h => h.SonarrInstanceId == instance.Id && h.LastUpdated < now).ExecuteDeleteAsync(ct);
+                // Untouched events are only written in a full sync, so their dates can't tell in a quick one.
+                if (QuickSync.Current == null) await db.SonarrHistoryRecords.Where(h => h.SonarrInstanceId == instance.Id && h.LastUpdated < now).ExecuteDeleteAsync(ct);
             }
             else
             {
-                var records = await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, instance.LastSync!.Value.AddHours(-1), ct);
+                var records = recent ?? await _client.GetHistorySinceAsync(instance.Url, instance.ApiKey, instance.LastSync!.Value.AddHours(-1), ct);
                 await SaveHistoryAsync(db, instance.Id, records, episodeIds, now, ct);
                 historyCount = records.Count;
             }
@@ -178,7 +197,7 @@ public class SonarrService : ISonarrService
                 await db.SaveChangesAsync(ct);
             }
 
-            _logger.LogInformation("Successfully synced Sonarr instance {Name}: {SeriesCount} series, {HistoryCount} history records.",
+            _logger.Log(QuickSync.LogLevel, "Successfully synced Sonarr instance {Name}: {SeriesCount} series, {HistoryCount} history records.",
                 instance.Name, series.Count, historyCount);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

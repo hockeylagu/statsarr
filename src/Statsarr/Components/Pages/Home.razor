@@ -16,7 +16,7 @@
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageHeader Title="Dashboard" OnAction="SyncAllAsync" ActionText="Sync all" Busy="@(_isSyncing || Monitor.IsRunning)" />
+<PageHeader Title="Dashboard" OnAction="SyncAllAsync" ActionText="Sync all" KeepFresh="true" Busy="@(_isSyncing || Monitor.IsRunning)" />
 
 @if (_panels.Any(p => p.Busy))
 {
@@ -260,7 +260,9 @@ else if (_activity.Busy)
         if (!run.IsRunning)
         {
             while (_panels.Any(p => p.Busy)) await Task.Delay(100);
-            await Task.WhenAll(_panels.Select(Refresh));
+            // The rest is the same after a quick sync that found nothing.
+            if (run.HasChanges) await Task.WhenAll(_panels.Select(Refresh));
+            else await Refresh(_sources);
         }
         StateHasChanged();
     });

@@ -5,7 +5,7 @@
 @using Microsoft.Extensions.Logging
 @rendermode InteractiveServer
 
-<PageHeader Title="qBittorrent" Updated="LastSync" OnAction="LoadTorrents" Busy="_isLoading"><OpenAppButton App="qBittorrent" Apps="@(_links?.QbittorrentApps ?? [])" /></PageHeader>
+<PageHeader OnRefreshed="LoadCachedTorrents" Title="qBittorrent" Updated="LastSync" OnAction="LoadTorrents" Busy="_isLoading"><OpenAppButton App="qBittorrent" Apps="@(_links?.QbittorrentApps ?? [])" /></PageHeader>
 
 <SyncProgressIndicator Progress="_syncProgress" />
 
@@ -153,7 +153,6 @@ else
     protected override async Task OnInitializedAsync()
     {
         await LoadCachedTorrents();
-        // Don't auto-refresh on init as per user request ("no need for automatic sync for now, only on button refresh")
     }
 
     private async Task LoadCachedTorrents()
