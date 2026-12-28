@@ -2,7 +2,7 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count > 0)
 {
     <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -67,6 +67,7 @@
                         <ActivityList Title="Requests" Linked="true" Rows="_requests" />
                     }
                     <ActivityList Title="Missing files" Linked="true" Rows="_missing" />
+                    <ActivityList Title="Removed" Linked="true" Rows="_removed" />
                 </MudGrid>
             }
             else
@@ -92,7 +93,7 @@
     private int WideWidth => Value.Missing.Count > 0 ? 3 : 4;
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [];
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [], _removed = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
@@ -117,6 +118,10 @@
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
             _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.InLibrary, r.Key)).ToList();
             _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · since {Day(m.Since)}", m.Url != null, Page: m.Url)).ToList();
+            var start = DateTime.UtcNow.AddDays(-Days);
+            _removed = source.Removed.Where(r => r.RemovedAt >= start).Select(r => new ActivityList.Row(r.Title,
+                $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {Day(r.RemovedAt)}",
+                r.InLibrary, r.Key, Hint: $"Last seen {Day(r.LastSeenAt)}")).ToList();
             _loaded = true;
             _failed = false;
         }

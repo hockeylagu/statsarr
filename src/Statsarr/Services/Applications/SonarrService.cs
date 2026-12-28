@@ -102,9 +102,22 @@ public class SonarrService : ISonarrService
                 record.LastUpdated = now;
                 seriesRecords.Add(record);
             }
+            // One that is still listed was only added again, or Sonarr was rebuilt and numbers them differently.
+            var listed = series.Select(s => s.TvdbId).Where(id => id > 0).ToHashSet();
+            var gone = existingSeries.Values.Where(s => !listed.Contains(s.TvdbId)).ToList();
+            var goneIds = gone.Select(s => s.Id).ToList();
+            var withFiles = goneIds.Count == 0 ? [] : (await db.SonarrEpisodeRecords.Where(e => goneIds.Contains(e.SonarrSeriesRecordId) && e.FilePath != null)
+                .Select(e => e.SonarrSeriesRecordId).Distinct().ToListAsync(ct)).ToHashSet();
+            db.RemovedTitles.AddRange(gone.Select(s => new RemovedTitleRecord
+            {
+                Key = RemovedTitleRecord.KeyOf(false, s.TvdbId), Title = s.Title, Year = s.Year > 0 ? s.Year : null,
+                App = RemovedTitleRecord.Sonarr, Instance = instance.Name, HadFiles = withFiles.Contains(s.Id),
+                LastSeenAt = instance.LastSync ?? s.LastUpdated, RemovedAt = now
+            }));
             // Their episodes and history are deleted with them.
             db.SonarrSeriesRecords.RemoveRange(existingSeries.Values);
             await db.SaveChangesAsync(ct);
+            foreach (var s in gone) _logger.LogInformation("No longer in Sonarr {Instance}: {Title}", instance.Name, s.Title);
             db.ChangeTracker.Clear();
 
             // Sonarr only lists episodes per series. A full sync reads them all: some edits show neither in the series nor in the history.

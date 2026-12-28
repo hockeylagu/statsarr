@@ -94,9 +94,19 @@ public class RadarrService : IRadarrService
                 record.FilePath = m.MovieFile?.Path;
                 record.LastUpdated = now;
             }
+            // One that is still listed was only added again, or Radarr was rebuilt and numbers them differently.
+            var listed = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
+            var gone = existingMovies.Values.Where(m => !listed.Contains(m.TmdbId)).ToList();
+            db.RemovedTitles.AddRange(gone.Select(m => new RemovedTitleRecord
+            {
+                Key = RemovedTitleRecord.KeyOf(true, m.TmdbId), Title = m.Title, Year = m.Year > 0 ? m.Year : null, IsMovie = true,
+                App = RemovedTitleRecord.Radarr, Instance = instance.Name, HadFiles = m.FilePath != null,
+                LastSeenAt = instance.LastSync ?? m.LastUpdated, RemovedAt = now
+            }));
             // Their history is deleted with them.
             db.RadarrMovieRecords.RemoveRange(existingMovies.Values);
             await db.SaveChangesAsync(ct);
+            foreach (var m in gone) _logger.LogInformation("No longer in Radarr {Instance}: {Title}", instance.Name, m.Title);
             db.ChangeTracker.Clear();
 
             var movieIds = await db.RadarrMovieRecords

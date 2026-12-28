@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Removed** in **Activity**: titles that are gone from Radarr or Sonarr, and requests that are gone from Seer, with the date a sync noticed it. It starts empty, and lists what you delete from now on.
+
 ### Changed
 
 - Statsarr syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync runs in the background and reads only what changed in Plex, Sonarr and Tautulli. It doesn't scan the files. The scheduled sync and **Sync all** still read everything, and so does opening Statsarr when that is more than 36 hours ago.

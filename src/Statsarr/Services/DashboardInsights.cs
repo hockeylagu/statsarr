@@ -13,6 +13,12 @@ public record Requests(int Total, int Available, double? AverageDays, int Timed,
     public string Summary => $"{Available:N0}{(Available + Airing + NotReleased < Total || Airing + NotReleased == 0 ? $" of {Total:N0}" : "")} fulfilled"
         + (Airing > 0 ? $" · {Airing:N0} airing" : "") + (NotReleased > 0 ? $" · {NotReleased:N0} not released" : "");
 }
+/// <summary>A title that is gone from Radarr, Sonarr or Seer.</summary>
+/// <param name="From">The instances it is gone from, and Seer.</param>
+/// <param name="HadFiles">Null when only its request is gone.</param>
+/// <param name="InLibrary">Another app still has it.</param>
+public record RemovedTitle(string Title, List<string> From, bool? HadFiles, string? RequestedBy, DateTime LastSeenAt, DateTime RemovedAt, string? Key, bool InLibrary);
+
 /// <summary>A movie or the episodes of a show that are out and monitored, but have no file.</summary>
 /// <param name="Episodes">None for a movie.</param>
 /// <param name="Since">When the last one came out, or was added.</param>
@@ -30,8 +36,8 @@ public record MissingFile(string Title, int Id, List<(int Season, int Episode)> 
     }
 }
 
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing);
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null, string? Key = null)
@@ -114,6 +120,34 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .OrderByDescending(m => m.Since).ToList();
     }
 
+    /// <summary>What syncs no longer found, newest first. One line for a title that is gone from several apps, and none where it is back.</summary>
+    public async Task<List<RemovedTitle>> LoadRemovedAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        var rows = await db.RemovedTitles.AsNoTracking().ToListAsync();
+        if (rows.Count == 0) return [];
+        var back = (await db.RadarrMovieRecords.Select(m => new { m.RadarrInstance!.Name, m.TmdbId }).ToListAsync())
+            .Select(m => (RemovedTitleRecord.Radarr, m.Name, RemovedTitleRecord.KeyOf(true, m.TmdbId))).ToHashSet();
+        back.UnionWith((await db.SonarrSeriesRecords.Select(s => new { s.SonarrInstance!.Name, s.TvdbId }).ToListAsync())
+            .Select(s => (RemovedTitleRecord.Sonarr, s.Name, RemovedTitleRecord.KeyOf(false, s.TvdbId))));
+        back.UnionWith((await db.SeerRequestRecords.Select(r => new { r.MediaType, r.TmdbId, r.TvdbId }).ToListAsync())
+            .Select(r => (RemovedTitleRecord.Seer, RemovedTitleRecord.Seer, RemovedTitleRecord.KeyOf(r.MediaType == "movie", r.MediaType == "movie" ? r.TmdbId : r.TvdbId))));
+        rows.RemoveAll(r => r.Key != null && back.Contains((r.App, r.Instance, r.Key)));
+        var keys = rows.Select(r => r.Key).OfType<string>().Distinct().ToList();
+        var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
+        return rows.GroupBy(r => r.Key ?? $"row:{r.Id}").Select(g =>
+        {
+            // Radarr and Sonarr always have the name, and Seer does not. They also have the year.
+            var newest = g.OrderBy(r => r.App == RemovedTitleRecord.Seer).ThenByDescending(r => r.RemovedAt).ToList();
+            var last = newest.MaxBy(r => r.RemovedAt)!;
+            return new RemovedTitle(newest[0].Title + (newest[0].Year is { } year && !newest[0].Title.EndsWith($"({year})") ? $" ({year})" : ""),
+                newest.Select(r => r.Instance).Distinct().ToList(),
+                newest.Any(r => r.HadFiles == true) ? true : newest.Any(r => r.HadFiles == false) ? false : null,
+                newest.Select(r => r.RequestedBy).FirstOrDefault(u => !string.IsNullOrEmpty(u) && u != "Unknown"),
+                last.LastSeenAt, last.RemovedAt, newest[0].Key, newest[0].Key is { } key && here.Contains(key));
+        }).OrderByDescending(r => r.RemovedAt).ThenBy(r => r.Title).ToList();
+    }
+
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
     {
         var now = DateTime.UtcNow;
@@ -123,6 +157,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var seerCurrent = Current("Seer");
 
         var missingTask = Task.Run(LoadMissingAsync);
+        var removedTask = Task.Run(LoadRemovedAsync);
         var moviesTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
@@ -185,7 +220,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask);
+        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask, await removedTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -194,7 +229,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             snapshot.Requests?.GetValueOrDefault(days),
             snapshot.CanMeasure,
             snapshot.PlexCurrent,
-            snapshot.Missing);
+            snapshot.Missing,
+            snapshot.Removed);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();

@@ -49,12 +49,26 @@ public class SeerService : ISeerService
 
             var library = await RequestLibrary.LoadAsync(db, ct);
             var storedById = new Dictionary<int, SeerRequestRecord>();
+            var gone = new List<SeerRequestRecord>();
             foreach (var record in stored)
             {
                 // Requests that a changing list made us miss are kept until the next sync.
-                if (!storedById.TryAdd(record.ExternalId, record) || complete && !requests.ContainsKey(record.ExternalId))
-                    db.SeerRequestRecords.Remove(record);
+                var duplicate = !storedById.TryAdd(record.ExternalId, record);
+                if (!duplicate && (!complete || requests.ContainsKey(record.ExternalId))) continue;
+                db.SeerRequestRecords.Remove(record);
+                if (!duplicate) gone.Add(record);
             }
+            // One that is requested again under a new number is not gone.
+            var again = requests.Values.Where(r => !storedById.ContainsKey(r.Id))
+                .Select(r => KeyOf(r.Media?.MediaType, r.Media?.TmdbId, r.Media?.TvdbId)).OfType<string>().ToHashSet();
+            var removed = gone.Where(r => KeyOf(r.MediaType, r.TmdbId, r.TvdbId) is not { } key || !again.Contains(key)).Select(r => (Request: r, Title: new RemovedTitleRecord
+            {
+                Key = KeyOf(r.MediaType, r.TmdbId, r.TvdbId), Title = r.Title, IsMovie = r.MediaType == "movie",
+                App = RemovedTitleRecord.Seer, Instance = RemovedTitleRecord.Seer, RequestedBy = r.RequestedByUsername, Seasons = r.RequestedSeasons,
+                LastSeenAt = config.SeerLastSync ?? r.LastUpdated, RemovedAt = now
+            })).ToList();
+            await NameRemovedAsync(db, config, removed, ct);
+            db.RemovedTitles.AddRange(removed.Select(r => r.Title));
 
             foreach (var (id, request) in requests)
             {
@@ -84,6 +98,7 @@ public class SeerService : ISeerService
             config.SeerLastSync = now;
             await db.SaveChangesAsync(ct);
 
+            foreach (var (_, title) in removed) _logger.LogInformation("No longer requested in Seer: {Title}, by {User}", title.Title, title.RequestedBy);
             _logger.Log(QuickSync.LogLevel, "Successfully synced Seer: {RequestCount} requests.", requests.Count);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -120,6 +135,29 @@ public class SeerService : ISeerService
                 if (NotBlank(await _client.GetTitleAsync(config.SeerUrl!, config.SeerApiKey!, same.Key.MediaType, same.Key.TmdbId!.Value, ct)) is { } title)
                     foreach (var record in same) record.Title = title;
             }));
+    }
+
+    private static string? KeyOf(string? mediaType, int? tmdbId, int? tvdbId) =>
+        RemovedTitleRecord.KeyOf(mediaType == "movie", mediaType == "movie" ? tmdbId : tvdbId);
+
+    /// <summary>A request for a title in the library was stored without its name. When both were deleted, the library no longer has it either.</summary>
+    private async Task NameRemovedAsync(AppDbContext db, AppConfig config, List<(SeerRequestRecord Request, RemovedTitleRecord Title)> removed, CancellationToken ct)
+    {
+        foreach (var (request, title) in removed.Where(r => r.Title.Title is MovieWithoutName or ShowWithoutName))
+        {
+            string? name = null;
+            if (title.Key != null)
+            {
+                name = title.IsMovie
+                    ? await db.RadarrMovieRecords.Where(m => m.TmdbId == request.TmdbId).Select(m => m.Title).FirstOrDefaultAsync(ct)
+                    : await db.SonarrSeriesRecords.Where(s => s.TvdbId == request.TvdbId).Select(s => s.Title).FirstOrDefaultAsync(ct);
+                name ??= await db.RemovedTitles.Where(r => r.Key == title.Key && r.App != RemovedTitleRecord.Seer)
+                    .OrderByDescending(r => r.RemovedAt).Select(r => r.Title).FirstOrDefaultAsync(ct);
+            }
+            if (NotBlank(name) == null && request.TmdbId > 0)
+                name = await _client.GetTitleAsync(config.SeerUrl!, config.SeerApiKey!, request.MediaType, request.TmdbId.Value, ct);
+            title.Title = NotBlank(name) ?? title.Title;
+        }
     }
 
     // All requests are read each time: a title that becomes available, or is removed from the library,

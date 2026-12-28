@@ -39,6 +39,7 @@ public class AppDbContext : DbContext
     public DbSet<ManualMatch> ManualMatches { get; set; }
     public DbSet<RetentionPolicyRecord> RetentionPolicies { get; set; }
     public DbSet<CleanupRecord> CleanupRecords { get; set; }
+    public DbSet<RemovedTitleRecord> RemovedTitles { get; set; }
     public DbSet<StorageSnapshotRecord> StorageSnapshots { get; set; }
     public DbSet<MatchedMediaRecord> MatchedMediaRecords { get; set; }
 
@@ -170,6 +171,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<StorageSnapshotRecord>()
             .HasIndex(s => new { s.VolumePath, s.CapturedAt });
+
+        modelBuilder.Entity<RemovedTitleRecord>().HasIndex(r => r.RemovedAt);
 
         modelBuilder.Entity<MatchedMediaRecord>(entity =>
         {
