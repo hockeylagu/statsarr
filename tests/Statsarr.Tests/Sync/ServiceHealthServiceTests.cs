@@ -121,13 +121,15 @@ public class ServiceHealthServiceTests
     }
 
     [Theory]
-    [InlineData("0 6 * * 0", 6, SourceHealthState.Healthy)]
-    [InlineData("0 6 * * 0", 9, SourceHealthState.Overdue)]
+    [InlineData("0 6 * * TODAY", 6, SourceHealthState.Healthy)]
+    [InlineData("0 6 * * TODAY", 9, SourceHealthState.Overdue)]
     [InlineData("0 6 * * *", 3, SourceHealthState.Overdue)]
     [InlineData("", 10, SourceHealthState.Healthy)]
     [InlineData("", 15, SourceHealthState.Overdue)]
     public async Task AScanIsCurrentUntilTheNextOneIsMissed(string schedule, int daysAgo, SourceHealthState expected)
     {
+        // The weekly scan is due today, so that the result is the same on every day of the week.
+        schedule = schedule.Replace("TODAY", ((int)DateTime.Now.DayOfWeek).ToString());
         using var factory = TestDbContextFactory.CreateInMemory();
         using (var db = factory.CreateDbContext())
         {
