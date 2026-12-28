@@ -26,7 +26,7 @@
                 var entry = item.Row;
                 <div class="d-flex align-start justify-space-between py-2" @key="entry.Id">
                   <div style="overflow-wrap:anywhere">
-                    <MudLink Href="@($"matching?q={Uri.EscapeDataString(entry.FileName)}")">@item.Name</MudLink>
+                    <MudLink Href="@TitleLink.Cleanup(entry.FileName, entry.StableKey)">@item.Name</MudLink>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
                         @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "Size unverified") · @Seasons(item)@item.Reason
                     </MudText>
@@ -58,7 +58,7 @@
                 var entry = item.Row;
                 <div class="d-flex align-start justify-space-between py-1" @key="entry.Id">
                     <div style="overflow-wrap:anywhere">
-                        <MudLink Href="@($"matching?q={Uri.EscapeDataString(entry.FileName)}")">@item.Name</MudLink>
+                        <MudLink Href="@TitleLink.Cleanup(entry.FileName, entry.StableKey)">@item.Name</MudLink>
                         @* Something changed since it was marked, such as a new play. *@
                         @if (item.HeldBy is { } heldBy)
                         {

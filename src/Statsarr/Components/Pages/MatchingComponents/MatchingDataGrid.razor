@@ -272,6 +272,8 @@ else
     /// <summary>All rows of the same show, or the title alone.</summary>
     [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> ShowOf { get; set; } = e => [e];
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>The title that a link asked for. The page then only gives its rows, which start open.</summary>
+    [Parameter] public string? Open { get; set; }
 
     private Statsarr.Services.AppLinks? _links;
 
@@ -290,6 +292,16 @@ else
     {
         if (open) _open.Add(Key(entry));
         else _open.ExceptWith(PartsOf(entry).Append(entry).Select(Key));
+    }
+
+    private string? _opened;
+
+    protected override void OnParametersSet()
+    {
+        if (Open == _opened) return;
+        _opened = Open;
+        if (!string.IsNullOrEmpty(Open) && ViewMode == MatchViewMode.Cleanup && FilteredMatches.Take(6).ToList() is { Count: <= 5 } rows)
+            foreach (var row in rows) _open.Add(Key(row));
     }
 
     protected override async Task OnInitializedAsync() => _links = await AppLinkService.GetAsync();

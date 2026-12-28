@@ -34,7 +34,7 @@ else if (_current.Size > 0)
             }
         }
         <span class="map-muted map-total">@FormattingHelper.FormatSize(_current.Size) </span>
-        @if (_current.Search is { } search) { <MudLink Href="@Matching(search)">Open in Matching</MudLink> }
+        @if (_current.Search is { } search) { <MudLink Href="@Matching(search)">Open in Cleanup</MudLink> }
     </div>
     <div class="map">
         @* The list next to it holds the same items for the keyboard and screen readers. *@
@@ -198,7 +198,7 @@ else if (_current.Size > 0)
     // A category holds several services, so it keeps its own colour.
     private static string? Color(StorageNode node) => !node.IsRest && node.Parent?.Parent != null && node.Service is { } s ? $"--kind:{s.Color}" : null;
 
-    private static string Matching(string title) => $"matching?q={Uri.EscapeDataString(title)}";
+    private static string Matching(string title) => Statsarr.Models.TitleLink.Cleanup(title);
 
     private static string Css(StorageNode node) => node.Kind switch
     {

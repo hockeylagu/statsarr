@@ -2,6 +2,7 @@
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
+@inject DashboardInsights Insights
 @* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
@@ -92,7 +93,7 @@
                     {
                         <div class="d-flex justify-space-between gap-3 py-1">
                             <MudText Typo="Typo.body2">Later seasons</MudText>
-                            <MudText Typo="Typo.body2" Class="mr-8" Color="@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? Color.Warning : Color.Default)">@(_next.Series?.MonitorsNewSeasons == true && _next.Stop ? "Monitored" : "Not monitored")</MudText>
+                            <MudText Typo="Typo.body2" Class="mr-8" Color="@(_next.MonitorsLater ? Color.Warning : Color.Default)">@(_next.MonitorsLater ? "Monitored" : "Not monitored")</MudText>
                         </div>
                     }
                 </div>
@@ -131,7 +132,7 @@
         season.Where(r => r.TotalSize > 0).ToList() is { Count: 1 } one ? one[0].IsSeasonGroup ? $"{one[0].EpisodeCountText} eps" : ""
             : $"{season.Sum(r => r.TotalSize == 0 ? 0 : r.IsSeasonGroup ? r.GroupedEntries.Count : 1)} files";
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (ReferenceEquals(_shown, Entry)) return;
         _shown = Entry;
@@ -139,9 +140,17 @@
         _progress = WatchProgress.For(Rows);
         _seasons = Rows.Any(r => TitleRow.SeasonOf(r) != null) ? TitleRow.SeasonsOnDisk(Rows) : 0;
         _plex = TitleLink.Plex(Entry.Title, Rows);
-        _next = NextSeason.For(Show, DateTime.UtcNow);
-        _series = _next?.Series ?? Show.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.SonarrSeries ?? r.SonarrEpisode?.Series).FirstOrDefault(s => s != null);
         _monitoredMovies = Rows.Select(r => r.RadarrMovie).OfType<RadarrMovieRecord>().Where(m => m.Monitored).DistinctBy(m => m.Id).ToList();
+        SetNext(NextSeason.For(Show, DateTime.UtcNow));
+        if (_next != null) return;
+        var shown = _shown;
+        if (await Insights.LoadNextSeasonAsync(Show) is { } next && ReferenceEquals(shown, _shown)) SetNext(next);
+    }
+
+    private void SetNext(NextSeason? next)
+    {
+        _next = next;
+        _series = _next?.Series ?? Show.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.SonarrSeries ?? r.SonarrEpisode?.Series).FirstOrDefault(s => s != null);
         _facts = Facts();
     }
 

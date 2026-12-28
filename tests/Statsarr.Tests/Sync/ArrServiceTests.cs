@@ -88,6 +88,21 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ARequestThatWaitsOpensWhatIsThereAlready()
+    {
+        using (var db = Db())
+        {
+            SeerRequestRecord Request(int id, bool available = false) =>
+                new() { ExternalId = id, TvdbId = id, MediaType = "tv", Title = $"Show {id}", Status = 2, Available = available, CreatedAt = DateTime.UtcNow.AddDays(-1) };
+            db.SeerRequestRecords.AddRange(Request(1), Request(2), Request(3, true));
+            db.MatchedMediaRecords.Add(new() { FileName = "Show 1 - Season 01", StableKey = "tvdb:1" });
+            await db.SaveChangesAsync();
+        }
+        var details = await new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadDetailsAsync(30);
+        Assert.Equal([("Show 1", true), ("Show 2", false), ("Show 3", true)], details.Requests.Select(r => (r.Title, r.InLibrary)).Order());
+    }
+
+    [Fact]
     public async Task ShowsThatBlockRequestsAreThoseOfTheSonarrThatSeerUses()
     {
         using (var db = Db())
@@ -100,7 +115,13 @@ public class ArrServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
         var insights = new DashboardInsights(_factory, Mock.Of<IServiceHealthService>());
-        Assert.Equal("Show 2", Assert.Single(await insights.LoadBlockedShowsAsync()).Title);
+        var blocked = Assert.Single(await insights.LoadBlockedShowsAsync());
+        Assert.Equal("Show 2", blocked.Title);
+
+        // The row of the show says so too, and only of that show.
+        var next = await insights.LoadNextSeasonAsync([new() { SonarrSeries = blocked }]);
+        Assert.Equal((true, "Can't be requested in Seer", "season 3 still monitored", true), (next!.Unblock, next.Answer, next.Why, next.Monitors(3)));
+        Assert.Null(await insights.LoadNextSeasonAsync([new() { SonarrSeries = new() { Id = 99, TvdbId = 4, EmptySeasons = "2" } }]));
     }
 
     [Fact]

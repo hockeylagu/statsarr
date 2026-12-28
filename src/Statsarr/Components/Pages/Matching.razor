@@ -49,7 +49,7 @@ else if (_matches.Any())
     <MudPaper Class="mb-4">
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" SortBySize="@(Sort == "size")"
                           OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
-                          PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()" />
+                          Open="@Open" PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()" />
     </MudPaper>
 }
 
@@ -63,6 +63,8 @@ else if (_matches.Any())
     private bool _hasPlays;
     private bool _loadFailed;
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
+    /// <summary>The title that a link opened, see <see cref="TitleLink.Cleanup"/>.</summary>
+    [SupplyParameterFromQuery] public string? Open { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
     [SupplyParameterFromQuery] public string? Sort { get; set; }
     // "analysis" is its earlier name.
@@ -89,6 +91,7 @@ else if (_matches.Any())
     {
         get
         {
+            if (OpenedRows is { Count: > 0 } opened) return opened;
             var rows = Filter(_matches);
             if (ViewMode == MatchViewMode.Cleanup)
             {
@@ -96,6 +99,18 @@ else if (_matches.Any())
                 return _titles.Where(t => t.Parts.Any(kept.Contains)).Select(t => t.Entry).OrderBy(m => m.CleanupRank);
             }
             return Candidates == true || Group is "recommended" or "weaker" or "marked" or "unmonitor" ? rows.OrderBy(m => m.CleanupRank) : rows;
+        }
+    }
+
+    private List<MatchedMediaEntry> OpenedRows
+    {
+        get
+        {
+            if (ViewMode != MatchViewMode.Cleanup || string.IsNullOrEmpty(Open)) return [];
+            var rows = _titles.Select(t => t.Entry).ToList();
+            if (TitleLink.Opened(rows, PartsOf, Open, Search) is { Count: > 0 } opened) return opened;
+            // Its name is a little different here, but there is no doubt when the search finds only one.
+            return rows.Where(IsFound).Take(2).ToList() is { Count: 1 } only ? only : [];
         }
     }
 
@@ -114,7 +129,9 @@ else if (_matches.Any())
                 (Qbit == null || m.Torrent != null == Qbit)
             );
 
-    private Func<MatchedMediaEntry, bool> QuickFilter => row =>
+    private Func<MatchedMediaEntry, bool> QuickFilter => OpenedRows.Count > 0 ? _ => true : IsFound;
+
+    private bool IsFound(MatchedMediaEntry row)
     {
         // Names copied from a folder path can end with a slash.
         var search = Search?.Trim().TrimEnd('/', '\\');
@@ -127,7 +144,7 @@ else if (_matches.Any())
         bool Matches(MatchedMediaEntry x) => Contains(x.FileName) || Contains(x.Title) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
             || Contains(x.RadarrMovie?.Title) || Contains(x.SonarrSeries?.Title) || Contains(x.SonarrEpisode?.Title)
             || Contains(x.Torrent?.Name) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);
-    };
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -205,24 +222,25 @@ else if (_matches.Any())
     ];
 
     private void ChangeFilter((string Key, bool? Value) change) =>
-        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter(change.Key, change.Value));
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { [change.Key] = change.Value, ["open"] = null }));
 
     private void ChangeSearch(string? value) =>
-        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("q",
-            string.IsNullOrWhiteSpace(value) ? null : value), replace: true);
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?>
+            { ["q"] = string.IsNullOrWhiteSpace(value) ? null : value, ["open"] = null }), replace: true);
 
     private void ChangeView(MatchViewMode mode) =>
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("view",
             mode == MatchViewMode.Matches ? "matches" : null));
 
     private void ChangeGroup(string? group) =>
-        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("group", group));
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { ["group"] = group, ["open"] = null }));
 
     private void ClearAllToggles()
     {
         var cleared = Filters.ToDictionary(f => f.Key, _ => (object?)null);
         cleared["q"] = null;
         cleared["group"] = null;
+        cleared["open"] = null;
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(cleared));
     }
 

@@ -9,7 +9,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Free up space** shows what was cleaned up: the titles you marked for deletion that are gone, why and when, and the space they freed. A title counts once a file scan finds none of its files.
 - Remove a show from **Next seasons** on the dashboard, with a reason and for how long, like in **Free up space**. Its details in **Matching** and **Sonarr** show the reason and can put it back.
 - An opened show in **Matching**, and its details, say what to do about its next season apart from whether to delete it: unmonitor it, monitor it, or leave it as it is. The seasons list shows which ones are monitored.
-- **Unmonitor next seasons**, **Monitor next seasons**, **Unmonitor show** and **Unmonitor movie** change it in Sonarr or Radarr from Statsarr, with **Undo**. The first two are on the dashboard too, and **Fix** there makes a show that isn't monitored requestable in Seer again. Nothing changes when the title is not as Statsarr shows it any more, when someone has an open request for it in Seer, or during a sync. They start no search and delete nothing. A season that is still airing stays monitored. **Logs** says what each one changed, and what it was before.
+- **Unmonitor next seasons**, **Monitor next seasons**, **Unmonitor show** and **Unmonitor movie** change it in Sonarr or Radarr from Statsarr, with **Undo**. The first two are on the dashboard too, and **Fix**, there and in the opened show, makes a show that isn't monitored requestable in Seer again. Nothing changes when the title is not as Statsarr shows it any more, when someone has an open request for it in Seer, or during a sync. They start no search and delete nothing. A season that is still airing stays monitored. **Logs** says what each one changed, and what it was before.
 - **Logs** shows what people do: titles marked for deletion or kept, shows left out of **Next seasons**, files matched by hand, titles cleaned up, and the connections and settings that changed. Keys, tokens and passwords are never in it.
 - Mark or keep only one season from its details, and keep a title until a date.
 - **Stop keeping** releases a title that was kept.
@@ -17,6 +17,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
+- A title on the dashboard opens in **Cleanup**, on its own and with its row open. So does a request that is still waiting for some of its episodes.
 - Keeping a show only protects its files. It no longer hides the show from **Next seasons**.
 - Long times are in months and years, such as "Unwatched for 3 years" instead of "1209 days".
 - **Next seasons** on the dashboard says how long ago a show was played instead of the date, and starts with the size like **Free up space**.

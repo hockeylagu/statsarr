@@ -29,7 +29,7 @@
         {
             @foreach (var item in _stop.Take(Shown))
             {
-                @Row(item.Title, $"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}", $"{FormattingHelper.FormatSize(item.Size)} · {item.Reason}", item.Series?.MonitoringSteps is var steps && steps != SonarrSeriesRecord.OnlyNextSeasons ? steps : null, item.Series, KeepDialog.KeepMonitored)
+                @Row(item.Title, Link(item.Title, item.Series), $"{FormattingHelper.FormatSize(item.Size)} · {item.Reason}", item.Series?.MonitoringSteps is var steps && steps != SonarrSeriesRecord.OnlyNextSeasons ? steps : null, item.Series, KeepDialog.KeepMonitored)
             }
             @if (_stop.Count > Shown)
             {
@@ -43,7 +43,7 @@
             <MudCollapse Expanded="_showStart" id="shows-to-start">
                 @foreach (var item in _start)
                 {
-                    @Row(item.Title, $"matching?q={Uri.EscapeDataString(item.Title)}", item.Reason, null, item.Series, KeepDialog.KeepUnmonitored, true)
+                    @Row(item.Title, Link(item.Title, item.Series), item.Reason, null, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
             </MudCollapse>
         }
@@ -54,7 +54,7 @@
             <MudCollapse Expanded="_showBlocked" id="blocked-shows">
                 @foreach (var show in _blocked)
                 {
-                    @Row(show.Title, TitleLink.Sonarr(show), null, show.MonitoringSteps, show, KeepDialog.KeepUnmonitored, unblock: true)
+                    @Row(show.Title, Link(show.Title, show), null, show.MonitoringSteps, show, KeepDialog.KeepUnmonitored, unblock: true)
                 }
             </MudCollapse>
         }
@@ -76,6 +76,8 @@
     private bool _showStart, _showBlocked;
     private int _count;
     private bool _failed;
+
+    private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
 
     private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="d-flex align-start justify-space-between py-2">
         <div style="overflow-wrap:anywhere">

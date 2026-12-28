@@ -10,10 +10,13 @@ public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, in
 public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped);
 public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent);
 public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
-public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest);
+public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
-public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null)
+public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null, string? Key = null)
 {
+    /// <summary>It has something to open: a show that waits for its last episodes does, one that has not started does not.</summary>
+    public bool InLibrary { get; init; }
+
     /// <summary>"Season 2", "Seasons 1-3" or "Seasons 1, 4", from the numbers Seer gives.</summary>
     public static string? SeasonsText(string? requested)
     {
@@ -25,7 +28,7 @@ public record ActivityRequest(string Title, string State, string User, DateTime 
 }
 public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
 /// <summary>A movie or an episode. Episodes carry the title of their show, so they are listed as one row per show.</summary>
-public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode);
+public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode, string? TitleKey = null);
 public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
 
 /// <summary>Files that take space again because they aren't hardlinks to <see cref="Original"/>.</summary>
@@ -59,6 +62,17 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         return await db.SonarrSeriesRecords.AsNoTracking()
             .Where(s => !s.Monitored && s.EmptySeasons != null && s.EmptySeasons != "" && requested.Any(r => r.SonarrInstanceId == s.SonarrInstanceId))
             .OrderBy(s => s.Title).ToListAsync();
+    }
+
+    /// <summary>What to do about the next season of a show, also when the only problem is that nobody can request it.</summary>
+    /// <param name="show">All rows of the show.</param>
+    public async Task<NextSeason?> LoadNextSeasonAsync(IReadOnlyCollection<MatchedMediaEntry> show)
+    {
+        if (NextSeason.For(show, DateTime.UtcNow) is { } next) return next;
+        var ids = MonitoringItem.SeriesOf(show).Where(s => !s.Monitored && !string.IsNullOrEmpty(s.EmptySeasons)).Select(s => s.Id).ToHashSet();
+        if (ids.Count == 0) return null;
+        return (await LoadBlockedShowsAsync()).FirstOrDefault(s => ids.Contains(s.Id)) is { } blocked
+            ? new(false, new(blocked.Title, blocked, null, null, 0), Unblock: true) : null;
     }
 
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
@@ -153,10 +167,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var start = now.AddDays(-days);
         using var db = await factory.CreateDbContextAsync();
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-        var items = await db.PlexMovieRecords.Select(m => new NamedItem(m.PlexKey, m.Title, m.AddedAt, false)).ToListAsync();
+        var items = await db.PlexMovieRecords.Select(m => new NamedItem(m.PlexKey, m.Title, m.AddedAt, false, "plex-movie:" + m.PlexKey)).ToListAsync();
         items.AddRange(await (from e in db.PlexEpisodeRecords
             join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey
-            select new NamedItem(e.PlexKey, show.Title, e.AddedAt, true)).ToListAsync());
+            select new NamedItem(e.PlexKey, show.Title, e.AddedAt, true, "plex-show:" + show.PlexKey)).ToListAsync());
         var plays = await db.TautulliHistoryRecords.Where(h => h.WatchedAt >= start && h.WatchedAt <= now).ToListAsync();
         var requests = await db.SeerRequestRecords.Where(r => r.CreatedAt >= start && r.CreatedAt <= now).ToListAsync();
         // Seer does not always give a title, so prefer the one Radarr or Sonarr has.
@@ -164,7 +178,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var showTitles = (await db.SonarrSeriesRecords.Select(s => new { s.TvdbId, s.Title }).ToListAsync()).ToLookup(s => s.TvdbId, s => s.Title);
         foreach (var r in requests)
             r.Title = (r.MediaType == "movie" ? movieTitles[r.TmdbId ?? 0] : showTitles[r.TvdbId ?? 0]).FirstOrDefault() ?? r.Title;
-        return BuildDetails(items, plays, requests, start, now);
+        var details = BuildDetails(items, plays, requests, start, now);
+        var keys = details.Requests.Select(r => r.Key).OfType<string>().Distinct().ToList();
+        var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
+        return details with { Requests = [.. details.Requests.Select(r => r with { InLibrary = r.Fulfilled || (r.Key != null && here.Contains(r.Key)) })] };
     }
 
     public static ActivityDetails BuildDetails(List<NamedItem> items, List<TautulliHistoryRecord> plays,
@@ -173,11 +190,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var byKey = items.Where(i => !string.IsNullOrWhiteSpace(i.Key)).DistinctBy(i => i.Key).ToDictionary(i => i.Key);
         var added = byKey.Values.Where(i => i.Added >= start && i.Added <= now)
             .GroupBy(i => (i.Title, i.IsEpisode))
-            .Select(g => new ActivityTitle(g.Key.Title, g.Key.IsEpisode ? g.Count() : 0, 0, g.Max(i => i.Added)))
+            .Select(g => new ActivityTitle(g.Key.Title, g.Key.IsEpisode ? g.Count() : 0, 0, g.Max(i => i.Added), g.First().TitleKey))
             .OrderByDescending(t => t.Latest).ToList();
         var watched = plays.Where(p => p.PercentComplete >= 80 && byKey.ContainsKey(p.PlexKey))
             .GroupBy(p => (byKey[p.PlexKey].Title, byKey[p.PlexKey].IsEpisode))
-            .Select(g => new ActivityTitle(g.Key.Title, g.Count(), g.Select(p => p.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(), g.Max(p => p.WatchedAt)))
+            .Select(g => new ActivityTitle(g.Key.Title, g.Count(), g.Select(p => p.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(), g.Max(p => p.WatchedAt), byKey[g.First().PlexKey].TitleKey))
             .OrderByDescending(t => t.Viewers).ThenByDescending(t => t.Items).ThenBy(t => t.Title).ToList();
         var viewers = plays.Where(p => !string.IsNullOrWhiteSpace(p.User))
             .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
@@ -192,7 +209,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 4 => "Failed",
                 5 => "Removed since",
                 _ => "Waiting"
-            }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r), ActivityRequest.SeasonsText(r.RequestedSeasons))).ToList();
+            }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r), ActivityRequest.SeasonsText(r.RequestedSeasons),
+                r.MediaType == "movie" ? r.TmdbId > 0 ? $"tmdb:{r.TmdbId}" : null : r.TvdbId > 0 ? $"tvdb:{r.TvdbId}" : null)).ToList();
         return new(added, watched, viewers, made);
     }
 
@@ -429,7 +447,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
 
     private static string? Key(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry).FirstOrDefault();
 
-    private static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
+    public static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
         show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<SonarrSeriesRecord>();
 
     private static MonitoringItem Create(List<MatchedMediaEntry> show, DateTime now)

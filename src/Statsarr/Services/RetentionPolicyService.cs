@@ -132,7 +132,9 @@ public class RetentionPolicyService : IRetentionPolicyService
     // The prefix keeps this choice apart from the ones about deleting the show.
     private const string SkipPrefix = "next:";
 
-    public static string SkipKey(SonarrSeriesRecord series) => SkipKey(series.TvdbId > 0 ? $"tvdb:{series.TvdbId}" : $"sonarr:{series.SonarrInstanceId}:{series.SonarrSeriesId}");
+    public static string SkipKey(SonarrSeriesRecord series) => SkipKey(ShowKey(series));
+
+    public static string ShowKey(SonarrSeriesRecord series) => series.TvdbId > 0 ? $"tvdb:{series.TvdbId}" : $"sonarr:{series.SonarrInstanceId}:{series.SonarrSeriesId}";
 
     public static string SkipKey(string stableKey) => SkipPrefix + stableKey;
 
