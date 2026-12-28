@@ -19,7 +19,7 @@
 
 @if (_panels.Any(p => p.Busy))
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" aria-label="Loading" />
+    <div class="page-progress"><MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" /></div>
 }
 @foreach (var panel in _panels.Where(p => p.Error != null))
 {

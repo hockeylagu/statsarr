@@ -15,6 +15,15 @@
     gap: 12px 8px;
 }
 
+/* Below the app bar, also on a scrolled page. It takes no room, so the page stays still when it comes and goes. */
+.page-progress {
+    position: sticky;
+    top: var(--mud-appbar-height);
+    z-index: 2;
+    height: 0;
+    margin-block: -16px 16px;
+}
+
 /* Cards side by side. A card that hides itself leaves its place to the other, which MudGrid cannot do. */
 .panel-grid {
     display: grid;
@@ -167,6 +176,11 @@ h1:focus {
 
 /* Phones: table rows are stacked as "label value". The rows follow the screen's width, and long values wrap beside their label. */
 @media (max-width: 599.98px) {
+    /* The app bar is lower here. */
+    .page-progress {
+        top: calc(var(--mud-appbar-height) - 8px);
+    }
+
     :is(.mud-xs-table, .mud-sm-table) :is(.mud-table-root, .mud-table-body, .mud-table-row) {
         display: block;
         width: 100%;

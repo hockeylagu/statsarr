@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- The dashboard no longer jumps when a title is marked for deletion or removed from the list.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
