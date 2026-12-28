@@ -214,7 +214,7 @@
         _next = next;
         _series = _next?.Series ?? entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
         _scope = DecisionScope.For(entry, rows, policies);
-        _verdict = Verdict.For(_scope.Title);
+        _verdict = Verdict.For(_scope.Title, _scope.Rows.Sum(r => r.TotalSize));
     }
 
     private async Task SavePolicyAsync(RetentionPolicyType policy)

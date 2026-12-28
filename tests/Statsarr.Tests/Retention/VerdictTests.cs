@@ -38,6 +38,15 @@ public class VerdictTests
         Assert.Equal(why == null ? new Verdict(VerdictKind.NotYet, "Not yet", "actively seeding") : new Verdict(VerdictKind.No, "No", why), verdict);
     }
 
+    // 60 GB frees enough for 15 more points once it stops seeding.
+    [Theory]
+    [InlineData(10, 60, VerdictKind.NotYet)]
+    [InlineData(4, 60, VerdictKind.No)]
+    [InlineData(10, 5, VerdictKind.No)]
+    [InlineData(0, 60, VerdictKind.No)]
+    public void ALargeTitleCanStillBeSuggestedAfterSeeding(int score, long gigabytes, VerdictKind kind) =>
+        Assert.Equal(kind, Verdict.For(new() { DeletionRule = DeletionRuleService.SeedingRule, DeletionReasons = [new("X", "Watched within 2 months", score)] }, gigabytes << 30).Kind);
+
     [Fact]
     public void OnlyWhatNeedsALookIsAWarning()
     {

@@ -24,7 +24,7 @@ public sealed class MonitoringServiceTests : IDisposable
     private readonly List<(string Url, JsonObject Body)> _sent = [];
     private readonly MonitoringService _service;
     private string? _failing;
-    private bool _ignoresChanges;
+    private bool _ignoresChanges, _failsAfterChange;
     private readonly Mock<ISeerClient> _seer = new();
     private readonly LogLines<MonitoringService> _log = new();
 
@@ -44,6 +44,7 @@ public sealed class MonitoringServiceTests : IDisposable
                 else if (url.EndsWith("/movie/editor")) _shows[url.Replace("editor", body["movieIds"]![0]!.ToString())]["monitored"] = body["monitored"]!.GetValue<bool>();
                 return new(HttpStatusCode.Accepted);
             }
+            if (_failsAfterChange && _sent.Count > 0) return new(HttpStatusCode.ServiceUnavailable);
             if (!_shows.ContainsKey(url)) return new(HttpStatusCode.NotFound);
             return new(HttpStatusCode.OK) { Content = new StringContent(_shows[url].ToJsonString()) };
         }));
@@ -284,6 +285,82 @@ public sealed class MonitoringServiceTests : IDisposable
         Open(Request(2), Request(3, tvdb: 71), Request(3, status: 3));
         await _service.UnmonitorAsync(show);
         Assert.Single(_sent);
+    }
+
+    [Fact]
+    public async Task ARequestForAnAiringSeasonOnlyStopsTheWholeShow()
+    {
+        var show = Show(newItems: "all", next: false, airing: "2030-01-01T00:00:00Z");
+        using (var db = _factory.CreateDbContext()) { var config = db.AppConfigs.Single(); (config.SeerUrl, config.SeerApiKey) = ("http://seer", "k"); db.SaveChanges(); }
+        // Season 1 is complete, and Seer keeps its request approved.
+        SeerRequest Request(int season) => new() { Status = 2, RequestedBy = new() { DisplayName = "Alex" }, Media = new() { MediaType = "tv", TvdbId = 70 }, Seasons = [new() { SeasonNumber = season, Status = 2 }] };
+        void Open(params SeerRequest[] requests) => _seer.Setup(s => s.GetOpenRequestsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. requests]);
+
+        Open(Request(1), Request(2));
+        Assert.Equal("Nothing was changed: Alex requested season 2 of Show in Seer.", (await Assert.ThrowsAsync<MonitoringStoppedException>(() => _service.UnmonitorAsync(show, wholeShow: true))).Message);
+        Assert.Empty(_sent);
+        // The next seasons can stop, because the one that airs goes on.
+        await (await _service.UnmonitorAsync(show))();
+        Open(Request(1));
+        await _service.UnmonitorAsync(Stored(show.Id), wholeShow: true);
+        Assert.False(Stored(show.Id).Monitored);
+    }
+
+    [Fact]
+    public async Task OpeningAShowForRequestsLeavesTheOtherSonarrAlone()
+    {
+        var show = Show(monitored: false, newItems: "none");
+        Show(instance: 2);
+        var undo = await _service.UnblockAsync(show);
+        Assert.Equal("false none 0,1,2", State(_shows["http://s1/api/v3/series/7"]));
+        Assert.Equal("true all 0,1,2,3", State(_shows["http://s2/api/v3/series/7"]));
+        await undo();
+        Assert.Equal("false none 0,1,2,3", State(_shows["http://s1/api/v3/series/7"]));
+    }
+
+    [Fact]
+    public async Task UndoRestoresTheOthersWhenOneCanNot()
+    {
+        var show = Show();
+        Show(instance: 2);
+        var undo = await _service.UnmonitorAsync(show, wholeShow: true);
+        _shows["http://s1/api/v3/series/7"]["monitored"] = true;
+        var failed = await Assert.ThrowsAsync<InvalidOperationException>(() => undo());
+        Assert.StartsWith("1 of 2 could not be put back: Show was changed in Sonarr", failed.Message);
+        Assert.Equal("true all 0,1,2,3", State(_shows["http://s2/api/v3/series/7"]));
+    }
+
+    [Fact]
+    public async Task AChangeThatCanNotBeReadBackCanStillBeUndone()
+    {
+        var show = Show();
+        _failsAfterChange = true;
+        var undo = await _service.UnmonitorAsync(show, wholeShow: true);
+        Assert.False(Stored(show.Id).Monitored);
+        Assert.Contains("Sonarr (TV): Show, show monitored → unmonitored, new seasons all → none, season 3 monitored → unmonitored", _log);
+        _failsAfterChange = false;
+        await undo();
+        Assert.Equal("true all 0,1,2,3", State(_shows.Values.Single()));
+        Assert.True(Stored(show.Id).Monitored);
+    }
+
+    [Fact]
+    public async Task AnUndoThatWaitsForASyncDoesNotHoldUpOtherChanges()
+    {
+        var show = Show();
+        var other = Show(instance: 2);
+        using (var db = _factory.CreateDbContext()) { db.SonarrSeriesRecords.Single(s => s.Id == other.Id).TvdbId = other.TvdbId = 71; db.SaveChanges(); }
+        _shows["http://s2/api/v3/series/7"]["tvdbId"] = 71;
+        var undo = await _service.UnmonitorAsync(show);
+        Task waiting;
+        using (await SyncTurn.TakeAsync("sonarr 1", null, default))
+        {
+            waiting = undo();
+            await _service.UnmonitorAsync(other).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(waiting.IsCompleted);
+        }
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("true all 0,1,2,3", State(_shows["http://s1/api/v3/series/7"]));
     }
 
     [Fact]

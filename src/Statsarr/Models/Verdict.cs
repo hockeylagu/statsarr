@@ -29,7 +29,8 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
         _ => Answer
     };
 
-    public static Verdict For(MatchedMediaEntry entry)
+    /// <param name="size">Of the whole title, when the entry is only a part of it.</param>
+    public static Verdict For(MatchedMediaEntry entry, long? size = null)
     {
         var rule = entry.DeletionRule;
         var why = Lower(rule.Replace("Protected: ", "").Replace("Review required: ", "").Replace("Paused: ", "").Replace("Not watched: ", ""));
@@ -47,8 +48,8 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
                 _ => new(VerdictKind.Maybe, "Maybe", "low score")
             };
         if (rule.Contains("[Score:")) return new(VerdictKind.No, "No", "low score");
-        // It would not be suggested after the wait either.
-        if (entry.IsScoredOnly && entry.ShownScore < Services.DeletionRuleService.LowestScore)
+        // It would not be suggested after the wait either, also with the points for the space that it can free by then.
+        if (entry.IsScoredOnly && entry.ShownScore + (entry.ShownScore > 0 ? Services.DeletionRuleService.SpacePoints(size ?? entry.TotalSize) : 0) < Services.DeletionRuleService.LowestScore)
         {
             if (entry.DeletionReasons is not [{ ScoreDelta: 0 } only]) return new(VerdictKind.No, "No", "low score");
             return IsNew(only.Description) ? new(VerdictKind.NotYet, "Not yet", Lower(only.Description)) : new(VerdictKind.No, "No", Lower(only.Description));

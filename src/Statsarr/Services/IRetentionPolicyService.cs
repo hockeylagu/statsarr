@@ -14,9 +14,11 @@ public interface IRetentionPolicyService
     /// <summary>Marks one row for deletion. Deletes nothing. Returns the key that undoes it.</summary>
     Task<string> MarkForDeletionAsync(MatchedMediaRecord row, CancellationToken ct = default);
     Task<string> MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default);
-    Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default);
+    /// <param name="onlyThese">Leaves a mark on the whole title as it is.</param>
+    Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default);
     /// <summary>Stops keeping these rows, and the title they belong to when it is kept as a whole.</summary>
-    Task UnkeepAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default);
+    /// <param name="onlyThese">Keeps the title as a whole, and only releases what was kept for these rows alone.</param>
+    Task UnkeepAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default);
     Task DeletePolicyAsync(string stableKey, CancellationToken ct = default);
     Task RememberAliasesAsync(List<MatchedMediaEntry> entries, CancellationToken ct);
     string ResolveStableKey(MatchedMediaEntry entry);

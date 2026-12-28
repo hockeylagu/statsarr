@@ -68,9 +68,9 @@ else if (Entry.IsDownloaded)
         foreach (var row in _isShow ? [Row] : Rows.Select(Record)) await Policies.MarkForDeletionAsync(row);
     });
 
-    private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList()));
+    private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList(), OnlyThis));
 
-    private Task UnkeepAsync() => ChangeAsync(() => Policies.UnkeepAsync(Rows.Select(Record).ToList()));
+    private Task UnkeepAsync() => ChangeAsync(() => Policies.UnkeepAsync(Rows.Select(Record).ToList(), OnlyThis));
 
     // All files: keep the movie, and with it a better file that comes later.
     private Task KeepAsync() => KeepAsync(_isShow || Rows.Count == Rows[0].VersionCount ? [Row] : Rows.Select(Record).ToList(), Name);

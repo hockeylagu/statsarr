@@ -28,6 +28,8 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
     // One change at a time: two of the same show would each send back the other's old values.
     private static readonly SemaphoreSlim Lock = new(1, 1);
 
+    private const string NothingChanged = "Nothing was changed: ";
+
     /// <summary>Stops the next seasons of a show, in every Sonarr that would download them: the ones without files and the ones announced later.</summary>
     /// <param name="show">As it was shown.</param>
     /// <param name="wholeShow">Also the show itself, so that nothing of it is downloaded again.</param>
@@ -36,17 +38,39 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         using var db = await factory.CreateDbContextAsync(ct);
         var same = show.TvdbId > 0 ? await db.SonarrSeriesRecords.AsNoTracking().Where(s => s.TvdbId == show.TvdbId && s.Id != show.Id).ToListAsync(ct) : [];
         var all = same.Where(s => s.WillDownloadMore || wholeShow && s.Monitored).Prepend(show).ToList();
-        var seasons = all.SelectMany(s => (s.EmptySeasons ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).Select(int.Parse).ToHashSet();
-        if (seasons.Count > 0)
-            await StopIfRequestedAsync(r => r.Media.MediaType == "tv" && r.Media.TvdbId == show.TvdbId && r.Seasons?.Where(s => IsOpen(s.Status) && seasons.Contains(s.SeasonNumber)).Select(s => s.SeasonNumber).Order().ToList() is { Count: > 0 } asked
-                ? SonarrSeriesRecord.SeasonNames(string.Join(",", asked)) : null, show.Title, ct);
+        await StopIfSeasonRequestedAsync(show, all, airing: wholeShow, ct);
         return UndoOf(await AllAsync(all, series => ChangeAsync(series, json =>
         {
             if (wholeShow) json["monitored"] = false;
-            // Older versions of Sonarr don't have it.
-            if (json.ContainsKey("monitorNewItems")) json["monitorNewItems"] = "none";
-            foreach (var season in Seasons(json).Where(s => !HasFiles(s))) season["monitored"] = false;
+            StopNextSeasons(json);
         }, null, ct)));
+    }
+
+    /// <summary>
+    /// Makes a show that is not monitored requestable in Seer again, by unmonitoring its seasons without files.
+    /// Another Sonarr that follows the show keeps doing so.
+    /// </summary>
+    /// <param name="show">As it was shown.</param>
+    public async Task<Undo> UnblockAsync(SonarrSeriesRecord show, CancellationToken ct = default)
+    {
+        await StopIfSeasonRequestedAsync(show, [show], airing: false, ct);
+        return UndoOf(await ChangeAsync(show, StopNextSeasons, null, ct));
+    }
+
+    private static void StopNextSeasons(JsonObject json)
+    {
+        // Older versions of Sonarr don't have it.
+        if (json.ContainsKey("monitorNewItems")) json["monitorNewItems"] = "none";
+        foreach (var season in Seasons(json).Where(s => !HasFiles(s))) season["monitored"] = false;
+    }
+
+    // Seer keeps a request approved after its season is complete, so only the seasons that still wait for episodes count.
+    private async Task StopIfSeasonRequestedAsync(SonarrSeriesRecord show, List<SonarrSeriesRecord> all, bool airing, CancellationToken ct)
+    {
+        var seasons = all.SelectMany(s => $"{s.EmptySeasons},{(airing ? s.AiringSeasons : "")}".Split(',', StringSplitOptions.RemoveEmptyEntries)).Select(int.Parse).ToHashSet();
+        if (seasons.Count > 0)
+            await StopIfRequestedAsync(r => r.Media.MediaType == "tv" && r.Media.TvdbId == show.TvdbId && r.Seasons?.Where(s => IsOpen(s.Status) && seasons.Contains(s.SeasonNumber)).Select(s => s.SeasonNumber).Order().ToList() is { Count: > 0 } asked
+                ? SonarrSeriesRecord.SeasonNames(string.Join(",", asked)) : null, show.Title, ct);
     }
 
     /// <summary>Monitors a show with its next seasons, including one that is announced already.</summary>
@@ -85,13 +109,13 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not check the requests for {Title}", title);
-            throw new MonitoringStoppedException("Nothing was changed: Seer can't be reached to check whether someone requested it.");
+            throw new MonitoringStoppedException(NothingChanged + "Seer can't be reached to check whether someone requested it.");
         }
         foreach (var request in open.Where(r => IsOpen(r.Status)))
             if (asksFor(request) is { } what)
             {
                 var by = new[] { request.RequestedBy.DisplayName, request.RequestedBy.Username, request.RequestedBy.PlexUsername }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "someone";
-                throw new MonitoringStoppedException($"Nothing was changed: {by} requested {(what == "It" ? title : $"{what} of {title}")} in Seer.");
+                throw new MonitoringStoppedException($"{NothingChanged}{by} requested {(what == "It" ? title : $"{what} of {title}")} in Seer.");
             }
     }
 
@@ -101,26 +125,65 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         var undo = new List<Revert>();
         Revert all = async word =>
         {
-            foreach (var one in undo) await one(word);
+            // One that can't go back does not keep the others from it.
+            var failed = new List<Exception>();
+            foreach (var one in undo)
+                try { await one(word); }
+                catch (Exception ex) { failed.Add(ex); }
+            if (failed.Count == 1 && undo.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed[0]);
+            if (failed.Count > 0) throw new InvalidOperationException($"{failed.Count} of {undo.Count} could not be put back: {string.Join(" ", failed.Select(Reason))}", failed[0]);
         };
         try
         {
             foreach (var item in items) undo.Add(await change(item));
         }
-        catch when (undo.Count > 0)
+        catch (Exception ex) when (undo.Count > 0)
         {
-            await all("Put back");
+            try { await all("Put back"); }
+            catch (Exception left) { throw new InvalidOperationException($"{Reason(ex)} What was changed before that is not all put back: {Reason(left)}", ex); }
             throw;
         }
         return all;
     }
 
-    // During a sync the old values would be stored over the new ones. An undo waits, because it can't be asked again.
-    private static async Task<IDisposable> TurnAsync(string app, int instanceId, bool wait, CancellationToken ct)
+    private static string Reason(Exception ex) => ex is InvalidOperationException ? ex.Message.Replace(NothingChanged, "") : "The app could not be reached.";
+
+    // During a sync the old values would be stored over the new ones. An undo waits, because it can't be asked again,
+    // but not with the lock, so that other changes can go on.
+    private static async Task<IDisposable> StartAsync(string app, int instanceId, bool wait, CancellationToken ct)
     {
         var source = $"{app.ToLowerInvariant()} {instanceId}";
-        return wait ? await SyncTurn.TakeAsync(source, null, ct)
-            : SyncTurn.TryTake(source) ?? throw new MonitoringStoppedException($"Nothing was changed: {app} is syncing now. Try again when it is done.");
+        while (true)
+        {
+            await Lock.WaitAsync(ct);
+            if (SyncTurn.TryTake(source) is { } turn) return new Started(turn);
+            Lock.Release();
+            if (!wait) throw new MonitoringStoppedException($"{NothingChanged}{app} is syncing now. Try again when it is done.");
+            (await SyncTurn.TakeAsync(source, null, ct)).Dispose();
+        }
+    }
+
+    private sealed class Started(IDisposable turn) : IDisposable
+    {
+        public void Dispose()
+        {
+            turn.Dispose();
+            Lock.Release();
+        }
+    }
+
+    // The app accepted the change, so when it can't be read back, the change still counts and can be undone.
+    private async Task<T> ReadBackAsync<T>(Func<Task<T>> read, T sent, string title, string app)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (Exception ex) when (ex is not MonitoringStoppedException)
+        {
+            logger.LogWarning(ex, "{App} accepted the change for {Title}, but it could not be checked", app, title);
+            return sent;
+        }
     }
 
     private static async Task<T> GetAsync<T>(Func<Task<T>> get, string title, string app)
@@ -136,7 +199,7 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
     }
 
     private static MonitoringStoppedException Changed(string title, string app) =>
-        new($"Nothing was changed: {title} was changed in {app} after the last sync. It is up to date here now, so check it again.");
+        new($"{NothingChanged}{title} was changed in {app} after the last sync. It is up to date here now, so check it again.");
 
     private static InvalidOperationException NotKept(string title, string app) =>
         new($"{app} did not keep the change for {title}. Check it in {app}.");
@@ -144,99 +207,83 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
     private async Task<Revert> SetMonitoredAsync(RadarrMovieRecord seen, bool monitored, string? undo, CancellationToken ct)
     {
         const string app = "Radarr";
-        await Lock.WaitAsync(ct);
-        try
+        using var turn = await StartAsync(app, seen.RadarrInstanceId, undo != null, ct);
+        using var db = await factory.CreateDbContextAsync(ct);
+        var record = await db.RadarrMovieRecords.Include(m => m.RadarrInstance).SingleOrDefaultAsync(m => m.Id == seen.Id, ct)
+            ?? throw new MonitoringStoppedException($"{seen.Title} is not in {app} any more.");
+        var (url, key) = (record.RadarrInstance!.Url, record.RadarrInstance.ApiKey);
+        Task<RadarrMovieResource> Read() => GetAsync(() => radarr.GetMovieAsync(url, key, record.RadarrMovieId, ct), record.Title, app);
+        async Task StoreAsync(bool value)
         {
-            using var turn = await TurnAsync(app, seen.RadarrInstanceId, undo != null, ct);
-            using var db = await factory.CreateDbContextAsync(ct);
-            var record = await db.RadarrMovieRecords.Include(m => m.RadarrInstance).SingleOrDefaultAsync(m => m.Id == seen.Id, ct)
-                ?? throw new MonitoringStoppedException($"{seen.Title} is not in {app} any more.");
-            var (url, key) = (record.RadarrInstance!.Url, record.RadarrInstance.ApiKey);
-            Task<RadarrMovieResource> Read() => GetAsync(() => radarr.GetMovieAsync(url, key, record.RadarrMovieId, ct), record.Title, app);
-            async Task StoreAsync(bool value)
-            {
-                record.Monitored = value;
-                await db.SaveChangesAsync(ct);
-                if (matchStore != null) await matchStore.MarkStaleAsync(ct);
-            }
-
-            var now = await Read();
-            if (now.TmdbId != seen.TmdbId) throw new MonitoringStoppedException($"Nothing was changed: {app} has another movie under this number now. Sync {app} first.");
-            if (now.Monitored != seen.Monitored || (now.MovieFile == null) != (seen.FileId == null))
-            {
-                await StoreAsync(now.Monitored);
-                throw Changed(record.Title, app);
-            }
-
-            await radarr.SetMonitoredAsync(url, key, record.RadarrMovieId, monitored, ct);
-            var after = await Read();
-            await StoreAsync(after.Monitored);
-            if (after.Monitored != monitored) throw NotKept(record.Title, app);
-            Log(undo, app, record.RadarrInstance.Name, record.Title, now.Monitored == after.Monitored ? "" : $"{Word(now.Monitored)} → {Word(after.Monitored)}");
-            return word => SetMonitoredAsync(record, now.Monitored, word, CancellationToken.None);
+            record.Monitored = value;
+            await db.SaveChangesAsync(ct);
+            if (matchStore != null) await matchStore.MarkStaleAsync(ct);
         }
-        finally
+
+        var now = await Read();
+        if (now.TmdbId != seen.TmdbId) throw new MonitoringStoppedException($"{NothingChanged}{app} has another movie under this number now. Sync {app} first.");
+        if (now.Monitored != seen.Monitored || (now.MovieFile == null) != (seen.FileId == null))
         {
-            Lock.Release();
+            await StoreAsync(now.Monitored);
+            throw Changed(record.Title, app);
         }
+
+        await radarr.SetMonitoredAsync(url, key, record.RadarrMovieId, monitored, ct);
+        var after = await ReadBackAsync(async () => (await Read()).Monitored, monitored, record.Title, app);
+        await StoreAsync(after);
+        if (after != monitored) throw NotKept(record.Title, app);
+        Log(undo, app, record.RadarrInstance.Name, record.Title, now.Monitored == after ? "" : $"{Word(now.Monitored)} → {Word(after)}");
+        return word => SetMonitoredAsync(record, now.Monitored, word, CancellationToken.None);
     }
 
     // Sonarr wants the whole show back, so everything but the change goes back as it came, also what Statsarr does not know.
     private async Task<Revert> ChangeAsync(SonarrSeriesRecord seen, Action<JsonObject> change, string? undo, CancellationToken ct)
     {
         const string app = "Sonarr";
-        await Lock.WaitAsync(ct);
-        try
+        using var turn = await StartAsync(app, seen.SonarrInstanceId, undo != null, ct);
+        using var db = await factory.CreateDbContextAsync(ct);
+        var record = await db.SonarrSeriesRecords.Include(s => s.SonarrInstance).SingleOrDefaultAsync(s => s.Id == seen.Id, ct)
+            ?? throw new MonitoringStoppedException($"{seen.Title} is not in {app} any more.");
+        var (url, key) = (record.SonarrInstance!.Url, record.SonarrInstance.ApiKey);
+        Task<JsonObject> Read() => GetAsync(() => sonarr.GetSeriesJsonAsync(url, key, record.SonarrSeriesId, ct), record.Title, app);
+        async Task StoreAsync(JsonObject json)
         {
-            using var turn = await TurnAsync(app, seen.SonarrInstanceId, undo != null, ct);
-            using var db = await factory.CreateDbContextAsync(ct);
-            var record = await db.SonarrSeriesRecords.Include(s => s.SonarrInstance).SingleOrDefaultAsync(s => s.Id == seen.Id, ct)
-                ?? throw new MonitoringStoppedException($"{seen.Title} is not in {app} any more.");
-            var (url, key) = (record.SonarrInstance!.Url, record.SonarrInstance.ApiKey);
-            Task<JsonObject> Read() => GetAsync(() => sonarr.GetSeriesJsonAsync(url, key, record.SonarrSeriesId, ct), record.Title, app);
-            async Task StoreAsync(JsonObject json)
-            {
-                record.SetMonitoring(json.Deserialize<SonarrSeriesResource>()!);
-                await db.SaveChangesAsync(ct);
-                if (matchStore != null) await matchStore.MarkStaleAsync(ct);
-            }
-
-            var json = await Read();
-            if (json["tvdbId"]?.GetValue<int>() != seen.TvdbId) throw new MonitoringStoppedException($"Nothing was changed: {app} has another show under this number now. Sync {app} first.");
-            if (!seen.HasMonitoring(json.Deserialize<SonarrSeriesResource>()!))
-            {
-                await StoreAsync(json);
-                throw Changed(record.Title, app);
-            }
-
-            var before = json.DeepClone().AsObject();
-            change(json);
-            if (!JsonNode.DeepEquals(before, json)) await sonarr.UpdateSeriesAsync(url, key, record.SonarrSeriesId, json, ct);
-
-            var changed = Seasons(json).Zip(Seasons(before)).Where(s => IsMonitored(s.First) != IsMonitored(s.Second)).ToDictionary(s => Number(s.First), s => IsMonitored(s.Second));
-            var after = await Read();
-            // Sonarr changes the episodes with their season.
-            foreach (var season in Seasons(after).Where(s => changed.ContainsKey(Number(s))))
-            {
-                var (number, monitored) = (Number(season), IsMonitored(season));
-                foreach (var episode in await db.SonarrEpisodeRecords.Where(e => e.SonarrSeriesRecordId == record.Id && e.SeasonNumber == number).ToListAsync(ct)) episode.Monitored = monitored;
-            }
-            await StoreAsync(after);
-            if (Monitoring(after) != Monitoring(json)) throw NotKept(record.Title, app);
-            Log(undo, app, record.SonarrInstance.Name, record.Title, Difference(before, after));
-
-            return word => ChangeAsync(record, now =>
-            {
-                now["monitored"] = before["monitored"]?.DeepClone();
-                if (before.ContainsKey("monitorNewItems")) now["monitorNewItems"] = before["monitorNewItems"]?.DeepClone();
-                foreach (var season in Seasons(now))
-                    if (changed.TryGetValue(Number(season), out var was)) season["monitored"] = was;
-            }, word, CancellationToken.None);
+            record.SetMonitoring(json.Deserialize<SonarrSeriesResource>()!);
+            await db.SaveChangesAsync(ct);
+            if (matchStore != null) await matchStore.MarkStaleAsync(ct);
         }
-        finally
+
+        var json = await Read();
+        if (json["tvdbId"]?.GetValue<int>() != seen.TvdbId) throw new MonitoringStoppedException($"{NothingChanged}{app} has another show under this number now. Sync {app} first.");
+        if (!seen.HasMonitoring(json.Deserialize<SonarrSeriesResource>()!))
         {
-            Lock.Release();
+            await StoreAsync(json);
+            throw Changed(record.Title, app);
         }
+
+        var before = json.DeepClone().AsObject();
+        change(json);
+        if (!JsonNode.DeepEquals(before, json)) await sonarr.UpdateSeriesAsync(url, key, record.SonarrSeriesId, json, ct);
+
+        var changed = Seasons(json).Zip(Seasons(before)).Where(s => IsMonitored(s.First) != IsMonitored(s.Second)).ToDictionary(s => Number(s.First), s => IsMonitored(s.Second));
+        var after = await ReadBackAsync(Read, json, record.Title, app);
+        // Sonarr changes the episodes with their season.
+        foreach (var season in Seasons(after).Where(s => changed.ContainsKey(Number(s))))
+        {
+            var (number, monitored) = (Number(season), IsMonitored(season));
+            foreach (var episode in await db.SonarrEpisodeRecords.Where(e => e.SonarrSeriesRecordId == record.Id && e.SeasonNumber == number).ToListAsync(ct)) episode.Monitored = monitored;
+        }
+        await StoreAsync(after);
+        if (Monitoring(after) != Monitoring(json)) throw NotKept(record.Title, app);
+        Log(undo, app, record.SonarrInstance.Name, record.Title, Difference(before, after));
+
+        return word => ChangeAsync(record, now =>
+        {
+            now["monitored"] = before["monitored"]?.DeepClone();
+            if (before.ContainsKey("monitorNewItems")) now["monitorNewItems"] = before["monitorNewItems"]?.DeepClone();
+            foreach (var season in Seasons(now))
+                if (changed.TryGetValue(Number(season), out var was)) season["monitored"] = was;
+        }, word, CancellationToken.None);
     }
 
     // The only thing Statsarr changes in another app, so the log says exactly what, and what it was before.

@@ -51,6 +51,7 @@ else
         try
         {
             var undo = Series == null ? await Monitoring.UnmonitorAsync(Movies)
+                : Unblock ? await Monitoring.UnblockAsync(Series!)
                 : Monitor ? await Monitoring.MonitorAsync(Series!) : await Monitoring.UnmonitorAsync(Series!, WholeShow);
             Snackbar.Add(done, Severity.Success, options =>
             {

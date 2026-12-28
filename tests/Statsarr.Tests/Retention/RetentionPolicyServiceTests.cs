@@ -286,6 +286,24 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
+    public async Task ReleasingOnlyASeasonKeepsTheShow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
+        await policies.KeepAsync(Row(show[1]), "Favorite");
+        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true },
+            "Want to watch", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
+
+        await policies.UnkeepAsync([Row(show[1])], onlyThese: true);
+
+        Assert.Equal("Want to watch", Assert.Single(await policies.GetPoliciesAsync()).Notes);
+        await engine.PopulateDeletionPrioritiesAsync(show);
+        Assert.All(show, s => Assert.True(s.IsPolicyProtected));
+    }
+
+    [Fact]
     public async Task TheDetailsKnowWhetherTheShowOrOnlyTheSeasonWasDecided()
     {
         using var factory = TestDbContextFactory.CreateInMemory();

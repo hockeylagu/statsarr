@@ -187,17 +187,18 @@ public class RetentionPolicyService : IRetentionPolicyService
         return record.StableKey;
     }
 
-    public Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default) =>
-        RemoveAsync(rows, p => p.Policy == RetentionPolicyType.Delete, ct);
+    public Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default) =>
+        RemoveAsync(rows, onlyThese, p => p.Policy == RetentionPolicyType.Delete, ct);
 
-    public Task UnkeepAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default) =>
-        RemoveAsync(rows, p => p.Policy is RetentionPolicyType.KeepForever or RetentionPolicyType.KeepUntilDate or RetentionPolicyType.HighReplayValue, ct);
+    public Task UnkeepAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default) =>
+        RemoveAsync(rows, onlyThese, p => p.Policy is RetentionPolicyType.KeepForever or RetentionPolicyType.KeepUntilDate or RetentionPolicyType.HighReplayValue, ct);
 
-    private async Task RemoveAsync(IReadOnlyCollection<MatchedMediaRecord> rows, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
+    private async Task RemoveAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
     {
         // The choice can be on the row or on its show.
-        var keys = rows.Select(ItemKey).Concat(rows.Select(r => r.StableKey))
-            .Concat(rows.Where(r => r.IsVersion).Select(r => ItemKey(r.StableKey, null, r.FileName))).ToHashSet();
+        var keys = rows.Select(ItemKey).ToHashSet();
+        if (!onlyThese)
+            keys.UnionWith(rows.Select(r => r.StableKey).Concat(rows.Where(r => r.IsVersion).Select(r => ItemKey(r.StableKey, null, r.FileName))));
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var marks = (await db.RetentionPolicies.ToListAsync(ct)).Where(which)
             .Where(p => PolicyKeys(p).Any(keys.Contains)).ToList();

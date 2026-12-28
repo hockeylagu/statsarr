@@ -179,13 +179,13 @@
         var series = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.SonarrSeries ?? r.SonarrEpisode?.Series).FirstOrDefault(s => s != null);
         if (Entry.RadarrMovie is { } movie)
             facts.Add(("Radarr", _monitoredMovies.Count > 0 ? Monitored : "Not monitored", TitleLink.Radarr(movie), _monitoredMovies.Count > 0));
-        // The line about the next season has it.
-        else if (_next != null) { }
         else if (series != null)
         {
             var again = Rows.Any(r => r.MayDownloadAgain);
-            facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
-                TitleLink.Sonarr(series), again || series.WillDownloadMore));
+            // The line about the next season says the rest.
+            if (_next == null || again)
+                facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
+                    TitleLink.Sonarr(series), again || series.WillDownloadMore));
         }
         else facts.Add(("Radarr, Sonarr", "In neither", null, false));
         facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null, false));
