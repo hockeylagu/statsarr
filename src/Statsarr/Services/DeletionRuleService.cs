@@ -11,8 +11,8 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 21;
-    public const string UnmonitorRule = "Not watched: unmonitor the next season in Sonarr first";
+    public const int RulesVersion = 22;
+    public const string UnmonitorRule = "Not watched: unmonitor the next season first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -171,8 +171,8 @@ public class DeletionRuleService : IDeletionRuleService
             var series = parts.SelectMany(p => p.GroupedEntries.Append(p)).Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series)
                 .OfType<SonarrSeriesRecord>().Distinct().ToList();
             var downloadsMore = series.Any(s => s.WillDownloadMore);
-            var isProtected = parts.Any(p => p.IsPolicyProtected);
-            var notFollowed = downloadsMore && !isProtected && !tautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
+            // Keeping what is there says nothing about wanting more of it.
+            var notFollowed = downloadsMore && !tautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
                 && SeasonInterest.For(parts, now) is { IsFinished: false } interest && !interest.IsWatchedNow(now);
             foreach (var part in parts)
             {

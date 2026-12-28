@@ -11,10 +11,19 @@
 {
     if (!OnlyMark) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
 }
-else if (!Entry.IsPolicyProtected && Entry.IsDownloaded)
+else if (Entry.IsPolicyProtected)
 {
-    @Button(MarkText ?? $"Mark {(_isShow ? "show " : Rows.Count > 1 ? "movie " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
-    if (!OnlyMark) { @Button("Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
+    if (!OnlyMark && !Entry.IsKeptByTag) { @Button("Stop keeping", Icons.Material.Filled.Undo, UnkeepAsync, $"Stop keeping {Name}") }
+}
+else if (Entry.IsDownloaded)
+{
+    @Button(MarkText ?? $"Mark {(_isShow ? "show " : Rows.Count > 1 ? "movie " : Entry.IsVersion ? "this version " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
+    if (!OnlyMark) { @Button(_isShow ? "Keep show" : Entry.IsVersion && Rows.Count == 1 ? "Keep this version" : "Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
+    if (Part != null)
+    {
+        @Button($"Mark only {PartName}", Icons.Material.Filled.Check, () => ChangeAsync(() => Policies.MarkForDeletionAsync(Record(Part))), $"Mark only {PartName} for deletion")
+        @Button($"Keep only {PartName}", Icons.Material.Filled.BookmarkAdd, () => KeepAsync([Record(Part)], $"{Name} · {PartName}"), $"Keep only {PartName}")
+    }
 }
 
 @code {
@@ -25,11 +34,15 @@ else if (!Entry.IsPolicyProtected && Entry.IsDownloaded)
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
     [Parameter] public string? MarkText { get; set; }
+    /// <summary>The season or file of the show that is open, to decide on it alone.</summary>
+    [Parameter] public MatchedMediaEntry? Part { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _isShow, _busy;
 
     protected override void OnParametersSet() => _isShow = RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
+
+    private string PartName => Part!.IsSeasonGroup && Part.SeasonNumber is { } number ? number == 0 ? "specials" : $"season {number}" : "this file";
 
     private string Name => _isShow ? Row.FileName : TitleRow.NameOf(Entry);
 
@@ -58,16 +71,19 @@ else if (!Entry.IsPolicyProtected && Entry.IsDownloaded)
 
     private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList()));
 
-    private async Task KeepAsync()
+    private Task UnkeepAsync() => ChangeAsync(() => Policies.UnkeepAsync(Rows.Select(Record).ToList()));
+
+    // All files: keep the movie, and with it a better file that comes later.
+    private Task KeepAsync() => KeepAsync(_isShow || Rows.Count == Rows[0].VersionCount ? [Row] : Rows.Select(Record).ToList(), Name);
+
+    private async Task KeepAsync(List<MatchedMediaRecord> rows, string name)
     {
-        var row = Row;
-        var dialog = await Dialogs.ShowAsync<KeepDialog>("Keep", new DialogParameters<KeepDialog> { { d => d.Name, Name }, { d => d.Action, "Keep" } },
+        var dialog = await Dialogs.ShowAsync<KeepDialog>("Keep", new DialogParameters<KeepDialog> { { d => d.Name, name }, { d => d.Action, "Keep" } },
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
         if (await dialog.Result is { Canceled: false, Data: KeepDialog.Choice choice })
             await ChangeAsync(async () =>
             {
-                // All files: keep the movie, and with it a better file that comes later.
-                foreach (var kept in _isShow || Rows.Count == Rows[0].VersionCount ? [row] : Rows.Select(Record)) await Policies.KeepAsync(kept, choice.Reason, choice.Until);
+                foreach (var kept in rows) await Policies.KeepAsync(kept, choice.Reason, choice.Until);
             });
     }
 

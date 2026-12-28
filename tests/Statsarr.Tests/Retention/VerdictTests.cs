@@ -9,7 +9,7 @@ public class VerdictTests
 {
     [Theory]
     [InlineData(DeletionRuleService.SeedingRule, VerdictKind.NotYet, "Not yet", "actively seeding")]
-    [InlineData(DeletionRuleService.UnmonitorRule, VerdictKind.NotYet, "Not yet", "unmonitor the next season in Sonarr first")]
+    [InlineData(DeletionRuleService.UnmonitorRule, VerdictKind.NotYet, "Not yet", "unmonitor the next season first")]
     [InlineData("Protected: Watched within 60 days", VerdictKind.No, "No", "watched within 60 days")]
     [InlineData("Last completed 97 days ago (+6) [Score: 6]", VerdictKind.No, "No", "low score")]
     [InlineData("No files on disk (0 B)", VerdictKind.No, "Nothing to delete", "no files on disk")]

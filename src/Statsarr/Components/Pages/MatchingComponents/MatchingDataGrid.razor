@@ -245,7 +245,7 @@ else
             </TemplateColumn>
         </Columns>
         <ChildRowContent>
-            <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Links="_links"
+            <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Show="@ShowOf(context.Item)"
                             OnDetailsClick="OnShowDetails" OnChanged="OnChanged" />
         </ChildRowContent>
         <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
@@ -269,6 +269,8 @@ else
 
     /// <summary>The seasons of a show, or the title alone.</summary>
     [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
+    /// <summary>All rows of the same show, or the title alone.</summary>
+    [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> ShowOf { get; set; } = e => [e];
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private Statsarr.Services.AppLinks? _links;

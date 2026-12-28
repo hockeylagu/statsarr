@@ -497,7 +497,7 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync(stopped);
         Assert.All(stopped, s => Assert.False(s.ShouldUnmonitor));
         var start = MonitoringItem.ToStart(stopped, DateTime.UtcNow);
-        if (followed) Assert.Equal("Monitor the show", Assert.Single(start).Series!.ResumeSteps);
+        if (followed) Assert.Equal("Monitor next seasons", NextSeason.For(stopped, DateTime.UtcNow)!.Answer);
         else Assert.Empty(start);
     }
 

@@ -145,6 +145,9 @@ public class MatchedMediaEntry
     public bool IsMissingOnDisk { get; set; }
     public bool HasVerifiedSavings => VerifiedBytes > 0;
     public int? PlexShowTvdbId { get; set; }
+    /// <summary>A tag in Radarr or Sonarr keeps it, so it can only be released there.</summary>
+    public bool IsKeptByTag => IsPolicyProtected && System.Text.RegularExpressions.Regex.IsMatch(RetentionSource, @"^(Radarr|Sonarr)-\d+ tag \d+$");
+
     public bool IsPolicyProtected => RetentionPolicy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate;
     public MatchedMediaEntry CopyForScoring() => (MatchedMediaEntry)MemberwiseClone();
 }

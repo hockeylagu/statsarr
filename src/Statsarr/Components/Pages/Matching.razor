@@ -49,7 +49,7 @@ else if (_matches.Any())
     <MudPaper Class="mb-4">
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" SortBySize="@(Sort == "size")"
                           OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
-                          PartsOf="PartsOf" OnChanged="() => LoadMatches()" />
+                          PartsOf="PartsOf" ShowOf="SeasonsOf" OnChanged="() => LoadMatches()" />
     </MudPaper>
 }
 

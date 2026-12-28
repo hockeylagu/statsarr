@@ -4,7 +4,7 @@
 
 A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, and suggests what you could remove.
 
-**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself.
+**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. The only thing it changes in your apps is what Radarr and Sonarr monitor, when you select one of the **Unmonitor** or **Monitor** buttons.
 
 ## What it does
 
@@ -18,7 +18,7 @@ Radarr, Sonarr and qBittorrent can each have several instances.
 
 ## Before you install
 
-- **There is no login.** Anyone who can open Statsarr can use it and change its settings. Keep it on your home network, or behind a proxy that asks for a login.
+- **There is no login.** Anyone who can open Statsarr can use it, change its settings and change what Radarr and Sonarr monitor. Keep it on your home network, or behind a proxy that asks for a login.
 - **Its database holds your service tokens, API keys and passwords, unencrypted.** Don't share `statsarr.db` or its backups.
 
 ## Install on Unraid

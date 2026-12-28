@@ -68,11 +68,11 @@ public class ArrServiceTests : IDisposable
         Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<SonarrSeriesResource>(json)!.MonitorsNext);
 
     [Theory]
-    [InlineData("all", false, 0, null, "Set No New Seasons")]
-    [InlineData("all", true, 0, null, "Set No New Seasons · Turn off season 2")]
+    [InlineData("all", false, 0, null, "Unmonitor next seasons")]
+    [InlineData("all", true, 0, null, "Unmonitor season 2 and later")]
     [InlineData("none", true, 5, "2030-01-01", "Season 2 still airing")]
     [InlineData("none", true, 5, null, "")]
-    [InlineData(null, true, 0, null, "Turn off season 2")]
+    [InlineData(null, true, 0, null, "Unmonitor season 2")]
     public async Task Sonarr_SaysWhatToChangeToStopNewSeasons(string? newItems, bool monitored, int files, string? airing, string expected)
     {
         _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([new SonarrSeriesResource

@@ -242,6 +242,50 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
+    public async Task KeepingAShowStillSuggestsToStopItsNextSeason()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var season = CreateSeason(2);
+        var series = season.SonarrSeries!;
+        // A season shows one of its episodes.
+        season.PlexEpisode = season.GroupedEntries[0].PlexEpisode;
+        (series.Status, series.Monitored, series.MonitorsNext, series.MonitorsNewSeasons, series.EmptySeasons) = ("continuing", true, true, true, "3");
+        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Friends", StableKey = policies.ResolveStableKey(season), IsWholeShow = true }, "Favorite");
+        await engine.PopulateDeletionPrioritiesAsync([season]);
+
+        Assert.True(season.IsPolicyProtected);
+        Assert.Equal(0, season.DeletionScore);
+        var next = NextSeason.For([season], DateTime.UtcNow)!;
+        Assert.Equal((true, "Unmonitor season 3 and later", "nobody finished season 2 (0 of 2)"), (next.Stop, next.Answer, next.Why));
+        Assert.True(next.Monitors(3));
+        Assert.False(next.Monitors(2));
+
+        // The choice about its next seasons is another one.
+        await policies.SkipNextSeasonsAsync(series, "Want to watch");
+        await policies.UnkeepAsync([Row(season)]);
+        await engine.PopulateDeletionPrioritiesAsync([season]);
+        Assert.False(season.IsPolicyProtected);
+        Assert.Equal("Want to watch", Assert.Single(await policies.GetPoliciesAsync()).Notes);
+        Assert.Null(NextSeason.For([season], DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task ReleasingASeasonLeavesTheOthersKeptAndMarked()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        await policies.KeepAsync(Row(CreateSeason(1)), "Favorite");
+        await policies.KeepAsync(Row(CreateSeason(2)), "Favorite");
+        await policies.MarkForDeletionAsync(Row(CreateSeason(3)));
+
+        await policies.UnkeepAsync([Row(CreateSeason(1)), Row(CreateSeason(3))]);
+
+        Assert.Equal(["Friends - Season 02", "Friends - Season 03"], (await policies.GetPoliciesAsync()).Select(p => p.Title));
+    }
+
+    [Fact]
     public async Task KeepingNeedsAReason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();

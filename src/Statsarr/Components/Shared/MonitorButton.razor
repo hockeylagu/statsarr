@@ -1,0 +1,93 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@inject MonitoringService Monitoring
+@inject ISnackbar Snackbar
+@inject ILogger<MonitorButton> Logger
+@* Changes what Radarr or Sonarr monitors, with a way back. *@
+@if (Compact)
+{
+    <MudTooltip Text="@Text">
+        <MudIconButton Icon="@Icon" Size="Size.Small" Disabled="_busy" aria-label="@($"{Text}: {Name}")" OnClick="ChangeAsync" />
+    </MudTooltip>
+}
+else if (Inline)
+{
+    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="pa-0" Style="min-width:0" Disabled="_busy" aria-label="@($"{Text}: {Name}")" OnClick="ChangeAsync">@Text</MudButton>
+}
+else
+{
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icon" Disabled="_busy" OnClick="ChangeAsync">@Text</MudButton>
+}
+
+@code {
+    [Parameter] public SonarrSeriesRecord? Series { get; set; }
+    /// <summary>The movie in each Radarr that has it, instead of a show. They can only be unmonitored.</summary>
+    [Parameter] public List<RadarrMovieRecord> Movies { get; set; } = [];
+    /// <summary>Monitors the show, instead of stopping.</summary>
+    [Parameter] public bool Monitor { get; set; }
+    /// <summary>Stops the show itself too, and not only its next seasons.</summary>
+    [Parameter] public bool WholeShow { get; set; }
+    [Parameter] public bool Compact { get; set; }
+    /// <summary>In a line of text.</summary>
+    [Parameter] public bool Inline { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool _busy;
+
+    private string What => Series == null ? "movie" : WholeShow ? "show" : "next seasons";
+    private string Text => $"{(Monitor ? "Monitor" : "Unmonitor")} {What}";
+    private string Icon => Monitor ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
+    private string Name => Series?.Title ?? Movies[0].Title;
+    private string App => Series != null ? "Sonarr" : "Radarr";
+
+    private async Task ChangeAsync()
+    {
+        // The row can show another title, or be gone, when someone selects Undo.
+        var (name, app, changed) = (Name, App, OnChanged);
+        var done = $"{(Monitor ? "Monitored" : "Unmonitored")} {(What == "next seasons" ? $"next seasons of {name}" : name)} in {app}";
+        _busy = true;
+        try
+        {
+            var undo = Series == null ? await Monitoring.UnmonitorAsync(Movies)
+                : Monitor ? await Monitoring.MonitorAsync(Series!) : await Monitoring.UnmonitorAsync(Series!, WholeShow);
+            Snackbar.Add(done, Severity.Success, options =>
+            {
+                options.Action = "Undo";
+                options.OnClick = async _ =>
+                {
+                    try
+                    {
+                        await undo();
+                        await changed.InvokeAsync();
+                    }
+                    catch (Exception ex) { await FailAsync(ex, name, app, changed); }
+                };
+                options.RequireInteraction = false;
+                options.VisibleStateDuration = 10_000;
+            });
+            await changed.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            await FailAsync(ex, name, app, changed);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task FailAsync(Exception ex, string name, string app, EventCallback changed)
+    {
+        if (ex is MonitoringStoppedException) Logger.LogInformation("{Title} in {App}: {Reason}", name, app, ex.Message);
+        else Logger.LogError(ex, "Could not change {Title} in {App}", name, app);
+        Snackbar.Add(ex is InvalidOperationException ? ex.Message : $"Could not change {name} in {app}. Check that {app} is running, then try again.",
+            ex is MonitoringStoppedException ? Severity.Warning : Severity.Error, options =>
+            {
+                options.RequireInteraction = false;
+                options.VisibleStateDuration = 10_000;
+            });
+        // What the app says now is stored, so the page can show it.
+        await changed.InvokeAsync();
+    }
+}

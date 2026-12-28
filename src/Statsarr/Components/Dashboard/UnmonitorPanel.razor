@@ -4,7 +4,6 @@
 @using Statsarr.Services
 @inject IMediaMatchingService Matching
 @inject DashboardInsights Insights
-@inject AppLinkService AppLinkService
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -16,7 +15,7 @@
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
         @if (_count > 0)
         {
-            <PanelRow Label="Stop: nobody finished the latest one" Value="@Count(_count)" />
+            <PanelRow Label="Unmonitor: nobody finished the latest one" Value="@Count(_count)" />
         }
         @if (_failed)
         {
@@ -39,12 +38,12 @@
         }
         @if (_start.Count > 0)
         {
-            <PanelRow Label="Watched, but the next one won't download" Value="@Count(_start.Count)"
+            <PanelRow Label="Watched, but the next one isn't monitored" Value="@Count(_start.Count)"
                       Open="_showStart" Controls="shows-to-start" OnToggle="() => _showStart = !_showStart" />
             <MudCollapse Expanded="_showStart" id="shows-to-start">
                 @foreach (var item in _start)
                 {
-                    @Row(item.Title, $"matching?q={Uri.EscapeDataString(item.Title)}", item.Reason, item.Series?.ResumeSteps, item.Series, KeepDialog.KeepUnmonitored)
+                    @Row(item.Title, $"matching?q={Uri.EscapeDataString(item.Title)}", item.Reason, null, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
             </MudCollapse>
         }
@@ -75,11 +74,10 @@
     private List<SonarrSeriesRecord> _allBlocked = [], _blocked = [];
     private HashSet<string> _skipped = [];
     private bool _showStart, _showBlocked;
-    private AppLinks? _links;
     private int _count;
     private bool _failed;
 
-    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons) => @<div class="d-flex align-start justify-space-between py-2">
+    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons, bool monitor = false) => @<div class="d-flex align-start justify-space-between py-2">
         <div style="overflow-wrap:anywhere">
             <MudLink Href="@href">@title</MudLink>
             @if (!string.IsNullOrEmpty(reason))
@@ -92,9 +90,12 @@
             }
         </div>
         <div class="d-flex flex-shrink-0">
-            <OpenInApp Href="@(_links?.Sonarr(series))" App="Sonarr" />
             @if (series != null)
             {
+                if (monitor || series.CanUnmonitorNext)
+                {
+                    <MonitorButton Series="series" Monitor="monitor" Compact="true" OnChanged="OnChanged" />
+                }
                 <MudTooltip Text="Remove from list">
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => SkipAsync(series, reasons)"
                                    aria-label="@($"Remove {title} from next seasons")" />
@@ -170,7 +171,6 @@
         _failed = false;
         try
         {
-            _links ??= await AppLinkService.GetAsync();
             var (stop, start) = await Task.Run(async () =>
             {
                 var entries = await Matching.GetMatchedMediaAsync();

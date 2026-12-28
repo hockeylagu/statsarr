@@ -1,0 +1,72 @@
+@using Statsarr.Components.Dashboard
+@using Statsarr.Data
+@using Statsarr.Models
+@using Statsarr.Services
+@inject IRetentionPolicyService Policies
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<NextSeasonLine> Logger
+@* The advice on the next season of a show, or why it was turned down. Nothing for other titles. *@
+@if (_skipped)
+{
+    <SkippedShow Series="Series" Class="@Class" OnChanged="OnChanged" />
+}
+else if (Advice != null && _checked)
+{
+    <div class="d-flex align-center flex-wrap gap-2 @Class">
+        <MudText Typo="Typo.subtitle1" Class="@(Stacked ? "mud-width-full" : "mr-auto")"><MudText Inline="true" Typo="Typo.subtitle1" Color="@(Advice.Stop ? Color.Warning : Color.Info)"><strong>@Advice.Answer</strong></MudText>@(Advice.Why is { } why ? $" · {why}" : "")</MudText>
+        @if (Series != null && (!Advice.Stop || Series.CanUnmonitorNext))
+        {
+            <MonitorButton Series="Series" Monitor="@(!Advice.Stop)" OnChanged="OnChanged" />
+        }
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@(Advice.Stop ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)" Disabled="_busy" OnClick="SkipAsync">@Action</MudButton>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public NextSeason? Advice { get; set; }
+    [Parameter, EditorRequired] public SonarrSeriesRecord? Series { get; set; }
+    [Parameter] public string Class { get; set; } = "";
+    /// <summary>With the buttons under the text.</summary>
+    [Parameter] public bool Stacked { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private SonarrSeriesRecord? _loaded;
+    private bool _skipped, _checked, _busy;
+
+    private string Action => Advice!.Stop ? "Keep monitored" : "Keep unmonitored";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_loaded, Series)) return;
+        var series = _loaded = Series;
+        _skipped = _checked = false;
+        if (series == null) return;
+        var skipped = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).ContainsKey(RetentionPolicyService.SkipKey(series));
+        if (ReferenceEquals(series, _loaded)) (_skipped, _checked) = (skipped, true);
+    }
+
+    private async Task SkipAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<KeepDialog>(Action, new DialogParameters<KeepDialog>
+            { { d => d.Name, Series!.Title }, { d => d.Action, Action }, { d => d.Reasons, Advice!.Stop ? KeepDialog.KeepMonitored : KeepDialog.KeepUnmonitored } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false, Data: KeepDialog.Choice choice }) return;
+        _busy = true;
+        try
+        {
+            await Policies.SkipNextSeasonsAsync(Series!, choice.Reason, choice.Until);
+            _skipped = true;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not remove {Title} from next seasons", Series!.Title);
+            Snackbar.Add($"Could not change {Series!.Title}. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

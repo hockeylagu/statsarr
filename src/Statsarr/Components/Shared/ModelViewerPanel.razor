@@ -5,6 +5,7 @@
 @inject IRetentionPolicyService RetentionPolicyService
 @inject AppLinkService AppLinkService
 @inject ISnackbar Snackbar
+@inject ILogger<ModelViewerPanel> Logger
 
 <MudDrawer Open="@Open" OpenChanged="OpenChanged" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="min(800px, 100vw)"
            Class="mud-drawer-fixed">
@@ -18,36 +19,39 @@
         {
             var apps = _links?.For(Entry) ?? [];
             <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
-                <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
-                    <MudText Typo="Typo.subtitle1"><strong>Retention policy</strong></MudText>
+                <NextSeasonLine Advice="_next" Series="_series" Stacked="true" OnChanged="OnPolicyChanged" />
+                @if (_next != null)
+                {
+                    <MudDivider Class="my-3" />
+                }
+                <div class="d-flex align-center flex-wrap gap-2">
+                    <div class="mud-width-full">
+                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+                        @if (Entry.IsPolicyProtected && !Entry.RetentionSource.StartsWith("Manual"))
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@Entry.RetentionSource</MudText>
+                        }
+                    </div>
                     @if (Entry.IsSuggestedFavorite)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
                     }
-                </div>
-                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="toolbar-row">
-                    <MudSelect T="RetentionPolicyType" Label="Policy" @bind-Value="_selectedPolicy" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px;">
-                        <MudSelectItem Value="RetentionPolicyType.Standard">Standard</MudSelectItem>
-                        <MudSelectItem Value="RetentionPolicyType.KeepForever">Keep forever</MudSelectItem>
-                        <MudSelectItem Value="RetentionPolicyType.HighReplayValue">High replay value (manual review)</MudSelectItem>
-                        <MudSelectItem Value="RetentionPolicyType.KeepUntilDate">Keep until date</MudSelectItem>
-                        <MudSelectItem Value="RetentionPolicyType.Disposable">Disposable (+10 after completion)</MudSelectItem>
-                        <MudSelectItem Value="RetentionPolicyType.Delete">Mark for deletion@(Entry.IsSeasonGroup ? " (this season)" : "")</MudSelectItem>
-                    </MudSelect>
-                    @if (_selectedPolicy == RetentionPolicyType.KeepUntilDate)
+                    <DecisionActions Entry="Entry" Rows="ActionRows" Part="@(Seasons.Count(s => s.TotalSize > 0) > 1 ? Entry : null)" OnChanged="OnPolicyChanged" />
+                    @if (Entry.RetentionPolicy is RetentionPolicyType.Standard or RetentionPolicyType.Disposable)
                     {
-                        <MudDatePicker Label="Protect until" @bind-Date="_keepUntilDateTime" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 190px;" />
+                        <MudMenu Label="More" Variant="Variant.Outlined" Size="Size.Small" Dense="true" EndIcon="@Icons.Material.Filled.ArrowDropDown" Disabled="_isSavingPolicy">
+                            <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.HighReplayValue)">High replay value (manual review)</MudMenuItem>
+                            @if (Entry.RetentionPolicy == RetentionPolicyType.Disposable)
+                            {
+                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Standard)">Not disposable</MudMenuItem>
+                            }
+                            else
+                            {
+                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Disposable)">Disposable (+10 after completion)</MudMenuItem>
+                            }
+                        </MudMenu>
                     }
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SavePolicyAsync" Disabled="@(_isSavingPolicy || (_selectedPolicy == RetentionPolicyType.Delete && Entry.RetentionPolicy == RetentionPolicyType.Delete))">
-                        @(_isSavingPolicy ? "Saving..." : "Save policy")
-                    </MudButton>
-                </MudStack>
-                @if (!string.IsNullOrEmpty(Entry.RetentionSource))
-                {
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
-                        Source: @Entry.RetentionSource · Identity: <code>@RetentionPolicyService.ResolveStableKey(Entry)</code>
-                    </MudText>
-                }
+                </div>
                 <MudDivider Class="my-3" />
                 <div class="d-flex align-center flex-wrap gap-2">
                     <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
@@ -62,17 +66,6 @@
                     <div class="d-flex justify-space-between gap-4">
                         <MudText Typo="Typo.body2">@reason.Description</MudText>
                         <MudText Typo="Typo.body2"><strong>@reason.ScoreDelta.ToString("+0;-0;0")</strong></MudText>
-                    </div>
-                }
-                @if ((Entry.DeletionReasons.Count == 0 || Entry.IsScoredOnly) && !string.IsNullOrEmpty(Entry.DeletionRule) && Entry.DeletionRule != DeletionRuleService.UnmonitorRule)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@Entry.DeletionRule</MudText>
-                }
-                @if (Entry.ShouldUnmonitor)
-                {
-                    <div class="d-flex align-center flex-wrap gap-1 mt-2">
-                        <MudText Typo="Typo.body2" Color="Color.Warning">Latest season not finished, still monitored</MudText>
-                        <OpenInApp Href="@apps.FirstOrDefault(a => a.Name == "Sonarr")?.Url" App="Sonarr" Text="Unmonitor in Sonarr" />
                     </div>
                 }
             </MudPaper>
@@ -168,42 +161,40 @@
 
     private AppLinks? _links;
     private MatchedMediaEntry? _lastEntry;
-    private RetentionPolicyType _selectedPolicy = RetentionPolicyType.Standard;
-    private DateTime? _keepUntilDateTime;
+    private Verdict _verdict = null!;
+    private NextSeason? _next;
+    private SonarrSeriesRecord? _series;
     private bool _isSavingPolicy;
+
+    // A mark or a choice to keep can be on this season alone. Otherwise the show is decided as a whole.
+    private List<MatchedMediaEntry> ActionRows => Seasons.Count == 0 || Entry!.IsPolicyProtected || Entry.RetentionPolicy == RetentionPolicyType.Delete ? [Entry!] : Seasons;
 
     protected override async Task OnInitializedAsync() => _links = await AppLinkService.GetAsync();
 
     protected override void OnParametersSet()
     {
-        if (!ReferenceEquals(Entry, _lastEntry))
-        {
-            _lastEntry = Entry;
-            if (Entry != null)
-            {
-                _selectedPolicy = Entry.RetentionPolicy;
-                _keepUntilDateTime = Entry.RetentionKeepUntil?.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today.AddMonths(3);
-            }
-        }
+        if (ReferenceEquals(Entry, _lastEntry)) return;
+        _lastEntry = Entry;
+        if (Entry == null) return;
+        List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [Entry];
+        _verdict = Verdict.For(Entry);
+        _next = NextSeason.For(rows, DateTime.UtcNow);
+        _series = _next?.Series ?? Entry.SonarrSeries ?? Entry.SonarrEpisode?.Series;
     }
 
-    private async Task SavePolicyAsync()
+    private async Task SavePolicyAsync(RetentionPolicyType policy)
     {
         if (Entry == null) return;
         _isSavingPolicy = true;
         try
         {
-            DateOnly? keepUntil = _selectedPolicy == RetentionPolicyType.KeepUntilDate && _keepUntilDateTime.HasValue
-                ? DateOnly.FromDateTime(_keepUntilDateTime.Value)
-                : null;
-            if (_selectedPolicy == RetentionPolicyType.Delete) await RetentionPolicyService.MarkForDeletionAsync(Entry);
-            else await RetentionPolicyService.SetPolicyAsync(Entry, _selectedPolicy, keepUntil);
-            Snackbar.Add($"Saved retention policy: {_selectedPolicy}", Severity.Success);
+            await RetentionPolicyService.SetPolicyAsync(Entry, policy);
             await OnPolicyChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Failed to save policy: {ex.Message}", Severity.Error);
+            Logger.LogError(ex, "Could not change {Title}", Entry.FileName);
+            Snackbar.Add($"Could not change {Entry.Title}: {ex.Message}", Severity.Error);
         }
         finally
         {

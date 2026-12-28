@@ -14,11 +14,16 @@
             <MudSelectItem Value="3">3 months</MudSelectItem>
             <MudSelectItem Value="6">6 months</MudSelectItem>
             <MudSelectItem Value="12">1 year</MudSelectItem>
+            <MudSelectItem Value="UntilDate">Until a date</MudSelectItem>
         </MudSelect>
+        @if (_months == UntilDate)
+        {
+            <MudDatePicker @bind-Date="_until" Label="Until" MinDate="DateTime.Today" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        }
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="string.IsNullOrWhiteSpace(_reason)" OnClick="Save">@Action</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(string.IsNullOrWhiteSpace(_reason) || _months == UntilDate && _until == null)" OnClick="Save">@Action</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -26,6 +31,8 @@
     // Why the next seasons of a show stay as they are.
     public static readonly string[] KeepMonitored = ["Want to watch", "Favorite", "Someone asked for it", "Watch when it ends"];
     public static readonly string[] KeepUnmonitored = ["Don't want more", "Fine as it is"];
+
+    private const int UntilDate = -1;
 
     public sealed record Choice(string Reason, DateOnly? Until);
 
@@ -37,7 +44,8 @@
 
     private string _reason = "";
     private int _months;
+    private DateTime? _until = DateTime.Today.AddMonths(3);
 
     private void Save() => Dialog.Close(new Choice(_reason.Trim(),
-        _months == 0 ? null : DateOnly.FromDateTime(DateTime.Today).AddMonths(_months)));
+        _months == 0 ? null : _months == UntilDate ? DateOnly.FromDateTime(_until!.Value) : DateOnly.FromDateTime(DateTime.Today).AddMonths(_months)));
 }

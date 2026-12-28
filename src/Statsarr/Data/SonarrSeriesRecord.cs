@@ -48,20 +48,20 @@ public class SonarrSeriesRecord
     /// <summary>Monitored seasons that have files and get more episodes.</summary>
     public string? AiringSeasons { get; set; }
 
-    /// <summary>What to change in Sonarr so that a new season is only downloaded after someone requests it.</summary>
-    public string MonitoringSteps => string.Join(" · ", new[]
+    /// <summary>What to unmonitor so that a new season is only downloaded after someone requests it.</summary>
+    public string MonitoringSteps
     {
-        MonitorsNewSeasons == true ? "Set No New Seasons" : null,
-        string.IsNullOrEmpty(EmptySeasons) ? null : $"Turn off {SeasonNames(EmptySeasons)}",
-        string.IsNullOrEmpty(AiringSeasons) ? null : $"{char.ToUpperInvariant(SeasonNames(AiringSeasons)[0])}{SeasonNames(AiringSeasons)[1..]} still airing"
-    }.OfType<string>());
-
-    /// <summary>What to change in Sonarr so that the next season is downloaded without a request.</summary>
-    public string ResumeSteps => string.Join(" · ", new[]
-    {
-        Monitored ? null : "Monitor the show",
-        MonitorsNewSeasons == false ? "Set All Seasons" : null
-    }.OfType<string>());
+        get
+        {
+            var later = MonitorsNewSeasons == true;
+            var stop = string.IsNullOrEmpty(EmptySeasons) ? later ? "next seasons" : "" : SeasonNames(EmptySeasons) + (later ? " and later" : "");
+            return string.Join(" · ", new[]
+            {
+                stop.Length == 0 ? null : $"Unmonitor {stop}",
+                string.IsNullOrEmpty(AiringSeasons) ? null : $"{char.ToUpperInvariant(SeasonNames(AiringSeasons)[0])}{SeasonNames(AiringSeasons)[1..]} still airing"
+            }.OfType<string>());
+        }
+    }
 
     /// <summary>A season that is still airing is left alone, so then there can be nothing to unmonitor.</summary>
     public bool CanUnmonitorNext => MonitorsNewSeasons == true || !string.IsNullOrEmpty(EmptySeasons);

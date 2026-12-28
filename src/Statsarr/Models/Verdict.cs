@@ -7,6 +7,24 @@ public enum VerdictKind { No, NotYet, Maybe, Probably, Yes, Marked }
 /// <summary>The answer to "should I delete it?", in a few words, and the one thing that decides it.</summary>
 public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null)
 {
+    public MudBlazor.Color Color => Kind switch
+    {
+        VerdictKind.Yes or VerdictKind.Marked => MudBlazor.Color.Error,
+        VerdictKind.Probably or VerdictKind.NotYet => MudBlazor.Color.Warning,
+        VerdictKind.Maybe => MudBlazor.Color.Default,
+        _ => MudBlazor.Color.Success
+    };
+
+    /// <summary>The same answer, for where it is not the only question.</summary>
+    public string AboutDeleting => Kind switch
+    {
+        VerdictKind.NotYet when Answer == "Not yet" => "Don't delete yet",
+        VerdictKind.No when Answer == "No" => "Don't delete",
+        VerdictKind.Maybe => "Maybe delete it",
+        VerdictKind.Probably => "Probably delete it",
+        _ => Answer
+    };
+
     public static Verdict For(MatchedMediaEntry entry)
     {
         var rule = entry.DeletionRule;
