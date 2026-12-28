@@ -59,6 +59,39 @@ public class DashboardInsightsTests
     }
 
     [Fact]
+    public void ARequestThatIsNotOutYetIsOnItsWay()
+    {
+        var now = DateTime.UtcNow;
+        SeerRequestRecord Request(int show, string seasons, int status = 2, bool available = false) =>
+            new() { MediaType = "tv", TvdbId = show, RequestedSeasons = seasons, Status = status, Available = available, Title = $"{show}: {seasons}", CreatedAt = now };
+        SonarrSeriesRecord Show(int id, string airing, string empty = "", bool monitored = true) => new() { TvdbId = id, Monitored = monitored, AiringSeasons = airing, EmptySeasons = empty };
+        List<SeerRequestRecord> requests = [Request(1, "2"), Request(1, "1,2"), Request(1, "1"), Request(1, "2", status: 1), Request(1, "2", available: true), Request(2, "3,4"), Request(3, "1"), Request(4, "1")];
+        SonarrSeriesRecord[] shows = [Show(1, "2"), Show(2, "3", empty: "4"), Show(3, "1", monitored: false)];
+        var airing = DashboardInsights.WaitingFor(requests, shows, [], []);
+        Assert.Equal([("1: 2", "Airing"), ("1: 1,2", "Airing")], airing.Select(r => (r.Key.Title, r.Value)));
+        // An episode of season 1 came out, but was not downloaded.
+        Assert.Equal([("1: 2", "Airing"), ("1: 1,2", "Missing"), ("1: 1", "Missing")],
+            DashboardInsights.WaitingFor(requests, shows, [], [new("Show", 1, [(1, 3)], "sonarr", now, null)]).Select(r => (r.Key.Title, r.Value)));
+
+        SeerRequestRecord Movie(int id) => new() { MediaType = "movie", TmdbId = id, Status = 2, Title = $"{id}", CreatedAt = now };
+        RadarrMovieRecord Film(int id, string status) => new() { TmdbId = id, Monitored = true, Status = status };
+        List<SeerRequestRecord> films = [Movie(1), Movie(2), Movie(3)];
+        var movies = DashboardInsights.WaitingFor(films, [], [Film(1, "inCinemas"), Film(2, "released")], [new("2", 2, [], "radarr", now, null)]);
+        Assert.Equal([("1", "Not released"), ("2", "Missing")], movies.Select(r => (r.Key.Title, r.Value)));
+        Assert.Equal("0 of 3 fulfilled · 1 not released", DashboardInsights.SummarizeRequests(films, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+            Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true, movies).Summary);
+
+        Requests Count(List<SeerRequestRecord> made) => DashboardInsights.SummarizeRequests(made, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+            Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true, airing);
+        Assert.Equal("1 fulfilled · 1 airing", Count([requests[0], requests[4]]).Summary);
+        Assert.Equal("1 of 3 fulfilled · 1 airing", Count([requests[0], requests[4], requests[7]]).Summary);
+        Assert.Equal("1 of 2 fulfilled", Count([requests[4], requests[7]]).Summary);
+
+        var listed = DashboardInsights.BuildDetails([], [], [requests[4], requests[0], requests[7]], now.AddDays(-1), now, airing).Requests;
+        Assert.Equal(["Waiting", "Airing", "Fulfilled"], listed.Select(r => r.State));
+    }
+
+    [Fact]
     public void SummarizeRequests_TvSeasonRequiresFullCoverageAndMappedUserCompletion()
     {
         var now = DateTime.UtcNow;

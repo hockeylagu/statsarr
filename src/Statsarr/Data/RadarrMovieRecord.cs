@@ -27,6 +27,12 @@ public class RadarrMovieRecord
 
     public bool Monitored { get; set; }
 
+    /// <summary>"tba", "announced", "inCinemas", "released" or "deleted". Null until the first sync that reads it.</summary>
+    public string? Status { get; set; }
+
+    /// <summary>Since when there should be a file: its release at home, or when it was added to Radarr after that.</summary>
+    public DateTime? WantedSince { get; set; }
+
     /// <summary>The file currently in the library, or null when there is none.</summary>
     public int? FileId { get; set; }
 

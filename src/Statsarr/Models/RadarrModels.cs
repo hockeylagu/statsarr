@@ -27,6 +27,19 @@ public class RadarrMovieResource
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
 
+    /// <summary>"tba", "announced", "inCinemas", "released" or "deleted".</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("digitalRelease")]
+    public DateTime? DigitalRelease { get; set; }
+
+    [JsonPropertyName("physicalRelease")]
+    public DateTime? PhysicalRelease { get; set; }
+
+    [JsonPropertyName("added")]
+    public DateTime? Added { get; set; }
+
     [JsonPropertyName("movieFile")]
     public ArrFileResource? MovieFile { get; set; }
 

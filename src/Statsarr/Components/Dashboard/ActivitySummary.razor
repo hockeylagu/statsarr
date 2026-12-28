@@ -2,7 +2,7 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0)
 {
     <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -17,23 +17,30 @@
         <MudGrid Spacing="4">
             @if (Value.PlexCurrent)
             {
-                <MudItem xs="12" sm="4">
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Added to Plex</MudText>
                     <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
                 </MudItem>
             }
             @if (Value.CanMeasure)
             {
-                <MudItem xs="12" sm="4">
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">First watched</MudText>
                     <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.FirstWatched.ToString("N0") movies · @Value.Episodes.FirstWatched.ToString("N0") episodes</MudText>
                 </MudItem>
             }
             @if (Value.Requests is { } r)
             {
-                <MudItem xs="12" sm="4">
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Requests made</MudText>
-                    <MudText Typo="Typo.h6" HtmlTag="p">@r.Available of @r.Total fulfilled</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@r.Summary</MudText>
+                </MudItem>
+            }
+            @if (Value.Missing.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Missing files</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@MissingFile.Summary(Value.Missing)</MudText>
                 </MudItem>
             }
         </MudGrid>
@@ -59,6 +66,7 @@
                     {
                         <ActivityList Title="Requests" Linked="true" Rows="_requests" />
                     }
+                    <ActivityList Title="Missing files" Linked="true" Rows="_missing" />
                 </MudGrid>
             }
             else
@@ -79,8 +87,12 @@
     [Parameter] public int Days { get; set; }
     [Parameter] public EventCallback<int> DaysChanged { get; set; }
 
+    // Four next to each other would be too narrow on a tablet.
+    private int Width => Value.Missing.Count > 0 ? 6 : 4;
+    private int WideWidth => Value.Missing.Count > 0 ? 3 : 4;
+
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [];
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
@@ -104,6 +116,7 @@
             _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{Count(t.Viewers, "viewer")} · {Count(t.Items, "play")}", Key: t.Key)).ToList();
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
             _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.InLibrary, r.Key)).ToList();
+            _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · since {Day(m.Since)}", m.Url != null, Page: m.Url)).ToList();
             _loaded = true;
             _failed = false;
         }

@@ -7,9 +7,31 @@ namespace Statsarr.Services;
 
 public record LibraryItem(string Key, DateTime Added, int? Movie, int? Show, int Season, int Episode);
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
-public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped);
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
+public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped, int Airing = 0, int NotReleased = 0)
+{
+    /// <summary>What is still airing or not released is on its way, so only other requests make this "18 of 19".</summary>
+    public string Summary => $"{Available:N0}{(Available + Airing + NotReleased < Total || Airing + NotReleased == 0 ? $" of {Total:N0}" : "")} fulfilled"
+        + (Airing > 0 ? $" · {Airing:N0} airing" : "") + (NotReleased > 0 ? $" · {NotReleased:N0} not released" : "");
+}
+/// <summary>A movie or the episodes of a show that are out and monitored, but have no file.</summary>
+/// <param name="Episodes">None for a movie.</param>
+/// <param name="Since">When the last one came out, or was added.</param>
+/// <param name="Url">Its page in Radarr or Sonarr, when the browser can open it.</param>
+public record MissingFile(string Title, int Id, List<(int Season, int Episode)> Episodes, string App, DateTime Since, string? Url)
+{
+    /// <summary>Such as "S01E03, S01E04" or "12 episodes".</summary>
+    public string What => Episodes.Count == 0 ? "" : Episodes.Count > 3 ? $"{Episodes.Count:N0} episodes" : string.Join(", ", Episodes.Order().Select(e => $"S{e.Season:00}E{e.Episode:00}"));
+
+    public static string Summary(IReadOnlyCollection<MissingFile> missing)
+    {
+        static string Count(int n, string unit) => $"{n:N0} {unit}{(n == 1 ? "" : "s")}";
+        var (movies, episodes) = (missing.Count(m => m.Episodes.Count == 0), missing.Sum(m => m.Episodes.Count));
+        return string.Join(" · ", new[] { movies > 0 ? Count(movies, "movie") : null, episodes > 0 ? Count(episodes, "episode") : null }.OfType<string>());
+    }
+}
+
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null, string? Key = null)
@@ -75,6 +97,23 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             ? new(false, new(blocked.Title, blocked, null, null, 0), Unblock: true) : null;
     }
 
+    /// <summary>What Radarr and Sonarr should have by now, newest first. The first day is left out, because a download takes a while.</summary>
+    public async Task<List<MissingFile>> LoadMissingAsync()
+    {
+        var before = DateTime.UtcNow.AddDays(-1);
+        var links = await new AppLinkService(factory).GetAsync();
+        using var db = await factory.CreateDbContextAsync();
+        var movies = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance)
+            .Where(m => m.Monitored && m.FilePath == null && m.Status == "released" && m.WantedSince < before).ToListAsync();
+        var episodes = await db.SonarrEpisodeRecords.AsNoTracking().Include(e => e.Series!.SonarrInstance)
+            .Where(e => e.Monitored && e.Series!.Monitored && e.FilePath == null && e.AirDateUtc < before).ToListAsync();
+        return movies.Select(m => new MissingFile(m.Title, m.TmdbId, [], m.RadarrInstance?.Name ?? "Radarr", m.WantedSince!.Value, links.Radarr(m)))
+            .Concat(episodes.GroupBy(e => e.SonarrSeriesRecordId).Select(g => (Series: g.First().Series!, Episodes: g.ToList()))
+                .Select(g => new MissingFile(g.Series.Title, g.Series.TvdbId, g.Episodes.Select(e => (e.SeasonNumber, e.EpisodeNumber)).ToList(),
+                    g.Series.SonarrInstance?.Name ?? "Sonarr", g.Episodes.Max(e => e.AirDateUtc!.Value), links.Sonarr(g.Series))))
+            .OrderByDescending(m => m.Since).ToList();
+    }
+
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
     {
         var now = DateTime.UtcNow;
@@ -83,6 +122,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var canMeasure = Current("Tautulli") && Current("Plex");
         var seerCurrent = Current("Seer");
 
+        var missingTask = Task.Run(LoadMissingAsync);
         var moviesTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
@@ -117,7 +157,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             })
             : Task.FromResult(new List<TautulliHistoryRecord>());
 
-        Task<(List<SeerRequestRecord> Records, List<UserMapping> Mappings, ILookup<(int, int), int> Coverage)?> seerTask = seerCurrent
+        Task<(List<SeerRequestRecord> Records, List<UserMapping> Mappings, ILookup<(int, int), int> Coverage, Dictionary<SeerRequestRecord, string> States)?> seerTask = seerCurrent
             ? Task.Run(async () =>
             {
                 using var db = await factory.CreateDbContextAsync();
@@ -127,10 +167,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 var expected = await (from episode in db.SonarrEpisodeRecords
                     join series in db.SonarrSeriesRecords on episode.SonarrSeriesRecordId equals series.Id
                     select new { series.TvdbId, episode.SeasonNumber, episode.EpisodeNumber }).ToListAsync();
-                return ((List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>)?)
-                    (records, mappings, expected.ToLookup(x => (x.TvdbId, x.SeasonNumber), x => x.EpisodeNumber));
+                return ((List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>, Dictionary<SeerRequestRecord, string>)?)
+                    (records, mappings, expected.ToLookup(x => (x.TvdbId, x.SeasonNumber), x => x.EpisodeNumber), WaitingFor(records, await db.SonarrSeriesRecords.ToListAsync(), await db.RadarrMovieRecords.ToListAsync(), await missingTask));
             })
-            : Task.FromResult<(List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>)?>(null);
+            : Task.FromResult<(List<SeerRequestRecord>, List<UserMapping>, ILookup<(int, int), int>, Dictionary<SeerRequestRecord, string>)?>(null);
 
         await Task.WhenAll(moviesTask, episodesTask, historyTask, seerTask);
 
@@ -138,14 +178,14 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var episodes = await episodesTask;
         var plays = (await historyTask).ToLookup(h => h.PlexKey);
         Dictionary<int, Requests>? requests = null;
-        if (await seerTask is var (records, mappings, coverage))
+        if (await seerTask is var (records, mappings, coverage, states))
         {
             var tvCurrent = sources.Any(i => i.SettingsTab == "sonarr") &&
                 sources.Where(i => i.SettingsTab == "sonarr").All(i => i.State == SourceHealthState.Healthy);
             requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
-                RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent));
+                RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now);
+        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -153,7 +193,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             Summarize(snapshot.Episodes, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
             snapshot.Requests?.GetValueOrDefault(days),
             snapshot.CanMeasure,
-            snapshot.PlexCurrent);
+            snapshot.PlexCurrent,
+            snapshot.Missing);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();
@@ -174,18 +215,20 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var plays = await db.TautulliHistoryRecords.Where(h => h.WatchedAt >= start && h.WatchedAt <= now).ToListAsync();
         var requests = await db.SeerRequestRecords.Where(r => r.CreatedAt >= start && r.CreatedAt <= now).ToListAsync();
         // Seer does not always give a title, so prefer the one Radarr or Sonarr has.
-        var movieTitles = (await db.RadarrMovieRecords.Select(m => new { m.TmdbId, m.Title }).ToListAsync()).ToLookup(m => m.TmdbId, m => m.Title);
-        var showTitles = (await db.SonarrSeriesRecords.Select(s => new { s.TvdbId, s.Title }).ToListAsync()).ToLookup(s => s.TvdbId, s => s.Title);
+        var movies = await db.RadarrMovieRecords.ToListAsync();
+        var movieTitles = movies.ToLookup(m => m.TmdbId, m => m.Title);
+        var series = await db.SonarrSeriesRecords.ToListAsync();
+        var showTitles = series.ToLookup(s => s.TvdbId, s => s.Title);
         foreach (var r in requests)
             r.Title = (r.MediaType == "movie" ? movieTitles[r.TmdbId ?? 0] : showTitles[r.TvdbId ?? 0]).FirstOrDefault() ?? r.Title;
-        var details = BuildDetails(items, plays, requests, start, now);
+        var details = BuildDetails(items, plays, requests, start, now, WaitingFor(requests, series, movies, await LoadMissingAsync()));
         var keys = details.Requests.Select(r => r.Key).OfType<string>().Distinct().ToList();
         var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
         return details with { Requests = [.. details.Requests.Select(r => r with { InLibrary = r.Fulfilled || (r.Key != null && here.Contains(r.Key)) })] };
     }
 
     public static ActivityDetails BuildDetails(List<NamedItem> items, List<TautulliHistoryRecord> plays,
-        List<SeerRequestRecord> requests, DateTime start, DateTime now)
+        List<SeerRequestRecord> requests, DateTime start, DateTime now, Dictionary<SeerRequestRecord, string>? states = null)
     {
         var byKey = items.Where(i => !string.IsNullOrWhiteSpace(i.Key)).DistinctBy(i => i.Key).ToDictionary(i => i.Key);
         var added = byKey.Values.Where(i => i.Added >= start && i.Added <= now)
@@ -201,8 +244,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .Select(g => new ActivityViewer(g.Key, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
             .OrderByDescending(v => v.Time).ToList();
         // The ones not fulfilled come first, as they explain the number above the list.
-        var made = requests.OrderBy(r => IsFulfilled(r) ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
-            .Select(r => new ActivityRequest(r.Title, IsFulfilled(r) ? "Fulfilled" : r.Status switch
+        var made = requests.OrderBy(r => IsFulfilled(r) ? 3 : states?.GetValueOrDefault(r) is Airing or NotReleased ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
+            .Select(r => new ActivityRequest(r.Title, IsFulfilled(r) ? "Fulfilled" : states?.GetValueOrDefault(r) ?? r.Status switch
             {
                 1 => "Not approved yet",
                 3 => "Declined",
@@ -256,11 +299,42 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         return new(added, first, cohort, watched, known, seen.Count + items.Count(i => string.IsNullOrWhiteSpace(i.Key)) - known);
     }
 
+    private const string Airing = "Airing", NotReleased = "Not released", Missing = "Missing";
+
     private static bool IsFulfilled(SeerRequestRecord request) => request.Available && request.Status != 3;
+
+    /// <summary>
+    /// What approved requests wait for, when that is known. One is airing when a season of it gets more episodes, none that is out is
+    /// missing, and none is still without files.
+    /// </summary>
+    public static Dictionary<SeerRequestRecord, string> WaitingFor(IEnumerable<SeerRequestRecord> requests, IEnumerable<SonarrSeriesRecord> series,
+        IEnumerable<RadarrMovieRecord> movies, IReadOnlyCollection<MissingFile> missing)
+    {
+        static HashSet<int> Seasons(string? numbers) => [.. (numbers ?? "").Split(',').Select(n => int.TryParse(n, out var season) ? season : -1).Where(n => n >= 0)];
+        var shows = series.Where(s => s.TvdbId > 0 && s.Monitored).ToLookup(s => s.TvdbId);
+        var films = movies.Where(m => m.TmdbId > 0 && m.Monitored).ToLookup(m => m.TmdbId);
+        var missingMovies = missing.Where(m => m.Episodes.Count == 0).Select(m => m.Id).ToHashSet();
+        var missingSeasons = missing.SelectMany(m => m.Episodes.Select(e => (m.Id, e.Season))).ToHashSet();
+
+        string? Reason(SeerRequestRecord r)
+        {
+            if (r.MediaType == "movie")
+            {
+                var found = films[r.TmdbId ?? 0].ToList();
+                return found.Count == 0 ? null : missingMovies.Contains(r.TmdbId!.Value) ? Missing
+                    : found.All(m => m.FilePath == null && m.Status is "tba" or "announced" or "inCinemas") ? NotReleased : null;
+            }
+            var asked = Seasons(r.RequestedSeasons);
+            if (asked.Any(season => missingSeasons.Contains((r.TvdbId ?? 0, season)))) return Missing;
+            return shows[r.TvdbId ?? 0].Any(s => asked.Overlaps(Seasons(s.AiringSeasons)) && !asked.Overlaps(Seasons(s.EmptySeasons))) ? Airing : null;
+        }
+        return requests.Where(r => r.Status == 2 && !IsFulfilled(r)).Select(r => (Request: r, Reason: Reason(r)))
+            .Where(x => x.Reason != null).ToDictionary(x => x.Request, x => x.Reason!);
+    }
 
     public static Requests SummarizeRequests(List<SeerRequestRecord> records, List<UserMapping> mappings,
         List<LibraryItem> movies, List<LibraryItem> episodes, ILookup<string, TautulliHistoryRecord> plays,
-        ILookup<(int, int), int> coverage, bool canMeasure, bool tvCurrent)
+        ILookup<(int, int), int> coverage, bool canMeasure, bool tvCurrent, Dictionary<SeerRequestRecord, string>? states = null)
     {
         var available = records.Where(IsFulfilled).ToList();
         var times = available.Where(r => r.FulfilledAt >= r.CreatedAt)
@@ -318,7 +392,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             if (required.All(i => plays[i.Key].Any(w => w.PercentComplete >= 80 && w.WatchedAt >= r.FulfilledAt &&
                 string.Equals(user, w.User, StringComparison.OrdinalIgnoreCase)))) completed++;
         }
-        return new(records.Count, available.Count, times.Count == 0 ? null : times.Average(), times.Count, completed, known, unmapped);
+        return new(records.Count, available.Count, times.Count == 0 ? null : times.Average(), times.Count, completed, known, unmapped, records.Count(r => states?.GetValueOrDefault(r) == Airing), records.Count(r => states?.GetValueOrDefault(r) == NotReleased));
     }
 }
 

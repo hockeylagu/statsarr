@@ -242,6 +242,7 @@ public class SonarrService : ISonarrService
         record.EpisodeNumber = e.EpisodeNumber;
         record.Title = e.Title ?? "";
         record.Monitored = e.Monitored;
+        record.AirDateUtc = e.AirDateUtc;
         record.FileId = e.EpisodeFile?.Id;
         record.FilePath = e.EpisodeFile?.Path;
     }

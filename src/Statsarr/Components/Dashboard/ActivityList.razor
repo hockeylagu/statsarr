@@ -6,7 +6,11 @@
         {
             <div class="d-flex justify-space-between py-1 gap-3 border-t border-solid mud-border-lines-default">
                 <span style="overflow-wrap:anywhere">
-                    @if (Linked && row.InLibrary)
+                    @if (row.Page != null)
+                    {
+                        <MudLink Href="@row.Page" Target="_blank" rel="noopener noreferrer">@row.Name</MudLink>
+                    }
+                    else if (Linked && row.InLibrary)
                     {
                         <MudLink Href="@Statsarr.Models.TitleLink.Cleanup(row.Name, row.Key)">@row.Name</MudLink>
                     }
@@ -27,7 +31,8 @@
 }
 
 @code {
-    public sealed record Row(string Name, string Detail, bool InLibrary = true, string? Key = null);
+    /// <param name="Page">Its page in another app, instead of the one in Cleanup.</param>
+    public sealed record Row(string Name, string Detail, bool InLibrary = true, string? Key = null, string? Page = null);
 
     private const int Shown = 8;
     private bool _all;

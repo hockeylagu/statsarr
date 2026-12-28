@@ -7,10 +7,12 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Added
 
 - **Delete** on the titles marked for deletion on the dashboard, with the same list as in **Matching**.
+- **Missing files** in **Activity**: released movies and aired episodes that are monitored but have no file a day later, with a link to Radarr or Sonarr. It fills in after the next sync.
 
 ### Changed
 
 - **Free up space** opens **Marked for deletion** when no suggestions are left, and lists the **Weaker suggestions** once those are gone too.
+- A request says **Airing**, **Not released** or **Missing** instead of only **Waiting**. The dashboard counts what is still to come apart, such as "18 fulfilled · 1 airing".
 
 ## [0.2.2] - 2026-12-28
 

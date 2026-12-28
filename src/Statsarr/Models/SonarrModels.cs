@@ -109,6 +109,10 @@ public class SonarrEpisodeResource
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
 
+    /// <summary>Null while the date is not known.</summary>
+    [JsonPropertyName("airDateUtc")]
+    public DateTime? AirDateUtc { get; set; }
+
     [JsonPropertyName("episodeFile")]
     public ArrFileResource? EpisodeFile { get; set; }
 }

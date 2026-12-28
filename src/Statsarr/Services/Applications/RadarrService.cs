@@ -88,6 +88,8 @@ public class RadarrService : IRadarrService
                 record.TmdbId = m.TmdbId;
                 record.TagIds = m.Tags == null ? record.TagIds : string.Join(",", m.Tags);
                 record.Monitored = m.Monitored;
+                record.Status = m.Status;
+                record.WantedSince = new[] { new[] { m.DigitalRelease, m.PhysicalRelease }.Min(), m.Added }.Max();
                 record.FileId = m.MovieFile?.Id;
                 record.FilePath = m.MovieFile?.Path;
                 record.LastUpdated = now;

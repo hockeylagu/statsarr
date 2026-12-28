@@ -21,6 +21,9 @@ public class SonarrEpisodeRecord
 
     public bool Monitored { get; set; }
 
+    /// <summary>Null when the date is not known.</summary>
+    public DateTime? AirDateUtc { get; set; }
+
     /// <summary>The file currently in the library, or null when there is none.</summary>
     public int? FileId { get; set; }
 

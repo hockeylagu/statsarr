@@ -88,6 +88,38 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MissingFilesAreOutAndMonitored()
+    {
+        var now = DateTime.UtcNow;
+        using (var db = Db())
+        {
+            db.RadarrInstances.Single(i => i.Id == 1).Url = "10.0.0.1:7878";
+            RadarrMovieRecord Movie(int id, string title, string status = "released", bool monitored = true, string? file = null, int days = 5) => new()
+                { RadarrInstanceId = 1, RadarrMovieId = 900 + id, TmdbId = id, Title = title, Status = status, Monitored = monitored, FilePath = file, WantedSince = now.AddDays(-days) };
+            db.RadarrMovieRecords.AddRange(Movie(1, "Gone"), Movie(2, "In cinemas", "inCinemas"), Movie(3, "Not wanted", monitored: false), Movie(4, "Here", file: "/a.mkv"), Movie(5, "Just out", days: 0));
+            SonarrEpisodeRecord Episode(int number, double days, bool monitored = true, string? file = null) => new()
+                { SonarrEpisodeId = 900 + number, SeasonNumber = 1, EpisodeNumber = number, Monitored = monitored, FilePath = file, AirDateUtc = now.AddDays(-days) };
+            db.SonarrSeriesRecords.AddRange(
+                new() { SonarrInstanceId = 1, SonarrSeriesId = 900, TvdbId = 70, Title = "Show", Monitored = true, EpisodeRecords = [Episode(1, 9, file: "/1.mkv"), Episode(3, 2), Episode(2, 3), Episode(4, 3, monitored: false), Episode(5, 0.2), Episode(6, -3),
+                    new() { SonarrEpisodeId = 990, SeasonNumber = 1, EpisodeNumber = 7, Monitored = true }] },
+                new() { SonarrInstanceId = 1, SonarrSeriesId = 901, TvdbId = 71, Title = "Not monitored", Monitored = false, EpisodeRecords = [Episode(11, 5)] });
+            db.SaveChanges();
+        }
+        var missing = await new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadMissingAsync();
+        Assert.Equal([("Show", "S01E02, S01E03"), ("Gone", "")], missing.Select(m => (m.Title, m.What)));
+        Assert.Equal("http://10.0.0.1:7878/movie/1", missing[1].Url);
+        Assert.Equal("1 movie · 2 episodes", MissingFile.Summary(missing));
+    }
+
+    [Fact]
+    public void ReleaseDatesAreRead()
+    {
+        var movie = System.Text.Json.JsonSerializer.Deserialize<RadarrMovieResource>("""{"status":"released","digitalRelease":"2026-01-02T00:00:00Z","added":"2026-03-04T05:06:07Z"}""")!;
+        Assert.Equal(("released", new DateTime(2026, 1, 2), (DateTime?)null, new DateTime(2026, 3, 4, 5, 6, 7)), (movie.Status, movie.DigitalRelease!.Value, movie.PhysicalRelease, movie.Added!.Value));
+        Assert.Equal(new DateTime(2026, 12, 28, 2, 0, 0), System.Text.Json.JsonSerializer.Deserialize<SonarrEpisodeResource>("""{"airDateUtc":"2026-12-28T02:00:00Z"}""")!.AirDateUtc);
+    }
+
+    [Fact]
     public async Task ARequestThatWaitsOpensWhatIsThereAlready()
     {
         using (var db = Db())

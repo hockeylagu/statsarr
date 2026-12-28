@@ -892,6 +892,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("RadarrMovieId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Status")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TagIds")
                         .HasColumnType("TEXT");
 
@@ -901,6 +904,9 @@ namespace Statsarr.Migrations
 
                     b.Property<int>("TmdbId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("WantedSince")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("Year")
                         .HasColumnType("INTEGER");
@@ -1023,6 +1029,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("AirDateUtc")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("EpisodeNumber")
                         .HasColumnType("INTEGER");
