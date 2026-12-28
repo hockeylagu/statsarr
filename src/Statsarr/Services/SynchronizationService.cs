@@ -18,6 +18,7 @@ public class SynchronizationService : ISynchronizationService
     private readonly IStorageVolumeService? _storageVolumeService;
     private readonly IMediaMatchingService? _matchingService;
     private readonly IFileScannerService? _fileScanner;
+    private readonly SyncMonitor? _monitor;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -30,7 +31,8 @@ public class SynchronizationService : ISynchronizationService
         IMatchStore? matchStore = null,
         IStorageVolumeService? storageVolumeService = null,
         IMediaMatchingService? matchingService = null,
-        IFileScannerService? fileScanner = null)
+        IFileScannerService? fileScanner = null,
+        SyncMonitor? monitor = null)
     {
         _plexService = plexService;
         _radarrService = radarrService;
@@ -43,13 +45,29 @@ public class SynchronizationService : ISynchronizationService
         _storageVolumeService = storageVolumeService;
         _matchingService = matchingService;
         _fileScanner = fileScanner;
+        _monitor = monitor;
     }
 
     public async Task<SyncResult> SyncAllAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, bool scanFiles = false, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         await SyncLock.WaitAsync(ct);
-        try { return await SyncAllCoreAsync(forceFullSync, progress, scanFiles, ct); }
+        try
+        {
+            if (_monitor == null) return await SyncAllCoreAsync(forceFullSync, progress, scanFiles, ct);
+            SyncResult result = null!;
+            await _monitor.RunAsync("Sync all", progress, async run =>
+            {
+                result = await SyncAllCoreAsync(forceFullSync, run, scanFiles, ct);
+                return result.AllSucceeded ? null : new SyncProgress
+                {
+                    Operation = "Sync all finished with errors",
+                    Detail = string.Join("; ", result.FailedServices.Select(s => $"{s.ServiceName}: {s.ErrorMessage}")),
+                    IsFailed = true
+                };
+            });
+            return result;
+        }
         finally { SyncLock.Release(); }
     }
 
@@ -121,25 +139,11 @@ public class SynchronizationService : ISynchronizationService
         if (syncResult.AllSucceeded)
         {
             _logger.LogInformation("Global synchronization completed successfully in {Duration}.", syncResult.TotalDuration);
-            progress?.Report(new SyncProgress
-            {
-                Operation = "Sync Complete",
-                Detail = "All services updated.",
-                IsCompleted = true,
-                IsFailed = false
-            });
         }
         else
         {
             var failedNames = string.Join(", ", syncResult.FailedServices.Select(s => s.ServiceName));
             _logger.LogWarning("Global synchronization completed with errors in {Duration}. Failed services: {FailedServices}", syncResult.TotalDuration, failedNames);
-            progress?.Report(new SyncProgress
-            {
-                Operation = "Sync Completed with Errors",
-                Detail = $"Failed services: {failedNames}",
-                IsCompleted = false,
-                IsFailed = true
-            });
         }
 
         return syncResult;

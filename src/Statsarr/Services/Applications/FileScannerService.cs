@@ -18,10 +18,12 @@ public class FileScannerService : IFileScannerService
     private readonly ILogger<FileScannerService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IMatchStore? _matchStore;
+    private readonly SyncMonitor? _monitor;
 
-    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMatchStore? matchStore = null)
+    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMatchStore? matchStore = null, SyncMonitor? monitor = null)
     {
         _matchStore = matchStore;
+        _monitor = monitor;
         _logger = logger;
         _scopeFactory = scopeFactory;
     }
@@ -138,6 +140,10 @@ public class FileScannerService : IFileScannerService
 
     private static List<ScannedFile> ReadFiles(string root, IProgress<SyncProgress>? progress, CancellationToken cancellationToken)
     {
+        if (NetworkFolders.IsNetwork(root) && NetworkFolders.Read(root, (count, folder) =>
+                progress?.Report(new SyncProgress { Operation = "Scanning files...", Detail = $"{count:N0} files · {Path.GetFileName(folder)}" }), cancellationToken) is { } listed)
+            return listed.Select(f => new ScannedFile(f.Path, f.Allocation.Size, f.Allocation)).ToList();
+
         // Links to other folders would list the same files twice.
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
         var paths = Directory.EnumerateFiles(root, "*", options).ToList();
@@ -175,10 +181,15 @@ public class FileScannerService : IFileScannerService
             return;
         }
 
-        await ScanDirectoryAsync(config.RootScanFolder, progress, cancellationToken);
-
-        config.FileScannerLastSync = DateTime.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        async Task<SyncProgress?> Scan(IProgress<SyncProgress>? run)
+        {
+            await ScanDirectoryAsync(config.RootScanFolder, run, cancellationToken);
+            config.FileScannerLastSync = DateTime.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return null;
+        }
+        if (_monitor == null) await Scan(progress);
+        else await _monitor.RunAsync("File scan", progress, Scan);
     }
 
     public async Task ClearScanDataAsync()

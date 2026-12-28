@@ -1,0 +1,37 @@
+@using Statsarr.Models
+@using Statsarr.Services
+@inject SyncMonitor Monitor
+@implements IDisposable
+@* In the layout, so it stays when the page changes. *@
+@foreach (var run in _runs)
+{
+    <SyncProgressIndicator @key="run" Progress="run.Progress" />
+}
+
+@code {
+    private List<SyncRun> _runs = [];
+
+    protected override void OnInitialized()
+    {
+        Monitor.RunsChanged += Show;
+        Monitor.Progressed += Show;
+        _runs = [.. Monitor.Running];
+    }
+
+    private void Show(SyncRun run) => _ = InvokeAsync(() =>
+    {
+        if (!_runs.Contains(run))
+        {
+            // The result of an earlier run stays until the next one starts.
+            _runs.RemoveAll(r => !r.IsRunning);
+            _runs.Add(run);
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Monitor.RunsChanged -= Show;
+        Monitor.Progressed -= Show;
+    }
+}

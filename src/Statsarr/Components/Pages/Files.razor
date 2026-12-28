@@ -3,15 +3,15 @@
 @inject ISnackbar Snackbar
 @inject Statsarr.Services.IFileScannerService Scanner
 @inject Statsarr.Services.IAppConfigService ConfigService
+@inject Statsarr.Services.SyncMonitor Monitor
+@implements IDisposable
 @using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
 @using System.IO
 @rendermode InteractiveServer
 
-<PageHeader Title="Files" Updated="_lastScan" UpdatedLabel="Last scan" OnAction="RunScan" Busy="_isScanning"
+<PageHeader Title="Files" Updated="_lastScan" UpdatedLabel="Last scan" OnAction="RunScan" Busy="@(_isScanning || Monitor.IsRunning)"
             ActionText="Scan now" BusyText="Scanning..." ActionIcon="@Icons.Material.Filled.Search" />
-
-<SyncProgressIndicator Progress="_syncProgress" />
 
 @if (_loadFailed)
 {
@@ -63,7 +63,6 @@ else
 
     private bool _isScanning;
     private DateTime? _lastScan;
-    private SyncProgress? _syncProgress;
     private bool _loadFailed;
 
     public class FileNode
@@ -77,6 +76,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Monitor.RunsChanged += OnRunsChanged;
         await LoadData();
     }
 
@@ -154,24 +154,18 @@ else
     {
         if (_isScanning) return;
         _isScanning = true;
-        _syncProgress = new SyncProgress { Operation = "Starting scan..." };
-        try
-        {
-            bool done = false;
-            var progress = new Progress<SyncProgress>(p => { if (!done) { _syncProgress = p; StateHasChanged(); } });
-            await Scanner.ScanFromConfigAsync(progress);
-            done = true;
-            await LoadData();
-            _syncProgress = new SyncProgress { Operation = "File scan completed", IsCompleted = true };
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Folder scan failed");
-            _syncProgress = new SyncProgress { Operation = "File scan failed", Detail = ex.Message, IsFailed = true };
-        }
-        finally
-        {
-            _isScanning = false;
-        }
+        try { await Scanner.ScanFromConfigAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Folder scan failed"); }
+        finally { _isScanning = false; }
     }
+
+    // Also when another page or the schedule started it.
+    private void OnRunsChanged(Statsarr.Services.SyncRun run) => _ = InvokeAsync(async () =>
+    {
+        // A sync without a scan keeps the open folders as they are.
+        if (!run.IsRunning && (await ConfigService.GetConfigAsync()).FileScannerLastSync != _lastScan) await LoadData();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
 }
