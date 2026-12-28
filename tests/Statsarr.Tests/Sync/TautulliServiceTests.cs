@@ -57,6 +57,23 @@ public class TautulliServiceTests
     }
 
     [Fact]
+    public async Task WaitsWhileAPlexSyncChangesThePlays()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var (service, _) = await SetUpAsync(factory, [Stored(1)], [Play(1, key: 77)]);
+
+        Task sync;
+        using (await SyncTurn.TakeAsync(SyncTurn.Plays, null, default))
+        {
+            sync = service.SyncHistoryAsync();
+            await Task.Delay(100);
+            Assert.Equal("1", Assert.Single(await RowsAsync(factory)).PlexKey);
+        }
+        await sync;
+        Assert.Equal("77", Assert.Single(await RowsAsync(factory)).PlexKey);
+    }
+
+    [Fact]
     public async Task ReplacesTheStoredPartsOfAResumedPlay()
     {
         using var factory = TestDbContextFactory.CreateInMemory();

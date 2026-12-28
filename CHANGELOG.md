@@ -57,7 +57,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Movies that Plex renamed to another language keep their earlier plays, so they no longer look unwatched.
 - Starting a sync while the same service already syncs waits for it, and a title can no longer be stored twice.
 - A change made while matches are being calculated is no longer missed.
-- A Plex library that suddenly looks empty, such as when a disk is offline, no longer removes its titles.
+- A Plex library that suddenly looks empty, such as when a disk is offline, no longer removes its titles. The other libraries still sync, and titles that moved to one of them don't count as missing.
 - Space to free up, and "Leftover download", are no longer based on a file scan that is out of date.
 - The files count as out of date once a scheduled scan was missed, instead of after two days.
 - Requests that were partly watched by who asked for them say "not finished" instead of "unwatched".

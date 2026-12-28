@@ -148,7 +148,6 @@ else if (_matches.Any())
     {
         if (!run.IsRunning)
         {
-            while (_isLoading) await Task.Delay(100);
             await LoadMatches();
         }
         StateHasChanged();
@@ -158,7 +157,8 @@ else if (_matches.Any())
 
     private async Task LoadMatches()
     {
-        if (_isLoading) return;
+        // The load that runs now may have started before the change that asks for this one.
+        while (_isLoading) await Task.Delay(100);
 
         _isLoading = true;
         _loadFailed = false;

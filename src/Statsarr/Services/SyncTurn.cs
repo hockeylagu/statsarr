@@ -4,8 +4,11 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 /// <summary>One sync of a source at a time. Two together would add the same new titles twice, so the second one waits.</summary>
-internal static class SyncTurn
+public static class SyncTurn
 {
+    /// <summary>Both the Plex and the Tautulli sync change the stored plays.</summary>
+    public const string Plays = "plays";
+
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Turns = new();
 
     /// <summary>Waits for the sync that runs now, if any. Dispose the result to let the next one start.</summary>

@@ -11,7 +11,7 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 19;
+    public const int RulesVersion = 20;
     public const string UnmonitorRule = "Not watched: unmonitor the next season in Sonarr first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
@@ -153,10 +153,12 @@ public class DeletionRuleService : IDeletionRuleService
         var finishedWith = new HashSet<MatchedMediaEntry>();
         // The same shows while they still get more, which has to stop first.
         var stopFirst = new HashSet<MatchedMediaEntry>();
-        foreach (var movie in entries.Except(shows.SelectMany(s => s.Parts)))
+        // Plex can have the files of a movie as separate items, each with its own plays.
+        foreach (var files in entries.Except(shows.SelectMany(s => s.Parts))
+            .GroupBy(e => RetentionPolicyService.Keys(e).First() is var key && RetentionPolicyService.IsMovieKey(key) ? (object)key : e))
         {
-            movie.ShouldUnmonitor = false;
-            movie.IsDropped = WatchProgress.For(movie).IsDropped(now, _options.DroppedAfterDays);
+            var dropped = WatchProgress.For(files).IsDropped(now, _options.DroppedAfterDays);
+            foreach (var file in files) (file.ShouldUnmonitor, file.IsDropped) = (false, dropped);
         }
         foreach (var (show, parts) in shows)
         {

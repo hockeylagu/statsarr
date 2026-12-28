@@ -190,6 +190,25 @@ public class PlexServiceTests : IDisposable
         Assert.NotNull(check.AppConfigs.Single().PlexLastError);
     }
 
+    [Theory]
+    // The same file is in the other library now, under another name and id. A different one says nothing about the old title.
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task Sync_GoesOnPastAnEmptyLibraryAndDropsWhatMovedOutOfIt(long size, bool moved)
+    {
+        AddMovie(library: "1");
+        Libraries(new PlexLibrary { Id = "1", Title = "Small", Type = "movie" }, new PlexLibrary { Id = "2", Title = "Main", Type = "movie" });
+        _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "2", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PlexMovie { PlexKey = "new", Title = "Movie", Media = [new PlexMedia { FilePath = "/main/movie.mkv", Size = size }] }]);
+
+        if (moved) await _service.SyncPlexDataAsync();
+        else Assert.Contains("Small", (await Assert.ThrowsAsync<InvalidDataException>(() => _service.SyncPlexDataAsync())).Message);
+
+        using var check = Db();
+        Assert.Equal(moved ? ["new"] : ["m", "new"], check.PlexMovieRecords.Select(m => m.PlexKey).ToList().Order());
+        Assert.Equal(moved, check.AppConfigs.Single().PlexLastError == null);
+    }
+
     [Fact]
     public async Task Sync_LinksEarlierPlaysToATitleThatWasAddedAgain()
     {

@@ -131,6 +131,7 @@ public class PlexService : IPlexService
             await db.PlexShowRecords.Where(x => !libraryKeys.Contains(x.LibraryKey)).ExecuteDeleteAsync(ct);
 
             // 2. Sync Movies
+            var emptied = new List<PlexLibrary>();
             int movieCount = 0;
             var movieLibraries = libraries.Where(l => l.Type.Equals("movie", StringComparison.OrdinalIgnoreCase)).ToList();
             for (int libIdx = 0; libIdx < movieLibraries.Count; libIdx++)
@@ -138,7 +139,7 @@ public class PlexService : IPlexService
                 var lib = movieLibraries[libIdx];
                 progress?.Report(new SyncProgress { Operation = $"Fetching movies from {lib.Title}...", Detail = lib.Title });
                 var movies = await _client.GetMoviesAsync(server, lib.Id, ct);
-                if (movies.Count == 0 && await db.PlexMovieRecords.AnyAsync(m => m.LibraryKey == lib.Id, ct)) throw Emptied(lib);
+                if (movies.Count == 0 && await db.PlexMovieRecords.AnyAsync(m => m.LibraryKey == lib.Id, ct)) { emptied.Add(lib); continue; }
                 movieCount += movies.Count;
 
                 progress?.Report(new SyncProgress { Operation = $"Syncing movies from {lib.Title}...", Total = movies.Count, Detail = lib.Title });
@@ -227,7 +228,7 @@ public class PlexService : IPlexService
                 var lib = showLibraries[libIdx];
                 progress?.Report(new SyncProgress { Operation = $"Fetching shows from {lib.Title}...", Detail = lib.Title });
                 var shows = await _client.GetShowsAsync(server, lib.Id, ct);
-                if (shows.Count == 0 && await db.PlexShowRecords.AnyAsync(s => s.LibraryKey == lib.Id, ct)) throw Emptied(lib);
+                if (shows.Count == 0 && await db.PlexShowRecords.AnyAsync(s => s.LibraryKey == lib.Id, ct)) { emptied.Add(lib); continue; }
                 showCount += shows.Count;
                 var showKeys = shows.Select(s => s.PlexKey).ToHashSet();
 
@@ -287,7 +288,7 @@ public class PlexService : IPlexService
                 
                 // Always read every episode: replaced files keep their addedAt date, and deletions leave no trace.
                 var allFetchedEpisodes = await _client.GetEpisodesAsync(server, lib.Id, ct);
-                if (allFetchedEpisodes.Count == 0 && await db.PlexEpisodeRecords.AnyAsync(e => e.LibraryKey == lib.Id, ct)) throw Emptied(lib);
+                if (allFetchedEpisodes.Count == 0 && await db.PlexEpisodeRecords.AnyAsync(e => e.LibraryKey == lib.Id, ct)) { emptied.Add(lib); continue; }
                 var episodeKeys = allFetchedEpisodes.Select(e => e.PlexKey).ToHashSet();
                 await db.PlexEpisodeRecords
                     .Where(e => e.LibraryKey == lib.Id ? !episodeKeys.Contains(e.PlexKey) : episodeKeys.Contains(e.PlexKey))
@@ -360,12 +361,20 @@ public class PlexService : IPlexService
                 }
             }
 
+            if (emptied.Count > 0) emptied = await RemoveMovedAsync(db, emptied, ct);
+
             // Plays of a title that was added again belong to its new id.
-            var plexKeys = await PlexKeyResolver.LoadAsync(db, ct);
-            foreach (var play in await db.TautulliHistoryRecords.Where(p => p.Title != "").ToListAsync(ct))
-                play.PlexKey = plexKeys.Resolve(play);
-            await db.SaveChangesAsync(ct);
-            db.ChangeTracker.Clear();
+            using (await SyncTurn.TakeAsync(SyncTurn.Plays, progress, ct))
+            {
+                var plexKeys = await PlexKeyResolver.LoadAsync(db, ct);
+                foreach (var play in await db.TautulliHistoryRecords.Where(p => p.Title != "").ToListAsync(ct))
+                    play.PlexKey = plexKeys.Resolve(play);
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+            }
+
+            // Only now, so that the other libraries are up to date.
+            if (emptied.Count > 0) throw Emptied(emptied);
 
             var currentConfig = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
             if (currentConfig != null)
@@ -399,9 +408,32 @@ public class PlexService : IPlexService
         }
     }
 
+    /// <summary>Removes the titles of empty libraries whose files are in another library now, and returns the libraries that still have others.</summary>
+    private static async Task<List<PlexLibrary>> RemoveMovedAsync(AppDbContext db, List<PlexLibrary> emptied, CancellationToken ct)
+    {
+        // A moved file can get another name and Plex gives it another id, but its exact size stays.
+        var ids = emptied.Select(l => l.Id).ToHashSet();
+        var movies = await db.PlexMovieRecords.Select(m => new { m.Id, m.LibraryKey, Sizes = m.MediaFiles.Select(f => f.Size).ToList() }).ToListAsync(ct);
+        var episodes = await db.PlexEpisodeRecords.Select(e => new { e.Id, e.LibraryKey, Sizes = e.MediaFiles.Select(f => f.Size).ToList() }).ToListAsync(ct);
+        var elsewhere = movies.Concat(episodes).Where(t => !ids.Contains(t.LibraryKey)).SelectMany(t => t.Sizes).Where(s => s > 0).ToHashSet();
+
+        var movedMovies = movies.Where(t => ids.Contains(t.LibraryKey) && t.Sizes.Count > 0 && t.Sizes.All(elsewhere.Contains)).Select(t => t.Id).ToList();
+        var movedEpisodes = episodes.Where(t => ids.Contains(t.LibraryKey) && t.Sizes.Count > 0 && t.Sizes.All(elsewhere.Contains)).Select(t => t.Id).ToList();
+        await db.PlexMovieRecords.Where(m => movedMovies.Contains(m.Id)).ExecuteDeleteAsync(ct);
+        await db.PlexEpisodeRecords.Where(e => movedEpisodes.Contains(e.Id)).ExecuteDeleteAsync(ct);
+
+        var left = new List<PlexLibrary>();
+        foreach (var library in emptied)
+        {
+            if (await db.PlexMovieRecords.AnyAsync(m => m.LibraryKey == library.Id, ct) || await db.PlexEpisodeRecords.AnyAsync(e => e.LibraryKey == library.Id, ct)) left.Add(library);
+            else await db.PlexShowRecords.Where(s => s.LibraryKey == library.Id).ExecuteDeleteAsync(ct);
+        }
+        return left;
+    }
+
     // Deleting a library in Plex removes its titles here. An empty one is more likely a disk that is offline.
-    private static InvalidDataException Emptied(PlexLibrary library) =>
-        new($"Plex returned no titles for {library.Title}. Existing data was kept. If it is really empty, delete the library in Plex or clear the Plex data here.");
+    private static InvalidDataException Emptied(List<PlexLibrary> libraries) =>
+        new($"Plex returned no titles for {string.Join(", ", libraries.Select(l => l.Title))}. Existing data was kept. If it is really empty, delete the library in Plex or clear the Plex data here.");
 
     public async Task<List<PlexLibraryRecord>> GetLibraryRecordsAsync(CancellationToken ct = default)
     {

@@ -60,6 +60,10 @@ public class ArrServiceTests : IDisposable
     [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":0}}]}""", true)]
     [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":2,"monitored":false,"statistics":{"episodeFileCount":0}}]}""", false)]
     [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":3,"nextAiring":"2030-01-01T00:00:00Z"}}]}""", true)]
+    // On a break: the rest of the season has no date yet. An earlier season only misses episodes that were skipped, and an ended show gets no more.
+    [InlineData("""{"status":"continuing","monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":3,"monitored":true,"statistics":{"episodeFileCount":8,"episodeCount":8,"totalEpisodeCount":16}}]}""", true)]
+    [InlineData("""{"status":"ended","monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":3,"monitored":true,"statistics":{"episodeFileCount":8,"episodeCount":8,"totalEpisodeCount":16}}]}""", false)]
+    [InlineData("""{"status":"continuing","monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":8,"episodeCount":8,"totalEpisodeCount":10}},{"seasonNumber":3,"monitored":true,"statistics":{"episodeFileCount":8,"episodeCount":10,"totalEpisodeCount":10}}]}""", false)]
     public void Sonarr_KnowsWhetherTheNextSeasonWouldBeDownloaded(string json, bool expected) =>
         Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<SonarrSeriesResource>(json)!.MonitorsNext);
 

@@ -502,6 +502,24 @@ public class DeletionRuleServiceTests
     }
 
     [Theory]
+    [InlineData(100, false)]
+    [InlineData(5, true)]
+    public async Task AMovieStoredTwiceIsDroppedOnlyWhenNobodyGotFarInEither(int percentOfOther, bool dropped)
+    {
+        MatchedMediaEntry File(string key, int percent) => new()
+        {
+            FileName = $"{key}.mkv", PlexMovie = new() { Title = "Dune", TmdbId = 1, PlexKey = key }, PlexFile = new() { Size = 10 },
+            TautulliHistory = [new() { User = "Alice", PlexKey = key, PercentComplete = percent, Duration = 60, WatchedAt = DateTime.UtcNow.AddDays(-120) }]
+        };
+        List<MatchedMediaEntry> files = [File("hd", percentOfOther), File("4k", 10)];
+
+        await CreateService().PopulateDeletionPrioritiesAsync(files);
+
+        Assert.All(files, f => Assert.Equal(dropped, f.IsDropped));
+        Assert.All(TitleRow.Group(files), t => Assert.Equal(dropped, t.Entry.IsDropped));
+    }
+
+    [Theory]
     // Played in the last 30 days, in the last 90 days, dropped, and never played.
     [InlineData(20, true, false, "Protected: Show is still continuing")]
     [InlineData(80, true, true, "Protected: Show is still continuing")]

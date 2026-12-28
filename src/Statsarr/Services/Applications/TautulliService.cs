@@ -43,6 +43,7 @@ public class TautulliService : ITautulliService
         try
         {
             var (entries, complete) = await FetchHistoryAsync(config.TautulliUrl, config.TautulliApiKey, progress, cancellationToken);
+            using var plays = await SyncTurn.TakeAsync(SyncTurn.Plays, progress, cancellationToken);
             var stored = await db.TautulliHistoryRecords.ToListAsync(cancellationToken);
 
             // When most stored plays are gone, Tautulli was reset or answers wrongly, and following it would
@@ -185,6 +186,7 @@ public class TautulliService : ITautulliService
     }
     public async Task ClearAllHistoryAsync(CancellationToken cancellationToken = default)
     {
+        using var plays = await SyncTurn.TakeAsync(SyncTurn.Plays, null, cancellationToken);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.HistoryImported, false)

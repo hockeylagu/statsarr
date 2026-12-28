@@ -51,7 +51,11 @@ public class SonarrSeriesResource
     public IEnumerable<int> EmptySeasons => MonitoredSeasons.Where(s => s.Statistics is not { EpisodeFileCount: > 0 }).Select(s => s.SeasonNumber);
 
     /// <summary>Monitored seasons with files that get more episodes. Seer takes no request for the rest of them.</summary>
-    public IEnumerable<int> AiringSeasons => MonitoredSeasons.Where(s => s.Statistics is { EpisodeFileCount: > 0, NextAiring: not null }).Select(s => s.SeasonNumber);
+    public IEnumerable<int> AiringSeasons => MonitoredSeasons.Where(s => s.Statistics is { EpisodeFileCount: > 0 } files
+        && (files.NextAiring != null || s.SeasonNumber == LastSeasonWithFiles && (Status is "continuing" or "upcoming") && files.TotalEpisodeCount > files.EpisodeCount)).Select(s => s.SeasonNumber);
+
+    // On a break, a season has episodes to come without a date. Earlier seasons only have ones that were skipped.
+    private int LastSeasonWithFiles => (Seasons ?? []).Where(s => s.Statistics is { EpisodeFileCount: > 0 }).Max(s => (int?)s.SeasonNumber) ?? 0;
 
     private IEnumerable<SonarrSeasonResource> MonitoredSeasons => (Seasons ?? []).Where(s => s is { SeasonNumber: > 0, Monitored: true });
 }
@@ -72,6 +76,14 @@ public class SonarrSeasonStatistics
 {
     [JsonPropertyName("episodeFileCount")]
     public int EpisodeFileCount { get; set; }
+
+    /// <summary>Episodes with a file, and monitored ones that are out.</summary>
+    [JsonPropertyName("episodeCount")]
+    public int EpisodeCount { get; set; }
+
+    /// <summary>Every episode, also those that are not out yet.</summary>
+    [JsonPropertyName("totalEpisodeCount")]
+    public int TotalEpisodeCount { get; set; }
 
     [JsonPropertyName("nextAiring")]
     public DateTime? NextAiring { get; set; }
