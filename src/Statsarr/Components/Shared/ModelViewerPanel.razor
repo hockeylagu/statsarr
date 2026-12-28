@@ -6,7 +6,7 @@
 @inject AppLinkService AppLinkService
 @inject ISnackbar Snackbar
 
-<MudDrawer @bind-Open="@Open" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="800px"
+<MudDrawer Open="@Open" OpenChanged="OpenChanged" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="min(800px, 100vw)"
            Class="mud-drawer-fixed">
     <MudDrawerHeader Style="height:auto; min-height:unset;" Class="pa-4 align-start gap-2">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="break-any flex-grow-1">@Title</MudText>
@@ -17,7 +17,6 @@
         @if (Entry != null)
         {
             var apps = _links?.For(Entry) ?? [];
-            <OpenAppRow Apps="@apps" />
             <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
                     <MudText Typo="Typo.subtitle1"><strong>Retention policy</strong></MudText>
@@ -52,7 +51,7 @@
                 <MudDivider Class="my-3" />
                 <div class="d-flex align-center flex-wrap gap-2">
                     <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Entry.DeletionLevel} · {Entry.DeletionScore}/100")</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Entry.DeletionLevel} · {Entry.DeletionScore}/100")</MudChip>
                     @if (Entry.HasVerifiedSavings)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">Frees @FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault())</MudText>
@@ -65,11 +64,23 @@
                         <MudText Typo="Typo.body2"><strong>@reason.ScoreDelta.ToString("+0;-0;0")</strong></MudText>
                     </div>
                 }
-                @if (Entry.DeletionReasons.Count == 0 && !string.IsNullOrEmpty(Entry.DeletionRule))
+                @if ((Entry.DeletionReasons.Count == 0 || Entry.IsScoredOnly) && !string.IsNullOrEmpty(Entry.DeletionRule) && Entry.DeletionRule != DeletionRuleService.UnmonitorRule)
                 {
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@Entry.DeletionRule</MudText>
                 }
+                @if (Entry.ShouldUnmonitor)
+                {
+                    <div class="d-flex align-center flex-wrap gap-1 mt-2">
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Not watched, still monitored</MudText>
+                        <OpenInApp Href="@apps.FirstOrDefault(a => a.Name == "Sonarr")?.Url" App="Sonarr" Text="Unmonitor in Sonarr" />
+                    </div>
+                }
             </MudPaper>
+
+            @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
+            {
+                <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" />
+            }
 
             <MudExpansionPanels MultiExpansion="true">
                 <MudExpansionPanel Expanded="true">
@@ -150,6 +161,8 @@
     [Parameter] public bool Open { get; set; }
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
     [Parameter] public MatchedMediaEntry? Entry { get; set; }
+    /// <summary>All rows of the same show.</summary>
+    [Parameter] public List<MatchedMediaEntry> Seasons { get; set; } = [];
     [Parameter] public string Title { get; set; } = "Media Details";
     [Parameter] public EventCallback OnPolicyChanged { get; set; }
 
@@ -223,6 +236,8 @@
             {
                 builder.OpenComponent<WatchHistoryList>(0);
                 builder.AddAttribute(1, "History", Entry.TautulliHistory);
+                builder.AddAttribute(2, "Episodes", Entry.GroupedEntries.Append(Entry).SelectMany(e => e.AdditionalPlexEpisodes.Append(e.PlexEpisode))
+                    .OfType<Statsarr.Data.PlexEpisodeRecord>().DistinctBy(e => e.PlexKey).ToDictionary(e => e.PlexKey, e => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}"));
                 builder.CloseComponent();
             });
         }

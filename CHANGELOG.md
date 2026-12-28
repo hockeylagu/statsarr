@@ -4,6 +4,46 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Matching** shows how far people got with each title, such as "1 of 10 · S01E02". Its details list every viewer, including whoever requested it.
+- Filter for titles that were tried, then dropped.
+- **List** filter on **Matching**, to pick a dashboard list such as "Suggested to delete" and combine it with other filters.
+- Opening a row in **Cleanup** answers whether to delete the title: why, who watched it and what changes. **Mark for deletion** and **Keep** are there too. Every title has the same boxes and lines in the same place.
+- **Stop monitoring** on the dashboard lists the shows whose next season Sonarr would still download, with a link to each one in Sonarr.
+
+### Changed
+
+- **Cleanup** has one row for each movie, also when you have it in several versions, such as 1080p and 4K. Opening it lists the versions, and each one can be marked on its own.
+- **Cleanup** and the dashboard name movies by their title and year from Radarr, or else Plex, instead of the file name. Downloads that none of the services know get a title and quality read from their file name.
+- Seasons that you have twice say so, such as "1080p + 4K".
+- A movie only counts as tried, then dropped when it was stopped before 30%.
+- Titles that still seed now show a score too, to see how much they are watched. They are still never suggested for deletion.
+- A title that was tried, then dropped, scores like an unwatched one instead of a finished one, and its reason says so.
+- A continuing show that nobody watches can be suggested for deletion once its next season is no longer monitored in Sonarr.
+- Sorting **Matching** by priority uses the score and the space it frees, in the same order as the dashboard. The dashboard shows the start of each list.
+- The progress of **Sync all** and of a file scan shows on every page, also when the schedule started it.
+- Scanning a network share from Windows no longer opens every file, so it takes seconds instead of minutes.
+- Names in **Matching** no longer show the same name again on hover.
+- The details link to each app from its own section only.
+- **Activity** on the dashboard lists the requests made, first those not fulfilled and why, such as "Declined". Its lists open in full.
+- The dashboard cards say what each line is. Underlined names open a page, an arrow opens the list in place, and every count is the number of titles you find there.
+- **Library gaps** on the dashboard is a slim card at the end of the page.
+- The number of titles you kept is no longer on the dashboard. The **List** filter on **Matching** still has them.
+- The two views of **Matching** have clearer names. **Cleanup**, before "Status", has one row for each show, because a show is deleted as a whole. **Matches**, before "Analysis", keeps one row for each season.
+- A click anywhere on a row of **Matching** opens or closes it.
+- Rows stay open when switching between the two views.
+- Orange on **Matching** now means that only one app knows the title. The other match colours are gone.
+
+### Fixed
+
+- Marking one version of a movie for deletion no longer marks its other versions.
+- The details panel, opened rows and tables fit on a phone.
+- The tables fit the page when the window is narrower. Less important columns hide when there is no room for them.
+- The details stay closed after a click beside them.
+- The qBittorrent and Seer logos keep their colours when the navigation menu is closed.
+- The search box, filters and buttons line up on every page.
+
 ## [0.1.3] - 2026-12-27
 
 ### Added

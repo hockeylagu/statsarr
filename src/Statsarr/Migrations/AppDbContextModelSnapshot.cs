@@ -290,6 +290,9 @@ namespace Statsarr.Migrations
                     b.Property<bool>("IsDownloaded")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsDropped")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsManualMatch")
                         .HasColumnType("INTEGER");
 
@@ -355,6 +358,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("SeerRequestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ShouldUnmonitor")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("SonarrEpisode2Id")
@@ -1113,6 +1119,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("Monitored")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("MonitorsNext")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("OtherTitles")

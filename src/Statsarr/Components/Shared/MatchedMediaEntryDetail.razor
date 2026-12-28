@@ -3,7 +3,7 @@
 @using Statsarr.Helpers
 @inject Statsarr.Services.AppLinkService AppLinkService
 
-<div class="px-4 py-2">
+<div class="match-detail py-2">
         <MudStack Row="true" Class="mb-2">
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">Fix match</MudButton>
@@ -31,7 +31,7 @@
                         <OpenInApp Href="@row.Link" App="@row.Service" />
                     </div>
                 </MudTd>
-                <MudTd DataLabel="Details">@row.Details</MudTd>
+                <MudTd DataLabel="Details" Class="break-any">@row.Details</MudTd>
                 <MudTd DataLabel="Info">
                     <div class="break-any">
                         @foreach (var line in row.FileInfo.Split('\n', StringSplitOptions.RemoveEmptyEntries))

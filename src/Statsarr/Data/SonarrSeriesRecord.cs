@@ -36,6 +36,12 @@ public class SonarrSeriesRecord
     /// <summary>More episodes are expected.</summary>
     public bool IsContinuing => Status is "continuing" or "upcoming";
 
+    /// <summary>Sonarr would download the next season or episodes. Null until the first sync that reads it.</summary>
+    public bool? MonitorsNext { get; set; }
+
+    /// <summary>More episodes will be downloaded when they come out.</summary>
+    public bool WillDownloadMore => IsContinuing && (MonitorsNext ?? Monitored);
+
     public int SonarrInstanceId { get; set; }
 
     [ForeignKey("SonarrInstanceId")]

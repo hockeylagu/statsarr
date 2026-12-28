@@ -1,0 +1,52 @@
+@using Statsarr.Data
+@using Statsarr.Models
+@using Statsarr.Services
+@inject IUserMappingService Users
+@* How far each person got, starting with whoever got the furthest. *@
+<MudPaper Elevation="0" Class="@Class" Outlined="true">
+    <div class="d-flex justify-space-between gap-4 mb-1">
+        <MudText Typo="Typo.subtitle2">Watched by</MudText>
+        @if (Dropped)
+        {
+            <MudText Typo="Typo.subtitle2" Color="Color.Warning" Align="Align.End">Tried, then dropped</MudText>
+        }
+    </div>
+    @foreach (var viewer in Progress.Viewers)
+    {
+        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1" @key="viewer.User">
+            <MudText Typo="Typo.body2" Class="break-any"><strong>@viewer.User</strong>@(IsRequester(viewer.User) ? " · requester" : "")</MudText>
+            <MudText Typo="Typo.body2">@viewer.Text@(viewer.Position is { } position ? $" · {position}" : "") · @FormattingHelper.FormatDate(viewer.LastWatched)</MudText>
+        </div>
+    }
+    @if (Request != null && !Progress.Viewers.Any(v => IsRequester(v.User)))
+    {
+        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1">
+            <MudText Typo="Typo.body2" Class="break-any"><strong>@Request.RequestedByUsername</strong> · requester</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Never played it</MudText>
+        </div>
+    }
+    else if (Progress.Viewers.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@Nobody</MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public WatchProgress Progress { get; set; } = null!;
+    [Parameter] public string Class { get; set; } = "pa-4 mb-3";
+    /// <summary>What to say when nobody played it.</summary>
+    [Parameter] public string Nobody { get; set; } = "Nobody";
+    [Parameter] public bool Dropped { get; set; }
+    [Parameter] public SeerRequestRecord? Request { get; set; }
+
+    private List<UserMapping> _mappings = [];
+
+    protected override async Task OnInitializedAsync() => _mappings = await Users.GetMappingsAsync();
+
+    private bool IsRequester(string user) => Request is { } request &&
+        (_mappings.FirstOrDefault(m => string.Equals(m.SeerUsername, request.RequestedByUsername, StringComparison.OrdinalIgnoreCase)) is { } mapping
+            ? Same(mapping.TautulliUsername, user)
+            : Same(string.IsNullOrWhiteSpace(request.PlexUsername) ? request.RequestedByUsername : request.PlexUsername, user));
+
+    private static bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+}

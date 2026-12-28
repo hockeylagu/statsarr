@@ -4,14 +4,12 @@
 
 @if (_rows.Any(r => r.Count > 0))
 {
-    <MudPaper Class="pa-4" Style="height:100%">
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Library gaps</MudText>
+    @* Only a check, so a slim card at the end of the page. *@
+    <MudPaper Class="pa-4 mt-4 d-flex flex-wrap align-center gap-x-6 gap-y-2">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Library gaps</MudText>
         @foreach (var (label, count, link) in _rows.Where(r => r.Count > 0))
         {
-            <div class="d-flex justify-space-between py-2" style="gap:12px;border-top:1px solid var(--mud-palette-lines-default)">
-                <MudLink Href="@link">@label</MudLink>
-                <strong>@count.ToString("N0")</strong>
-            </div>
+            <MudText Typo="Typo.body2"><MudLink Typo="Typo.body2" Href="@link">@label</MudLink> <strong class="ml-1">@count.ToString("N0")</strong></MudText>
         }
     </MudPaper>
 }
@@ -42,12 +40,12 @@
 
         _rows =
         [
-            ("Downloads not linked to anything", torrentOnly, "matching?group=torrent-only"),
-            ("Downloaded, not in Plex", downloads, "matching?group=downloads"),
-            ("In Radarr, not in Plex", radarrOnly, "matching?group=arr-only&radarr=true"),
-            ("In Sonarr, not in Plex", sonarrOnly, "matching?group=arr-only&sonarr=true"),
-            ("In Plex, not in Radarr or Sonarr", unmanaged, "matching?group=unmanaged"),
-            ("Managed without a torrent", noTorrent, "matching?group=missing-torrent")
+            ("Downloads not in Plex, Radarr or Sonarr", torrentOnly, "matching?view=matches&group=torrent-only"),
+            ("Downloaded, not in Plex", downloads, "matching?view=matches&group=downloads"),
+            ("In Radarr, not in Plex", radarrOnly, "matching?view=matches&group=arr-only&radarr=true"),
+            ("In Sonarr, not in Plex", sonarrOnly, "matching?view=matches&group=arr-only&sonarr=true"),
+            ("In Plex, not in Radarr or Sonarr", unmanaged, "matching?view=matches&group=unmanaged"),
+            ("In Plex, without a torrent", noTorrent, "matching?view=matches&group=missing-torrent")
         ];
     }
 }

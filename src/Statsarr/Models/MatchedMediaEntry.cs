@@ -33,6 +33,13 @@ public class MatchedMediaEntry
     public bool IncompleteSeason { get; set; }
     public bool IsManualMatch { get; set; }
     public int? SeasonNumber { get; set; }
+    /// <summary>For a whole show, how many seasons it has. 0 for anything else.</summary>
+    public int Seasons { get; set; }
+    /// <summary>For a movie with several files in one row, how many it stands for. 0 for anything else.</summary>
+    public int Versions { get; set; }
+    /// <summary>How many files the movie has on disk. Set by <see cref="TitleRow.Group"/>.</summary>
+    public int VersionCount { get; set; }
+    public bool IsVersion => VersionCount > 1;
     public int EpisodeCount { get; set; }
     public string EpisodeCountText => IncompleteSeason
         ? $"{GroupedEntries.SelectMany(e => e.AdditionalSonarrEpisodes.Append(e.SonarrEpisode).Append(e.SonarrEpisode2)).OfType<SonarrEpisodeRecord>().DistinctBy(e => e.Id).Count()} of {EpisodeCount}"
@@ -80,6 +87,11 @@ public class MatchedMediaEntry
         }
     }
 
+    /// <summary>The name to show. Movies are named by Radarr, or else Plex, like shows are by Sonarr. A download that no service knows is named from its file name.</summary>
+    public string Title => RadarrMovie is { } radarr ? MovieTitle(radarr.Title, radarr.Year) : PlexMovie is { } plex ? MovieTitle(plex.Title, plex.Year)
+        : IsSeasonGroup || SonarrSeries != null || SonarrEpisode != null || PlexEpisode != null ? FileName : ReleaseName.TitleOf(FileName);
+    public static string MovieTitle(string title, int? year) => year > 0 && !title.EndsWith($"({year})") ? $"{title} ({year})" : title;
+
     public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? FileName : PlexEpisode?.Title ?? string.Empty);
     public string ArrTitle => RadarrMovie?.Title ?? (IsSeasonGroup && !string.IsNullOrEmpty(SonarrHistory?.SourcePath) ? Path.GetFileName(SonarrHistory.SourcePath) : SonarrSeries?.Title ?? string.Empty);
     public string QbitName => Torrent?.Name ?? string.Empty;
@@ -108,6 +120,10 @@ public class MatchedMediaEntry
     public int DeletionScore { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
     public List<DeletionReason> DeletionReasons { get; set; } = new();
+    /// <summary>It is scored, but something else, such as seeding, keeps it from being suggested.</summary>
+    public bool IsScoredOnly => DeletionReasons.Count > 0 && DeletionLevel == DeletionPriority.None && !DeletionRule.Contains("[Score:");
+    /// <summary>The score to show. <see cref="DeletionScore"/> stays 0 for a title that is only scored, so no list suggests it.</summary>
+    public int ShownScore => IsScoredOnly ? Math.Clamp(DeletionReasons.Sum(r => r.ScoreDelta), 0, 100) : DeletionScore;
 
     public RetentionPolicyType RetentionPolicy { get; set; } = RetentionPolicyType.Standard;
     public DateOnly? RetentionKeepUntil { get; set; }
@@ -115,6 +131,16 @@ public class MatchedMediaEntry
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }
     public long? VerifiedBytes { get; set; }
+    /// <summary>Someone started the movie or show, did not get far, and nobody came back to it.</summary>
+    public bool IsDropped { get; set; }
+    /// <summary>Nobody watches the show, but Sonarr would still download its next season.</summary>
+    public bool ShouldUnmonitor { get; set; }
+    /// <summary>Its place in the cleanup order, 0 first. Set by <see cref="Statsarr.Services.CleanupItem.Rank"/>.</summary>
+    public int CleanupRank { get; set; }
+    public WatchProgress Watched => _watched ??= WatchProgress.For(this);
+    private WatchProgress? _watched;
+    /// <summary>For sorting: the share of episodes that the furthest viewer finished.</summary>
+    public int WatchedPercent => Watched.Best is { } best ? Math.Max(1, best.Total > 1 ? best.Completed * 100 / best.Total : best.Percent) : 0;
     /// <summary>The last file scan covered this download's folder and did not find it.</summary>
     public bool IsMissingOnDisk { get; set; }
     public bool HasVerifiedSavings => VerifiedBytes > 0;
@@ -151,8 +177,10 @@ public enum MatchStatus
 
 public enum MatchViewMode
 {
-    Analysis,
-    Status
+    /// <summary>What to delete, with one row for each title.</summary>
+    Cleanup,
+    /// <summary>How the apps line up, with one row for each season.</summary>
+    Matches
 }
 
 public enum MatchConfidence

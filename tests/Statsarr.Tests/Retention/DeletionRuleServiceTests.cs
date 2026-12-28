@@ -441,7 +441,8 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync(seasons);
 
         Assert.All(seasons, s => Assert.Equal(abandoned, s.DeletionReasons.Any(r => r.Description.StartsWith($"{watched} of 20 episodes played"))));
-        Assert.All(seasons, s => Assert.Equal(!abandoned, s.DeletionReasons.Any(r => r.Code == "AGE_INACTIVE")));
+        // Below a quarter it was dropped, not watched, however long ago.
+        Assert.All(seasons, s => Assert.Equal(watched == 5, s.DeletionReasons.Any(r => r.Code == "AGE_INACTIVE")));
     }
 
     [Theory]
@@ -458,13 +459,90 @@ public class DeletionRuleServiceTests
         var season = CreateSeason(1);
         // Only the episodes know their series.
         foreach (var episode in season.GroupedEntries)
-            episode.SonarrEpisode = new() { Series = new() { Title = "Show", Status = status } };
+            episode.SonarrEpisode = new() { Series = new() { Title = "Show", Status = status, Monitored = true } };
+        // Someone finished it, so the next season is worth waiting for.
+        season.GroupedEntries.ForEach(e => Watch(e, "Alice", 900));
         if (policy != RetentionPolicyType.Standard) await policies.SetPolicyAsync(season, policy);
 
         await CreateService(retentionPolicyService: policies).PopulateDeletionPrioritiesAsync([season]);
 
         Assert.Equal(suggested, season.DeletionScore > 0);
         Assert.Equal(!suggested, season.DeletionRule == "Protected: Show is still continuing");
+    }
+
+    [Theory]
+    // Watched in the last 90 days, dropped, and never played.
+    [InlineData(80, true, false, "Protected: Show is still continuing")]
+    [InlineData(200, true, true, DeletionRuleService.UnmonitorRule)]
+    [InlineData(200, false, false, null)]
+    [InlineData(0, true, true, DeletionRuleService.UnmonitorRule)]
+    [InlineData(0, false, false, null)]
+    public async Task AContinuingShowNobodyWatchesIsUnmonitoredBeforeItIsSuggested(int daysAgo, bool monitorsNext, bool unmonitor, string? rule)
+    {
+        var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
+        foreach (var season in seasons) season.SonarrSeries = new() { Title = "Show", Status = "continuing", Monitored = true, MonitorsNext = monitorsNext };
+        if (daysAgo > 0) Watch(seasons[0].GroupedEntries[0], "Alice", daysAgo);
+
+        await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+
+        Assert.All(seasons, s => Assert.Equal(unmonitor, s.ShouldUnmonitor));
+        Assert.All(seasons, s => Assert.Equal(daysAgo == 200, s.IsDropped));
+        var items = UnmonitorItem.From(seasons);
+        if (!unmonitor) Assert.Empty(items);
+        else
+        {
+            var item = Assert.Single(items); // One line for the whole show.
+            Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
+            Assert.StartsWith(daysAgo == 0 ? "Never played" : "1 of 6 · up to S01E01 · Alice, ", item.Reason);
+        }
+        if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));
+        else Assert.All(seasons, s => Assert.DoesNotContain("continuing", s.DeletionRule));
+    }
+
+    [Fact]
+    public void RowsAreRankedLikeTheDashboard()
+    {
+        MatchedMediaEntry Movie(string name, int score, long frees) => new() { FileName = name, PlexMovie = new() { PlexKey = name, Title = name }, DeletionScore = score, VerifiedBytes = frees };
+        MatchedMediaEntry Season(int number)
+        {
+            var season = CreateSeason(number);
+            (season.DeletionScore, season.VerifiedBytes, season.SonarrSeries) = (80, 30, new() { TvdbId = 5 });
+            return season;
+        }
+        // The show frees 60 in total, so it comes before a movie that frees 50.
+        List<MatchedMediaEntry> rows = [Movie("a", 60, 900), Season(2), Movie("b", 80, 50), Movie("c", 100, 1), Season(1), Movie("d", 80, 70)];
+
+        CleanupItem.Rank(rows);
+
+        Assert.Equal(["c", "d", "Show - Season 1", "Show - Season 2", "b", "a"], rows.OrderBy(r => r.CleanupRank).Select(r => r.FileName));
+    }
+
+    [Fact]
+    public void WatchProgressShowsWhereEachPersonStopped()
+    {
+        var seasons = Enumerable.Range(1, 5).Select(CreateSeason).ToList(); // 10 episodes
+        Assert.Equal(WatchState.NotWatched, WatchProgress.For(seasons).State);
+
+        Watch(seasons[0].GroupedEntries[0], "Alice", 200);
+        Watch(seasons[0].GroupedEntries[1], "Alice", 199);
+        seasons[0].GroupedEntries[1].TautulliHistory[^1].PercentComplete = 12;
+        var progress = WatchProgress.For(seasons);
+        Assert.Equal((WatchState.Started, "1 of 10", "stopped at S01E02, 12%"), (progress.State, progress.Best!.Text, progress.Best.Position));
+        Assert.True(progress.IsDropped(DateTime.UtcNow, 90));
+        Assert.False(progress.IsDropped(DateTime.UtcNow, 365));
+
+        foreach (var episode in seasons.SelectMany(s => s.GroupedEntries)) Watch(episode, "Bob", 50);
+        progress = WatchProgress.For(seasons);
+        Assert.Equal(["Bob", "Alice"], progress.Viewers.Select(v => v.User));
+        Assert.Equal((WatchState.Watched, "All 10", (string?)null), (progress.State, progress.Best!.Text, progress.Best.Position));
+
+        // One whole season is more than a try, even in a long show.
+        Watch(seasons[0].GroupedEntries[1], "Alice", 199);
+        Assert.Equal(WatchState.Partly, WatchProgress.For(seasons).Viewers[1].State);
+
+        // Two versions of a movie are one movie.
+        var movie = new MatchedMediaEntry { PlexMovie = new() { PlexKey = "1" }, TautulliHistory = [new() { PlexKey = "1", User = "Alice", PercentComplete = 5 }, new() { PlexKey = "2", User = "Alice", PercentComplete = 40 }] };
+        Assert.Equal((WatchState.Started, "Stopped at 40%", (string?)null), (movie.Watched.State, movie.Watched.Best!.Text, movie.Watched.Best.Position));
     }
 
     [Theory]
@@ -498,6 +576,67 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
         Assert.Equal(isProtected, movie.DeletionRule == DeletionRuleService.SeedingRule);
+    }
+
+    [Fact]
+    public async Task ASeedingTitleIsScoredButNeverSuggested()
+    {
+        var movie = CreateMovieEntry();
+        movie.Torrent = new() { Hash = "h1", State = "stalledUP" };
+        var stopped = CreateMovieEntry();
+        stopped.Torrent = new() { Hash = "h1", State = "stoppedUP" };
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+        await CreateService().PopulateDeletionPrioritiesAsync([stopped]);
+
+        Assert.True(movie.IsScoredOnly);
+        Assert.True(movie.ShownScore > 0);
+        Assert.Equal(stopped.DeletionReasons.Where(r => !r.Code.StartsWith("SIZE")), movie.DeletionReasons);
+        Assert.Equal((0, DeletionPriority.None, DeletionRuleService.SeedingRule), (movie.DeletionScore, movie.DeletionLevel, movie.DeletionRule));
+        Assert.Null(movie.VerifiedBytes);
+        Assert.DoesNotContain(movie.DeletionReasons, r => r.Code.StartsWith("SIZE"));
+        Assert.Equal(VerdictKind.NotYet, Verdict.For(movie).Kind);
+        Assert.False(DashboardFilter.Includes(movie, "recommended") || DashboardFilter.Includes(movie, "weaker") || DashboardFilter.Includes(movie, "favorites"));
+    }
+
+    [Fact]
+    public async Task ASeedingTitleWatchedLatelyScoresNothingAndSaysWhy()
+    {
+        var movie = CreateMovieEntry();
+        movie.Torrent = new() { Hash = "h1", State = "stalledUP" };
+        movie.TautulliHistory = [new() { User = "Alice", PlexKey = "1", PercentComplete = 95, Duration = 100, WatchedAt = DateTime.UtcNow.AddDays(-5) }];
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal("Watched within 60 days", Assert.Single(movie.DeletionReasons).Description);
+        Assert.Equal(0, movie.ShownScore);
+        Assert.Equal(DeletionRuleService.SeedingRule, movie.DeletionRule);
+    }
+
+    [Fact]
+    public async Task ASeedingShowIsScoredAsAWhole()
+    {
+        var first = CreateSeason(1);
+        var second = CreateSeason(2);
+        first.GroupedEntries[0].Torrent = new() { Hash = "h1", State = "stalledUP" };
+
+        await CreateService().PopulateDeletionPrioritiesAsync([first, second]);
+
+        Assert.NotEmpty(first.DeletionReasons);
+        Assert.Equal(first.DeletionReasons, second.DeletionReasons);
+        Assert.All(new[] { first, second }, s => Assert.Equal((0, DeletionPriority.None), (s.DeletionScore, s.DeletionLevel)));
+        Assert.Equal(first.ShownScore, Assert.Single(TitleRow.Group([first, second])).Entry.ShownScore);
+    }
+
+    [Fact]
+    public async Task AShowDroppedPartwayScoresAsUnwatched()
+    {
+        var seasons = Enumerable.Range(1, 10).Select(CreateSeason).ToList();
+        Watch(seasons[0].GroupedEntries[0], "Alice", 200);
+
+        await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+
+        Assert.All(seasons, s => Assert.Contains(s.DeletionReasons, r => r is { Code: "AGE_UNWATCHED", Description: "Tried, then dropped 200 days ago", ScoreDelta: 27 }));
     }
 
     [Fact]

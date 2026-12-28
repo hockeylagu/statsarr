@@ -2,13 +2,13 @@
 {
     <MudItem xs="12" md="6">
         <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-1"><strong>@Title</strong></MudText>
-        @foreach (var row in Rows.Take(Shown))
+        @foreach (var row in Rows.Take(_all ? Rows.Count : Shown))
         {
-            <div class="d-flex justify-space-between py-1" style="gap:12px;border-top:1px solid var(--mud-palette-lines-default)">
+            <div class="d-flex justify-space-between py-1 gap-3 border-t border-solid mud-border-lines-default">
                 <span style="overflow-wrap:anywhere">
-                    @if (Linked)
+                    @if (Linked && row.InLibrary)
                     {
-                        <MudLink Href="@($"matching?view=analysis&q={Uri.EscapeDataString(row.Name)}")">@row.Name</MudLink>
+                        <MudLink Href="@($"matching?q={Uri.EscapeDataString(row.Name)}")">@row.Name</MudLink>
                     }
                     else
                     {
@@ -20,15 +20,17 @@
         }
         @if (Rows.Count > Shown)
         {
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">and @((Rows.Count - Shown).ToString("N0")) more</MudText>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")"
+                       EndIcon="@(_all ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@(_all ? "Less" : $"{Rows.Count - Shown:N0} more")</MudButton>
         }
     </MudItem>
 }
 
 @code {
-    public sealed record Row(string Name, string Detail);
+    public sealed record Row(string Name, string Detail, bool InLibrary = true);
 
     private const int Shown = 8;
+    private bool _all;
 
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public List<Row> Rows { get; set; } = [];

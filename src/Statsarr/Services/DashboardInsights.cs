@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -11,8 +12,8 @@ public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool Ca
 public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
-public record OpenRequest(string Title, string User, DateTime CreatedAt);
-public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<OpenRequest> OpenRequests);
+public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled);
+public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
 /// <summary>A movie or an episode. Episodes carry the title of their show, so they are listed as one row per show.</summary>
 public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode);
 public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
@@ -158,9 +159,17 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
             .Select(g => new ActivityViewer(g.Key, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
             .OrderByDescending(v => v.Time).ToList();
-        var open = requests.Where(r => !r.Available && r.Status != 3).OrderByDescending(r => r.CreatedAt)
-            .Select(r => new OpenRequest(r.Title, r.RequestedByUsername, r.CreatedAt)).ToList();
-        return new(added, watched, viewers, open);
+        // The ones not fulfilled come first, as they explain the number above the list.
+        var made = requests.OrderBy(r => IsFulfilled(r) ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
+            .Select(r => new ActivityRequest(r.Title, IsFulfilled(r) ? "Fulfilled" : r.Status switch
+            {
+                1 => "Not approved yet",
+                3 => "Declined",
+                4 => "Failed",
+                5 => "Removed since",
+                _ => "Waiting"
+            }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r))).ToList();
+        return new(added, watched, viewers, made);
     }
 
     public async Task<LibraryCounts> LoadLibraryCountsAsync()
@@ -205,11 +214,13 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         return new(added, first, cohort, watched, known, seen.Count + items.Count(i => string.IsNullOrWhiteSpace(i.Key)) - known);
     }
 
+    private static bool IsFulfilled(SeerRequestRecord request) => request.Available && request.Status != 3;
+
     public static Requests SummarizeRequests(List<SeerRequestRecord> records, List<UserMapping> mappings,
         List<LibraryItem> movies, List<LibraryItem> episodes, ILookup<string, TautulliHistoryRecord> plays,
         ILookup<(int, int), int> coverage, bool canMeasure, bool tvCurrent)
     {
-        var available = records.Where(r => r.Available && r.Status != 3).ToList();
+        var available = records.Where(IsFulfilled).ToList();
         var times = available.Where(r => r.FulfilledAt >= r.CreatedAt)
             .Select(r => (r.FulfilledAt!.Value - r.CreatedAt).TotalDays).ToList();
 
@@ -272,12 +283,12 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 public static class DashboardFilter
 {
     public static bool Includes(MatchedMediaEntry m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, filter);
 
     public static bool Includes(MatchedMediaRecord m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, filter);
 
-    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, string? filter) => filter switch
+    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, bool shouldUnmonitor, DeletionPriority level, string? filter) => filter switch
     {
         "matched" => status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
         "missing-plex" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
@@ -290,7 +301,9 @@ public static class DashboardFilter
         "arr-only" => status is (MatchStatus.RadarrOnly or MatchStatus.SonarrOnly) && isDownloaded,
         "torrent-only" => status == MatchStatus.QbitOnly,
         "recommended" => deletionScore >= 60 && !isMarked,
+        "weaker" => level != DeletionPriority.None && deletionScore < 60 && !isMarked,
         "marked" => isMarked,
+        "unmonitor" => shouldUnmonitor,
         "protected" => isPolicyProtected,
         "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true
@@ -306,6 +319,13 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
 {
     public long Size => Parts.Sum(p => p.VerifiedBytes ?? 0);
     public int Score => Parts.Max(p => p.DeletionScore);
+    /// <summary>What to mark: files that come later are not part of it, unlike the seasons of a show.</summary>
+    public List<MatchedMediaRecord> MarkRows => Row.IsWholeShow ? [Row] : Parts;
+    /// <summary>What to keep: the title when all of it is here, so that a better file later is kept too.</summary>
+    public List<MatchedMediaRecord> KeepRows => Row.IsVersion ? Parts : [Row];
+    /// <summary>A file of a movie that has others too also says which one it is.</summary>
+    public string Name => Parts.Count == 1 && Row.IsVersion ? $"{Row.Title} · {MediaQuality.OfFile(Row.FileName)}" : Row.Title;
+    public int Versions => Row.IsWholeShow ? 0 : Parts.Count;
     public int Seasons => Row.IsWholeShow ? Parts.Where(p => p.IsSeasonGroup).Select(p => p.SeasonNumber).Distinct().Count() : 0;
     /// <summary>The longest one also warns that the title may be downloaded again.</summary>
     public string? Reason => Parts.Select(p => p.TopDeletionReason).MaxBy(r => r?.Length ?? 0);
@@ -317,10 +337,34 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
     {
         var parts = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsShowKey(m.StableKey))
             .GroupBy(m => m.StableKey).ToDictionary(g => g.Key, g => g.Count());
+        var files = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsMovieKey(m.StableKey))
+            .GroupBy(m => m.StableKey).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Count());
         return rows.GroupBy(m => m.StableKey).SelectMany(g => parts.TryGetValue(g.Key, out var count) && count == g.Count()
                 ? [Show(g.ToList())]
+                : files.TryGetValue(g.Key, out var versions) ? [Movie(g.ToList(), versions)]
                 : g.Select(m => new CleanupItem(m, [m])))
             .OrderByDescending(i => i.Score).ThenByDescending(i => i.Size).ToList();
+    }
+
+    /// <summary>Gives rows the order of the cleanup list: by score, then by the space the whole title frees. Seasons of a show stay together.</summary>
+    public static void Rank(IEnumerable<MatchedMediaEntry> entries)
+    {
+        var rank = 0;
+        foreach (var entry in entries
+            .GroupBy(e => RetentionPolicyService.Keys(e).First() is var key && RetentionPolicyService.IsShowKey(key) ? (object)(key, e.DeletionScore) : e)
+            .OrderByDescending(g => g.First().DeletionScore).ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0))
+            .ThenByDescending(g => g.Max(e => e.ShownScore)).ThenByDescending(g => g.Sum(e => e.TotalSize))
+            .SelectMany(g => g.OrderBy(e => e.SeasonNumber ?? e.PlexEpisode?.SeasonNumber)))
+            entry.CleanupRank = rank++;
+    }
+
+    private static CleanupItem Movie(List<MatchedMediaRecord> parts, int versions)
+    {
+        foreach (var part in parts) part.IsVersion = true;
+        return parts.Count == 1 ? new(parts[0], parts) : new(new MatchedMediaRecord
+        {
+            Id = parts[0].Id, FileName = parts[0].FileName, Title = parts[0].Title, StableKey = parts[0].StableKey, IsVersion = parts.Count < versions
+        }, parts);
     }
 
     private static CleanupItem Show(List<MatchedMediaRecord> parts)
@@ -334,6 +378,26 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
             IsWholeShow = true
         }, parts);
     }
+}
+
+/// <summary>A show nobody watches whose next season Sonarr would still download.</summary>
+public sealed record UnmonitorItem(string Title, SonarrSeriesRecord? Series, WatchProgress Watched, string? RequestedBy, long Size)
+{
+    public string Reason => Watched.Best is { } best
+        ? $"{best.Text}{(best.Position is { } position ? $" · {position}" : "")} · {best.User}, {FormattingHelper.FormatDate(Watched.LastWatched!.Value)}"
+        : RequestedBy != null ? $"Never played · requested by {RequestedBy}" : "Never played";
+
+    /// <summary>The largest shows first, because their next season is likely large too.</summary>
+    public static List<UnmonitorItem> From(IEnumerable<MatchedMediaEntry> entries) => entries.Where(e => e.ShouldUnmonitor)
+        .GroupBy(e => RetentionPolicyService.Keys(e).First())
+        .Select(show =>
+        {
+            var series = show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series)
+                .OfType<SonarrSeriesRecord>().OrderByDescending(s => s.WillDownloadMore).FirstOrDefault();
+            return new UnmonitorItem(series?.Title ?? show.First().FileName, series, WatchProgress.For(show),
+                show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername, show.Sum(e => e.TotalSize));
+        })
+        .OrderByDescending(i => i.Size).ToList();
 }
 
 public sealed class DashboardPanel(string name, Func<Task> load)

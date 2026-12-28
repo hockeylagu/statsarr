@@ -3,48 +3,37 @@
 @using Statsarr.Helpers
 @using Statsarr.Components.Shared
 
-@if (ViewMode == MatchViewMode.Analysis)
+@if (ViewMode == MatchViewMode.Matches)
 {
-    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
-                 QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
-                 FixedHeader="true" ColumnResizeMode="ResizeMode.Column">
-        <ColGroup>
-            <col style="width: 48px;" />
-            <col />
-            <col style="width: 150px;" />
-            <col style="width: 300px;" />
-            <col style="width: 300px;" />
-            <col style="width: 300px;" />
-            <col style="width: 64px;" />
-        </ColGroup>
+    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+                 QuickFilter="@QuickFilter" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
+                 FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
+                 HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" />
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" />
             <PropertyColumn Property="x => x.FileName" Title="File name" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
-                        <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCountText} episodes)" : context.Item.FileName)">
-                            <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
-                                @if (context.Item.IsSeasonGroup)
-                                {
-                                    @($"{context.Item.FileName} ({context.Item.EpisodeCountText} eps)")
-                                }
-                                else
-                                {
-                                    @context.Item.FileName
-                                }
-                            </MudText>
-                        </MudTooltip>
-                        <OpenAppButton App="@context.Item.FileName" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" />
-                        @if (context.Item.SeerRequest != null)
-                        {
-                            <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
-                                <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Text"
-                                         Class="pa-0 ma-0" Icon="@Icons.Material.Filled.Person">
-                                    Req
-                                </MudChip>
-                            </MudTooltip>
-                        }
+                        <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
+                            @if (context.Item.IsSeasonGroup)
+                            {
+                                @($"{context.Item.FileName} ({context.Item.EpisodeCountText} eps)")
+                            }
+                            else
+                            {
+                                @context.Item.FileName
+                            }
+                        </MudText>
+                        @* Always takes its place, so that the icons line up. *@
+                        <div class="seer-slot flex-shrink-0">
+                            @if (context.Item.SeerRequest != null)
+                            {
+                                <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
+                                    <MudIcon Icon="@ServiceIcons.Seer" Size="Size.Small" />
+                                </MudTooltip>
+                            }
+                        </div>
+                        <span @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.FileName" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -59,24 +48,19 @@
                 <CellTemplate>
                     @if (context.Item.PlexMovie != null)
                     {
-                        <MudTooltip Text="@context.Item.PlexMovie.Title">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" />
-                                <MudText Typo="Typo.caption" Class="text-truncate">@context.Item.PlexMovie.Title</MudText>
-                            </MudStack>
-                        </MudTooltip>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="flex-shrink-0" />
+                            <MudText Typo="Typo.caption" Class="break-any match-name">@context.Item.PlexMovie.Title</MudText>
+                        </MudStack>
                     }
                     else if (context.Item.PlexEpisode != null)
                     {
-                        <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"Season {context.Item.SeasonNumber:D2}" : context.Item.PlexEpisode.Title)">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" />
-                                <MudText Typo="Typo.caption" Class="text-truncate">
-                                    @context.Item.PlexTitle
-                                </MudText>
-                            </MudStack>
-                        </MudTooltip>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="flex-shrink-0" />
+                            <MudText Typo="Typo.caption" Class="break-any match-name">
+                                @context.Item.PlexTitle
+                            </MudText>
+                        </MudStack>
                     }
                     else
                     {
@@ -88,37 +72,17 @@
                 <CellTemplate>
                     @if (context.Item.RadarrMovie != null)
                     {
-                        <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not monitored")">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" />
-                                <MudIcon
-                                Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
-                                Size="Size.Small" Color="Color.Default" />
-                                <MudText Typo="Typo.caption" Class="text-truncate">@context.Item.RadarrMovie.Title</MudText>
-                            </MudStack>
-                        </MudTooltip>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" Class="flex-shrink-0" />
+                            <MudText Typo="Typo.caption" Class="break-any match-name">@context.Item.RadarrMovie.Title</MudText>
+                        </MudStack>
                     }
                     else if (context.Item.SonarrEpisode != null)
                     {
-                        <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? context.Item.ArrTitle : $"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" />
-                                <MudIcon
-                                Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
-                                Size="Size.Small" Color="Color.Default" />
-                                <MudText Typo="Typo.caption" Class="text-truncate">
-                                    @if (context.Item.IsSeasonGroup)
-                                    {
-                                        @context.Item.ArrTitle
-                                    }
-                                    else
-                                    {
-                                        @($"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")
-                                    }
-                                </MudText>
-                            </MudStack>
-                        </MudTooltip>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" Class="flex-shrink-0" />
+                            <MudText Typo="Typo.caption" Class="break-any match-name">@(context.Item.IsSeasonGroup ? context.Item.ArrTitle : $"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")</MudText>
+                        </MudStack>
                     }
                     else
                     {
@@ -130,15 +94,12 @@
                 <CellTemplate>
                     @if (context.Item.Torrent != null)
                     {
-                        <MudTooltip
-                            Text="@(context.Item.IsTorrentGroup ? $"{context.Item.Torrent.Name} ({context.Item.GroupedEntries.Count} files)" : context.Item.Torrent.Name)">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudIcon Icon="@ServiceIcons.QBittorrent" Size="Size.Small" />
-                                <MudText Typo="Typo.caption" Class="text-truncate">
-                                    @context.Item.Torrent.Name
-                                </MudText>
-                            </MudStack>
-                        </MudTooltip>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@ServiceIcons.QBittorrent" Size="Size.Small" Class="flex-shrink-0" />
+                            <MudText Typo="Typo.caption" Class="break-any match-name">
+                                @context.Item.Torrent.Name@(context.Item.IsTorrentGroup ? $" ({context.Item.GroupedEntries.Count} files)" : "")
+                            </MudText>
+                        </MudStack>
                     }
                     else
                     {
@@ -146,10 +107,12 @@
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
+            <TemplateColumn Title="Details" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
+                    <span @onclick:stopPropagation="true">
                     <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
                                    OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
+                    </span>
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
@@ -166,38 +129,19 @@
 }
 else
 {
-    <MudDataGrid @key="@ViewMode" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
-                 QuickFilter="@QuickFilter" Filterable="true" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
-                 FixedHeader="true" ColumnResizeMode="ResizeMode.Column">
-        <ColGroup>
-            <col style="width: 48px;" />
-            <col />
-            <col style="width: 180px;" />
-            <col style="width: 100px;" />
-            <col style="width: 100px;" />
-            <col style="width: 100px;" />
-            <col style="width: 180px;" />
-            <col style="width: 64px;" />
-        </ColGroup>
+    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+                 QuickFilter="@QuickFilter" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
+                 FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
+                 HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" />
-            <PropertyColumn Property="x => x.FileName" Title="File name" Resizable="true">
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" />
+            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
-                        <MudTooltip
-                            Text="@(context.Item.IsSeasonGroup ? $"{context.Item.FileName} ({context.Item.EpisodeCountText} episodes)" : context.Item.FileName)">
-                            <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
-                                @if (context.Item.IsSeasonGroup)
-                                {
-                                    @($"{context.Item.FileName} ({context.Item.EpisodeCountText} eps)")
-                                }
-                                else
-                                {
-                                    @context.Item.FileName
-                                }
-                            </MudText>
-                        </MudTooltip>
-                        <OpenAppButton App="@context.Item.FileName" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" />
+                        <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
+                            @TitleRow.NameOf(context.Item)
+                        </MudText>
+                        <span @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.Title" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -240,29 +184,13 @@ else
                     </span>
                 </CellTemplate>
             </TemplateColumn>
-            <PropertyColumn Property="x => x.TotalViews" Title="Views" Resizable="true">
+            <PropertyColumn Property="x => x.WatchedPercent" Title="Watched" Resizable="true">
                 <CellTemplate>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                        <MudText Typo="Typo.body2">@context.Item.TotalViews</MudText>
-                        <MudText Typo="Typo.caption" Class="ml-1 mud-text-secondary">(@context.Item.DistinctUsers)</MudText>
-                    </MudStack>
-                </CellTemplate>
-            </PropertyColumn>
-            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true">
-                <CellTemplate>
-                    <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
-                    </MudText>
-                </CellTemplate>
-            </PropertyColumn>
-            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Resizable="true">
-                <CellTemplate>
-                    @if (context.Item.DeletionLevel != DeletionPriority.None)
+                    @if (context.Item.Watched is { Best: { } best } watched)
                     {
-                        <MudTooltip Text="@context.Item.DeletionRule">
-                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)"
-                                     Variant="@(context.Item.DeletionLevel == DeletionPriority.Critical ? Variant.Filled : Variant.Text)">
-                                @context.Item.DeletionLevel
-                            </MudChip>
+                        @* One line, to keep the rows low. The tooltip and the details have the rest. *@
+                        <MudTooltip Text="@($"{(best.Position is { } position ? $"{position} · " : "")}{(watched.Viewers.Count > 1 ? $"{watched.Viewers.Count} people" : best.User)} · {FormattingHelper.FormatDate(watched.LastWatched!.Value)}")">
+                            <MudText Typo="Typo.body2" Style="white-space:nowrap" Color="@(context.Item.IsDropped ? Color.Warning : Color.Default)">@best.Text@(best.Position != null ? $" · {best.StoppedAt}" : "")</MudText>
                         </MudTooltip>
                     }
                     else
@@ -271,22 +199,50 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true">
+            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellStyle="white-space:nowrap">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
+                    </MudText>
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Resizable="true" SortBy="x => x.CleanupRank">
+                <CellTemplate>
+                    @if (context.Item.DeletionLevel != DeletionPriority.None)
+                    {
+                        <MudTooltip Text="@(context.Item.HasVerifiedSavings ? $"{context.Item.DeletionRule} · frees {FormattingHelper.FormatSize(context.Item.VerifiedBytes!.Value)}" : context.Item.DeletionRule)">
+                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)"
+                                     Variant="@(context.Item.DeletionLevel == DeletionPriority.Critical ? Variant.Filled : Variant.Text)">
+                                @context.Item.DeletionLevel · @context.Item.DeletionScore
+                            </MudChip>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(context.Item.IsScoredOnly ? $"{(context.Item.IsSeeding ? "Seeding" : "Kept")} · {context.Item.ShownScore}" : "—")</MudText>
+                    }
+                </CellTemplate>
+            </PropertyColumn>
+            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDate(added) : "—")</MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <TemplateColumn Title="Details" CellStyle="text-align: center;" Resizable="true">
+            <TemplateColumn Title="Details" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow" CellStyle="text-align: center;" Resizable="true">
                 <CellTemplate>
-                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
-                                   OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
+                    @* The matches of a show or a movie are those of its seasons or files, which the open row lists. *@
+                    @if (context.Item.Seasons == 0 && context.Item.Versions == 0)
+                    {
+                        <span @onclick:stopPropagation="true">
+                        <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
+                                       OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
+                        </span>
+                    }
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
         <ChildRowContent>
-            <MatchedMediaEntryDetail Entry="@context.Item" 
-                                     OnDetailsClick="OnShowDetails" 
-                                     OnFixMatchClick="OpenFixMatchDialog" />
+            <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Links="_links"
+                            OnDetailsClick="OnShowDetails" OnChanged="OnChanged" />
         </ChildRowContent>
         <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
         <PagerContent>
@@ -298,14 +254,35 @@ else
 @code {
     [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
-    [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Status;
+    [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Cleanup;
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
 
     [Inject] private IDialogService DialogService { get; set; } = null!;
     [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
 
+    /// <summary>The seasons of a show, or the title alone.</summary>
+    [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
     private Statsarr.Services.AppLinks? _links;
+
+    // The two views are two tables. A row that is open in one is open in the other, and an open season opens its show.
+    private readonly HashSet<(string, string)> _open = [];
+
+    private static (string, string) Key(MatchedMediaEntry entry) => (Statsarr.Services.RetentionPolicyService.Keys(entry).First(), entry.FileName);
+    private MudDataGrid<MatchedMediaEntry>? _grid;
+
+    // A click anywhere on the row. The buttons in it keep theirs to themselves.
+    private Task ToggleAsync(DataGridRowClickEventArgs<MatchedMediaEntry> click) => _grid?.ToggleHierarchyVisibilityAsync(click.Item) ?? Task.CompletedTask;
+
+    private bool IsOpen(MatchedMediaEntry entry) => _open.Contains(Key(entry)) || PartsOf(entry).Any(p => _open.Contains(Key(p)));
+
+    private void Remember(MatchedMediaEntry entry, bool open)
+    {
+        if (open) _open.Add(Key(entry));
+        else _open.ExceptWith(PartsOf(entry).Append(entry).Select(Key));
+    }
 
     protected override async Task OnInitializedAsync() => _links = await AppLinkService.GetAsync();
 
@@ -339,15 +316,8 @@ entry.SonarrEpisode != null;
     private bool IsTv(MatchedMediaEntry entry) => entry.SonarrSeries != null || entry.SonarrEpisode != null ||
 entry.PlexEpisode != null;
 
-    private Color GetStatusColor(MatchStatus status) => status switch
-    {
-        MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr => Color.Success,
-        MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr or MatchStatus.PlexAndQbit => Color.Info,
-        MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit => Color.Info,
-        MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly => Color.Warning,
-        MatchStatus.QbitOnly => Color.Error,
-        _ => Color.Default
-    };
+    // Orange stands out: only one app knows the title.
+    private static Color GetStatusColor(MatchStatus status) => MatchingStatusChips.InOneApp(status) ? Color.Warning : Color.Default;
 
     private Color GetDeletionColor(DeletionPriority priority) => priority switch
     {
@@ -360,13 +330,13 @@ entry.PlexEpisode != null;
 
     private string GetStatusLabel(MatchStatus status) => status switch
     {
-        MatchStatus.AllThreeRadarr => "All 3 (R)",
-        MatchStatus.AllThreeSonarr => "All 3 (S)",
-        MatchStatus.PlexAndRadarr => "Plex+Radarr",
-        MatchStatus.PlexAndSonarr => "Plex+Sonarr",
-        MatchStatus.PlexAndQbit => "Plex+qBit",
-        MatchStatus.RadarrAndQbit => "Radarr+qBit",
-        MatchStatus.SonarrAndQbit => "Sonarr+qBit",
+        MatchStatus.AllThreeRadarr => "All 3",
+        MatchStatus.AllThreeSonarr => "All 3",
+        MatchStatus.PlexAndRadarr => "Plex + Radarr",
+        MatchStatus.PlexAndSonarr => "Plex + Sonarr",
+        MatchStatus.PlexAndQbit => "Plex + qBit",
+        MatchStatus.RadarrAndQbit => "Radarr + qBit",
+        MatchStatus.SonarrAndQbit => "Sonarr + qBit",
         MatchStatus.PlexOnly => "Plex only",
         MatchStatus.RadarrOnly => "Radarr only",
         MatchStatus.SonarrOnly => "Sonarr only",

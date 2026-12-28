@@ -33,8 +33,40 @@ public class SonarrSeriesResource
     [JsonPropertyName("monitored")]
     public bool Monitored { get; set; }
 
+    /// <summary>"all" or "none": what happens with seasons announced later. Older versions of Sonarr don't have it.</summary>
+    [JsonPropertyName("monitorNewItems")]
+    public string? MonitorNewItems { get; set; }
+
+    [JsonPropertyName("seasons")]
+    public List<SonarrSeasonResource>? Seasons { get; set; }
+
     [JsonPropertyName("alternateTitles")]
     public List<ArrTitleResource>? AlternateTitles { get; set; }
+
+    /// <summary>Sonarr would download episodes that come out later: of a new season, or of one that is not complete yet.</summary>
+    public bool MonitorsNext => Monitored && (MonitorNewItems != "none" ||
+        Seasons?.Any(s => s.SeasonNumber > 0 && s.Monitored && (s.Statistics is not { EpisodeFileCount: > 0 } || s.Statistics.NextAiring != null)) == true);
+}
+
+public class SonarrSeasonResource
+{
+    [JsonPropertyName("seasonNumber")]
+    public int SeasonNumber { get; set; }
+
+    [JsonPropertyName("monitored")]
+    public bool Monitored { get; set; }
+
+    [JsonPropertyName("statistics")]
+    public SonarrSeasonStatistics? Statistics { get; set; }
+}
+
+public class SonarrSeasonStatistics
+{
+    [JsonPropertyName("episodeFileCount")]
+    public int EpisodeFileCount { get; set; }
+
+    [JsonPropertyName("nextAiring")]
+    public DateTime? NextAiring { get; set; }
 }
 
 public class SonarrEpisodeResource

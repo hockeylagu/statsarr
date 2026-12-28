@@ -106,11 +106,20 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     public async Task<List<MatchedMediaRecord>> LoadTopLevelAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        return await db.MatchedMediaRecords
+        var rows = await db.MatchedMediaRecords
             .AsNoTracking()
             .Where(m => m.ParentId == null)
             .OrderBy(m => m.SortOrder)
             .ToListAsync(ct);
+        var radarr = await db.RadarrMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
+        var plex = await db.PlexMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
+        // The same names as MatchedMediaEntry.Title.
+        foreach (var row in rows)
+        {
+            if (row.RadarrMovieId is { } r && radarr.TryGetValue(r, out var movie)) row.Title = MatchedMediaEntry.MovieTitle(movie.Title, movie.Year);
+            else if (row.PlexMovieId is { } p && plex.TryGetValue(p, out var item)) row.Title = MatchedMediaEntry.MovieTitle(item.Title, item.Year);
+        }
+        return rows;
     }
 
     public async Task<List<MatchedMediaEntry>> LoadHydratedAsync(CancellationToken ct = default)
@@ -188,6 +197,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 RetentionSource = row.RetentionSource,
                 IsSuggestedFavorite = row.IsSuggestedFavorite,
                 IsDeletionPausedDueToStaleSync = row.IsDeletionPausedDueToStaleSync,
+                IsDropped = row.IsDropped,
+                ShouldUnmonitor = row.ShouldUnmonitor,
                 VerifiedBytes = row.VerifiedBytes,
 
                 PlexMovie = row.PlexMovieId is int pmId ? plexMovies.GetValueOrDefault(pmId) : null,
@@ -279,6 +290,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 IsPolicyProtected = entry.IsPolicyProtected,
                 IsSuggestedFavorite = entry.IsSuggestedFavorite,
                 IsDeletionPausedDueToStaleSync = entry.IsDeletionPausedDueToStaleSync,
+                IsDropped = entry.IsDropped,
+                ShouldUnmonitor = entry.ShouldUnmonitor,
                 DeletionLevel = entry.DeletionLevel,
                 DeletionScore = entry.DeletionScore,
                 DeletionRule = entry.DeletionRule,
@@ -337,15 +350,16 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 PlexMovieId, PlexMovieFileId, RadarrMovieId, RadarrHistoryId, PlexEpisodeId, PlexEpisodeFileId,
                 AdditionalPlexEpisodeIdsJson, SonarrSeriesId, SonarrEpisodeId, SonarrEpisode2Id,
                 AdditionalSonarrEpisodeIdsJson, SonarrHistoryId, TorrentId, TorrentFileId,
-                LinkedTorrentIdsJson, TautulliHistoryIdsJson, SeerRequestId, MatchReasonsJson, DeletionReasonsJson
+                LinkedTorrentIdsJson, TautulliHistoryIdsJson, SeerRequestId, MatchReasonsJson, DeletionReasonsJson,
+                IsDropped, ShouldUnmonitor
             ) VALUES (
                 $p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8,$p9,$p10,$p11,$p12,$p13,$p14,$p15,$p16,$p17,
                 $p18,$p19,$p20,$p21,$p22,$p23,$p24,$p25,$p26,$p27,$p28,$p29,$p30,$p31,$p32,$p33,
-                $p34,$p35,$p36,$p37,$p38,$p39,$p40,$p41,$p42,$p43,$p44,$p45,$p46
+                $p34,$p35,$p36,$p37,$p38,$p39,$p40,$p41,$p42,$p43,$p44,$p45,$p46,$p47,$p48
             )
             """;
 
-        var parameters = new DbParameter[47];
+        var parameters = new DbParameter[49];
         for (int i = 0; i < parameters.Length; i++)
         {
             var p = cmd.CreateParameter();
@@ -406,6 +420,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             parameters[44].Value = DbVal(r.SeerRequestId);
             parameters[45].Value = DbVal(r.MatchReasonsJson);
             parameters[46].Value = DbVal(r.DeletionReasonsJson);
+            parameters[47].Value = r.IsDropped ? 1 : 0;
+            parameters[48].Value = r.ShouldUnmonitor ? 1 : 0;
             await cmd.ExecuteNonQueryAsync(ct);
         }
     }

@@ -7,8 +7,12 @@ namespace Statsarr.Services;
 public class DeletionRuleService : IDeletionRuleService
 {
     public const string SeedingRule = "Protected: Actively seeding";
+    public const string WaitingForShow = "Waiting for the rest of the show";
+    private const string KeptLabel = "Protected: Torrent marked";
+    private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 9;
+    public const int RulesVersion = 14;
+    public const string UnmonitorRule = "Not watched: unmonitor the next season in Sonarr first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -140,9 +144,52 @@ public class DeletionRuleService : IDeletionRuleService
         var showPlays = CollectShowPlays(entries);
         var library = new LibraryTitles(entries);
 
+        // Continuing shows that nobody watches and that get no more episodes, so nothing is left to wait for.
+        var finishedWith = new HashSet<MatchedMediaEntry>();
+        foreach (var movie in entries.Except(shows.SelectMany(s => s.Parts)))
+        {
+            movie.ShouldUnmonitor = false;
+            movie.IsDropped = WatchProgress.For(movie).IsDropped(now, _options.DroppedAfterDays);
+        }
+        foreach (var (show, parts) in shows)
+        {
+            var progress = WatchProgress.For(parts);
+            var dropped = progress.IsDropped(now, _options.DroppedAfterDays);
+            var neverWatched = progress.State == WatchState.NotWatched && parts.Any(p => p.PlexEpisode != null)
+                && parts.Max(p => p.AddedDate) < now.AddDays(-_options.RequestGraceDays);
+            var unwatched = (dropped || neverWatched) && !tautulliStale;
+            var downloadsMore = parts.SelectMany(p => p.GroupedEntries.Append(p))
+                .Any(p => (p.SonarrSeries ?? p.SonarrEpisode?.Series)?.WillDownloadMore == true);
+            var isProtected = parts.Any(p => p.IsPolicyProtected);
+            foreach (var part in parts)
+            {
+                part.IsDropped = dropped;
+                part.ShouldUnmonitor = unwatched && downloadsMore && !isProtected;
+                if (unwatched && !downloadsMore) finishedWith.Add(part);
+            }
+            show.IsDropped = dropped;
+            if (unwatched && !downloadsMore) finishedWith.Add(show);
+        }
+
         // Pass 2: Evaluate every title. Returns false when something protects it.
+        // A title that still seeds also gets the reasons for its score, to see how much it is watched, but it is never suggested.
         bool Evaluate(MatchedMediaEntry entry)
         {
+            var free = Judge(entry, out var kept);
+            if (kept == null) return free;
+            if (entry.IsDeletionPausedDueToStaleSync) entry.DeletionReasons = [];
+            else if (!free) entry.DeletionReasons = [new DeletionReason("WANTED", entry.DeletionRule.Replace("Protected: ", ""), 0)];
+            entry.IsDeletionPausedDueToStaleSync = false;
+            entry.DeletionLevel = DeletionPriority.None;
+            entry.DeletionScore = 0;
+            entry.VerifiedBytes = null;
+            entry.DeletionRule = kept;
+            return false;
+        }
+
+        bool Judge(MatchedMediaEntry entry, out string? kept)
+        {
+            kept = null;
             ct.ThrowIfCancellationRequested();
 
             entry.DeletionLevel = DeletionPriority.None;
@@ -194,17 +241,8 @@ public class DeletionRuleService : IDeletionRuleService
             }
 
             // Stage 1B — Active seeding / transfer protection
-            if (_options.ProtectActiveSeeding && entry.IsSeeding)
-            {
-                entry.DeletionRule = SeedingRule;
-                return false;
-            }
-
-            if (KeptTorrentLabel(entry) is { } keepLabel)
-            {
-                entry.DeletionRule = $"Protected: Torrent marked {keepLabel}";
-                return false;
-            }
+            if (_options.ProtectActiveSeeding && entry.IsSeeding) kept = SeedingRule;
+            else if (KeptTorrentLabel(entry) is { } keepLabel) kept = $"{KeptLabel} {keepLabel}";
 
             if (_options.ProtectMonitored && entry.IsMonitored)
             {
@@ -235,7 +273,7 @@ public class DeletionRuleService : IDeletionRuleService
 
             // Check repeat / seasonal favorite signals (even if later protected, so owner sees Suggested Favorites!)
             var replayStats = AnalyzeReplayValue(completedWatches);
-            if (replayStats.IsSeasonalFavorite || replayStats.MultipleViewersRepeated)
+            if (kept == null && (replayStats.IsSeasonalFavorite || replayStats.MultipleViewersRepeated))
             {
                 entry.IsSuggestedFavorite = true;
             }
@@ -260,10 +298,11 @@ public class DeletionRuleService : IDeletionRuleService
 
             // Stage 1C — Recency & Active-Viewing Safeguards
             // A new season makes people watch the earlier ones again. A choice made by hand wins.
-            if (_options.ProtectContinuing && entry.RetentionPolicy is not (RetentionPolicyType.Delete or RetentionPolicyType.Disposable)
+            if (_options.ProtectContinuing && kept == null && entry.RetentionPolicy is not (RetentionPolicyType.Delete or RetentionPolicyType.Disposable)
+                && !finishedWith.Contains(entry)
                 && entry.GroupedEntries.Append(entry).Any(e => (e.SonarrSeries ?? e.SonarrEpisode?.Series)?.IsContinuing == true))
             {
-                entry.DeletionRule = "Protected: Show is still continuing";
+                entry.DeletionRule = entry.ShouldUnmonitor ? UnmonitorRule : ContinuingRule;
                 return false;
             }
 
@@ -316,8 +355,17 @@ public class DeletionRuleService : IDeletionRuleService
                 return false;
             }
 
-            entry.VerifiedBytes = verifiedBytes;
+            // Files that still seed free nothing.
+            entry.VerifiedBytes = kept == null ? verifiedBytes : null;
             if (abandoned != null)
+            {
+                completedWatches = [];
+                inProgressWatches = [];
+            }
+            // Tried and never picked up again is not the same as watched to the end.
+            DateTime? dropped = abandoned == null && entry.IsDropped && historySource.Count > 0 ? historySource.Max(h => h.WatchedAt) : null;
+            var droppedPartway = dropped != null && completedWatches.Count > 0;
+            if (droppedPartway)
             {
                 completedWatches = [];
                 inProgressWatches = [];
@@ -356,11 +404,14 @@ public class DeletionRuleService : IDeletionRuleService
                         var unwatchedSince = entry.AddedDate.Value > historyStart ? entry.AddedDate.Value : historyStart;
                         var lastPartial = inProgressWatches.Select(h => h.WatchedAt).DefaultIfEmpty(DateTime.MinValue).Max();
                         if (lastPartial > unwatchedSince) unwatchedSince = lastPartial;
+                        if (droppedPartway && dropped > unwatchedSince) unwatchedSince = dropped.Value;
                         double daysUnwatched = Math.Max(0, (now - unwatchedSince).TotalDays);
                         int agePoints = (int)Math.Round(InterpolateCurve(daysUnwatched, UnwatchedCurve));
                         if (agePoints > 0)
                         {
-                            reasons.Add(new DeletionReason("AGE_UNWATCHED", abandoned ?? (inProgressWatches.Count > 0
+                            reasons.Add(new DeletionReason("AGE_UNWATCHED", abandoned ?? (dropped != null && inProgressWatches.Count == 0
+                                ? $"Tried, then dropped {(int)(now - dropped.Value).TotalDays} days ago"
+                                : inProgressWatches.Count > 0
                                 ? $"Started but not finished, last played {(int)(now - lastPartial).TotalDays} days ago"
                                 : $"Unwatched for {(int)daysUnwatched} days"), agePoints));
                             rawScore += agePoints;
@@ -579,6 +630,7 @@ public class DeletionRuleService : IDeletionRuleService
     {
         var held = parts.Where(p => !evaluate(p)).ToList();
         if (parts.Count == 1) return;
+        if (held.Any(IsKeptForSeeding)) ScoreSeedingShow(show, parts, held, evaluate);
 
         // A season marked by hand stands on its own.
         var open = parts.Except(held).Where(p => p.RetentionPolicy != RetentionPolicyType.Delete).ToList();
@@ -587,7 +639,9 @@ public class DeletionRuleService : IDeletionRuleService
         if (held.Count > 0)
         {
             var rule = (held.FirstOrDefault(p => p.DeletionRule == SeedingRule) ?? held[0]).DeletionRule;
-            show.DeletionRule = $"Waiting for the rest of the show: {rule.Replace("Protected: ", "")}";
+            show.DeletionRule = $"{WaitingForShow}: {rule.Replace("Protected: ", "")}";
+            show.DeletionScore = 0;
+            show.DeletionLevel = DeletionPriority.None;
             show.VerifiedBytes = null;
         }
         else
@@ -610,6 +664,19 @@ public class DeletionRuleService : IDeletionRuleService
             part.DeletionReasons = show.DeletionReasons;
             if (show.VerifiedBytes == null) part.VerifiedBytes = null;
         }
+    }
+
+    private static bool IsKeptForSeeding(MatchedMediaEntry entry) => entry.DeletionRule == SeedingRule || entry.DeletionRule.StartsWith(KeptLabel);
+
+    /// <summary>The seasons that seed show how much the whole show is watched, because it is decided as a whole.</summary>
+    private static void ScoreSeedingShow(MatchedMediaEntry show, List<MatchedMediaEntry> parts, List<MatchedMediaEntry> held, Func<MatchedMediaEntry, bool> evaluate)
+    {
+        // Someone still wants one of the other seasons. That more episodes are coming says nothing about who watches.
+        if (held.FirstOrDefault(p => !IsKeptForSeeding(p) && p.DeletionRule is not (ContinuingRule or UnmonitorRule)) is { } wanted)
+            show.DeletionReasons = wanted.IsDeletionPausedDueToStaleSync ? [] : [new DeletionReason("WANTED", wanted.DeletionRule.Replace("Protected: ", ""), 0)];
+        else
+            evaluate(show);
+        foreach (var part in parts.Where(p => IsKeptForSeeding(p) && p.RetentionPolicy != RetentionPolicyType.Delete)) part.DeletionReasons = show.DeletionReasons;
     }
 
     private bool IsCompletedWatch(TautulliHistoryRecord h)

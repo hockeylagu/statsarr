@@ -37,6 +37,8 @@ public class MatchedMediaRecord
     public bool IsPolicyProtected { get; set; }
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }
+    public bool IsDropped { get; set; }
+    public bool ShouldUnmonitor { get; set; }
     public DeletionPriority DeletionLevel { get; set; }
     public int DeletionScore { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
@@ -46,9 +48,17 @@ public class MatchedMediaRecord
     public string RetentionSource { get; set; } = string.Empty;
     public string StableKey { get; set; } = string.Empty;
 
+    /// <summary>The name to show, the same as <see cref="Models.MatchedMediaEntry.Title"/>.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string Title { get => field ?? (IsSeasonGroup || SonarrSeriesId != null || SonarrEpisodeId != null || PlexEpisodeId != null || PlexMovieId != null || RadarrMovieId != null ? FileName : Models.ReleaseName.TitleOf(FileName)); set; }
+
     /// <summary>Stands for every season of the show, not for a stored row.</summary>
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool IsWholeShow { get; set; }
+
+    /// <summary>The movie has other files too, so a choice made here is for this file only.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsVersion { get; set; }
 
     // Hydration foreign keys & serialized detail lists (for Matching page)
     public int? PlexMovieId { get; set; }

@@ -106,12 +106,13 @@ public class RetentionPolicyService : IRetentionPolicyService
         }
         return await MarkForDeletionAsync(new MatchedMediaRecord
         {
-            FileName = entry.FileName, StableKey = ResolveStableKey(entry), IsSeasonGroup = entry.IsSeasonGroup, SeasonNumber = entry.SeasonNumber
+            FileName = entry.FileName, StableKey = ResolveStableKey(entry), IsSeasonGroup = entry.IsSeasonGroup, SeasonNumber = entry.SeasonNumber, IsVersion = entry.IsVersion
         }, ct);
     }
 
     /// <summary>The key of the choice made for this row alone, or for all of its show.</summary>
-    public static string ItemKey(MatchedMediaRecord row) => row.IsWholeShow ? row.StableKey : ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
+    public static string ItemKey(MatchedMediaRecord row) => row.IsWholeShow ? row.StableKey
+        : row.IsVersion && IsMovieKey(row.StableKey) ? VersionKey(row.StableKey, row.FileName) : ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
 
     private async Task<string> SetItemAsync(MatchedMediaRecord row, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
     {
@@ -121,7 +122,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             // The show can be stored under another of its ids.
             ?? (row.IsWholeShow ? (await db.RetentionPolicies.ToListAsync(ct)).FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
         if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
-        record.MediaType = IsShowKey(row.StableKey) ? "series" : row.StableKey.StartsWith("tmdb:") || row.StableKey.StartsWith("plex-movie:") || row.StableKey.StartsWith("radarr:") ? "movie" : "file";
+        record.MediaType = IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
         record.Title = row.FileName;
         record.Policy = policy;
         record.KeepUntilDate = until;
@@ -135,7 +136,8 @@ public class RetentionPolicyService : IRetentionPolicyService
     public async Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, CancellationToken ct = default)
     {
         // The mark can be on the row or on its show.
-        var keys = rows.Select(ItemKey).Concat(rows.Select(r => r.StableKey)).ToHashSet();
+        var keys = rows.Select(ItemKey).Concat(rows.Select(r => r.StableKey))
+            .Concat(rows.Where(r => r.IsVersion).Select(r => ItemKey(r.StableKey, null, r.FileName))).ToHashSet();
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var marks = (await db.RetentionPolicies.Where(p => p.Policy == RetentionPolicyType.Delete).ToListAsync(ct))
             .Where(p => PolicyKeys(p).Any(keys.Contains)).ToList();
@@ -186,13 +188,19 @@ public class RetentionPolicyService : IRetentionPolicyService
 
     public static bool IsShowKey(string key) => key.StartsWith("tvdb:") || key.StartsWith("plex-show:") || key.StartsWith("sonarr:");
 
+    public static bool IsMovieKey(string key) => key.StartsWith("tmdb:") || key.StartsWith("plex-movie:") || key.StartsWith("radarr:");
+
+    // One file of a movie that has several.
+    private static string VersionKey(string key, string fileName) => $"item:{key}:file:{fileName.ToLowerInvariant()}";
+
     // Show keys cover every season, so one season or episode needs a key of its own.
     private static string ItemKey(string key, int? season, string fileName) => !IsShowKey(key) ? $"item:{key}"
         : season.HasValue ? $"item:{key}:s{season}"
         : $"item:file:{fileName.ToLowerInvariant()}";
 
     public static IEnumerable<string> ItemKeys(MatchedMediaEntry entry) => Identities(entry)
-        .Select(k => ItemKey(k, entry.IsSeasonGroup ? entry.SeasonNumber : null, entry.FileName)).Distinct();
+        .SelectMany(k => IsMovieKey(k) ? [ItemKey(k, null, entry.FileName), VersionKey(k, entry.FileName)]
+            : new[] { ItemKey(k, entry.IsSeasonGroup ? entry.SeasonNumber : null, entry.FileName) }).Distinct();
 
     public static IEnumerable<string> PolicyKeys(RetentionPolicyRecord p) =>
         (p.Aliases ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Prepend(p.StableKey);

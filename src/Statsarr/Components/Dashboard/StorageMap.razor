@@ -198,7 +198,7 @@ else if (_current.Size > 0)
     // A category holds several services, so it keeps its own colour.
     private static string? Color(StorageNode node) => !node.IsRest && node.Parent?.Parent != null && node.Service is { } s ? $"--kind:{s.Color}" : null;
 
-    private static string Matching(string title) => $"matching?view=analysis&q={Uri.EscapeDataString(title)}";
+    private static string Matching(string title) => $"matching?q={Uri.EscapeDataString(title)}";
 
     private static string Css(StorageNode node) => node.Kind switch
     {

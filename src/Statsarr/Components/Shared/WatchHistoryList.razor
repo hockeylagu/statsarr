@@ -7,17 +7,19 @@
 }
 else
 {
-    <MudTable Items="@History" Dense="true" Hover="true" Elevation="0">
+    <MudTable Items="@History.OrderByDescending(h => h.WatchedAt)" Dense="true" Breakpoint="Breakpoint.None" Class="compact-table" Hover="true" Elevation="0">
         <HeaderContent>
             <MudTh>Watched</MudTh>
+            @if (Episodes.Count > 0) { <MudTh>Episode</MudTh> }
             <MudTh>User</MudTh>
-            <MudTh>Duration</MudTh>
+            <MudTh Class="d-none d-sm-table-cell">Duration</MudTh>
             <MudTh>%</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Watched">@FormattingHelper.FormatDate(context.WatchedAt)</MudTd>
+            @if (Episodes.Count > 0) { <MudTd DataLabel="Episode">@Episodes.GetValueOrDefault(context.PlexKey, "—")</MudTd> }
             <MudTd DataLabel="User">@context.User</MudTd>
-            <MudTd DataLabel="Duration">@FormatDuration(context.Duration)</MudTd>
+            <MudTd DataLabel="Duration" Class="d-none d-sm-table-cell">@FormatDuration(context.Duration)</MudTd>
             <MudTd DataLabel="%">@context.PercentComplete%</MudTd>
         </RowTemplate>
     </MudTable>
@@ -26,6 +28,9 @@ else
 @code {
     [Parameter]
     public List<TautulliHistoryRecord>? History { get; set; }
+
+    /// <summary>The episode each play belongs to, by its Plex key.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> Episodes { get; set; } = new Dictionary<string, string>();
 
     private string FormatDuration(int seconds)
     {

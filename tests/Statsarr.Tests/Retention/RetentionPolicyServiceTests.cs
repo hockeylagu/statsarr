@@ -310,4 +310,39 @@ public class RetentionPolicyServiceTests
         await engine.PopulateDeletionPrioritiesAsync([movie]);
         Assert.Equal(RetentionPolicyType.Standard, movie.RetentionPolicy);
     }
+
+    [Fact]
+    public async Task MarkingOneFileOfAMovieLeavesTheOthers()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        List<MatchedMediaEntry> files = [CreateMovie("Movie.1080p.mkv", 5), CreateMovie("Movie.2160p.mkv", 5)];
+        TitleRow.Group(files);
+        var records = files.Select(Row).ToList();
+        records.ForEach(r => r.TotalSize = 100);
+
+        // From the details panel.
+        await policies.MarkForDeletionAsync(files[0]);
+        await engine.PopulateDeletionPrioritiesAsync(files);
+        Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Standard], files.Select(f => f.RetentionPolicy));
+
+        // The dashboard shows it alone, and can undo it.
+        var item = Assert.Single(CleanupItem.Group([records[0]], records));
+        Assert.Equal("Movie.1080p.mkv", item.Row.FileName);
+        await policies.UnmarkAsync(item.Parts);
+        Assert.Empty(await policies.GetPoliciesAsync());
+
+        // Both together are one line, marked file by file and kept as a movie.
+        item = Assert.Single(CleanupItem.Group(records, records));
+        Assert.Equal(2, item.Versions);
+        foreach (var row in item.MarkRows) await policies.MarkForDeletionAsync(row);
+        var better = CreateMovie("Movie.better.mkv", 5);
+        await engine.PopulateDeletionPrioritiesAsync([.. files, better]);
+        Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Delete, RetentionPolicyType.Standard], files.Append(better).Select(f => f.RetentionPolicy));
+
+        foreach (var row in item.KeepRows) await policies.KeepAsync(row, "Favorite");
+        await engine.PopulateDeletionPrioritiesAsync([.. files, better]);
+        Assert.All(files.Append(better), f => Assert.Equal(RetentionPolicyType.KeepForever, f.RetentionPolicy));
+    }
 }

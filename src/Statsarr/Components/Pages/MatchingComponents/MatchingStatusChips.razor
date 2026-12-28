@@ -5,7 +5,8 @@
     <MudStack Row="true" Spacing="1" Class="mb-4" Wrap="Wrap.Wrap">
         @foreach (var preset in _presets.Where(p => _counts.ContainsKey(p.Status)))
         {
-            <MudChip T="string" Color="@GetStatusColor(preset.Status)" Size="Size.Small" Variant="Variant.Text"
+            <MudChip T="string" Size="Size.Small" Color="@(Active == preset.Status ? Color.Primary : InOneApp(preset.Status) ? Color.Warning : Color.Default)"
+                     Variant="@(Active == preset.Status ? Variant.Filled : Variant.Text)"
                      OnClick="@(() => OnApplyPreset.InvokeAsync(preset.Status))">
                 @preset.Label: @_counts[preset.Status].ToString("N0")
             </MudChip>
@@ -18,6 +19,8 @@
 
 @code {
     [Parameter] public List<MatchedMediaEntry> Matches { get; set; } = new();
+    /// <summary>The one that is filtered on now.</summary>
+    [Parameter] public MatchStatus? Active { get; set; }
     [Parameter] public EventCallback<MatchStatus> OnApplyPreset { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
 
@@ -46,13 +49,6 @@
         (MatchStatus.QbitOnly, "qBit only")
     };
 
-    private Color GetStatusColor(MatchStatus status) => status switch
-    {
-        MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr => Color.Success,
-        MatchStatus.PlexAndRadarr or MatchStatus.PlexAndSonarr or MatchStatus.PlexAndQbit => Color.Info,
-        MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit => Color.Info,
-        MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly => Color.Warning,
-        MatchStatus.QbitOnly => Color.Error,
-        _ => Color.Default
-    };
+    /// <summary>Nothing to match it with: only one app knows the title.</summary>
+    public static bool InOneApp(MatchStatus status) => status is MatchStatus.PlexOnly or MatchStatus.RadarrOnly or MatchStatus.SonarrOnly or MatchStatus.QbitOnly;
 }

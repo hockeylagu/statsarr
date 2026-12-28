@@ -15,6 +15,8 @@ public class DeletionRuleOptions
     /// <summary>A show counts as unwatched when less than this share of it was watched, and nothing in the last <see cref="AbandonedAfterDays"/> days.</summary>
     public int AbandonedMaxPercent { get; set; } = 25;
     public int AbandonedAfterDays { get; set; } = 365;
+    /// <summary>A title that was only started counts as dropped when nobody played it in this many days.</summary>
+    public int DroppedAfterDays { get; set; } = 90;
     public int MinRepeatGapHours { get; set; } = 24;
     public int StaleSyncThresholdDays { get; set; } = 2;
     public Dictionary<string, int> FreshnessHours { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -26,6 +28,6 @@ public class DeletionRuleOptions
     public bool EnableSyncFreshnessGate { get; set; } = true;
     public bool ProtectActiveSeeding { get; set; } = true;
     public bool ProtectMonitored { get; set; } = false;
-    /// <summary>Keeps shows that Sonarr expects more episodes of.</summary>
+    /// <summary>Keeps shows that Sonarr expects more episodes of, unless nobody watches them and the next season is not monitored.</summary>
     public bool ProtectContinuing { get; set; } = true;
 }

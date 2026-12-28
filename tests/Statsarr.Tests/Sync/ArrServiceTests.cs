@@ -50,6 +50,19 @@ public class ArrServiceTests : IDisposable
         using (var db = Db()) Assert.True(db.SonarrSeriesRecords.Single().IsContinuing);
     }
 
+    [Theory]
+    // Later seasons are added as monitored, also by versions without the setting.
+    [InlineData("""{"monitored":true,"monitorNewItems":"all"}""", true)]
+    [InlineData("""{"monitored":true}""", true)]
+    [InlineData("""{"monitored":false,"monitorNewItems":"all"}""", false)]
+    [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":0,"monitored":true},{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":8}}]}""", false)]
+    // The next season is already listed, or this one still has episodes to come.
+    [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":0}}]}""", true)]
+    [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":2,"monitored":false,"statistics":{"episodeFileCount":0}}]}""", false)]
+    [InlineData("""{"monitored":true,"monitorNewItems":"none","seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":3,"nextAiring":"2030-01-01T00:00:00Z"}}]}""", true)]
+    public void Sonarr_KnowsWhetherTheNextSeasonWouldBeDownloaded(string json, bool expected) =>
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<SonarrSeriesResource>(json)!.MonitorsNext);
+
     [Fact]
     public async Task Sonarr_SavesOnlyTheEpisodesThatChanged()
     {

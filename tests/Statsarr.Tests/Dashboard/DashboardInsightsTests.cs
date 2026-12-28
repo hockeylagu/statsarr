@@ -189,11 +189,11 @@ public class DashboardInsightsTests
         var details = DashboardInsights.BuildDetails(
             [new("m1", "Movie", Ago(1), false), new("e1", "Show", Ago(5), true), new("e2", "Show", Ago(4), true), new("old", "Old", Ago(90), false)],
             [Play("e1", "Alice"), Play("e2", "Alice"), Play("e1", "Bob"), Play("m1", "Bob", 30), Play("gone", "Bob")],
-            [Request("Waiting", false), Request("Done", true), Request("Declined", false, 3)], Ago(30), now);
+            [Request("Waiting", false), Request("Done", true), Request("Refused", false, 3), Request("Deleted", false, 5)], Ago(30), now);
 
         Assert.Equal([("Movie", 0), ("Show", 2)], details.Added.Select(t => (t.Title, t.Items)));
         Assert.Equal([("Show", 3, 2)], details.Watched.Select(t => (t.Title, t.Items, t.Viewers))); // A partial play is not watched
         Assert.Equal([("Bob", 2, 1.5), ("Alice", 2, 1.0)], details.Viewers.Select(v => (v.User, v.Plays, v.Time.TotalHours)));
-        Assert.Equal("Waiting", Assert.Single(details.OpenRequests).Title);
+        Assert.Equal([("Waiting", "Waiting"), ("Refused", "Declined"), ("Deleted", "Removed since"), ("Done", "Fulfilled")], details.Requests.Select(r => (r.Title, r.State)));
     }
 }

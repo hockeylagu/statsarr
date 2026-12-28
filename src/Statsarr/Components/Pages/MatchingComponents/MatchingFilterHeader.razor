@@ -11,19 +11,30 @@
 </MudStack>
 
 <MudCollapse Expanded="_expanded" id="matching-filters">
-    <MudGrid Spacing="2" Class="pb-4">
+    <div class="filter-grid pb-4">
+        <div class="filter-wide">
+            <MudSelect T="string" Label="List" Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="FormatGroupLabel"
+                       Value="@(string.IsNullOrWhiteSpace(ActiveGroup) ? "Any" : ActiveGroup)"
+                       ValueChanged="@(value => OnGroupChanged.InvokeAsync(value == "Any" ? null : value))">
+                <MudSelectItem Value="@("Any")">Any</MudSelectItem>
+                @foreach (var (key, label) in Lists)
+                {
+                    <MudSelectItem Value="@key">@label</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
         @foreach (var filter in Filters)
         {
-            <MudItem xs="12" sm="6" md="4" lg="3" @key="filter.Key">
+            <div @key="filter.Key">
                 <MudSelect T="string" Label="@filter.Label" Variant="Variant.Outlined" Margin="Margin.Dense"
                            Value="@filter.Display" ValueChanged="value => SetFilter(filter, value)">
                     <MudSelectItem Value="@("Any")">Any</MudSelectItem>
                     <MudSelectItem Value="@filter.Positive">@filter.Positive</MudSelectItem>
                     <MudSelectItem Value="@filter.Negative">@filter.Negative</MudSelectItem>
                 </MudSelect>
-            </MudItem>
+            </div>
         }
-    </MudGrid>
+    </div>
 </MudCollapse>
 
 @if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery) || !string.IsNullOrWhiteSpace(ActiveGroup))
@@ -31,8 +42,8 @@
     <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
         @if (!string.IsNullOrWhiteSpace(ActiveGroup))
         {
-            <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined" OnClose="OnClearGroup">
-                View: @FormatGroupLabel(ActiveGroup)
+            <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined" OnClose="@(() => OnGroupChanged.InvokeAsync(null))">
+                List: @FormatGroupLabel(ActiveGroup)
             </MudChip>
         }
         @foreach (var filter in Filters.Where(f => f.Value.HasValue))
@@ -57,7 +68,7 @@
     [Parameter] public string? SearchQuery { get; set; }
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }
     [Parameter] public string? ActiveGroup { get; set; }
-    [Parameter] public EventCallback OnClearGroup { get; set; }
+    [Parameter] public EventCallback<string?> OnGroupChanged { get; set; }
     [Parameter] public EventCallback OnClearAll { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private bool _expanded;
@@ -65,20 +76,26 @@
     private Task SetFilter(Filter filter, string value) =>
         OnFilterChanged.InvokeAsync((filter.Key, value == "Any" ? null : value == filter.Positive));
 
-    private static string FormatGroupLabel(string group) => group switch
-    {
-        "matched" => "Fully matched",
-        "missing-plex" => "Missing Plex",
-        "downloads" => "Downloaded, not in Plex",
-        "missing-arr" => "Missing Arr",
-        "missing-torrent" => "Managed without a torrent",
-        "plex-only" => "Plex only",
-        "arr-only" => "In Radarr or Sonarr, not in Plex",
-        "torrent-only" => "Not linked to anything",
-        "recommended" => "Recommended cleanup",
-        "marked" => "Marked for deletion",
-        "protected" => "Protected titles",
-        "favorites" => "Suggested favorites",
-        _ => group
-    };
+    /// <summary>In the order of the list: what to clean up first, then what is missing somewhere.</summary>
+    private static readonly (string Key, string Label)[] Lists =
+    [
+        ("recommended", "Suggested to delete"),
+        ("weaker", "Weaker suggestions"),
+        ("marked", "Marked for deletion"),
+        ("unmonitor", "Shows nobody watches, still monitored"),
+        ("protected", "Kept by you"),
+        ("favorites", "Rewatched, consider keeping"),
+        ("matched", "Fully matched"),
+        ("missing-plex", "Not in Plex"),
+        ("downloads", "Downloaded, not in Plex"),
+        ("missing-arr", "In Plex with a torrent, not in Radarr or Sonarr"),
+        ("missing-torrent", "In Plex, without a torrent"),
+        ("unmanaged", "In Plex, not in Radarr or Sonarr"),
+        ("plex-only", "Plex only"),
+        ("arr-only", "In Radarr or Sonarr, not in Plex"),
+        ("torrent-only", "Downloads not in Plex, Radarr or Sonarr")
+    ];
+
+    private static string FormatGroupLabel(string? group) =>
+        Lists.FirstOrDefault(v => v.Key == group).Label ?? group ?? "Any";
 }

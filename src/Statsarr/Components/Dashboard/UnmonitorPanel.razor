@@ -1,0 +1,79 @@
+@using Statsarr.Data
+@using Statsarr.Helpers
+@using Statsarr.Models
+@using Statsarr.Services
+@inject IMediaMatchingService Matching
+@inject AppLinkService AppLinkService
+@inject ILogger<UnmonitorPanel> Logger
+
+@if (_count > 0)
+{
+    <MudPaper Class="pa-4 mud-height-full">
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Stop monitoring</MudText>
+        <PanelRow Label="Shows nobody watches, still monitored" Value="@($"{_count:N0} show{(_count == 1 ? "" : "s")}")" />
+        @if (_failed)
+        {
+            <LoadError Resource="shows" Retry="LoadAsync" />
+        }
+        else if (_items == null)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-2" aria-label="Loading" />
+        }
+        else
+        {
+            @foreach (var item in _items.Take(Shown))
+            {
+                <div class="d-flex align-start justify-space-between py-2" @key="item">
+                    <div style="overflow-wrap:anywhere">
+                        <MudLink Href="@($"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}")">@item.Title</MudLink>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Reason · @FormattingHelper.FormatSize(item.Size)</MudText>
+                    </div>
+                    <OpenInApp Href="@(_links?.Sonarr(item.Series))" App="Sonarr" />
+                </div>
+            }
+            @if (_items.Count > Shown)
+            {
+                <MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_items.Count.ToString("N0")</MudLink>
+            }
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
+
+    // Two more than the card beside it, which has other lines below its list.
+    private const int Shown = 7;
+
+    private List<MatchedMediaRecord>? _source;
+    private List<UnmonitorItem>? _items;
+    private AppLinks? _links;
+    private int _count;
+    private bool _failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_source, Matches)) return;
+        _source = Matches;
+        _count = Matches.Where(m => m.ShouldUnmonitor).DistinctBy(m => m.StableKey).Count();
+        if (_count > 0) await LoadAsync();
+    }
+
+    // It needs the plays of every episode, which the rest of the dashboard does not, so the other cards don't wait for it.
+    private async Task LoadAsync()
+    {
+        var source = _source;
+        _failed = false;
+        try
+        {
+            _links ??= await AppLinkService.GetAsync();
+            var items = await Task.Run(async () => UnmonitorItem.From(await Matching.GetMatchedMediaAsync()));
+            if (ReferenceEquals(source, _source)) _items = items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the shows to stop monitoring");
+            _failed = true;
+        }
+    }
+}

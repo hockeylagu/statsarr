@@ -90,6 +90,7 @@ public class SonarrService : ISonarrService
                 record.TvdbId = s.TvdbId;
                 record.TagIds = s.Tags == null ? record.TagIds : string.Join(",", s.Tags);
                 record.Monitored = s.Monitored;
+                record.MonitorsNext = s.MonitorsNext;
                 record.LastUpdated = now;
                 seriesRecords.Add(record);
             }

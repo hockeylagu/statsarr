@@ -9,13 +9,13 @@
 @inject IServiceHealthService ServiceHealthService
 @inject IStorageVolumeService Volumes
 @inject ISynchronizationService SyncService
+@inject SyncMonitor Monitor
 @inject DashboardInsights Insights
+@implements IDisposable
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageHeader Title="Dashboard" OnAction="SyncAllAsync" ActionText="Sync all" Busy="_isSyncing" />
-
-<SyncProgressIndicator Progress="_syncProgress" />
+<PageHeader Title="Dashboard" OnAction="SyncAllAsync" ActionText="Sync all" Busy="@(_isSyncing || Monitor.IsRunning)" />
 
 @if (_panels.Any(p => p.Busy))
 {
@@ -72,9 +72,9 @@ else if (_storage.Ready)
 @if (_matchesLoaded)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
-    <div class="mb-4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px">
+    <div class="panel-grid gap-4 mb-4">
         <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" OnChanged="ReloadMatches" />
-        <LibraryGaps Matches="_matches" />
+        <UnmonitorPanel Matches="_matches" />
     </div>
 }
 else if (_matching.Busy)
@@ -89,6 +89,11 @@ else if (_matching.Busy)
 else if (_activity.Busy)
 {
     <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="140px" Class="rounded-lg" />
+}
+
+@if (_matchesLoaded)
+{
+    <LibraryGaps Matches="_matches" />
 }
 
 @code {
@@ -110,7 +115,6 @@ else if (_activity.Busy)
     private ActivitySnapshot? _activitySnapshot;
     private int _days = 30;
     private bool _expanded, _live, _isSyncing;
-    private SyncProgress? _syncProgress;
 
     private List<(string Text, string Link)> Alerts
     {
@@ -143,6 +147,7 @@ else if (_activity.Busy)
 
     protected override void OnInitialized()
     {
+        Monitor.RunsChanged += OnRunsChanged;
         _panels = [
             _sources = new("service health", async () => _health = await ServiceHealthService.GetHealthSummaryAsync()),
             _storage = new("disk space", async () => _volumes = await Volumes.GetVolumesAsync(_live)),
@@ -240,38 +245,21 @@ else if (_activity.Busy)
     {
         if (_isSyncing) return;
         _isSyncing = true;
-        _syncProgress = new SyncProgress { Operation = "Starting global sync..." };
-        StateHasChanged();
+        try { await SyncService.SyncAllAsync(scanFiles: true); }
+        catch (Exception ex) { Logger.LogError(ex, "Global sync failed from Dashboard"); }
+        finally { _isSyncing = false; }
+    }
 
-        try
+    // Also when another page or the schedule started it.
+    private void OnRunsChanged(Statsarr.Services.SyncRun run) => _ = InvokeAsync(async () =>
+    {
+        if (!run.IsRunning)
         {
-            var progress = new Progress<SyncProgress>(p =>
-            {
-                _syncProgress = p;
-                _ = InvokeAsync(StateHasChanged);
-            });
-
-            var result = await SyncService.SyncAllAsync(progress: progress, scanFiles: true);
-            _syncProgress = result.AllSucceeded
-                ? new SyncProgress { Operation = "Global sync", Detail = "All services synchronized.", IsCompleted = true }
-                : new SyncProgress
-                {
-                    Operation = "Global sync finished with errors",
-                    Detail = string.Join("; ", result.FailedServices.Select(s => $"{s.ServiceName}: {s.ErrorMessage}")),
-                    IsFailed = true
-                };
-
+            while (_panels.Any(p => p.Busy)) await Task.Delay(100);
             await Task.WhenAll(_panels.Select(Refresh));
         }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Global sync failed from Dashboard");
-            _syncProgress = new SyncProgress { Operation = "Global sync failed", Detail = ex.Message, IsFailed = true };
-        }
-        finally
-        {
-            _isSyncing = false;
-            StateHasChanged();
-        }
-    }
+        StateHasChanged();
+    });
+
+    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
 }
