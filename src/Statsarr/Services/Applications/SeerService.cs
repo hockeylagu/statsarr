@@ -65,15 +65,18 @@ public class SeerService : ISeerService
                 record.UpdatedAt = request.UpdatedAt;
                 record.RequestedByUsername = (NotBlank(user?.Username) ?? NotBlank(user?.PlexUsername) ?? NotBlank(user?.DisplayName) ?? "Unknown").Trim();
                 record.PlexUsername = NotBlank(user?.PlexUsername);
+                var sameTitle = record.TmdbId == request.Media?.TmdbId && !string.IsNullOrEmpty(record.Title);
                 record.TmdbId = request.Media?.TmdbId;
                 record.TvdbId = request.Media?.TvdbId;
                 record.MediaType = request.Media?.MediaType ?? string.Empty;
-                record.Title = record.MediaType == "movie" ? "Movie Request" : "TV Request";
+                if (!sameTitle) record.Title = record.MediaType == "movie" ? MovieWithoutName : ShowWithoutName;
                 record.RequestedSeasons = request.Seasons == null ? null : string.Join(",", request.Seasons.Select(x => x.SeasonNumber));
                 record.Available = IsAvailable(request, library);
                 record.FulfilledAt = record.Available ? record.FulfilledAt ?? library.Find(record) : null;
                 record.LastUpdated = now;
             }
+
+            await NameRequestsAsync(db, config, ct);
 
             config.SeerLastAttempt = DateTime.UtcNow;
             config.SeerLastError = null;
@@ -99,6 +102,23 @@ public class SeerService : ISeerService
             }
             throw;
         }
+    }
+
+    private const string MovieWithoutName = "Movie Request", ShowWithoutName = "TV Request";
+
+    /// <summary>The list of requests has no names. The library has most of them, so Seer is asked once for each of the others.</summary>
+    private async Task NameRequestsAsync(AppDbContext db, AppConfig config, CancellationToken ct)
+    {
+        var movies = (await db.RadarrMovieRecords.Select(m => m.TmdbId).ToListAsync(ct)).ToHashSet();
+        var shows = (await db.SonarrSeriesRecords.Select(s => s.TvdbId).ToListAsync(ct)).ToHashSet();
+        var unnamed = db.SeerRequestRecords.Local.Where(r => r.TmdbId > 0 && (r.Title is MovieWithoutName or ShowWithoutName)
+            && !(r.MediaType == "movie" ? movies.Contains(r.TmdbId.Value) : shows.Contains(r.TvdbId ?? 0))).ToList();
+        foreach (var group in unnamed.GroupBy(r => (r.MediaType, r.TmdbId)).Chunk(5))
+            await Task.WhenAll(group.Select(async same =>
+            {
+                if (NotBlank(await _client.GetTitleAsync(config.SeerUrl!, config.SeerApiKey!, same.Key.MediaType, same.Key.TmdbId!.Value, ct)) is { } title)
+                    foreach (var record in same) record.Title = title;
+            }));
     }
 
     // All requests are read each time: a title that becomes available, or is removed from the library,

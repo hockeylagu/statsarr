@@ -48,6 +48,25 @@ public class SeerClient : ISeerClient
         }
     }
 
+    public async Task<string?> GetTitleAsync(string url, string apiKey, string mediaType, int tmdbId, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v1/{(mediaType == "movie" ? "movie" : "tv")}/{tmdbId}");
+        request.Headers.Add("X-Api-Key", apiKey);
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode) return null;
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            return json.RootElement.TryGetProperty(mediaType == "movie" ? "title" : "name", out var title) ? title.GetString() : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Only a name to show, so the sync goes on without it.
+            _logger.LogInformation("Seer did not give the name of {MediaType} {TmdbId}: {Reason}", mediaType, tmdbId, ex.Message);
+            return null;
+        }
+    }
+
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
     {
         url = UrlHelper.EnsureScheme(url);

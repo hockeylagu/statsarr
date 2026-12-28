@@ -44,6 +44,8 @@ public class SeerServiceTests
             {
                 Results = requests.Skip(skip).Take(take).ToList(), PageInfo = new SeerPageInfo { Results = total ?? requests.Count }
             });
+        client.Setup(c => c.GetTitleAsync("http://s", "key", It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string type, int id, CancellationToken _) => id == 404 ? null : $"{type} {id}");
         await new SeerService(client.Object, factory, NullLogger<SeerService>.Instance).SyncRequestsAsync();
         using var check = factory.CreateDbContext();
         return await check.SeerRequestRecords.OrderBy(r => r.ExternalId).ToListAsync();
@@ -78,6 +80,18 @@ public class SeerServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         Assert.Equal(expected, Assert.Single(await SyncAsync(factory, [], [Movie(1, media)])).Available);
+    }
+
+    [Fact]
+    public async Task AsksForTheNamesTheLibraryDoesNotHave()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var rows = await SyncAsync(factory,
+            [new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = 1, Title = "In Radarr", RadarrInstanceId = 1 },
+             new SeerRequestRecord { ExternalId = 3, TmdbId = 3, MediaType = "movie", Title = "Known already", CreatedAt = Created }],
+            [Movie(1, 3), Movie(2, 1, 3), Movie(3, 1, 3), Movie(4), Movie(404, 1, 3)]);
+
+        Assert.Equal(["Movie Request", "movie 2", "Known already", "movie 4", "Movie Request"], rows.Select(r => r.Title));
     }
 
     [Fact]
