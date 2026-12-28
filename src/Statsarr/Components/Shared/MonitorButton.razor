@@ -28,6 +28,8 @@ else
     /// <summary>Stops the show itself too, and not only its next seasons.</summary>
     [Parameter] public bool WholeShow { get; set; }
     [Parameter] public bool Compact { get; set; }
+    /// <summary>Stops the seasons that keep a show from being requested in Seer.</summary>
+    [Parameter] public bool Unblock { get; set; }
     /// <summary>In a line of text.</summary>
     [Parameter] public bool Inline { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
@@ -35,8 +37,8 @@ else
     private bool _busy;
 
     private string What => Series == null ? "movie" : WholeShow ? "show" : "next seasons";
-    private string Text => $"{(Monitor ? "Monitor" : "Unmonitor")} {What}";
-    private string Icon => Monitor ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
+    private string Text => Unblock ? "Fix" : $"{(Monitor ? "Monitor" : "Unmonitor")} {What}";
+    private string Icon => Unblock ? Icons.Material.Filled.Build : Monitor ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
     private string Name => Series?.Title ?? Movies[0].Title;
     private string App => Series != null ? "Sonarr" : "Radarr";
 
@@ -44,7 +46,7 @@ else
     {
         // The row can show another title, or be gone, when someone selects Undo.
         var (name, app, changed) = (Name, App, OnChanged);
-        var done = $"{(Monitor ? "Monitored" : "Unmonitored")} {(What == "next seasons" ? $"next seasons of {name}" : name)} in {app}";
+        var done = Unblock ? $"{name} can be requested after Seer's next scan" : $"{(Monitor ? "Monitored" : "Unmonitored")} {(What == "next seasons" ? $"next seasons of {name}" : name)} in {app}";
         _busy = true;
         try
         {

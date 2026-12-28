@@ -54,7 +54,7 @@
             <MudCollapse Expanded="_showBlocked" id="blocked-shows">
                 @foreach (var show in _blocked)
                 {
-                    @Row(show.Title, TitleLink.Sonarr(show), null, show.MonitoringSteps, show, KeepDialog.KeepUnmonitored)
+                    @Row(show.Title, TitleLink.Sonarr(show), null, show.MonitoringSteps, show, KeepDialog.KeepUnmonitored, unblock: true)
                 }
             </MudCollapse>
         }
@@ -77,7 +77,7 @@
     private int _count;
     private bool _failed;
 
-    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons, bool monitor = false) => @<div class="d-flex align-start justify-space-between py-2">
+    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="d-flex align-start justify-space-between py-2">
         <div style="overflow-wrap:anywhere">
             <MudLink Href="@href">@title</MudLink>
             @if (!string.IsNullOrEmpty(reason))
@@ -94,7 +94,7 @@
             {
                 if (monitor || series.CanUnmonitorNext)
                 {
-                    <MonitorButton Series="series" Monitor="monitor" Compact="true" OnChanged="OnChanged" />
+                    <MonitorButton Series="series" Monitor="monitor" Unblock="unblock" Compact="true" OnChanged="OnChanged" />
                 }
                 <MudTooltip Text="Remove from list">
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => SkipAsync(series, reasons)"
