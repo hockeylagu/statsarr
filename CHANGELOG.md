@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - **Matching** shows how far people got with each title, such as "1 of 10 · S01E02". Its details list every viewer, including whoever requested it.
@@ -123,7 +125,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hockeylagu/statsarr/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/hockeylagu/statsarr/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hockeylagu/statsarr/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hockeylagu/statsarr/compare/v0.1.0...v0.1.1
