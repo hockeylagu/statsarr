@@ -90,9 +90,7 @@ else if (Entry.IsDownloaded)
             var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
             var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
             var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole);
-            var dialog = await Dialogs.ShowAsync<DeleteDialog>("Delete", new DialogParameters<DeleteDialog> { { d => d.Name, Name }, { d => d.Places, places } },
-                new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
-            if (await dialog.Result is { Canceled: false }) await SyncService.SyncAllAsync(scanFiles: true);
+            if (await DeleteDialog.ShowAsync(Dialogs, Name, places)) await SyncService.SyncAllAsync(scanFiles: true);
         }
         catch (Exception ex)
         {

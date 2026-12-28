@@ -6,6 +6,10 @@
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject ILogger<CleanupPanel> Logger
+@inject AppLinkService Links
+@inject IMediaMatchingService MatchingService
+@inject ISynchronizationService SyncService
+@using Statsarr.Components.Shared
 
 @if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
 {
@@ -23,36 +27,28 @@
             <PanelRow Label="Suggested to delete" Value="@($"{Count(_recommended.Count, "title")}{(_savings > 0 ? $" · {FormattingHelper.FormatSize(_savings)}" : "")}")" />
             @foreach (var item in _recommended.Take(Shown))
             {
-                var entry = item.Row;
-                <div class="d-flex align-start justify-space-between py-2" @key="entry.Id">
-                  <div style="overflow-wrap:anywhere">
-                    <MudLink Href="@TitleLink.Cleanup(entry.FileName, entry.StableKey)">@item.Name</MudLink>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "Size unverified") · @Seasons(item)@item.Reason
-                    </MudText>
-                  </div>
-                  <div class="d-flex flex-shrink-0">
-                      <MudTooltip Text="Mark for deletion">
-                          <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => MarkAsync(item, true)"
-                                         aria-label="@($"Mark {item.Name} for deletion")" />
-                      </MudTooltip>
-                      <MudTooltip Text="Remove from list">
-                          <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => KeepAsync(item)"
-                                         aria-label="@($"Remove {item.Name} from list")" />
-                      </MudTooltip>
-                  </div>
-                </div>
+                @Suggestion(item)
             }
         }
 
         @More(_recommended.Count, "matching?group=recommended&sort=size")
 
+        @if (_listWeaker)
+        {
+            <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" />
+            @foreach (var item in _weakerItems.Take(Shown))
+            {
+                @Suggestion(item)
+            }
+            @More(_weakerItems.Count, "matching?group=weaker&sort=size")
+        }
+
         @if (_marked.Count > 0)
         {
             var size = _marked.Sum(m => m.Size);
             <PanelRow Label="Marked for deletion" Value="@($"{Count(_marked.Count, "title")}{(size > 0 ? $" · {FormattingHelper.FormatSize(size)}" : "")}")"
-                      Open="_showMarked" Controls="marked" OnToggle="() => _showMarked = !_showMarked" />
-            <MudCollapse Expanded="_showMarked" id="marked">
+                      Open="MarkedOpen" Controls="marked" OnToggle="() => _showMarked = !MarkedOpen" />
+            <MudCollapse Expanded="MarkedOpen" id="marked">
             @foreach (var item in _marked.Take(Shown))
             {
                 var entry = item.Row;
@@ -69,10 +65,16 @@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@Seasons(item)@FormattingHelper.FormatSize(item.Size)</MudText>
                         }
                     </div>
-                    <MudTooltip Text="Unmark">
-                        <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" OnClick="() => MarkAsync(item, false)"
-                                       aria-label="@($"Unmark {item.Name}")" />
-                    </MudTooltip>
+                    <div class="d-flex flex-shrink-0">
+                        <MudTooltip Text="Delete">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="_deleting" OnClick="() => DeleteAsync(item)"
+                                           aria-label="@($"Delete {item.Name}")" />
+                        </MudTooltip>
+                        <MudTooltip Text="Unmark">
+                            <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" OnClick="() => MarkAsync(item, false)"
+                                           aria-label="@($"Unmark {item.Name}")" />
+                        </MudTooltip>
+                    </div>
                 </div>
             }
             @More(_marked.Count, "matching?group=marked&sort=size")
@@ -100,7 +102,7 @@
             </MudCollapse>
         }
 
-        @if (_weaker > 0) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
+        @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
         @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
         @if (_seeding > 0) { <PanelRow Label="Not suggested: still seeding" Value="@Count(_seeding, "title")" /> }
         @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
@@ -146,12 +148,40 @@
         }
     </text>;
 
+    private RenderFragment Suggestion(CleanupItem item) =>
+        @<div class="d-flex align-start justify-space-between py-2" @key="item.Row.Id">
+          <div style="overflow-wrap:anywhere">
+            <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@item.Name</MudLink>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "Size unverified") · @Seasons(item)@item.Reason
+            </MudText>
+          </div>
+          <div class="d-flex flex-shrink-0">
+              <MudTooltip Text="Mark for deletion">
+                  <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => MarkAsync(item, true)"
+                                 aria-label="@($"Mark {item.Name} for deletion")" />
+              </MudTooltip>
+              <MudTooltip Text="Remove from list">
+                  <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => KeepAsync(item)"
+                                 aria-label="@($"Remove {item.Name} from list")" />
+              </MudTooltip>
+          </div>
+        </div>;
+
     // Hidden at once, while the suggestions are calculated again.
     private readonly HashSet<(string, string)> _removed = [];
 
     private List<MatchedMediaRecord>? _source;
-    private List<CleanupItem> _recommended = [], _marked = [];
-    private bool _showMarked, _showHardlinks, _showCleaned;
+    private List<CleanupItem> _recommended = [], _marked = [], _weakerItems = [];
+    private bool _showHardlinks, _showCleaned, _deleting;
+    /// <summary>What was chosen here, if anything.</summary>
+    private bool? _showMarked;
+    /// <summary>Weaker titles are listed once nothing is suggested or marked. They stay when one of them is marked, so that the next one can be.</summary>
+    private bool _listWeaker;
+
+    // Without suggestions left, deleting the marked titles is what there is to do.
+    private bool MarkedOpen => _showMarked ?? (_recommended.Count == 0 && !_listWeaker);
+
     private long _savings;
     private int _paused, _seeding, _weaker, _favorites;
 
@@ -168,7 +198,7 @@
 
     private void Summarize()
     {
-        var recommended = new List<MatchedMediaRecord>();
+        List<MatchedMediaRecord> recommended = [], weakerRows = [];
         long savings = 0;
         // Counted like the rows of the page that each line opens: a show is one title.
         HashSet<object> weaker = [], paused = [], seeding = [], favorites = [];
@@ -184,12 +214,18 @@
             }
             if (m.IsDeletionPausedDueToStaleSync) paused.Add(title);
             if (m.DeletionRule == DeletionRuleService.SeedingRule) seeding.Add(title);
-            if (DashboardFilter.Includes(m, "weaker")) weaker.Add(title);
+            if (DashboardFilter.Includes(m, "weaker"))
+            {
+                weaker.Add(title);
+                weakerRows.Add(m);
+            }
             if (DashboardFilter.Includes(m, "favorites")) favorites.Add(title);
         }
 
         _recommended = CleanupItem.Group(recommended, Matches);
         _marked = CleanupItem.Group(Matches.Where(m => DashboardFilter.Includes(m, "marked") && !_removed.Contains((m.StableKey, m.FileName))), Matches);
+        _weakerItems = CleanupItem.Group(weakerRows, Matches);
+        _listWeaker = _recommended.Count == 0 && _weakerItems.Count > 0 && (_listWeaker || _marked.Count == 0);
         _savings = savings;
         _paused = paused.Count;
         _seeding = seeding.Count;
@@ -222,6 +258,26 @@
         foreach (var part in item.Parts) part.RetentionPolicy = delete ? RetentionPolicyType.Delete : RetentionPolicyType.Standard;
         Summarize();
         await OnChanged.InvokeAsync();
+    }
+
+    // Lists where to delete it, and reads the apps and files again once that is done.
+    private async Task DeleteAsync(CleanupItem item)
+    {
+        _deleting = true;
+        try
+        {
+            var places = await Links.WhereToDeleteAsync(item, await MatchingService.GetMatchedMediaAsync());
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, places)) await SyncService.SyncAllAsync(scanFiles: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not list where to delete {Title}, or refresh it", item.Row.FileName);
+            Snackbar.Add($"Could not refresh {item.Name}. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _deleting = false;
+        }
     }
 
     private async Task KeepAsync(CleanupItem item)

@@ -4,6 +4,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Delete** on the titles marked for deletion on the dashboard, with the same list as in **Matching**.
+
+### Changed
+
+- **Free up space** opens **Marked for deletion** when no suggestions are left, and lists the **Weaker suggestions** once those are gone too.
+
 ## [0.2.2] - 2026-12-28
 
 ### Added

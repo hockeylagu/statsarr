@@ -106,6 +106,13 @@ public class AppLinksTests
         Assert.Equal(["Sonarr TV", "qBittorrent Pack", "qBittorrent Single"], one.Select(p => $"{p.App} {p.Name}"));
         Assert.Equal("Only season 2", one[0].Detail);
         Assert.Equal("Pack", Assert.Single(one, p => p.HasOthers).Name);
+
+        // From the dashboard, where only the names and keys are known.
+        MatchedMediaRecord Record(MatchedMediaEntry row) => new() { StableKey = RetentionPolicyService.Keys(row).First(), FileName = row.FileName, IsSeasonGroup = true, SeasonNumber = row.SeasonNumber };
+        foreach (var season in new[] { first, second }) season.GroupedEntries = [new() { PlexEpisode = season.PlexEpisode, PlexEpisodeFile = new() { Size = 1 } }];
+        MatchedMediaEntry[] matches = [first, second, new() { FileName = "Other" }];
+        Assert.Equal(one, await service.WhereToDeleteAsync(new CleanupItem(Record(second), [Record(second)]), matches));
+        Assert.Equal(all, await service.WhereToDeleteAsync(new CleanupItem(Record(first), [Record(first), Record(second)]), matches));
     }
 
     [Fact]

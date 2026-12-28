@@ -47,6 +47,14 @@
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter, EditorRequired] public IReadOnlyList<DeletePlace> Places { get; set; } = [];
 
+    /// <summary>Shows the list, and says whether to read the apps and files again.</summary>
+    public static async Task<bool> ShowAsync(IDialogService dialogs, string name, IReadOnlyList<DeletePlace> places)
+    {
+        var dialog = await dialogs.ShowAsync<DeleteDialog>("Delete", new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Places, places } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+        return await dialog.Result is { Canceled: false };
+    }
+
     protected override void OnInitialized() => Monitor.RunsChanged += OnRunsChanged;
 
     private void OnRunsChanged(SyncRun run) => _ = InvokeAsync(StateHasChanged);

@@ -25,6 +25,17 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
             await db.QbittorrentInstances.AsNoTracking().ToListAsync(ct));
     }
 
+    /// <summary>Everywhere to delete a title of the dashboard, looked up in the current matches.</summary>
+    public Task<List<DeletePlace>> WhereToDeleteAsync(CleanupItem item, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default)
+    {
+        var key = item.Row.StableKey;
+        var names = item.Parts.Select(p => p.FileName).ToHashSet();
+        var title = matches.Where(m => RetentionPolicyService.Keys(m).First() == key).ToList();
+        var rows = title.Where(m => names.Contains(m.FileName)).ToList();
+        var others = title.Where(m => m.IsDownloaded && !rows.Contains(m)).ToList();
+        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), others.Count == 0, ct);
+    }
+
     /// <summary>Everywhere to delete these rows: Radarr or Sonarr, each torrent, and Plex for what the first two don't have.</summary>
     /// <param name="rows">The rows to delete.</param>
     /// <param name="others">Rows of the same title that stay.</param>
