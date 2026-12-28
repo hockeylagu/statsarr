@@ -11,6 +11,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - The dashboard no longer jumps when a title is marked for deletion or removed from the list.
+- The message after removing a title from the list closes by itself after 10 seconds.
 
 ## [0.2.0] - 2026-12-27
 

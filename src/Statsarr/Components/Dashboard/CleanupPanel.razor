@@ -226,6 +226,9 @@
         {
             options.Action = "Undo";
             options.OnClick = _ => InvokeAsync(() => UndoAsync(ids, keys));
+            // A message with a button otherwise stays until it is closed.
+            options.RequireInteraction = false;
+            options.VisibleStateDuration = 10_000;
         });
         await OnChanged.InvokeAsync();
     }
