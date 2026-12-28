@@ -6,6 +6,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Added
 
+- **Free up space** shows what was cleaned up: the titles you marked for deletion that are gone, why and when, and the space they freed. A title counts once a file scan finds none of its files.
 - **Settings** says when an app has no links because its **Web address** is missing.
 
 ### Fixed

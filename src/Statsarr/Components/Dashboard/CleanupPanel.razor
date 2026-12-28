@@ -7,7 +7,7 @@
 @inject ISnackbar Snackbar
 @inject ILogger<CleanupPanel> Logger
 
-@if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding > 0)
+@if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 mud-height-full">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
@@ -104,12 +104,36 @@
         @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
         @if (_seeding > 0) { <PanelRow Label="Not suggested: still seeding" Value="@Count(_seeding, "title")" /> }
         @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
+        @if (Cleaned.Count > 0)
+        {
+            var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
+            <PanelRow Label="Cleaned up" Value="@(freed.Count > 0 ? $"{Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(c => c.Bytes))}" : $"{Cleaned.Count:N0} waiting")"
+                      Open="_showCleaned" Controls="cleaned" OnToggle="() => _showCleaned = !_showCleaned" />
+            <MudCollapse Expanded="_showCleaned" id="cleaned">
+            <div style="max-height:320px; overflow-y:auto">
+            @foreach (var item in Cleaned)
+            {
+                <div class="py-1" style="overflow-wrap:anywhere">
+                    <MudText Typo="Typo.body1">@item.Title</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        @FormattingHelper.FormatSize(item.Bytes)@(item.Seasons > 1 ? $" · {item.Seasons} seasons" : "") · @item.Date.ToLocalTime().ToString("yyyy-MM-dd")@(item.Reason != null ? $" · {item.Reason}" : "")
+                    </MudText>
+                    @if (item.State != CleanedState.Freed)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning">@(item.State == CleanedState.StillOnDisk ? "Files still on disk" : "Waiting for a file scan")</MudText>
+                    }
+                </div>
+            }
+            </div>
+            </MudCollapse>
+        }
     </MudPaper>
 }
 
 @code {
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
     [Parameter] public List<MissingHardlink> MissingHardlinks { get; set; } = [];
+    [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
     /// <summary>The dashboard only shows the start of each list. Matching has the rest, in the same order.</summary>
@@ -127,7 +151,7 @@
 
     private List<MatchedMediaRecord>? _source;
     private List<CleanupItem> _recommended = [], _marked = [];
-    private bool _showMarked, _showHardlinks;
+    private bool _showMarked, _showHardlinks, _showCleaned;
     private long _savings;
     private int _paused, _seeding, _weaker, _favorites;
 

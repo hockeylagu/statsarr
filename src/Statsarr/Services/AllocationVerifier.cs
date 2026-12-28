@@ -90,7 +90,7 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
             .GroupBy(x => x.Identity, x => x.Entry).Where(g => g.Count() > 1).Select(g => g.ToList()).ToList();
     }
 
-    private static IEnumerable<MatchedMediaEntry> Leaves(MatchedMediaEntry entry) =>
+    internal static IEnumerable<MatchedMediaEntry> Leaves(MatchedMediaEntry entry) =>
         entry.GroupedEntries.Count == 0 ? [entry] : entry.GroupedEntries.SelectMany(Leaves);
 
     private static IEnumerable<string> Torrents(MatchedMediaEntry entry) => Leaves(entry).Append(entry)
@@ -147,7 +147,7 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         }
     }
 
-    private static FileRecord? LocateFile(MatchedMediaEntry leaf, ScanIndex index)
+    internal static FileRecord? LocateFile(MatchedMediaEntry leaf, ScanIndex index)
     {
         var path = leaf.PlexFile?.FilePath ?? leaf.PlexEpisodeFile?.FilePath;
         if (!string.IsNullOrEmpty(path)) return index.Find(path, leaf.PlexFile?.Size ?? leaf.PlexEpisodeFile!.Size);
@@ -159,7 +159,7 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     /// Finds scanned files by the paths of the services. Each service sees the same folders under another name
     /// (/data/tv in Plex, /data/media/tv in Sonarr, a network path here), so paths are compared from the end.
     /// </summary>
-    private sealed class ScanIndex
+    internal sealed class ScanIndex
     {
         private readonly ILookup<string, (FileRecord File, string[] Parts)> _byName;
         private readonly Dictionary<string, List<FileRecord>> _byIdentity;

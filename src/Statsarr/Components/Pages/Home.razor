@@ -11,6 +11,7 @@
 @inject ISynchronizationService SyncService
 @inject SyncMonitor Monitor
 @inject DashboardInsights Insights
+@inject CleanupHistory Cleanups
 @implements IDisposable
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
@@ -73,7 +74,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" OnChanged="ReloadMatches" />
+        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
         <UnmonitorPanel Matches="_matches" />
     </div>
 }
@@ -107,6 +108,7 @@ else if (_activity.Busy)
     private List<MediaFile> _files = [];
     private List<MatchedMediaRecord> _matches = [];
     private List<MissingHardlink> _missingHardlinks = [];
+    private List<CleanedTitle> _cleaned = [];
     private bool _matchesLoaded;
 
     private DashboardPanel[] _panels = [];
@@ -159,7 +161,9 @@ else if (_activity.Busy)
             _matching = new("matching and cleanup", async () =>
             {
                 _missingHardlinks = await Insights.LoadMissingHardlinksAsync();
-                _matches = await MatchingService.GetMatchSummaryAsync();
+                var matches = await MatchingService.GetMatchSummaryAsync();
+                _cleaned = await Cleanups.GetAsync();
+                _matches = matches;
                 _matchesLoaded = true;
             }),
             _activity = new("activity", async () =>

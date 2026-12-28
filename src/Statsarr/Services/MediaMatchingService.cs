@@ -22,6 +22,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IMatchStore? _matchStore;
     private readonly IServiceHealthService? _healthService;
     private readonly IRetentionPolicyService? _retentionPolicyService;
+    private readonly CleanupHistory? _cleanups;
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
@@ -78,8 +79,10 @@ public class MediaMatchingService : IMediaMatchingService
         IMatchStore? matchStore = null,
         IServiceHealthService? healthService = null,
         IRetentionPolicyService? retentionPolicyService = null,
-        AllocationVerifier? allocationVerifier = null)
+        AllocationVerifier? allocationVerifier = null,
+        CleanupHistory? cleanups = null)
     {
+        _cleanups = cleanups;
         _allocationVerifier = allocationVerifier;
         _plexService = plexService;
         _qbitService = qbitService;
@@ -165,7 +168,18 @@ public class MediaMatchingService : IMediaMatchingService
     {
         var revision = _matchStore != null ? await _matchStore.GetRevisionAsync(ct) : 0;
         var computed = await ComputeMatchesAsync(ct);
-        if (_matchStore != null) await _matchStore.SaveAsync(computed, stateKey, revision, ct);
+        if (_matchStore == null) return computed;
+        await _matchStore.SaveAsync(computed, stateKey, revision, ct);
+        // Something changed since, such as a mark. The next calculation has it.
+        if (_cleanups == null || await _matchStore.GetRevisionAsync(ct) != revision) return computed;
+        try
+        {
+            await _cleanups.UpdateAsync(computed, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not update the cleanup history");
+        }
         return computed;
     }
 

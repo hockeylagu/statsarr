@@ -32,6 +32,7 @@ public class AppDbContext : DbContext
     public DbSet<UserMapping> UserMappings { get; set; }
     public DbSet<ManualMatch> ManualMatches { get; set; }
     public DbSet<RetentionPolicyRecord> RetentionPolicies { get; set; }
+    public DbSet<CleanupRecord> CleanupRecords { get; set; }
     public DbSet<StorageSnapshotRecord> StorageSnapshots { get; set; }
     public DbSet<MatchedMediaRecord> MatchedMediaRecords { get; set; }
 
