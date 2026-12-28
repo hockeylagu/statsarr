@@ -90,11 +90,7 @@ public class SonarrService : ISonarrService
                 record.Path = s.Path ?? "";
                 record.TvdbId = s.TvdbId;
                 record.TagIds = s.Tags == null ? record.TagIds : string.Join(",", s.Tags);
-                record.Monitored = s.Monitored;
-                record.MonitorsNext = s.MonitorsNext;
-                record.MonitorsNewSeasons = s.MonitorNewItems == null ? null : s.MonitorNewItems != "none";
-                record.EmptySeasons = string.Join(",", s.EmptySeasons.Order());
-                record.AiringSeasons = string.Join(",", s.AiringSeasons.Order());
+                record.SetMonitoring(s);
                 record.LastUpdated = now;
                 seriesRecords.Add(record);
             }

@@ -1,4 +1,6 @@
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
 using Statsarr.Helpers;
@@ -29,6 +31,21 @@ public class SonarrClient : ISonarrClient
         using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
     }
+
+    private async Task SendPutAsync(string requestUrl, string apiKey, object body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, requestUrl) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Api-Key", apiKey);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<JsonObject> GetSeriesJsonAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default) =>
+        await SendGetAsync<JsonObject>($"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/series/{seriesId}", apiKey, cancellationToken)
+            ?? throw new HttpRequestException($"Sonarr returned nothing for series {seriesId}.");
+
+    public Task UpdateSeriesAsync(string url, string apiKey, int seriesId, JsonObject series, CancellationToken cancellationToken = default) =>
+        SendPutAsync($"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/series/{seriesId}", apiKey, series, cancellationToken);
 
     public async Task<List<SonarrSeriesResource>> GetSeriesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {

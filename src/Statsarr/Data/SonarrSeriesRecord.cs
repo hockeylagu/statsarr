@@ -63,6 +63,26 @@ public class SonarrSeriesRecord
         MonitorsNewSeasons == false ? "Set All Seasons" : null
     }.OfType<string>());
 
+    /// <summary>A season that is still airing is left alone, so then there can be nothing to unmonitor.</summary>
+    public bool CanUnmonitorNext => MonitorsNewSeasons == true || !string.IsNullOrEmpty(EmptySeasons);
+
+    /// <summary>Whether Sonarr still monitors the same as this record says.</summary>
+    public bool HasMonitoring(Models.SonarrSeriesResource series)
+    {
+        var now = new SonarrSeriesRecord();
+        now.SetMonitoring(series);
+        return (Monitored, MonitorsNext, MonitorsNewSeasons, EmptySeasons ?? "", AiringSeasons ?? "") == (now.Monitored, now.MonitorsNext, now.MonitorsNewSeasons, now.EmptySeasons, now.AiringSeasons);
+    }
+
+    public void SetMonitoring(Models.SonarrSeriesResource series)
+    {
+        Monitored = series.Monitored;
+        MonitorsNext = series.MonitorsNext;
+        MonitorsNewSeasons = series.MonitorNewItems == null ? null : series.MonitorNewItems != "none";
+        EmptySeasons = string.Join(",", series.EmptySeasons.Order());
+        AiringSeasons = string.Join(",", series.AiringSeasons.Order());
+    }
+
     /// <summary>Such as "season 3" or "seasons 3, 4".</summary>
     public static string SeasonNames(string seasons) => $"season{(seasons.Contains(',') ? "s" : "")} {seasons.Replace(",", ", ")}";
 

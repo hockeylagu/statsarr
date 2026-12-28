@@ -25,6 +25,23 @@ public class ArrClientTests
         Assert.DoesNotContain("apiKey", handler.LastRequest.RequestUri!.Query, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Seer leaves a new season out of its "unavailable" requests while it has the show itself as available.
+    [Fact]
+    public async Task SeerClient_AsksForPendingAndApprovedRequests()
+    {
+        var asked = new List<string>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            asked.Add(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["filter"]!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($$"""{"pageInfo":{"results":1},"results":[{"id":{{asked.Count}},"status":{{asked.Count}}}]}""") });
+        });
+
+        var open = await new SeerClient(new HttpClient(handler), NullLogger<SeerClient>.Instance).GetOpenRequestsAsync("http://seer", "k");
+
+        Assert.Equal(["pending", "approved"], asked);
+        Assert.Equal([1, 2], open.Select(r => r.Id));
+    }
+
     [Fact]
     public async Task HistorySince_TakesAStoredDateAsUtc()
     {

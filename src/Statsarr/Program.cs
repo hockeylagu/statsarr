@@ -81,6 +81,7 @@ try
     builder.Services.AddScoped<IRetentionPolicyService, RetentionPolicyService>();
     builder.Services.AddScoped<AllocationVerifier>();
     builder.Services.AddScoped<CleanupHistory>();
+    builder.Services.AddScoped<MonitoringService>();
     builder.Services.AddScoped<DashboardInsights>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<StorageMapService>();

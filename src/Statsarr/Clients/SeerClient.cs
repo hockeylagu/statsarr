@@ -18,10 +18,28 @@ public class SeerClient : ISeerClient
         _logger = logger;
     }
 
-    public async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default)
+    public Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, int skip = 0, int take = 100, CancellationToken ct = default) =>
+        GetRequestsAsync(url, apiKey, "all", skip, take, ct);
+
+    public async Task<List<SeerRequest>> GetOpenRequestsAsync(string url, string apiKey, CancellationToken ct = default)
+    {
+        // Seer's own "unavailable" leaves out a new season of a show that it has as available.
+        var open = new List<SeerRequest>();
+        foreach (var filter in new[] { "pending", "approved" })
+            for (var skip = 0; ;)
+            {
+                var page = await GetRequestsAsync(url, apiKey, filter, skip, 100, ct);
+                open.AddRange(page.Results);
+                skip += page.Results.Count;
+                if (page.Results.Count == 0 || skip >= page.PageInfo.Results) break;
+            }
+        return open;
+    }
+
+    private async Task<SeerRequestPage> GetRequestsAsync(string url, string apiKey, string filter, int skip, int take, CancellationToken ct)
     {
         url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}&filter=all&sort=added&sortDirection=asc";
+        var requestUrl = $"{url.TrimEnd('/')}/api/v1/request?skip={skip}&take={take}&filter={filter}&sort=added&sortDirection=asc";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Add("X-Api-Key", apiKey);

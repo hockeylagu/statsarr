@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Statsarr.Models;
@@ -29,6 +30,22 @@ public class RadarrClient : IRadarrClient
         using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
     }
+
+    private async Task SendPutAsync(string requestUrl, string apiKey, object body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, requestUrl) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Api-Key", apiKey);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<RadarrMovieResource> GetMovieAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default) =>
+        await SendGetAsync<RadarrMovieResource>($"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/movie/{movieId}", apiKey, cancellationToken)
+            ?? throw new HttpRequestException($"Radarr returned nothing for movie {movieId}.");
+
+    // Radarr leaves everything that is not sent as it is.
+    public Task SetMonitoredAsync(string url, string apiKey, int movieId, bool monitored, CancellationToken cancellationToken = default) =>
+        SendPutAsync($"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/movie/editor", apiKey, new { movieIds = new[] { movieId }, monitored }, cancellationToken);
 
     public async Task<List<RadarrMovieResource>> GetMoviesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {

@@ -23,6 +23,13 @@ public static class SyncTurn
         return new Held(turn);
     }
 
+    /// <summary>The turn when nothing syncs now, otherwise null.</summary>
+    public static IDisposable? TryTake(string source)
+    {
+        var turn = Turns.GetOrAdd(source, _ => new(1, 1));
+        return turn.Wait(0) ? new Held(turn) : null;
+    }
+
     private sealed class Held(SemaphoreSlim turn) : IDisposable
     {
         public void Dispose() => turn.Release();
