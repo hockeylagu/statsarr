@@ -101,6 +101,9 @@ public class AppLinks
         return Clean(url) is { } own && OpensInBrowser(own.Host) ? own.Url : null;
     }
 
+    /// <summary>The service has an address, but no browser can open it.</summary>
+    public static bool NeedsWebAddress(string? webUrl, string? url) => !string.IsNullOrWhiteSpace(url) && ServiceUrl.Validate(url) == null && Base(webUrl, url) == null;
+
     // Containers call each other by names such as "radarr", which mean nothing outside Docker.
     private static bool OpensInBrowser(string host) => IPAddress.TryParse(host.Trim('[', ']'), out _)
         || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)

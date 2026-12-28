@@ -35,6 +35,7 @@
                             <div>
                                 <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">@instance.Url</MudText>
+                                <Statsarr.Components.Shared.MissingLinks Url="@instance.Url" WebUrl="@instance.WebUrl" />
                                 @if (instance.LastSync.HasValue)
                                 {
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Last sync @FormattingHelper.FormatDate(instance.LastSync.Value)</MudText>

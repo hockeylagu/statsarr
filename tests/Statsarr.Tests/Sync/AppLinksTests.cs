@@ -8,6 +8,15 @@ namespace Statsarr.Tests.Sync;
 public class AppLinksTests
 {
     [Theory]
+    [InlineData(null, "http://radarr:7878", true)]
+    [InlineData("http://192.168.2.10:7878", "http://radarr:7878", false)]
+    [InlineData(null, "192.168.2.10:7878", false)]
+    [InlineData(null, "", false)]
+    [InlineData(null, null, false)]
+    public void AsksForAWebAddressOnlyWhenLinksNeedOne(string? webUrl, string? url, bool expected) =>
+        Assert.Equal(expected, AppLinks.NeedsWebAddress(webUrl, url));
+
+    [Theory]
     [InlineData(null, "192.168.1.10:7878", "http://192.168.1.10:7878")]
     [InlineData("", "https://radarr.example.com/base/", "https://radarr.example.com/base")]
     [InlineData(null, "http://localhost:7878", "http://localhost:7878")]

@@ -1,0 +1,11 @@
+@using Statsarr.Services
+@* Says why titles have no link to this app: a browser can't open the address that Statsarr uses. *@
+@if (AppLinks.NeedsWebAddress(WebUrl, Url))
+{
+    <MudText Typo="Typo.body2" Color="Color.Warning">No links: add a web address</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Url { get; set; }
+    [Parameter, EditorRequired] public string? WebUrl { get; set; }
+}

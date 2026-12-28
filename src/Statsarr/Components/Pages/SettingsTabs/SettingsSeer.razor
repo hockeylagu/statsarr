@@ -13,6 +13,7 @@
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.SeerLastSync.Value)</MudText>
             }
+            <Statsarr.Components.Shared.MissingLinks Url="@Config.SeerUrl" WebUrl="@Config.SeerWebUrl" />
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">

@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Settings** says when an app has no links because its **Web address** is missing.
+
 ### Fixed
 
 - The dashboard no longer jumps when a title is marked for deletion or removed from the list.
