@@ -114,4 +114,22 @@ public class SynchronizationServiceTests
         Assert.Contains("Radarr 500", failed.ErrorMessage);
         Assert.Equal(5, result.Services.Count(s => s.Success));
     }
+
+    [Fact]
+    public async Task SyncAllAsync_ReadsPlaysAndRequestsAfterTheLibrary()
+    {
+        var calls = new List<string>();
+        var plex = new Mock<IPlexService>();
+        plex.Setup(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(async () => { await Task.Delay(50); lock (calls) calls.Add("plex"); });
+        var tautulli = new Mock<ITautulliService>();
+        tautulli.Setup(s => s.SyncHistoryAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(() => { lock (calls) calls.Add("tautulli"); return Task.CompletedTask; });
+        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
+            tautulli.Object, Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance);
+
+        await service.SyncAllAsync();
+
+        Assert.Equal(["plex", "tautulli"], calls);
+    }
 }

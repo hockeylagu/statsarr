@@ -32,6 +32,10 @@ else
 {
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
         <SearchField @bind-Value="_searchQuery" />
+        @if (_only != null)
+        {
+            <OnlyTitle Title="@Title" Page="sonarr" />
+        }
     </MudStack>
     <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
         <MudTabPanel Text="All series">
@@ -47,6 +51,13 @@ else
 }
 
 @code {
+    /// <summary>The title the page was opened on, and its ids. See <see cref="Statsarr.Models.TitleLink"/>.</summary>
+    [SupplyParameterFromQuery] public string? Title { get; set; }
+    [SupplyParameterFromQuery] public string? Only { get; set; }
+    private HashSet<string>? _only;
+
+    protected override void OnParametersSet() => _only = Statsarr.Models.TitleLink.Parse(Only);
+
     private bool _loadFailed;
     private AppLinks? _links;
     private List<SonarrSeriesRecord>? _seriesRecords;
@@ -57,6 +68,8 @@ else
 
     private Func<SonarrSeriesRecord, bool> QuickFilterSeries => x =>
     {
+        if (_only != null && !_only.Contains(x.TvdbId.ToString()))
+            return false;
         if (string.IsNullOrWhiteSpace(_searchQuery))
             return true;
         

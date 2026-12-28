@@ -106,9 +106,7 @@ public class MediaMatchingService : IMediaMatchingService
                 return await _matchStore.LoadHydratedAsync(ct);
             }
 
-            var computed = await ComputeMatchesAsync(ct);
-            await _matchStore.SaveAsync(computed, stateKey, ct);
-            return computed;
+            return await ComputeAndSaveAsync(stateKey, ct);
         }
 
         return await ComputeMatchesAsync(ct);
@@ -119,11 +117,7 @@ public class MediaMatchingService : IMediaMatchingService
         if (_matchStore != null)
         {
             var stateKey = await BuildStateKeyAsync(ct);
-            if (!await _matchStore.IsFreshAsync(stateKey, ct))
-            {
-                var computed = await ComputeMatchesAsync(ct);
-                await _matchStore.SaveAsync(computed, stateKey, ct);
-            }
+            if (!await _matchStore.IsFreshAsync(stateKey, ct)) await ComputeAndSaveAsync(stateKey, ct);
 
             return await _matchStore.LoadTopLevelAsync(ct);
         }
@@ -164,14 +158,15 @@ public class MediaMatchingService : IMediaMatchingService
         }).ToList();
     }
 
-    public async Task RebuildMatchesAsync(CancellationToken ct = default)
+    public async Task RebuildMatchesAsync(CancellationToken ct = default) =>
+        await ComputeAndSaveAsync(await BuildStateKeyAsync(ct), ct);
+
+    private async Task<List<MatchedMediaEntry>> ComputeAndSaveAsync(string stateKey, CancellationToken ct)
     {
-        var stateKey = await BuildStateKeyAsync(ct);
+        var revision = _matchStore != null ? await _matchStore.GetRevisionAsync(ct) : 0;
         var computed = await ComputeMatchesAsync(ct);
-        if (_matchStore != null)
-        {
-            await _matchStore.SaveAsync(computed, stateKey, ct);
-        }
+        if (_matchStore != null) await _matchStore.SaveAsync(computed, stateKey, revision, ct);
+        return computed;
     }
 
     private async Task<string> BuildStateKeyAsync(CancellationToken ct)
@@ -1218,9 +1213,14 @@ public class MediaMatchingService : IMediaMatchingService
             .GroupBy(e => (SeriesId: e.SonarrSeriesRecordId, SeasonNumber: e.SeasonNumber))
             .ToDictionary(g => g.Key, g => g.Count());
 
-        foreach (var group in sonarrGroups)
+        foreach (var seasonEntries in sonarrGroups)
         {
-            if (!sonarrEpisodesBySeason.TryGetValue(group.Key, out int totalInSeason)) continue;
+            if (!sonarrEpisodesBySeason.TryGetValue(seasonEntries.Key, out int totalInSeason)) continue;
+
+            // Episodes that are not out yet, or missing, are left to Sonarr once the season has files: the row says "9 of 20".
+            var missing = seasonEntries.Where(e => e.Status == MatchStatus.SonarrOnly && !e.IsDownloaded).ToList();
+            var group = missing.Count < seasonEntries.Count() ? seasonEntries.Except(missing).ToList() : missing;
+            var hasMissing = group.Count < seasonEntries.Count();
 
             // Count distinct episode IDs across SonarrEpisode, SonarrEpisode2, and AdditionalSonarrEpisodes
             var episodesInGroup = group
@@ -1236,24 +1236,23 @@ public class MediaMatchingService : IMediaMatchingService
             bool isAllSonarrOnly = groupStatuses.Count == 1 && groupStatuses[0] == MatchStatus.SonarrOnly;
             bool isAllMatched = groupStatuses.All(s => s == MatchStatus.AllThreeSonarr || s == MatchStatus.PlexAndSonarr);
 
-            // Episodes without a file (not aired, or missing) do not stop the others from forming one row.
             bool isComplete = episodesInGroup == totalInSeason;
             bool allMatched = totalInSeason > 1 &&
-                              (isAllMatched ? isComplete || group.Count() > 1 : isAllSonarrOnly && isComplete);
+                              (isAllMatched ? isComplete || hasMissing || group.Count > 1 : isAllSonarrOnly && isComplete);
 
             if (allMatched)
             {
                 var first = group.First();
-                var groupList = group.ToList();
+                var groupList = group;
                 var seasonEntry = new MatchedMediaEntry
                 {
-                    FileName = $"{first.SonarrSeries?.Title} - Season {group.Key.SeasonNumber:D2}",
+                    FileName = $"{first.SonarrSeries?.Title} - Season {seasonEntries.Key.SeasonNumber:D2}",
                     SonarrSeries = first.SonarrSeries,
                     Status = isAllSonarrOnly ? MatchStatus.SonarrOnly : (groupList.All(e => e.Status == MatchStatus.AllThreeSonarr) ? MatchStatus.AllThreeSonarr : MatchStatus.PlexAndSonarr),
                     IsSeasonGroup = true,
                     IncompleteSeason = !isComplete,
                     IsManualMatch = groupList.Any(e => e.IsManualMatch),
-                    SeasonNumber = group.Key.SeasonNumber,
+                    SeasonNumber = seasonEntries.Key.SeasonNumber,
                     EpisodeCount = totalInSeason,
                     PlexEpisode = first.PlexEpisode,
                     SonarrEpisode = first.SonarrEpisode,
@@ -1269,11 +1268,11 @@ public class MediaMatchingService : IMediaMatchingService
                 };
 
                 result.Add(seasonEntry);
-                toRemove.UnionWith(groupList);
+                toRemove.UnionWith(seasonEntries);
             }
             else
             {
-                bool isMixed = groupStatuses.Count > 1;
+                bool isMixed = groupStatuses.Count > 1 || hasMissing;
                 if (totalInSeason > 1 && isMixed)
                 {
                     foreach (var entry in group)

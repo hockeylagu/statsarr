@@ -471,8 +471,40 @@ public class DeletionRuleServiceTests
     }
 
     [Theory]
-    // Watched in the last 90 days, dropped, and never played.
-    [InlineData(80, true, false, "Protected: Show is still continuing")]
+    // The latest season decides, whatever happened to the earlier ones.
+    [InlineData(3, 1000, true)]
+    [InlineData(2, 1000, false)]
+    // It only arrived now, so the season before decides until people had time to watch it.
+    [InlineData(2, 10, true)]
+    [InlineData(1, 10, false)]
+    public async Task AShowIsFollowedWhenSomeoneFinishedItsLatestSeason(int finished, int arrivedDaysAgo, bool followed)
+    {
+        List<MatchedMediaEntry> Show(bool monitorsNext)
+        {
+            var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
+            foreach (var season in seasons) season.SonarrSeries = new() { Title = "Show", Status = "continuing", Monitored = monitorsNext, MonitorsNext = monitorsNext, MonitorsNewSeasons = true };
+            foreach (var episode in seasons[2].GroupedEntries.Append(seasons[2])) episode.PlexEpisode!.AddedAt = DateTime.UtcNow.AddDays(-arrivedDaysAgo);
+            foreach (var episode in seasons.Take(finished).SelectMany(s => s.GroupedEntries)) Watch(episode, "Alice", 200);
+            return seasons;
+        }
+
+        var monitored = Show(true);
+        await CreateService().PopulateDeletionPrioritiesAsync(monitored);
+        Assert.All(monitored, s => Assert.Equal(!followed, s.ShouldUnmonitor));
+        Assert.Empty(MonitoringItem.ToStart(monitored, DateTime.UtcNow));
+
+        var stopped = Show(false);
+        await CreateService().PopulateDeletionPrioritiesAsync(stopped);
+        Assert.All(stopped, s => Assert.False(s.ShouldUnmonitor));
+        var start = MonitoringItem.ToStart(stopped, DateTime.UtcNow);
+        if (followed) Assert.Equal("Monitor the show", Assert.Single(start).Series!.ResumeSteps);
+        else Assert.Empty(start);
+    }
+
+    [Theory]
+    // Played in the last 30 days, in the last 90 days, dropped, and never played.
+    [InlineData(20, true, false, "Protected: Show is still continuing")]
+    [InlineData(80, true, true, "Protected: Show is still continuing")]
     [InlineData(200, true, true, DeletionRuleService.UnmonitorRule)]
     [InlineData(200, false, false, null)]
     [InlineData(0, true, true, DeletionRuleService.UnmonitorRule)]
@@ -487,20 +519,29 @@ public class DeletionRuleServiceTests
 
         Assert.All(seasons, s => Assert.Equal(unmonitor, s.ShouldUnmonitor));
         Assert.All(seasons, s => Assert.Equal(daysAgo == 200, s.IsDropped));
-        var items = UnmonitorItem.From(seasons);
+        var items = MonitoringItem.ToStop(seasons, DateTime.UtcNow);
         if (!unmonitor) Assert.Empty(items);
         else
         {
             var item = Assert.Single(items); // One line for the whole show.
             Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
-            Assert.StartsWith(daysAgo == 0 ? "Never played" : "1 of 6 · up to S01E01 · Alice, ", item.Reason);
+            Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · last play ", item.Reason);
         }
         if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));
         else Assert.All(seasons, s => Assert.DoesNotContain("continuing", s.DeletionRule));
     }
 
+    [Theory]
+    [InlineData(11, 0)]
+    [InlineData(12, 5)]
+    [InlineData(25, 10)]
+    [InlineData(49, 10)]
+    [InlineData(50, 15)]
+    [InlineData(300, 15)]
+    public void MoreSpaceGivesMorePoints(long size, int points) => Assert.Equal(points, DeletionRuleService.SpacePoints(size * GiB));
+
     [Fact]
-    public void RowsAreRankedLikeTheDashboard()
+    public void RowsAreRankedByScoreThenSpace()
     {
         MatchedMediaEntry Movie(string name, int score, long frees) => new() { FileName = name, PlexMovie = new() { PlexKey = name, Title = name }, DeletionScore = score, VerifiedBytes = frees };
         MatchedMediaEntry Season(int number)
@@ -761,5 +802,40 @@ public class DeletionRuleServiceTests
         await CreateService(retentionPolicyService: policies).PopulateDeletionPrioritiesAsync([season]);
 
         Assert.DoesNotContain(season.DeletionReasons, r => r.Code.Contains("DISPOSABLE") || r.Code is "REQUESTER_COMPLETED" or "SEASON_FINISHED");
+    }
+
+    [Theory]
+    [InlineData(SourceHealthState.Healthy, true)]
+    [InlineData(SourceHealthState.Overdue, false)]
+    public async Task AnOldScanProvesNoFreedSpace(SourceHealthState files, bool frees)
+    {
+        var health = new Mock<IServiceHealthService>();
+        health.Setup(h => h.GetHealthSummaryAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ServiceHealthSummary([new("Files", "general", files, null, null, null)], 0, 1, false, null));
+        var mappings = new Mock<IUserMappingService>();
+        mappings.Setup(m => m.GetMappingsAsync()).ReturnsAsync([]);
+        var movie = CreateMovieEntry(sizeBytes: 60 * GiB);
+        movie.VerifiedBytes = 60 * GiB;
+
+        await new DeletionRuleService(mappings.Object, new Mock<ILogger<DeletionRuleService>>().Object, health: health.Object)
+            .PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.False(movie.IsDeletionPausedDueToStaleSync);
+        Assert.Equal(frees, movie.HasVerifiedSavings);
+        Assert.Equal(frees, movie.DeletionReasons.Any(r => r.Code == "SIZE"));
+    }
+
+    [Theory]
+    [InlineData("alice", "Requested by alice and not finished")]
+    [InlineData("bob", "Requested by alice and unwatched")]
+    public async Task ARequestSaysWhetherTheRequesterStarted(string viewer, string expected)
+    {
+        var movie = CreateMovieEntry();
+        movie.SeerRequest = new SeerRequestRecord { RequestedByUsername = "alice", CreatedAt = DateTime.UtcNow.AddYears(-2) };
+        movie.TautulliHistory = [new() { PlexKey = "plex-1001", User = viewer, WatchedAt = DateTime.UtcNow.AddYears(-1), PercentComplete = 10, Duration = 600 }];
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Contains(expected, movie.DeletionReasons.Select(r => r.Description));
     }
 }

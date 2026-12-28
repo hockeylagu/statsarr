@@ -32,6 +32,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("MatchesComputedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("MatchesRevision")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("MatchesStale")
                         .HasColumnType("INTEGER");
 
@@ -121,6 +124,7 @@ namespace Statsarr.Migrations
                         {
                             Id = 1,
                             HistoryImported = false,
+                            MatchesRevision = 0L,
                             MatchesStale = true,
                             PlexToken = "",
                             PlexUrl = "",
@@ -497,7 +501,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("LibraryKey");
 
-                    b.HasIndex("PlexKey");
+                    b.HasIndex("PlexKey")
+                        .IsUnique();
 
                     b.HasIndex("ShowPlexKey");
 
@@ -612,7 +617,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("LibraryKey");
 
-                    b.HasIndex("PlexKey");
+                    b.HasIndex("PlexKey")
+                        .IsUnique();
 
                     b.HasIndex("TmdbId");
 
@@ -659,7 +665,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("LibraryKey");
 
-                    b.HasIndex("PlexKey");
+                    b.HasIndex("PlexKey")
+                        .IsUnique();
 
                     b.HasIndex("TvdbId");
 
@@ -757,7 +764,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("RadarrMovieRecordId");
 
-                    b.HasIndex("RadarrInstanceId", "RadarrHistoryId");
+                    b.HasIndex("RadarrInstanceId", "RadarrHistoryId")
+                        .IsUnique();
 
                     b.ToTable("RadarrHistoryRecords");
                 });
@@ -853,7 +861,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("TmdbId");
 
-                    b.HasIndex("RadarrInstanceId", "RadarrMovieId");
+                    b.HasIndex("RadarrInstanceId", "RadarrMovieId")
+                        .IsUnique();
 
                     b.ToTable("RadarrMovieRecords");
                 });
@@ -1004,7 +1013,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("SonarrEpisodeId");
 
-                    b.HasIndex("SonarrSeriesRecordId");
+                    b.HasIndex("SonarrSeriesRecordId", "SonarrEpisodeId")
+                        .IsUnique();
 
                     b.ToTable("SonarrEpisodeRecords");
                 });
@@ -1061,7 +1071,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("SonarrEpisodeRecordId");
 
-                    b.HasIndex("SonarrInstanceId", "SonarrHistoryId");
+                    b.HasIndex("SonarrInstanceId", "SonarrHistoryId")
+                        .IsUnique();
 
                     b.ToTable("SonarrHistoryRecords");
                 });
@@ -1115,10 +1126,19 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("AiringSeasons")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EmptySeasons")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("Monitored")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("MonitorsNewSeasons")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool?>("MonitorsNext")
@@ -1160,7 +1180,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("TvdbId");
 
-                    b.HasIndex("SonarrInstanceId", "SonarrSeriesId");
+                    b.HasIndex("SonarrInstanceId", "SonarrSeriesId")
+                        .IsUnique();
 
                     b.ToTable("SonarrSeriesRecords");
                 });
@@ -1208,6 +1229,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("Duration")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("EpisodeNumber")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("MediaType")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1219,8 +1243,15 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("SeasonNumber")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("TautulliRowId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("User")
                         .IsRequired()
@@ -1231,6 +1262,9 @@ namespace Statsarr.Migrations
 
                     b.Property<DateTime>("WatchedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -1339,7 +1373,8 @@ namespace Statsarr.Migrations
 
                     b.HasIndex("Hash");
 
-                    b.HasIndex("QbittorrentInstanceId");
+                    b.HasIndex("QbittorrentInstanceId", "Hash")
+                        .IsUnique();
 
                     b.ToTable("TorrentRecords");
                 });

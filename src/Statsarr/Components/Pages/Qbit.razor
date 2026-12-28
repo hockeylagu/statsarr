@@ -31,12 +31,17 @@ else
 {
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
         <SearchField @bind-Value="_searchQuery" Placeholder="Name, category or tag" />
-    </MudStack>
-    <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
-        @foreach (var instance in _instances)
+        @if (_selection != null)
         {
-            <MudTabPanel Text="@instance.Name" @key="instance.Id">
-                <MudDataGrid Items="@_torrentsByInstance.GetValueOrDefault(instance.Id, [])" T="TorrentRecord" Hover="true" Dense="true" Elevation="0"
+            <OnlyTitle Title="@Title" Page="qbit" />
+        }
+    </MudStack>
+    @* The key builds the tabs again, or a tab that comes back would be placed last. *@
+    <MudTabs @key="Torrents" Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
+        @foreach (var instance in ShownInstances)
+        {
+            <MudTabPanel Text="@(_selection == null ? instance.Name : $"{instance.Name} ({TorrentsOf(instance).Count})")" @key="instance.Id">
+                <MudDataGrid Items="@TorrentsOf(instance)" T="TorrentRecord" Hover="true" Dense="true" Elevation="0"
                              QuickFilter="@QuickFilterTorrents" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
                         <HierarchyColumn T="TorrentRecord" />
@@ -105,6 +110,23 @@ else
 }
 
 @code {
+    /// <summary>The title whose torrents are shown, and those torrents. See <see cref="TorrentSelection"/>.</summary>
+    [SupplyParameterFromQuery] public string? Title { get; set; }
+    [SupplyParameterFromQuery] public string? Torrents { get; set; }
+    private HashSet<string>? _selection;
+
+    protected override void OnParametersSet() => _selection = TorrentSelection.Parse(Torrents);
+
+    private List<Statsarr.Data.TorrentRecord> TorrentsOf(Statsarr.Data.QbittorrentInstance instance)
+    {
+        var torrents = _torrentsByInstance.GetValueOrDefault(instance.Id, []);
+        return _selection == null ? torrents : torrents.Where(t => TorrentSelection.Includes(_selection, t)).ToList();
+    }
+
+    // Only the instances that have some of them.
+    private IEnumerable<Statsarr.Data.QbittorrentInstance> ShownInstances =>
+        _selection == null || !_instances.Any(i => TorrentsOf(i).Count > 0) ? _instances : _instances.Where(i => TorrentsOf(i).Count > 0);
+
     private bool _loadFailed;
     private Statsarr.Services.AppLinks? _links;
     private List<Statsarr.Data.QbittorrentInstance> _instances = new();

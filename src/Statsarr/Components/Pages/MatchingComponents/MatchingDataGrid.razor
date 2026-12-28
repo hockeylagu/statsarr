@@ -5,8 +5,8 @@
 
 @if (ViewMode == MatchViewMode.Matches)
 {
-    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
-                 QuickFilter="@QuickFilter" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
+    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row files-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+                 QuickFilter="@QuickFilter" Filterable="false" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
@@ -129,13 +129,13 @@
 }
 else
 {
-    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row cleanup-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
             <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" />
-            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true">
+            <PropertyColumn Property="x => x.Title" Title="Title" Filterable="false" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
@@ -199,20 +199,20 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellStyle="white-space:nowrap">
+            <PropertyColumn Property="x => x.TotalSize" Title="Size" InitialDirection="@(SortBySize ? SortDirection.Descending : SortDirection.None)" Resizable="true" CellStyle="white-space:nowrap">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Resizable="true" SortBy="x => x.CleanupRank">
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Filterable="false" Resizable="true" SortBy="x => -x.CleanupRank" InitialDirection="@(SortBySize ? SortDirection.None : SortDirection.Descending)">
                 <CellTemplate>
                     @if (context.Item.DeletionLevel != DeletionPriority.None)
                     {
                         <MudTooltip Text="@(context.Item.HasVerifiedSavings ? $"{context.Item.DeletionRule} · frees {FormattingHelper.FormatSize(context.Item.VerifiedBytes!.Value)}" : context.Item.DeletionRule)">
                             <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)"
-                                     Variant="@(context.Item.DeletionLevel == DeletionPriority.Critical ? Variant.Filled : Variant.Text)">
-                                @context.Item.DeletionLevel · @context.Item.DeletionScore
+                                     Variant="Variant.Text">
+                                @Verdict.Label(context.Item.DeletionLevel) · @context.Item.DeletionScore
                             </MudChip>
                         </MudTooltip>
                     }
@@ -227,16 +227,20 @@ else
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDate(added) : "—")</MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <TemplateColumn Title="Details" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow" CellStyle="text-align: center;" Resizable="true">
+            <TemplateColumn Title="Actions" Resizable="true">
                 <CellTemplate>
-                    @* The matches of a show or a movie are those of its seasons or files, which the open row lists. *@
-                    @if (context.Item.Seasons == 0 && context.Item.Versions == 0)
-                    {
-                        <span @onclick:stopPropagation="true">
-                        <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
-                                       OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
-                        </span>
-                    }
+                    <div class="d-flex justify-end" @onclick:stopPropagation="true">
+                        @if (context.Item.DeletionLevel != DeletionPriority.None || context.Item.RetentionPolicy == Statsarr.Data.RetentionPolicyType.Delete)
+                        {
+                            <DecisionActions Entry="@context.Item" Rows="@PartsOf(context.Item)" Compact="true" OnChanged="OnChanged" />
+                        }
+                        @* The matches of a show or a movie are those of its seasons or files, which the open row lists. *@
+                        @if (context.Item.Seasons == 0 && context.Item.Versions == 0)
+                        {
+                            <MudIconButton Class="details-button" aria-label="@($"View details for {context.Item.Title}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
+                                           OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
+                        }
+                    </div>
                 </CellTemplate>
             </TemplateColumn>
         </Columns>
@@ -255,6 +259,8 @@ else
     [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
     [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Cleanup;
+    /// <summary>Opens Cleanup with the largest first, like the dashboard. Otherwise the highest score comes first.</summary>
+    [Parameter] public bool SortBySize { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
 
@@ -321,9 +327,7 @@ entry.PlexEpisode != null;
 
     private Color GetDeletionColor(DeletionPriority priority) => priority switch
     {
-        DeletionPriority.Low => Color.Info,
-        DeletionPriority.Normal => Color.Warning,
-        DeletionPriority.Important => Color.Error,
+        DeletionPriority.Important => Color.Warning,
         DeletionPriority.Critical => Color.Error,
         _ => Color.Default
     };

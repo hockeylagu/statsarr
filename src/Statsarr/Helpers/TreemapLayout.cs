@@ -3,7 +3,7 @@ namespace Statsarr.Helpers;
 public record TreemapTile(int Index, double X, double Y, double Width, double Height)
 {
     /// <summary>Too narrow for a line of text, but tall enough for one that runs down.</summary>
-    public bool Vertical => Width < 84;
+    public bool Vertical => Width < 60;
 
     /// <summary>Has room for a name.</summary>
     public bool Readable => Vertical ? Width >= 22 && Height >= 84 : Height >= 34;

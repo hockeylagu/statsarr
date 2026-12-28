@@ -62,7 +62,7 @@ public class AppDbContext : DbContext
             .HasForeignKey(h => h.RadarrMovieRecordId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // High-traffic lookup, join, and deduplication indexes
+        // High-traffic lookup and join indexes. The unique ones keep a title from being stored twice.
         modelBuilder.Entity<TautulliHistoryRecord>(entity =>
         {
             entity.HasIndex(h => h.TautulliRowId);
@@ -74,7 +74,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<TorrentRecord>(entity =>
         {
             entity.HasIndex(t => t.Hash);
-            entity.HasIndex(t => t.QbittorrentInstanceId);
+            entity.HasIndex(t => new { t.QbittorrentInstanceId, t.Hash }).IsUnique();
         });
 
         modelBuilder.Entity<TorrentFileRecord>()
@@ -88,34 +88,34 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<PlexMovieRecord>(entity =>
         {
-            entity.HasIndex(m => m.PlexKey);
+            entity.HasIndex(m => m.PlexKey).IsUnique();
             entity.HasIndex(m => m.LibraryKey);
             entity.HasIndex(m => m.TmdbId);
         });
 
         modelBuilder.Entity<PlexShowRecord>(entity =>
         {
-            entity.HasIndex(s => s.PlexKey);
+            entity.HasIndex(s => s.PlexKey).IsUnique();
             entity.HasIndex(s => s.LibraryKey);
             entity.HasIndex(s => s.TvdbId);
         });
 
         modelBuilder.Entity<PlexEpisodeRecord>(entity =>
         {
-            entity.HasIndex(e => e.PlexKey);
+            entity.HasIndex(e => e.PlexKey).IsUnique();
             entity.HasIndex(e => e.ShowPlexKey);
             entity.HasIndex(e => e.LibraryKey);
         });
 
         modelBuilder.Entity<RadarrMovieRecord>(entity =>
         {
-            entity.HasIndex(m => new { m.RadarrInstanceId, m.RadarrMovieId });
+            entity.HasIndex(m => new { m.RadarrInstanceId, m.RadarrMovieId }).IsUnique();
             entity.HasIndex(m => m.TmdbId);
         });
 
         modelBuilder.Entity<RadarrHistoryRecord>(entity =>
         {
-            entity.HasIndex(h => new { h.RadarrInstanceId, h.RadarrHistoryId });
+            entity.HasIndex(h => new { h.RadarrInstanceId, h.RadarrHistoryId }).IsUnique();
             entity.HasIndex(h => h.MovieId);
             entity.HasIndex(h => h.Date);
             entity.HasIndex(h => h.DownloadId);
@@ -123,19 +123,20 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<SonarrSeriesRecord>(entity =>
         {
-            entity.HasIndex(s => new { s.SonarrInstanceId, s.SonarrSeriesId });
+            entity.HasIndex(s => new { s.SonarrInstanceId, s.SonarrSeriesId }).IsUnique();
             entity.HasIndex(s => s.TvdbId);
         });
 
         modelBuilder.Entity<SonarrEpisodeRecord>(entity =>
         {
             entity.HasIndex(e => e.SonarrEpisodeId);
+            entity.HasIndex(e => new { e.SonarrSeriesRecordId, e.SonarrEpisodeId }).IsUnique();
             entity.HasIndex(e => e.SeriesId);
         });
 
         modelBuilder.Entity<SonarrHistoryRecord>(entity =>
         {
-            entity.HasIndex(h => new { h.SonarrInstanceId, h.SonarrHistoryId });
+            entity.HasIndex(h => new { h.SonarrInstanceId, h.SonarrHistoryId }).IsUnique();
             entity.HasIndex(h => h.EpisodeId);
             entity.HasIndex(h => h.Date);
             entity.HasIndex(h => h.DownloadId);

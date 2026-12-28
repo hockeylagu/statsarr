@@ -119,4 +119,22 @@ public class ServiceHealthServiceTests
         Assert.True(summary.IsTautulliStale);
         Assert.Contains("Viewing history unavailable", summary.TautulliWarning);
     }
+
+    [Theory]
+    [InlineData("0 6 * * 0", 6, SourceHealthState.Healthy)]
+    [InlineData("0 6 * * 0", 9, SourceHealthState.Overdue)]
+    [InlineData("0 6 * * *", 3, SourceHealthState.Overdue)]
+    [InlineData("", 10, SourceHealthState.Healthy)]
+    [InlineData("", 15, SourceHealthState.Overdue)]
+    public async Task AScanIsCurrentUntilTheNextOneIsMissed(string schedule, int daysAgo, SourceHealthState expected)
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = "/data", ScanSchedule = schedule, FileScannerLastSync = DateTime.UtcNow.AddDays(-daysAgo) });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(expected, Assert.Single((await new ServiceHealthService(factory).GetHealthSummaryAsync()).Items).State);
+    }
 }

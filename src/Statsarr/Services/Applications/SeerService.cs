@@ -26,6 +26,7 @@ public class SeerService : ISeerService
 
     public async Task SyncRequestsAsync(IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var turn = await SyncTurn.TakeAsync("seer", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);

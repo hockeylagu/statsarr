@@ -45,7 +45,15 @@ public class SonarrSeriesResource
 
     /// <summary>Sonarr would download episodes that come out later: of a new season, or of one that is not complete yet.</summary>
     public bool MonitorsNext => Monitored && (MonitorNewItems != "none" ||
-        Seasons?.Any(s => s.SeasonNumber > 0 && s.Monitored && (s.Statistics is not { EpisodeFileCount: > 0 } || s.Statistics.NextAiring != null)) == true);
+        EmptySeasons.Any() || AiringSeasons.Any());
+
+    /// <summary>Monitored seasons without files. Seer shows them as requested already, also when the show itself is not monitored.</summary>
+    public IEnumerable<int> EmptySeasons => MonitoredSeasons.Where(s => s.Statistics is not { EpisodeFileCount: > 0 }).Select(s => s.SeasonNumber);
+
+    /// <summary>Monitored seasons with files that get more episodes. Seer takes no request for the rest of them.</summary>
+    public IEnumerable<int> AiringSeasons => MonitoredSeasons.Where(s => s.Statistics is { EpisodeFileCount: > 0, NextAiring: not null }).Select(s => s.SeasonNumber);
+
+    private IEnumerable<SonarrSeasonResource> MonitoredSeasons => (Seasons ?? []).Where(s => s is { SeasonNumber: > 0, Monitored: true });
 }
 
 public class SonarrSeasonResource

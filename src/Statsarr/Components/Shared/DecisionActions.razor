@@ -1,0 +1,92 @@
+@using Statsarr.Components.Dashboard
+@using Statsarr.Data
+@using Statsarr.Models
+@using Statsarr.Services
+@inject IRetentionPolicyService Policies
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<DecisionActions> Logger
+@* Mark, unmark or keep a title. As icons in a row, as buttons when it is open. *@
+@if (Entry.RetentionPolicy == RetentionPolicyType.Delete)
+{
+    if (!OnlyMark) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
+}
+else if (!Entry.IsPolicyProtected && Entry.IsDownloaded)
+{
+    @Button(MarkText ?? $"Mark {(_isShow ? "show " : Rows.Count > 1 ? "movie " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
+    if (!OnlyMark) { @Button("Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    /// <summary>The seasons of a show, the files of a movie, or the title alone.</summary>
+    [Parameter, EditorRequired] public List<MatchedMediaEntry> Rows { get; set; } = [];
+    [Parameter] public bool Compact { get; set; }
+    /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
+    [Parameter] public bool OnlyMark { get; set; }
+    [Parameter] public string? MarkText { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool _isShow, _busy;
+
+    protected override void OnParametersSet() => _isShow = RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
+
+    private string Name => _isShow ? Row.FileName : TitleRow.NameOf(Entry);
+
+    private RenderFragment Button(string text, string icon, Func<Task> action, string label) => Compact
+        ? @<MudTooltip Text="@text"><MudIconButton Icon="@icon" Size="Size.Small" Disabled="_busy" aria-label="@label" OnClick="action" /></MudTooltip>
+        : @<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@icon" Disabled="_busy" OnClick="action">@text</MudButton>;
+
+    // A show is decided as a whole, like on the dashboard.
+    private MatchedMediaRecord Row => new()
+    {
+        FileName = _isShow ? System.Text.RegularExpressions.Regex.Replace(Entry.FileName, @" - Season \d+$", "") : Entry.FileName,
+        StableKey = Policies.ResolveStableKey(Entry),
+        IsWholeShow = _isShow
+    };
+
+    private MatchedMediaRecord Record(MatchedMediaEntry part) => new()
+    {
+        FileName = part.FileName, StableKey = Policies.ResolveStableKey(part), IsSeasonGroup = part.IsSeasonGroup, SeasonNumber = part.SeasonNumber, IsVersion = part.IsVersion
+    };
+
+    // Each file of a movie has its own mark, so that a file added later is not marked with them.
+    private Task MarkAsync() => ChangeAsync(async () =>
+    {
+        foreach (var row in _isShow ? [Row] : Rows.Select(Record)) await Policies.MarkForDeletionAsync(row);
+    });
+
+    private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList()));
+
+    private async Task KeepAsync()
+    {
+        var row = Row;
+        var dialog = await Dialogs.ShowAsync<KeepDialog>("Keep", new DialogParameters<KeepDialog> { { d => d.Name, Name }, { d => d.Action, "Keep" } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is { Canceled: false, Data: KeepDialog.Choice choice })
+            await ChangeAsync(async () =>
+            {
+                // All files: keep the movie, and with it a better file that comes later.
+                foreach (var kept in _isShow || Rows.Count == Rows[0].VersionCount ? [row] : Rows.Select(Record)) await Policies.KeepAsync(kept, choice.Reason, choice.Until);
+            });
+    }
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        _busy = true;
+        try
+        {
+            await change();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not change {Title}", Entry.FileName);
+            Snackbar.Add($"Could not change {Entry.Title}. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

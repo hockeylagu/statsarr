@@ -50,6 +50,7 @@ public class SonarrService : ISonarrService
 
     public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var turn = await SyncTurn.TakeAsync($"sonarr {instanceId}", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.SonarrInstances.FindAsync(new object[] { instanceId }, ct);
@@ -91,6 +92,9 @@ public class SonarrService : ISonarrService
                 record.TagIds = s.Tags == null ? record.TagIds : string.Join(",", s.Tags);
                 record.Monitored = s.Monitored;
                 record.MonitorsNext = s.MonitorsNext;
+                record.MonitorsNewSeasons = s.MonitorNewItems == null ? null : s.MonitorNewItems != "none";
+                record.EmptySeasons = string.Join(",", s.EmptySeasons.Order());
+                record.AiringSeasons = string.Join(",", s.AiringSeasons.Order());
                 record.LastUpdated = now;
                 seriesRecords.Add(record);
             }

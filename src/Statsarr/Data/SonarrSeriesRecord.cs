@@ -39,6 +39,33 @@ public class SonarrSeriesRecord
     /// <summary>Sonarr would download the next season or episodes. Null until the first sync that reads it.</summary>
     public bool? MonitorsNext { get; set; }
 
+    /// <summary>Sonarr monitors a season as soon as it is announced. Null when unknown.</summary>
+    public bool? MonitorsNewSeasons { get; set; }
+
+    /// <summary>Monitored seasons without files, such as "3,4".</summary>
+    public string? EmptySeasons { get; set; }
+
+    /// <summary>Monitored seasons that have files and get more episodes.</summary>
+    public string? AiringSeasons { get; set; }
+
+    /// <summary>What to change in Sonarr so that a new season is only downloaded after someone requests it.</summary>
+    public string MonitoringSteps => string.Join(" · ", new[]
+    {
+        MonitorsNewSeasons == true ? "Set No New Seasons" : null,
+        string.IsNullOrEmpty(EmptySeasons) ? null : $"Turn off {SeasonNames(EmptySeasons)}",
+        string.IsNullOrEmpty(AiringSeasons) ? null : $"{char.ToUpperInvariant(SeasonNames(AiringSeasons)[0])}{SeasonNames(AiringSeasons)[1..]} still airing"
+    }.OfType<string>());
+
+    /// <summary>What to change in Sonarr so that the next season is downloaded without a request.</summary>
+    public string ResumeSteps => string.Join(" · ", new[]
+    {
+        Monitored ? null : "Monitor the show",
+        MonitorsNewSeasons == false ? "Set All Seasons" : null
+    }.OfType<string>());
+
+    /// <summary>Such as "season 3" or "seasons 3, 4".</summary>
+    public static string SeasonNames(string seasons) => $"season{(seasons.Contains(',') ? "s" : "")} {seasons.Replace(",", ", ")}";
+
     /// <summary>More episodes will be downloaded when they come out.</summary>
     public bool WillDownloadMore => IsContinuing && (MonitorsNext ?? Monitored);
 

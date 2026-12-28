@@ -37,6 +37,10 @@ public sealed partial record TitleRow(MatchedMediaEntry Entry, List<MatchedMedia
     /// <summary>The number of the season that a row, or a file on its own, belongs to.</summary>
     public static int? SeasonOf(MatchedMediaEntry part) => part.SeasonNumber ?? part.PlexEpisode?.SeasonNumber ?? part.SonarrEpisode?.SeasonNumber;
 
+    /// <summary>A season that is not out yet does not count, unless there is nothing else.</summary>
+    public static int SeasonsOnDisk(IReadOnlyCollection<MatchedMediaEntry> parts) =>
+        Math.Max(1, parts.Where(p => p.TotalSize > 0).Select(SeasonOf).Distinct().Count());
+
     private static MatchedMediaEntry Show(List<MatchedMediaEntry> parts)
     {
         var main = parts.FirstOrDefault(p => p.PlexEpisode != null) ?? parts[0];
@@ -45,7 +49,7 @@ public sealed partial record TitleRow(MatchedMediaEntry Entry, List<MatchedMedia
         {
             FileName = parts.FirstOrDefault(p => p.IsSeasonGroup) is { } season ? SeasonSuffix().Replace(season.FileName, "") : series?.Title ?? main.FileName,
             IsSeasonGroup = true,
-            Seasons = Math.Max(1, parts.Select(SeasonOf).Distinct().Count()),
+            Seasons = SeasonsOnDisk(parts),
             IncompleteSeason = parts.Any(p => p.IncompleteSeason),
             EpisodeCount = parts.Sum(p => p.IsSeasonGroup ? p.EpisodeCount : 1),
             Status = main.Status,

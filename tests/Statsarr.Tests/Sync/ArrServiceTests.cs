@@ -63,6 +63,42 @@ public class ArrServiceTests : IDisposable
     public void Sonarr_KnowsWhetherTheNextSeasonWouldBeDownloaded(string json, bool expected) =>
         Assert.Equal(expected, System.Text.Json.JsonSerializer.Deserialize<SonarrSeriesResource>(json)!.MonitorsNext);
 
+    [Theory]
+    [InlineData("all", false, 0, null, "Set No New Seasons")]
+    [InlineData("all", true, 0, null, "Set No New Seasons · Turn off season 2")]
+    [InlineData("none", true, 5, "2030-01-01", "Season 2 still airing")]
+    [InlineData("none", true, 5, null, "")]
+    [InlineData(null, true, 0, null, "Turn off season 2")]
+    public async Task Sonarr_SaysWhatToChangeToStopNewSeasons(string? newItems, bool monitored, int files, string? airing, string expected)
+    {
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([new SonarrSeriesResource
+        {
+            Id = 1, Title = "Show", MonitorNewItems = newItems,
+            Seasons = [new() { SeasonNumber = 0, Monitored = true }, new() { SeasonNumber = 1, Monitored = true, Statistics = new() { EpisodeFileCount = 8 } },
+                new() { SeasonNumber = 2, Monitored = monitored, Statistics = new() { EpisodeFileCount = files, NextAiring = airing == null ? null : DateTime.Parse(airing) } }]
+        }]);
+        _sonarr.Setup(c => c.GetEpisodesAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        await _shows.SyncInstanceAsync(1);
+        using var db = Db();
+        Assert.Equal(expected, db.SonarrSeriesRecords.Single().MonitoringSteps);
+    }
+
+    [Fact]
+    public async Task ShowsThatBlockRequestsAreThoseOfTheSonarrThatSeerUses()
+    {
+        using (var db = Db())
+        {
+            db.SonarrInstances.Add(new() { Id = 2, Name = "other", Url = "http://other", ApiKey = "key" });
+            db.SeerRequestRecords.Add(new() { TvdbId = 1, MediaType = "tv" });
+            SonarrSeriesRecord Show(int id, int instance, bool monitored, string empty) =>
+                new() { SonarrSeriesId = id, TvdbId = id, Title = $"Show {id}", SonarrInstanceId = instance, Monitored = monitored, EmptySeasons = empty };
+            db.SonarrSeriesRecords.AddRange(Show(1, 1, true, "2"), Show(2, 1, false, "3"), Show(3, 1, false, ""), Show(4, 2, false, "2"));
+            await db.SaveChangesAsync();
+        }
+        var insights = new DashboardInsights(_factory, Mock.Of<IServiceHealthService>());
+        Assert.Equal("Show 2", Assert.Single(await insights.LoadBlockedShowsAsync()).Title);
+    }
+
     [Fact]
     public async Task Sonarr_SavesOnlyTheEpisodesThatChanged()
     {
@@ -317,14 +353,26 @@ public class ArrServiceTests : IDisposable
         var service = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance, store);
 
         Movies(Movie(1));
-        await store.SaveAsync([], "state-1");
+        await store.SaveAsync([], "state-1", await store.GetRevisionAsync());
         Assert.True(await store.IsFreshAsync("state-1"));
         await service.SyncInstanceAsync(1);
         Assert.False(await store.IsFreshAsync("state-1"));
 
         Movies();
-        await store.SaveAsync([], "state-1");
+        await store.SaveAsync([], "state-1", await store.GetRevisionAsync());
         await Assert.ThrowsAsync<InvalidDataException>(() => service.SyncInstanceAsync(1));
+        Assert.False(await store.IsFreshAsync("state-1"));
+    }
+
+    [Fact]
+    public async Task AChangeWhileMatchesAreCalculatedIsNotForgotten()
+    {
+        var store = new SqliteMatchStore(_factory);
+        var revision = await store.GetRevisionAsync();
+        await store.MarkStaleAsync();
+
+        await store.SaveAsync([], "state-1", revision);
+
         Assert.False(await store.IsFreshAsync("state-1"));
     }
 }

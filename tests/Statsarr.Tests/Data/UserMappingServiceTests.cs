@@ -16,7 +16,7 @@ public class UserMappingServiceTests
         var store = new SqliteMatchStore(factory);
         var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance, store);
 
-        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1");
+        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1", await store.GetRevisionAsync());
         Assert.True(await store.IsFreshAsync("state-1"));
 
         var mapping = new UserMapping { SeerUsername = "seer_alice", TautulliUsername = "plex_alice" };
@@ -25,7 +25,7 @@ public class UserMappingServiceTests
         Assert.False(await store.IsFreshAsync("state-1"));
         Assert.Equal("plex_alice", await service.GetTautulliUserAsync("seer_alice"));
 
-        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1");
+        await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1", await store.GetRevisionAsync());
         await service.DeleteMappingAsync(mapping.Id);
 
         Assert.False(await store.IsFreshAsync("state-1"));

@@ -20,7 +20,8 @@ public class VerdictTests
     [Fact]
     public void FollowsTheScoreOfTheDashboard()
     {
-        Assert.Equal(VerdictKind.Yes, Verdict.For(new() { DeletionScore = 60, DeletionLevel = DeletionPriority.Important }).Kind);
+        Assert.Equal(VerdictKind.Yes, Verdict.For(new() { DeletionScore = 80, DeletionLevel = DeletionPriority.Critical }).Kind);
+        Assert.Equal(VerdictKind.Probably, Verdict.For(new() { DeletionScore = 60, DeletionLevel = DeletionPriority.Important }).Kind);
         Assert.Equal(VerdictKind.Maybe, Verdict.For(new() { DeletionScore = 59, DeletionLevel = DeletionPriority.Normal }).Kind);
     }
 

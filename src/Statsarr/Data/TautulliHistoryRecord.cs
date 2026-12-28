@@ -20,4 +20,10 @@ public class TautulliHistoryRecord
     public int Duration { get; set; } // in seconds
     public int PercentComplete { get; set; }
     public string MediaType { get; set; } = string.Empty; // movie, episode
+
+    /// <summary>The movie or show, which still says what was played when its Plex id is gone.</summary>
+    public string Title { get; set; } = string.Empty;
+    public int? Year { get; set; } // of a movie
+    public int? SeasonNumber { get; set; }
+    public int? EpisodeNumber { get; set; }
 }

@@ -110,6 +110,7 @@ public class QbittorrentService : IQbittorrentService
 
     public async Task SyncInstanceTorrentsAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var turn = await SyncTurn.TakeAsync($"qbittorrent {instanceId}", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         _logger.LogInformation("Starting synchronization for qBittorrent instance ID: {InstanceId}", instanceId);
 

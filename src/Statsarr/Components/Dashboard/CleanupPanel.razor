@@ -28,8 +28,7 @@
                   <div style="overflow-wrap:anywhere">
                     <MudLink Href="@($"matching?q={Uri.EscapeDataString(entry.FileName)}")">@item.Name</MudLink>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @Seasons(item)@item.Reason · score @item.Score/100 ·
-                        @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "size unverified")
+                        @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "Size unverified") · @Seasons(item)@item.Reason
                     </MudText>
                   </div>
                   <div class="d-flex flex-shrink-0">
@@ -46,7 +45,7 @@
             }
         }
 
-        @More(_recommended.Count, "matching?group=recommended")
+        @More(_recommended.Count, "matching?group=recommended&sort=size")
 
         @if (_marked.Count > 0)
         {
@@ -76,7 +75,7 @@
                     </MudTooltip>
                 </div>
             }
-            @More(_marked.Count, "matching?group=marked")
+            @More(_marked.Count, "matching?group=marked&sort=size")
             </MudCollapse>
         }
 

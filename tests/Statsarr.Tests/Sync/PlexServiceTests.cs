@@ -176,4 +176,57 @@ public class PlexServiceTests : IDisposable
         });
         db.SaveChanges();
     }
+
+    [Fact]
+    public async Task Sync_KeepsTheTitlesOfALibraryThatIsSuddenlyEmpty()
+    {
+        AddMovie(library: "1");
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.SyncPlexDataAsync());
+
+        using var check = Db();
+        Assert.Single(check.PlexMovieRecords);
+        Assert.NotNull(check.AppConfigs.Single().PlexLastError);
+    }
+
+    [Fact]
+    public async Task Sync_LinksEarlierPlaysToATitleThatWasAddedAgain()
+    {
+        using (var db = Db())
+        {
+            db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { TautulliRowId = 1, PlexKey = "10", MediaType = "movie", Title = "Dune", Year = 2021 });
+            db.SaveChanges();
+        }
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
+        _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PlexMovie { PlexKey = "100", Title = "Dune", Year = 2021 }]);
+
+        await _service.SyncPlexDataAsync();
+
+        using var check = Db();
+        Assert.Equal("100", check.TautulliHistoryRecords.Single().PlexKey);
+    }
+
+    [Fact]
+    public async Task Sync_RunsOneAtATimeAndAcceptsATitleInAnotherLibrary()
+    {
+        AddMovie(library: "2");
+        string key;
+        using (var db = Db()) key = db.PlexMovieRecords.Single().PlexKey;
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" }, new PlexLibrary { Id = "2", Title = "4K", Type = "movie" });
+        int running = 0, most = 0;
+        _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "1", It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            most = Math.Max(most, Interlocked.Increment(ref running));
+            await Task.Delay(50);
+            Interlocked.Decrement(ref running);
+            return [new PlexMovie { PlexKey = key, Title = "Moved" }];
+        });
+
+        await Task.WhenAll(_service.SyncPlexDataAsync(), _service.SyncPlexDataAsync());
+
+        using var check = Db();
+        Assert.Equal((1, "1"), (most, check.PlexMovieRecords.Single().LibraryKey));
+    }
 }

@@ -51,7 +51,7 @@
                 <MudDivider Class="my-3" />
                 <div class="d-flex align-center flex-wrap gap-2">
                     <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Entry.DeletionLevel} · {Entry.DeletionScore}/100")</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Verdict.Label(Entry.DeletionLevel)} · {Entry.DeletionScore}/100")</MudChip>
                     @if (Entry.HasVerifiedSavings)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">Frees @FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault())</MudText>
@@ -71,7 +71,7 @@
                 @if (Entry.ShouldUnmonitor)
                 {
                     <div class="d-flex align-center flex-wrap gap-1 mt-2">
-                        <MudText Typo="Typo.body2" Color="Color.Warning">Not watched, still monitored</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Latest season not finished, still monitored</MudText>
                         <OpenInApp Href="@apps.FirstOrDefault(a => a.Name == "Sonarr")?.Url" App="Sonarr" Text="Unmonitor in Sonarr" />
                     </div>
                 }
@@ -79,7 +79,7 @@
 
             @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
             {
-                <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" />
+                <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@TitleLink.Plex(Entry.Title, Seasons.Count > 0 ? Seasons : [Entry])" />
             }
 
             <MudExpansionPanels MultiExpansion="true">

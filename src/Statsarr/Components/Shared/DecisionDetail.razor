@@ -1,12 +1,7 @@
-@using Statsarr.Components.Dashboard
 @using Statsarr.Data
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
-@inject IRetentionPolicyService Policies
-@inject IDialogService Dialogs
-@inject ISnackbar Snackbar
-@inject ILogger<DecisionDetail> Logger
 @* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
 <div class="match-detail py-2">
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
@@ -15,15 +10,7 @@
         {
             <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
         }
-        @if (_verdict.Kind == VerdictKind.Marked)
-        {
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="UnmarkAsync">Unmark</MudButton>
-        }
-        else if (!Entry.IsPolicyProtected && Entry.IsDownloaded)
-        {
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Check" Disabled="_busy" OnClick="() => MarkAsync(Rows)">Mark @(_isShow ? "show " : Rows.Count > 1 ? "movie " : "")for deletion</MudButton>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.BookmarkAdd" Disabled="_busy" OnClick="KeepAsync">Keep</MudButton>
-        }
+        <DecisionActions Entry="Entry" Rows="Rows" OnChanged="OnChanged" />
     </div>
 
     @* Every title has the same boxes and lines in the same place, so rows can be compared at a glance. *@
@@ -51,17 +38,17 @@
             </MudPaper>
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
-            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest"
+            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@_plex"
                        Nobody="@(Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null) ? "Nobody" : "Not in Plex")" />
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">If deleted@(_seasons > 1 ? $" · {_seasons} seasons" : Entry.Versions > 1 ? $" · {Entry.Versions} versions" : "")</MudText>
-                @foreach (var (label, value, link) in _facts)
+                @foreach (var (label, value, here, app) in _facts)
                 {
                     <div class="d-flex justify-space-between gap-4 py-1" @key="label">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@label</MudText>
-                        <MudText Typo="Typo.body2" Align="Align.End">@value@if (link != null) { <text> · </text><OpenInApp Href="@link" Text="Unmonitor" /> }</MudText>
+                        <MudText Typo="Typo.body2" Align="Align.End">@if (app != null) { if (value != Monitored) { <text>@value · </text> } <OpenInApp Href="@app" Text="Unmonitor" /> } else if (here != null) { <MudLink Href="@here" Typo="Typo.body2">@value</MudLink> } else { @value }</MudText>
                     </div>
                 }
             </MudPaper>
@@ -76,12 +63,7 @@
                     <div class="d-flex align-center" @key="part">
                         <MudTooltip Text="@part.FileName" RootClass="mr-auto"><MudText Typo="Typo.body2">@MediaQuality.Of(part)</MudText></MudTooltip>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none mr-1">@FormattingHelper.FormatSize(part.TotalSize)@(part.IsSeeding ? "" : " · not seeding")</MudText>
-                        @if (!part.IsPolicyProtected && part.RetentionPolicy != RetentionPolicyType.Delete)
-                        {
-                            <MudTooltip Text="Mark only this version for deletion">
-                                <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" Disabled="_busy" aria-label="@($"Mark {part.FileName} for deletion")" OnClick="() => MarkAsync([part])" />
-                            </MudTooltip>
-                        }
+                        <DecisionActions Entry="part" Rows="[part]" Compact="true" OnlyMark="true" MarkText="Mark only this version for deletion" OnChanged="OnChanged" />
                         <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                     </div>
                 }
@@ -94,11 +76,13 @@
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">Seasons</MudText>
                 <div style="max-height:260px;overflow-y:auto">
-                    @foreach (var part in Rows.OrderBy(TitleRow.SeasonOf).ThenBy(r => r.FileName))
+                    @foreach (var season in Rows.GroupBy(r => (Number: TitleRow.SeasonOf(r), Name: TitleRow.SeasonOf(r) == null ? r.FileName : null)).OrderBy(g => g.Key.Number).ThenBy(g => g.Key.Name))
                     {
-                        <div class="d-flex align-center gap-3" @key="part">
-                            <MudText Typo="Typo.body2" Class="break-any mr-auto">@(part.SeasonNumber is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@(part.IsSeasonGroup ? $"{part.EpisodeCountText} eps · " : "")@FormattingHelper.FormatSize(part.TotalSize)</MudText>
+                        var part = season.MaxBy(r => r.TotalSize)!;
+                        var size = season.Sum(r => r.TotalSize);
+                        <div class="d-flex align-center gap-3" @key="season.Key">
+                            <MudText Typo="Typo.body2" Class="break-any mr-auto">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@(size == 0 ? "Not downloaded" : $"{EpisodesOf(season)}{FormattingHelper.FormatSize(size)}")</MudText>
                             <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
@@ -110,6 +94,9 @@
 </div>
 
 @code {
+    // The link to unmonitor it says this already, so it only shows without one.
+    private const string Monitored = "Monitored";
+
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
     /// <summary>The seasons of a show, the files of a movie, or the title alone.</summary>
     [Parameter, EditorRequired] public List<MatchedMediaEntry> Rows { get; set; } = [];
@@ -121,114 +108,68 @@
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
-    private List<(string Label, string Value, string? Link)> _facts = [];
-    private bool _isShow, _busy;
+    /// <summary>A line has one link at most: the page in Statsarr, or the app when something is left to do there.</summary>
+    private List<(string Label, string Value, string? Page, string? App)> _facts = [];
     private int _seasons;
+    private string? _plex;
 
     private Color AnswerColor => _verdict.Kind switch
     {
         VerdictKind.Yes or VerdictKind.Marked => Color.Error,
-        VerdictKind.Maybe or VerdictKind.NotYet => Color.Warning,
+        VerdictKind.Probably or VerdictKind.NotYet => Color.Warning,
+        VerdictKind.Maybe => Color.Default,
         _ => Color.Success
     };
+
+    // Files of a season that did not match in the same apps are rows of their own.
+    private static string EpisodesOf(IEnumerable<MatchedMediaEntry> season) =>
+        season.Where(r => r.TotalSize > 0).ToList() is { Count: 1 } one ? one[0].IsSeasonGroup ? $"{one[0].EpisodeCountText} eps · " : ""
+            : $"{season.Sum(r => r.TotalSize == 0 ? 0 : r.IsSeasonGroup ? r.GroupedEntries.Count : 1)} files · ";
 
     protected override void OnParametersSet()
     {
         if (ReferenceEquals(_shown, Entry)) return;
         _shown = Entry;
         _verdict = Verdict.For(Entry);
-        _isShow = RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
         _progress = WatchProgress.For(Rows);
-        _seasons = Rows.Where(r => r.SeasonNumber.HasValue).Select(r => r.SeasonNumber).Distinct().Count();
+        _seasons = Rows.Any(r => TitleRow.SeasonOf(r) != null) ? TitleRow.SeasonsOnDisk(Rows) : 0;
+        _plex = TitleLink.Plex(Entry.Title, Rows);
         _facts = Facts();
     }
 
-    private List<(string, string, string?)> Facts()
+    private List<(string, string, string?, string?)> Facts()
     {
-        var facts = new List<(string, string, string?)>();
+        var facts = new List<(string, string, string?, string?)>();
         var size = Rows.Sum(r => r.TotalSize);
         var frees = Rows.Sum(r => r.VerifiedBytes ?? 0);
-        facts.Add(("Size", FormattingHelper.FormatSize(size), null));
-        facts.Add(("Frees", frees > 0 ? FormattingHelper.FormatSize(frees) : "—", null));
+        facts.Add(("Size", FormattingHelper.FormatSize(size), null, null));
+        facts.Add(("Frees", frees > 0 ? FormattingHelper.FormatSize(frees) : "—", null, null));
 
         var torrents = Rows.SelectMany(r => r.GroupedEntries.Append(r)).SelectMany(r => r.LinkedTorrents.Prepend(r.Torrent)).OfType<TorrentRecord>()
             .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).ToList();
         if (torrents.Count > 0)
         {
             var active = torrents.Count(t => t.IsInUse);
-            facts.Add(("Torrents", string.Join(", ", new[] { active > 0 ? $"{active} seeding" : null, torrents.Count > active ? $"{torrents.Count - active} stopped" : null }.OfType<string>()), null));
-            facts.Add((torrents.Count > 1 ? "Best ratio" : "Ratio", torrents.Max(t => t.Ratio) is var ratio && ratio < 0 ? "∞" : ratio.ToString("N2"), null));
+            facts.Add(("Torrents", string.Join(", ", new[] { active > 0 ? $"{active} seeding" : null, torrents.Count > active ? $"{torrents.Count - active} stopped" : null }.OfType<string>()), TorrentSelection.Href(Entry.Title, torrents), null));
+            facts.Add((torrents.Count > 1 ? "Best ratio" : "Ratio", torrents.Max(t => t.Ratio) is var ratio && ratio < 0 ? "∞" : ratio.ToString("N2"), null, null));
         }
         else
         {
-            facts.Add(("Torrents", "None", null));
-            facts.Add(("Ratio", "—", null));
+            facts.Add(("Torrents", "None", null, null));
+            facts.Add(("Ratio", "—", null, null));
         }
 
         var series = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.SonarrSeries ?? r.SonarrEpisode?.Series).FirstOrDefault(s => s != null);
         if (Entry.RadarrMovie is { } movie)
-            facts.Add(("Radarr", movie.Monitored ? "Downloads it again" : "Not monitored", movie.Monitored ? Links?.Radarr(movie) : null));
+            facts.Add(("Radarr", movie.Monitored ? Monitored : "Not monitored", TitleLink.Radarr(movie), movie.Monitored ? Links?.Radarr(movie) : null));
         else if (series != null)
         {
             var again = Rows.Any(r => r.MayDownloadAgain);
-            facts.Add(("Sonarr", again ? "Downloads it again" : series.WillDownloadMore ? "Downloads the next season" : "Not monitored",
-                again || series.WillDownloadMore ? Links?.Sonarr(series) : null));
+            facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Downloads the next season" : "Not monitored",
+                TitleLink.Sonarr(series), again || series.WillDownloadMore ? Links?.Sonarr(series) : null));
         }
-        else facts.Add(("Radarr, Sonarr", "In neither", null));
-        facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null));
+        else facts.Add(("Radarr, Sonarr", "In neither", null, null));
+        facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null, null));
         return facts;
-    }
-
-    // A show is decided as a whole, like on the dashboard.
-    private MatchedMediaRecord Row => new()
-    {
-        FileName = _isShow ? System.Text.RegularExpressions.Regex.Replace(Entry.FileName, @" - Season \d+$", "") : Entry.FileName,
-        StableKey = Policies.ResolveStableKey(Entry),
-        IsWholeShow = _isShow
-    };
-
-    // Each file of a movie has its own mark, so that a file added later is not marked with them.
-    private Task MarkAsync(List<MatchedMediaEntry> parts) => ChangeAsync(async () =>
-    {
-        foreach (var row in _isShow ? [Row] : parts.Select(Record)) await Policies.MarkForDeletionAsync(row);
-    });
-
-    private MatchedMediaRecord Record(MatchedMediaEntry part) => new()
-    {
-        FileName = part.FileName, StableKey = Policies.ResolveStableKey(part), IsSeasonGroup = part.IsSeasonGroup, SeasonNumber = part.SeasonNumber, IsVersion = part.IsVersion
-    };
-
-    private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList()));
-
-    private async Task KeepAsync()
-    {
-        var row = Row;
-        var dialog = await Dialogs.ShowAsync<KeepDialog>("Keep", new DialogParameters<KeepDialog> { { d => d.Name, _isShow ? row.FileName : TitleRow.NameOf(Entry) }, { d => d.Action, "Keep" } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
-        if (await dialog.Result is { Canceled: false, Data: KeepDialog.Choice choice })
-            await ChangeAsync(async () =>
-            {
-                // All files: keep the movie, and with it a better file that comes later.
-                foreach (var kept in _isShow || Rows.Count == Rows[0].VersionCount ? [row] : Rows.Select(Record)) await Policies.KeepAsync(kept, choice.Reason, choice.Until);
-            });
-    }
-
-    private async Task ChangeAsync(Func<Task> change)
-    {
-        _busy = true;
-        try
-        {
-            await change();
-            await OnChanged.InvokeAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not change {Title}", Entry.FileName);
-            Snackbar.Add($"Could not change {Entry.Title}. Try again.", Severity.Error);
-        }
-        finally
-        {
-            _busy = false;
-        }
     }
 }

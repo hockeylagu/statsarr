@@ -21,7 +21,7 @@ public class StorageMapTests
         MediaFile[] files = [new("/a/Heat.1080p.mkv", 10, true), new("/b/Heat.2160p.mkv", 40, true), new("/a/Up.mkv", 5, true),
             new("/a/Unknown.mkv", 1, true), new("/tv/S01E01.mkv", 7, false), new("/tv/S00E01.mkv", 2, false)];
 
-        var root = StorageMapService.Build("/data", files, f => places.GetValueOrDefault(f.Path), [("Left.Over", 20)], 15);
+        var root = StorageMapService.Build("/data", files, f => places.GetValueOrDefault(f.Path), [("Left Over", "Left.Over", 20)], 15);
 
         Assert.Equal([("Movies", 56), ("Unlinked downloads", 20), ("Other (estimate)", 15), ("Shows", 9)], Names(root));
         Assert.Equal(100, root.Size);

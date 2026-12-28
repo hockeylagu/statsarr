@@ -161,4 +161,39 @@ public class TautulliServiceTests
 
         Assert.Equal(["100", "11", "12", "201"], (await RowsAsync(factory)).Select(r => r.PlexKey));
     }
+
+    [Fact]
+    public async Task LinksEarlierPlaysToAMovieThatHasAnotherNameInPlexNow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var english = Play(1, key: 10);
+        (english.Title, english.Year) = ("Inside Out", 2015);
+        var otherYear = Play(2, key: 11);
+        (otherYear.Title, otherYear.Year) = ("Inside Out", 2011);
+        var (service, _) = await SetUpAsync(factory,
+        [
+            new PlexMovieRecord { PlexKey = "100", Title = "Vice-versa", Year = 2015, TmdbId = 150540 },
+            new RadarrMovieRecord { RadarrMovieId = 1, Title = "Inside Out", Year = 2015, TmdbId = 150540, Path = "/m" }
+        ], [english, otherYear]);
+
+        await service.SyncHistoryAsync();
+
+        Assert.Equal(["100", "11"], (await RowsAsync(factory)).Select(r => r.PlexKey));
+    }
+
+    [Fact]
+    public async Task KeepsTheNameOfPlays()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var movie = Play(1, key: 10);
+        (movie.Title, movie.Year) = ("Dune", 2021);
+        var episode = Play(2, key: 13, type: "episode");
+        (episode.Title, episode.GrandparentTitle, episode.Year, episode.ParentMediaIndex, episode.MediaIndex) = ("Lies", "Dark", 2017, 1, 2);
+        var (service, _) = await SetUpAsync(factory, [], [movie, episode]);
+
+        await service.SyncHistoryAsync();
+
+        Assert.Equal([("Dune", 2021, null, null), ("Dark", null, 1, 2)],
+            (await RowsAsync(factory)).Select(r => (r.Title, r.Year, r.SeasonNumber, r.EpisodeNumber)));
+    }
 }

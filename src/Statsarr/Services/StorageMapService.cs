@@ -40,7 +40,7 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
                 places.TryAdd((m.FilePath, true), new(m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : m.PlexKey, m.Title, m.Year, null, movieService(m.FilePath)));
             foreach (var e in episodes)
                 places.TryAdd((e.FilePath, false), new(e.TvdbId > 0 ? $"tvdb:{e.TvdbId}" : e.PlexKey, e.Title, e.Year, e.SeasonNumber, showService(e.FilePath)));
-            var unlinked = matches.Where(m => DashboardFilter.Includes(m, "torrent-only")).Select(m => (m.FileName, m.TotalSize));
+            var unlinked = matches.Where(m => DashboardFilter.Includes(m, "torrent-only")).Select(m => (m.Title, m.FileName, m.TotalSize));
             return Build(rootName, files, f => places.GetValueOrDefault((f.Path, f.IsMovie)), unlinked,
                 breakdown is { ExceedsUsed: false } b ? b.Other : 0);
         });
@@ -70,7 +70,7 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
     }
 
     public static StorageNode Build(string rootName, IEnumerable<MediaFile> files, Func<MediaFile, MediaPlace?> placeOf,
-        IEnumerable<(string Name, long Size)> unlinked, long other)
+        IEnumerable<(string Name, string File, long Size)> unlinked, long other)
     {
         var root = new StorageNode(rootName, StorageKind.Other);
         AddTitles("Movies", StorageKind.Movies, files.Where(f => f.IsMovie));
@@ -79,7 +79,7 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
         if (downloads.Count > 0)
         {
             var group = root.Add("Unlinked downloads", kind: StorageKind.Unlinked);
-            foreach (var (name, size) in downloads) group.Add(name, size, search: name);
+            foreach (var (name, file, size) in downloads) group.Add(name, size, search: file);
         }
         if (other > 0) root.Add("Other (estimate)", other);
         root.Sort();

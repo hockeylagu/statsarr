@@ -50,6 +50,7 @@ public class RadarrService : IRadarrService
 
     public async Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
+        using var turn = await SyncTurn.TakeAsync($"radarr {instanceId}", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.RadarrInstances.FindAsync(new object[] { instanceId }, ct);

@@ -47,7 +47,7 @@ else if (!_matches.Any() && !_loadFailed)
 else if (_matches.Any())
 {
     <MudPaper Class="mb-4">
-        <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
+        <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" SortBySize="@(Sort == "size")"
                           OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
                           PartsOf="PartsOf" OnChanged="() => LoadMatches()" />
     </MudPaper>
@@ -63,6 +63,7 @@ else if (_matches.Any())
     private bool _loadFailed;
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
     // "analysis" is its earlier name.
     private MatchViewMode ViewMode => View is "matches" or "analysis" ? MatchViewMode.Matches : MatchViewMode.Cleanup;
 
@@ -81,7 +82,7 @@ else if (_matches.Any())
     [Parameter, SupplyParameterFromQuery] public bool? Downloaded { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Dropped { get; set; }
     [SupplyParameterFromQuery] public string? Group { get; set; }
-    // The cleanup lists start in the order of the dashboard. Others keep the order by name.
+    // Cleanup starts with the highest score. Matches keeps the order by name.
     // A show is listed when any of its seasons fits.
     private IEnumerable<MatchedMediaEntry> FilteredMatches
     {
@@ -91,7 +92,7 @@ else if (_matches.Any())
             if (ViewMode == MatchViewMode.Cleanup)
             {
                 var kept = rows.ToHashSet();
-                rows = _titles.Where(t => t.Parts.Any(kept.Contains)).Select(t => t.Entry);
+                return _titles.Where(t => t.Parts.Any(kept.Contains)).Select(t => t.Entry).OrderBy(m => m.CleanupRank);
             }
             return Candidates == true || Group is "recommended" or "weaker" or "marked" or "unmonitor" ? rows.OrderBy(m => m.CleanupRank) : rows;
         }
@@ -169,7 +170,7 @@ else if (_matches.Any())
         {
             _matches = await MatchingService.GetMatchedMediaAsync();
             Statsarr.Services.CleanupItem.Rank(_matches);
-            _titles = TitleRow.Group(_matches).OrderBy(t => t.Entry.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+            _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
             if (_selectedEntry is { } selected)
                 _selectedEntry = _matches.FirstOrDefault(m => m.FileName == selected.FileName &&
@@ -188,12 +189,13 @@ else if (_matches.Any())
         }
     }
 
+    // Matches has the counts above its table for the apps.
     private MatchingFilterHeader.Filter[] Filters =>
     [
-        new("plex", "Plex", Plex),
-        new("radarr", "Radarr", Radarr),
-        new("sonarr", "Sonarr", Sonarr),
-        new("qbit", "qBittorrent", Qbit),
+        new("plex", "Plex", Plex, InPanel: ViewMode == MatchViewMode.Cleanup),
+        new("radarr", "Radarr", Radarr, InPanel: ViewMode == MatchViewMode.Cleanup),
+        new("sonarr", "Sonarr", Sonarr, InPanel: ViewMode == MatchViewMode.Cleanup),
+        new("qbit", "qBittorrent", Qbit, InPanel: ViewMode == MatchViewMode.Cleanup),
         new("candidates", "Deletion candidate", Candidates, "Yes", "No"),
         new("dropped", "Tried, then dropped", Dropped, "Yes", "No"),
         new("incomplete", "Incomplete season", Incomplete, "Yes", "No"),

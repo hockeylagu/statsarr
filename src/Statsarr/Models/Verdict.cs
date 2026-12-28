@@ -2,7 +2,7 @@ using Statsarr.Data;
 
 namespace Statsarr.Models;
 
-public enum VerdictKind { No, NotYet, Maybe, Yes, Marked }
+public enum VerdictKind { No, NotYet, Maybe, Probably, Yes, Marked }
 
 /// <summary>The answer to "should I delete it?", in a few words, and the one thing that decides it.</summary>
 public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null)
@@ -18,7 +18,12 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
         if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.NotYet, "Can't tell yet", why);
         if (rule.StartsWith("Review required")) return new(VerdictKind.NotYet, "Check it first", why);
         if (entry.DeletionLevel != DeletionPriority.None)
-            return entry.DeletionScore >= 60 ? new(VerdictKind.Yes, "Yes, delete it") : new(VerdictKind.Maybe, "Maybe", "low score");
+            return entry.DeletionLevel switch
+            {
+                DeletionPriority.Critical => new(VerdictKind.Yes, "Yes, delete it"),
+                DeletionPriority.Important => new(VerdictKind.Probably, "Probably"),
+                _ => new(VerdictKind.Maybe, "Maybe", "low score")
+            };
         if (rule.Contains("[Score:")) return new(VerdictKind.No, "No", "low score");
         // These pass by themselves or after a change elsewhere. The others say that someone still wants it.
         if (rule is Services.DeletionRuleService.SeedingRule or Services.DeletionRuleService.UnmonitorRule
@@ -26,6 +31,14 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
             return new(VerdictKind.NotYet, "Not yet", why);
         return new(VerdictKind.No, "No", why.Length > 0 ? why : "nothing speaks for it");
     }
+
+    /// <summary>The same answer in one word, for a list.</summary>
+    public static string Label(DeletionPriority level) => level switch
+    {
+        DeletionPriority.Critical => "Delete",
+        DeletionPriority.Important => "Probably",
+        _ => "Maybe"
+    };
 
     private static string Lower(string text) => text.Length > 1 && char.IsLower(text[1]) ? char.ToLowerInvariant(text[0]) + text[1..] : text;
 }

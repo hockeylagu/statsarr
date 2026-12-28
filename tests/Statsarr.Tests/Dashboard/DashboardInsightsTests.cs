@@ -176,6 +176,15 @@ public class DashboardInsightsTests
     public void TorrentStatesFollowQbittorrent(string state, bool active) =>
         Assert.Equal(active, QbittorrentState.IsActive(state));
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("2", "Season 2")]
+    [InlineData("0", "Specials")]
+    [InlineData("3,1,2", "Seasons 1-3")]
+    [InlineData("1,4", "Seasons 1, 4")]
+    public void ARequestNamesItsSeasons(string? requested, string? expected) => Assert.Equal(expected, ActivityRequest.SeasonsText(requested));
+
     [Fact]
     public void DetailsGroupEpisodesByShowAndKeepToThePeriod()
     {

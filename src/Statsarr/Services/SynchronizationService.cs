@@ -83,7 +83,11 @@ public class SynchronizationService : ISynchronizationService
             ("Plex", () => _plexService.SyncPlexDataAsync(forceFullSync, progress, ct)),
             ("Radarr", () => _radarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
             ("Sonarr", () => _sonarrService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
-            ("qBittorrent", () => _qbitService.SyncAllInstancesAsync(forceFullSync, progress, ct)),
+            ("qBittorrent", () => _qbitService.SyncAllInstancesAsync(forceFullSync, progress, ct))
+        };
+        // They look up their titles in what Plex and Sonarr just gave.
+        var lookupJobs = new (string Name, Func<Task> Action)[]
+        {
             ("Tautulli", () => _tautulliService.SyncHistoryAsync(progress, ct)),
             ("Seer", () => _seerService.SyncRequestsAsync(progress, ct))
         };
@@ -94,8 +98,9 @@ public class SynchronizationService : ISynchronizationService
             // First, so the titles are matched with these files at the end. A failure doesn't stop the services.
             var scan = scanFiles && _fileScanner != null
                 ? await RunServiceSyncAsync("Files", () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
-            var tasks = serviceJobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)).ToArray();
-            results = await Task.WhenAll(tasks);
+            Task<ServiceSyncResult[]> RunAsync((string Name, Func<Task> Action)[] jobs) =>
+                Task.WhenAll(jobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)));
+            results = [.. await RunAsync(serviceJobs), .. await RunAsync(lookupJobs)];
             if (scan != null) results = [scan, .. results];
         }
         finally

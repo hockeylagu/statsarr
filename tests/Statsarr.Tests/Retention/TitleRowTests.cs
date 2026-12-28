@@ -37,6 +37,13 @@ public class TitleRowTests
     }
 
     [Fact]
+    public void ASeasonThatIsNotOutYetDoesNotCount()
+    {
+        var later = new MatchedMediaEntry { FileName = "Show 1 - S02E01 - TBA", SeasonNumber = 2, PlexShowTvdbId = 1, SonarrEpisode = new() { SeasonNumber = 2, Series = new() { TvdbId = 1 } } };
+        Assert.Equal(1, Assert.Single(TitleRow.Group([Season(1, 1), later])).Entry.Seasons);
+    }
+
+    [Fact]
     public void ASeasonMarkedByHandStandsOnItsOwn()
     {
         var rows = TitleRow.Group([Season(1, 1), Season(1, 2), Season(1, 3, policy: RetentionPolicyType.Delete)]);

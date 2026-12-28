@@ -3,38 +3,58 @@
 @using Statsarr.Models
 @using Statsarr.Services
 @inject IMediaMatchingService Matching
+@inject DashboardInsights Insights
 @inject AppLinkService AppLinkService
 @inject ILogger<UnmonitorPanel> Logger
 
-@if (_count > 0)
+@if (_count > 0 || _start.Count > 0 || _blocked.Count > 0 || _failed)
 {
     <MudPaper Class="pa-4 mud-height-full">
-        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Stop monitoring</MudText>
-        <PanelRow Label="Shows nobody watches, still monitored" Value="@($"{_count:N0} show{(_count == 1 ? "" : "s")}")" />
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
+        @if (_count > 0)
+        {
+            <PanelRow Label="Stop: nobody finished the latest one" Value="@Count(_count)" />
+        }
         @if (_failed)
         {
             <LoadError Resource="shows" Retry="LoadAsync" />
         }
-        else if (_items == null)
+        else if (_stop == null)
         {
             <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-2" aria-label="Loading" />
         }
         else
         {
-            @foreach (var item in _items.Take(Shown))
+            @foreach (var item in _stop.Take(Shown))
             {
-                <div class="d-flex align-start justify-space-between py-2" @key="item">
-                    <div style="overflow-wrap:anywhere">
-                        <MudLink Href="@($"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}")">@item.Title</MudLink>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Reason · @FormattingHelper.FormatSize(item.Size)</MudText>
-                    </div>
-                    <OpenInApp Href="@(_links?.Sonarr(item.Series))" App="Sonarr" />
-                </div>
+                @Row(item.Title, $"matching?group=unmonitor&q={Uri.EscapeDataString(item.Title)}", $"{item.Reason} · {FormattingHelper.FormatSize(item.Size)}", item.Series?.MonitoringSteps, item.Series)
             }
-            @if (_items.Count > Shown)
+            @if (_stop.Count > Shown)
             {
-                <MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_items.Count.ToString("N0")</MudLink>
+                <div class="pb-2"><MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink></div>
             }
+        }
+        @if (_start.Count > 0)
+        {
+            <PanelRow Label="Watched, but the next one won't download" Value="@Count(_start.Count)"
+                      Open="_showStart" Controls="shows-to-start" OnToggle="() => _showStart = !_showStart" />
+            <MudCollapse Expanded="_showStart" id="shows-to-start">
+                @foreach (var item in _start)
+                {
+                    @Row(item.Title, $"matching?q={Uri.EscapeDataString(item.Title)}", item.Reason, item.Series?.ResumeSteps, item.Series)
+                }
+            </MudCollapse>
+        }
+        @if (_blocked.Count > 0)
+        {
+            <PanelRow Label="Not monitored, but can't be requested in Seer" Value="@Count(_blocked.Count)"
+                      Open="_showBlocked" Controls="blocked-shows" OnToggle="() => _showBlocked = !_showBlocked" />
+            <MudCollapse Expanded="_showBlocked" id="blocked-shows">
+                @foreach (var show in _blocked)
+                {
+                    @Row(show.Title, TitleLink.Sonarr(show), null, show.MonitoringSteps, show)
+                }
+            </MudCollapse>
         }
     </MudPaper>
 }
@@ -42,22 +62,42 @@
 @code {
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
 
-    // Two more than the card beside it, which has other lines below its list.
-    private const int Shown = 7;
+    // One less than the card beside it, because these rows have a line more. Both cards then end at about the same height.
+    private const int Shown = 4;
 
     private List<MatchedMediaRecord>? _source;
-    private List<UnmonitorItem>? _items;
+    private List<MonitoringItem>? _stop;
+    private List<MonitoringItem> _start = [];
+    private List<SonarrSeriesRecord> _blocked = [];
+    private bool _showStart, _showBlocked;
     private AppLinks? _links;
     private int _count;
     private bool _failed;
+
+    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series) => @<div class="d-flex align-start justify-space-between py-2">
+        <div style="overflow-wrap:anywhere">
+            <MudLink Href="@href">@title</MudLink>
+            @if (!string.IsNullOrEmpty(reason))
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@reason</MudText>
+            }
+            @if (!string.IsNullOrEmpty(steps))
+            {
+                <MudText Typo="Typo.body2">@steps</MudText>
+            }
+        </div>
+        <OpenInApp Href="@(_links?.Sonarr(series))" App="Sonarr" />
+    </div>;
 
     protected override async Task OnParametersSetAsync()
     {
         if (ReferenceEquals(_source, Matches)) return;
         _source = Matches;
         _count = Matches.Where(m => m.ShouldUnmonitor).DistinctBy(m => m.StableKey).Count();
-        if (_count > 0) await LoadAsync();
+        await LoadAsync();
     }
+
+    private static string Count(int count) => $"{count:N0} show{(count == 1 ? "" : "s")}";
 
     // It needs the plays of every episode, which the rest of the dashboard does not, so the other cards don't wait for it.
     private async Task LoadAsync()
@@ -67,8 +107,15 @@
         try
         {
             _links ??= await AppLinkService.GetAsync();
-            var items = await Task.Run(async () => UnmonitorItem.From(await Matching.GetMatchedMediaAsync()));
-            if (ReferenceEquals(source, _source)) _items = items;
+            var (stop, start) = await Task.Run(async () =>
+            {
+                var entries = await Matching.GetMatchedMediaAsync();
+                return (MonitoringItem.ToStop(entries, DateTime.UtcNow), MonitoringItem.ToStart(entries, DateTime.UtcNow));
+            });
+            // One that people watch is better monitored again than opened for requests.
+            var watched = start.Select(i => i.Series?.Id).ToHashSet();
+            var blocked = (await Insights.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();
+            if (ReferenceEquals(source, _source)) (_stop, _start, _blocked) = (stop, start, blocked);
         }
         catch (Exception ex)
         {

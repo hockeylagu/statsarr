@@ -27,6 +27,7 @@ public class TautulliService : ITautulliService
 
     public async Task SyncHistoryAsync(IProgress<SyncProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        using var turn = await SyncTurn.TakeAsync("tautulli", progress, cancellationToken);
         using var invalidate = _matchStore.MarkStaleWhenDone();
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, cancellationToken);
@@ -72,13 +73,19 @@ public class TautulliService : ITautulliService
             {
                 if (!storedById.TryGetValue(playId, out var record))
                     db.TautulliHistoryRecords.Add(record = new TautulliHistoryRecord { TautulliRowId = playId });
-                record.PlexKey = plexKeys.Resolve(entry);
                 record.User = entry.User ?? string.Empty;
                 record.UserId = entry.UserId ?? 0;
                 record.WatchedAt = ToUtc(entry.Date!.Value);
                 record.Duration = entry.Duration ?? 0;
                 record.PercentComplete = entry.PercentComplete ?? 0;
                 record.MediaType = entry.MediaType;
+                var isEpisode = entry.MediaType == "episode";
+                record.Title = (isEpisode ? entry.GrandparentTitle : entry.Title) ?? string.Empty;
+                record.Year = isEpisode ? null : entry.Year;
+                record.SeasonNumber = isEpisode ? entry.ParentMediaIndex : null;
+                record.EpisodeNumber = isEpisode ? entry.MediaIndex : null;
+                record.PlexKey = entry.RatingKey!.Value.ToString();
+                record.PlexKey = plexKeys.Resolve(record);
             }
 
             db.ChangeTracker.DetectChanges();

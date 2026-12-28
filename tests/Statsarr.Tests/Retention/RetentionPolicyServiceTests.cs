@@ -110,7 +110,7 @@ public class RetentionPolicyServiceTests
         var entry = CreateMovie("reset.mkv", tmdbId: 77);
 
         await policies.SetPolicyAsync(entry, RetentionPolicyType.KeepForever);
-        await store.SaveAsync([entry], "state-1");
+        await store.SaveAsync([entry], "state-1", await store.GetRevisionAsync());
         Assert.True(await store.IsFreshAsync("state-1"));
 
         await policies.SetPolicyAsync(entry, RetentionPolicyType.Standard, notes: null);

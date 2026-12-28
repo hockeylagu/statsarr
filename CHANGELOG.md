@@ -10,7 +10,9 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Filter for titles that were tried, then dropped.
 - **List** filter on **Matching**, to pick a dashboard list such as "Suggested to delete" and combine it with other filters.
 - Opening a row in **Cleanup** answers whether to delete the title: why, who watched it and what changes. **Mark for deletion** and **Keep** are there too. Every title has the same boxes and lines in the same place.
-- **Stop monitoring** on the dashboard lists the shows whose next season Sonarr would still download, with a link to each one in Sonarr.
+- An opened row in **Cleanup** links to its torrents on the **qBittorrent** page and to the title on the **Radarr**, **Sonarr** and **Plex** pages, which then show only that title. When it is still monitored, the link opens Radarr or Sonarr to change that.
+- **Next seasons** on the dashboard lists the shows that Sonarr would download more of while nobody finished their latest season: 80% of its episodes by one person. Seasons that arrived in the last 30 days and shows played in that time don't count. It says what to change for each one, such as "Set No New Seasons · Turn off season 3", and a link to it in Sonarr. A season can then still be requested in Seer.
+- It also lists the shows whose latest season someone did finish, but whose next one Sonarr won't download, and shows that are not monitored, but have a season that nobody can request because Sonarr still monitors that season.
 
 ### Changed
 
@@ -21,7 +23,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Titles that still seed now show a score too, to see how much they are watched. They are still never suggested for deletion.
 - A title that was tried, then dropped, scores like an unwatched one instead of a finished one, and its reason says so.
 - A continuing show that nobody watches can be suggested for deletion once its next season is no longer monitored in Sonarr.
-- Sorting **Matching** by priority uses the score and the space it frees, in the same order as the dashboard. The dashboard shows the start of each list.
+- **Cleanup** opens with the highest score first, then what frees the most space. **Free up space** on the dashboard starts with the largest titles, and its "See all" opens them in that order.
+- Suggestions say "Delete", "Probably" or "Maybe" instead of "Critical", "Important" and "Normal", in calmer colours.
+- Suggested titles can be marked or kept from their row in **Cleanup**, without opening it.
+- Titles that free 50 GiB or more get 15 points for it instead of 10, so large ones that nobody watches are suggested sooner.
+- Rows of **Matching** take two lines on a phone.
+- **Matches** filters on the apps with the counts above the table. The filters that did the same are gone, and so are the icons in its column headers.
+- The lines on the dashboard are shorter, with the size first and without the time of day.
+- Unlinked downloads have a title on the storage map too, and requests on the dashboard name their season.
 - The progress of **Sync all** and of a file scan shows on every page, also when the schedule started it.
 - Scanning a network share from Windows no longer opens every file, so it takes seconds instead of minutes.
 - Names in **Matching** no longer show the same name again on hover.
@@ -43,6 +52,15 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The details stay closed after a click beside them.
 - The qBittorrent and Seer logos keep their colours when the navigation menu is closed.
 - The search box, filters and buttons line up on every page.
+- **Sync all** reads plays and requests after Plex, so a title that was added again keeps its earlier plays right away.
+- A season that is still airing is one row, such as "9 of 20 eps", instead of one for each episode. A season without files says "Not downloaded".
+- Movies that Plex renamed to another language keep their earlier plays, so they no longer look unwatched.
+- Starting a sync while the same service already syncs waits for it, and a title can no longer be stored twice.
+- A change made while matches are being calculated is no longer missed.
+- A Plex library that suddenly looks empty, such as when a disk is offline, no longer removes its titles.
+- Space to free up, and "Leftover download", are no longer based on a file scan that is out of date.
+- The files count as out of date once a scheduled scan was missed, instead of after two days.
+- Requests that were partly watched by who asked for them say "not finished" instead of "unwatched".
 
 ## [0.1.3] - 2026-12-27
 

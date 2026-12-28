@@ -58,7 +58,7 @@ public class ServiceHealthService : IServiceHealthService
         }
 
         if (!string.IsNullOrWhiteSpace(config?.RootScanFolder))
-            items.Add(BuildItem("Files", "general", config.FileScannerLastSync, null, null, now));
+            items.Add(BuildItem("Files", "general", config.FileScannerLastSync, null, null, now, ScanHours(config)));
 
         foreach (var r in radarrInstances)
             items.Add(BuildItem($"Radarr ({r.Name})", "radarr", r.LastSync, r.LastSyncAttempt, r.LastSyncError, now));
@@ -79,13 +79,22 @@ public class ServiceHealthService : IServiceHealthService
         return new ServiceHealthSummary(items, healthyCount, items.Count, isTautulliStale, tautulliWarning);
     }
 
+    /// <summary>A scan stays current until a day after the next one on the schedule, or for two weeks without a schedule.</summary>
+    private double? ScanHours(AppConfig config)
+    {
+        if (_options.FreshnessHours.ContainsKey("Files") || config.FileScannerLastSync is not { } last) return null;
+        last = DateTime.SpecifyKind(last, DateTimeKind.Utc);
+        return Helpers.SyncSchedule.Next(config.ScanSchedule, last) is { } next ? (next - last).TotalHours + 24 : 14 * 24;
+    }
+
     private ServiceHealthItem BuildItem(
         string name,
         string tab,
         DateTime? lastSuccess,
         DateTime? lastAttempt,
         string? lastError,
-        DateTime now)
+        DateTime now,
+        double? maxHours = null)
     {
         SourceHealthState state;
         if (!string.IsNullOrWhiteSpace(lastError))
@@ -96,7 +105,7 @@ public class ServiceHealthService : IServiceHealthService
         {
             state = SourceHealthState.NeverSynced;
         }
-        else if ((now - lastSuccess.Value).TotalHours > _options.Hours(name))
+        else if ((now - lastSuccess.Value).TotalHours > (maxHours ?? _options.Hours(name)))
         {
             state = SourceHealthState.Overdue;
         }

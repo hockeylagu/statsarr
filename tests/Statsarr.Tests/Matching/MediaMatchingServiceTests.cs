@@ -681,7 +681,7 @@ public class MediaMatchingServiceTests
         // Assert
         var candidate = Assert.Single(results);
         Assert.Equal(DeletionPriority.Low, candidate.DeletionLevel);
-        Assert.DoesNotContain("Verified recoverable space", candidate.DeletionRule);
+        Assert.DoesNotContain("Frees ", candidate.DeletionRule);
     }
 
     [Fact]
@@ -711,7 +711,7 @@ public class MediaMatchingServiceTests
         // Assert
         var candidate = Assert.Single(results);
         Assert.Equal(DeletionPriority.Low, candidate.DeletionLevel);
-        Assert.DoesNotContain("Verified recoverable space", candidate.DeletionRule);
+        Assert.DoesNotContain("Frees ", candidate.DeletionRule);
     }
 
     [Fact]
@@ -1209,10 +1209,9 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
-    public async Task GetMatchedMediaAsync_IncompleteSeason_TagsCorrectly()
+    public async Task GetMatchedMediaAsync_EpisodeThatIsNotOutYet_IsLeftOutOfTheSeason()
     {
-        // Arrange: A season with 2 episodes, only 1 is matched. 
-        // Should NOT group and both should be tagged as IncompleteSeason.
+        // Arrange: a season with 2 monitored episodes, and only the first has a file.
         using var db = CreateContext();
         var seriesId = 1;
         var seasonNum = 1;
@@ -1237,16 +1236,10 @@ public class MediaMatchingServiceTests
         var results = await service.GetMatchedMediaAsync();
 
         // Assert
-        // Should have 2 entries (not grouped)
-        Assert.Equal(2, results.Count);
-        Assert.All(results, entry =>
-        {
-            Assert.True(entry.IncompleteSeason);
-            Assert.False(entry.IsSeasonGroup);
-        });
-
-        Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 1 && r.Status == MatchStatus.PlexAndSonarr);
-        Assert.Contains(results, r => r.SonarrEpisode?.EpisodeNumber == 2 && r.Status == MatchStatus.SonarrOnly);
+        var season = Assert.Single(results);
+        Assert.True(season.IsSeasonGroup);
+        Assert.Equal(("1 of 2", MatchStatus.PlexAndSonarr), (season.EpisodeCountText, season.Status));
+        Assert.Equal(1, Assert.Single(season.GroupedEntries).SonarrEpisode?.EpisodeNumber);
     }
 
     [Fact]
@@ -1353,19 +1346,14 @@ public class MediaMatchingServiceTests
         var results = await service.GetMatchedMediaAsync();
 
         // Assert
-        // We expect 2 entries (not grouped because the season is incomplete)
-        Assert.Equal(2, results.Count);
-
-        var matchedEntry = results.FirstOrDefault(r => r.FileName == file1);
-        Assert.NotNull(matchedEntry);
+        var season = Assert.Single(results);
+        Assert.Equal(seasonNum, season.SeasonNumber);
+        var matchedEntry = Assert.Single(season.GroupedEntries);
+        Assert.Equal(file1, matchedEntry.FileName);
         Assert.Equal(MatchStatus.PlexAndSonarr, matchedEntry.Status);
 
         // This is the core of the issue: SeasonNumber should be set!
         Assert.Equal(seasonNum, matchedEntry.SeasonNumber);
-
-        var unmatchedEntry = results.FirstOrDefault(r => r.Status == MatchStatus.SonarrOnly);
-        Assert.NotNull(unmatchedEntry);
-        Assert.Equal(seasonNum, unmatchedEntry.SeasonNumber);
     }
 
     [Fact]

@@ -103,7 +103,7 @@
             _added = details.Added.Select(t => new ActivityList.Row(t.Title, $"{(t.Items > 0 ? $"{Count(t.Items, "episode")} · " : "")}{Day(t.Latest)}")).ToList();
             _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{Count(t.Viewers, "viewer")} · {Count(t.Items, "play")}")).ToList();
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
-            _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{r.State} · {r.User} · {Day(r.CreatedAt)}", r.Fulfilled)).ToList();
+            _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.Fulfilled)).ToList();
             _loaded = true;
             _failed = false;
         }

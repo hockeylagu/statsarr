@@ -17,10 +17,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         try
         {
             using var db = factory.CreateDbContext();
-            var config = db.AppConfigs.FirstOrDefault(c => c.Id == 1);
-            if (config == null || config.MatchesStale) return;
-            config.MatchesStale = true;
-            db.SaveChanges();
+            MarkStaleAsync(db, CancellationToken.None).GetAwaiter().GetResult();
         }
         catch (ObjectDisposedException)
         {
@@ -31,10 +28,28 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     public async Task MarkStaleAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
-        if (config == null || config.MatchesStale) return;
+        await MarkStaleAsync(db, ct);
+    }
+
+    // Always written, also when already stale: matches may be about to be saved as current.
+    private static async Task MarkStaleAsync(AppDbContext db, CancellationToken ct)
+    {
+        if (db.Database.IsRelational())
+        {
+            await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStale, true)
+                .SetProperty(c => c.MatchesRevision, c => c.MatchesRevision + 1), ct);
+            return;
+        }
+        if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
         config.MatchesStale = true;
+        config.MatchesRevision++;
         await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<long> GetRevisionAsync(CancellationToken ct = default)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        return await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.MatchesRevision).FirstOrDefaultAsync(ct);
     }
 
     public async Task<bool> IsFreshAsync(string stateKey, CancellationToken ct = default)
@@ -46,7 +61,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         return true;
     }
 
-    public async Task SaveAsync(List<MatchedMediaEntry> entries, string stateKey, CancellationToken ct = default)
+    public async Task SaveAsync(List<MatchedMediaEntry> entries, string stateKey, long revision, CancellationToken ct = default)
     {
         var rows = Flatten(entries);
 
@@ -87,7 +102,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 config = new AppConfig { Id = 1 };
                 db.AppConfigs.Add(config);
             }
-            config.MatchesStale = false;
+            config.MatchesStale = config.MatchesRevision != revision;
             config.MatchesComputedAtUtc = DateTime.UtcNow;
             config.MatchesStateKey = stateKey;
             db.Entry(config).State = config.Id == 1 && await db.AppConfigs.AsNoTracking().AnyAsync(c => c.Id == 1, ct)

@@ -11,7 +11,7 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 14;
+    public const int RulesVersion = 19;
     public const string UnmonitorRule = "Not watched: unmonitor the next season in Sonarr first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
@@ -25,6 +25,9 @@ public class DeletionRuleService : IDeletionRuleService
     {
         (0, 0), (90, 10), (180, 25), (365, 40), (730, 55), (1095, 60)
     };
+
+    /// <summary>Size only gives a push: whether anyone still wants the title counts for more.</summary>
+    public static int SpacePoints(long bytes) => (bytes / (1024.0 * 1024 * 1024)) switch { >= 50 => 15, >= 25 => 10, >= 12 => 5, _ => 0 };
 
     private static readonly (double Days, double Score)[] CompletedCurve =
     {
@@ -94,6 +97,8 @@ public class DeletionRuleService : IDeletionRuleService
 
         var health = await healthTask;
         var failures = health?.Items.Where(i => i.State != SourceHealthState.Healthy).ToList() ?? [];
+        // Files may have been linked or removed since an old scan, so it proves nothing about the space.
+        var scanCurrent = failures.All(i => i.SettingsTab != "general");
         bool tautulliStale = false;
         if (await configTask is { } config)
         {
@@ -146,6 +151,8 @@ public class DeletionRuleService : IDeletionRuleService
 
         // Continuing shows that nobody watches and that get no more episodes, so nothing is left to wait for.
         var finishedWith = new HashSet<MatchedMediaEntry>();
+        // The same shows while they still get more, which has to stop first.
+        var stopFirst = new HashSet<MatchedMediaEntry>();
         foreach (var movie in entries.Except(shows.SelectMany(s => s.Parts)))
         {
             movie.ShouldUnmonitor = false;
@@ -161,14 +168,18 @@ public class DeletionRuleService : IDeletionRuleService
             var downloadsMore = parts.SelectMany(p => p.GroupedEntries.Append(p))
                 .Any(p => (p.SonarrSeries ?? p.SonarrEpisode?.Series)?.WillDownloadMore == true);
             var isProtected = parts.Any(p => p.IsPolicyProtected);
+            var notFollowed = downloadsMore && !isProtected && !tautulliStale
+                && SeasonInterest.For(parts, now) is { IsFinished: false } interest && !interest.IsWatchedNow(now);
             foreach (var part in parts)
             {
                 part.IsDropped = dropped;
-                part.ShouldUnmonitor = unwatched && downloadsMore && !isProtected;
+                part.ShouldUnmonitor = notFollowed;
+                if (unwatched && notFollowed) stopFirst.Add(part);
                 if (unwatched && !downloadsMore) finishedWith.Add(part);
             }
             show.IsDropped = dropped;
             if (unwatched && !downloadsMore) finishedWith.Add(show);
+            if (unwatched && notFollowed) stopFirst.Add(show);
         }
 
         // Pass 2: Evaluate every title. Returns false when something protects it.
@@ -194,7 +205,7 @@ public class DeletionRuleService : IDeletionRuleService
 
             entry.DeletionLevel = DeletionPriority.None;
             entry.DeletionScore = 0;
-            var verifiedBytes = entry.VerifiedBytes;
+            var verifiedBytes = scanCurrent ? entry.VerifiedBytes : null;
             entry.VerifiedBytes = null;
             entry.DeletionRule = string.Empty;
             entry.DeletionReasons = new List<DeletionReason>();
@@ -302,7 +313,7 @@ public class DeletionRuleService : IDeletionRuleService
                 && !finishedWith.Contains(entry)
                 && entry.GroupedEntries.Append(entry).Any(e => (e.SonarrSeries ?? e.SonarrEpisode?.Series)?.IsContinuing == true))
             {
-                entry.DeletionRule = entry.ShouldUnmonitor ? UnmonitorRule : ContinuingRule;
+                entry.DeletionRule = stopFirst.Contains(entry) ? UnmonitorRule : ContinuingRule;
                 return false;
             }
 
@@ -380,10 +391,10 @@ public class DeletionRuleService : IDeletionRuleService
                 // Verified space means the scan found every hardlink, and all of them belong to this stopped download:
                 // nothing else uses the files. Without that proof it is only likely. One that still seeds has a use,
                 // and one that is not in the library can be the only copy, so neither is recommended.
-                var stopped = entry.Torrent?.IsActive == true ? "tracker error" : "stopped";
+                var stopped = entry.Torrent?.IsActive == true ? ", tracker error" : "";
                 var (points, reason) = entry.IsSeeding ? (45, "Not in Plex, Radarr or Sonarr")
                     : !library.Has(entry) ? (45, "Stopped seeding, not found in your library")
-                    : entry.HasVerifiedSavings ? (100, $"Orphaned: {stopped}, no hardlinks or cross-seeds")
+                    : entry.HasVerifiedSavings ? (100, "Leftover download" + stopped)
                     : (60, "Stopped seeding, not in Plex, Radarr or Sonarr");
                 reasons.Add(new DeletionReason("ORPHAN_QBIT", reason, points));
                 rawScore += points;
@@ -519,7 +530,8 @@ public class DeletionRuleService : IDeletionRuleService
                          entry.SeerRequest.CreatedAt > DateTime.MinValue &&
                          entry.SeerRequest.CreatedAt < now.AddDays(-_options.RequestGraceDays))
                 {
-                    reasons.Add(new DeletionReason("REQUEST_UNWATCHED", $"Requested by {entry.SeerRequest.RequestedByUsername} and {(inProgressWatches.Count > 0 ? "not finished" : "unwatched")}", 10));
+                    var started = historySource.Any(h => string.Equals(h.User, user, StringComparison.OrdinalIgnoreCase));
+                    reasons.Add(new DeletionReason("REQUEST_UNWATCHED", $"Requested by {entry.SeerRequest.RequestedByUsername} and {(started ? "not finished" : "unwatched")}", 10));
                     rawScore += 10;
                 }
             }
@@ -546,20 +558,11 @@ public class DeletionRuleService : IDeletionRuleService
                 rawScore += 10;
             }
 
-            // 2H. Verified recoverable space bonus (only when score > 0 and space is verified recoverable)
-            if (rawScore is > 0 and < 100 && entry.HasVerifiedSavings)
+            // 2H. Space bonus (only when something else speaks for deletion, and the scan confirmed the space)
+            if (rawScore is > 0 and < 100 && entry.HasVerifiedSavings && SpacePoints(entry.VerifiedBytes!.Value) is > 0 and var spacePoints)
             {
-                double sizeGiB = entry.VerifiedBytes.GetValueOrDefault() / (1024.0 * 1024.0 * 1024.0);
-                if (sizeGiB >= 25.0)
-                {
-                    reasons.Add(new DeletionReason("SIZE_LARGE", $"Verified recoverable space ≥ 25 GiB ({FormattingHelper.FormatSize(entry.VerifiedBytes.GetValueOrDefault())})", 10));
-                    rawScore += 10;
-                }
-                else if (sizeGiB >= 12.0)
-                {
-                    reasons.Add(new DeletionReason("SIZE_MEDIUM", $"Verified recoverable space ≥ 12 GiB ({FormattingHelper.FormatSize(entry.VerifiedBytes.GetValueOrDefault())})", 5));
-                    rawScore += 5;
-                }
+                reasons.Add(new DeletionReason("SIZE", $"Frees {FormattingHelper.FormatSize(entry.VerifiedBytes.Value)}", spacePoints));
+                rawScore += spacePoints;
             }
 
             // Stage 3 — Round once, clamp 0..100, and map to DeletionPriority

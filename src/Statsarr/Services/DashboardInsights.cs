@@ -12,7 +12,17 @@ public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool Ca
 public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
-public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled);
+public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null)
+{
+    /// <summary>"Season 2", "Seasons 1-3" or "Seasons 1, 4", from the numbers Seer gives.</summary>
+    public static string? SeasonsText(string? requested)
+    {
+        var numbers = (requested ?? "").Split(',').Select(s => int.TryParse(s, out var n) ? n : -1).Where(n => n >= 0).Distinct().Order().ToList();
+        if (numbers.Count == 0) return null;
+        if (numbers.Count == 1) return numbers[0] == 0 ? "Specials" : $"Season {numbers[0]}";
+        return "Seasons " + (numbers[^1] - numbers[0] == numbers.Count - 1 ? $"{numbers[0]}-{numbers[^1]}" : string.Join(", ", numbers));
+    }
+}
 public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
 /// <summary>A movie or an episode. Episodes carry the title of their show, so they are listed as one row per show.</summary>
 public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode);
@@ -35,6 +45,20 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 // Paths that already share their space with each other count once.
                 g.DistinctBy(f => f.Identity).Sum(f => f.Allocated)))
             .OrderByDescending(m => m.Size).ToList();
+    }
+
+    /// <summary>
+    /// Shows that are not monitored, while a season without files still is. Nothing downloads it, but Seer shows it as requested already.
+    /// </summary>
+    public async Task<List<SonarrSeriesRecord>> LoadBlockedShowsAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        // Seer may not use every Sonarr. The ones it uses have requested shows that no other Sonarr has.
+        var requested = db.SonarrSeriesRecords.Where(s => s.TvdbId > 0 && db.SeerRequestRecords.Any(r => r.TvdbId == s.TvdbId)
+            && !db.SonarrSeriesRecords.Any(o => o.TvdbId == s.TvdbId && o.SonarrInstanceId != s.SonarrInstanceId));
+        return await db.SonarrSeriesRecords.AsNoTracking()
+            .Where(s => !s.Monitored && s.EmptySeasons != null && s.EmptySeasons != "" && requested.Any(r => r.SonarrInstanceId == s.SonarrInstanceId))
+            .OrderBy(s => s.Title).ToListAsync();
     }
 
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
@@ -168,7 +192,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 4 => "Failed",
                 5 => "Removed since",
                 _ => "Waiting"
-            }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r))).ToList();
+            }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r), ActivityRequest.SeasonsText(r.RequestedSeasons))).ToList();
         return new(added, watched, viewers, made);
     }
 
@@ -343,16 +367,16 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
                 ? [Show(g.ToList())]
                 : files.TryGetValue(g.Key, out var versions) ? [Movie(g.ToList(), versions)]
                 : g.Select(m => new CleanupItem(m, [m])))
-            .OrderByDescending(i => i.Score).ThenByDescending(i => i.Size).ToList();
+            .OrderByDescending(i => i.Size).ThenByDescending(i => i.Score).ToList();
     }
 
-    /// <summary>Gives rows the order of the cleanup list: by score, then by the space the whole title frees. Seasons of a show stay together.</summary>
+    /// <summary>Ranks rows for the Cleanup table: by score, then by the space the whole title frees. The rows of a title stay together.</summary>
     public static void Rank(IEnumerable<MatchedMediaEntry> entries)
     {
         var rank = 0;
         foreach (var entry in entries
-            .GroupBy(e => RetentionPolicyService.Keys(e).First() is var key && RetentionPolicyService.IsShowKey(key) ? (object)(key, e.DeletionScore) : e)
-            .OrderByDescending(g => g.First().DeletionScore).ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0))
+            .GroupBy(e => TitleRow.KeyOf(RetentionPolicyService.Keys(e).First(), e.RetentionPolicy, e.IsPolicyProtected, e.DeletionLevel, e.TotalSize, e))
+            .OrderByDescending(g => g.Max(e => e.DeletionScore)).ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0))
             .ThenByDescending(g => g.Max(e => e.ShownScore)).ThenByDescending(g => g.Sum(e => e.TotalSize))
             .SelectMany(g => g.OrderBy(e => e.SeasonNumber ?? e.PlexEpisode?.SeasonNumber)))
             entry.CleanupRank = rank++;
@@ -380,24 +404,40 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
     }
 }
 
-/// <summary>A show nobody watches whose next season Sonarr would still download.</summary>
-public sealed record UnmonitorItem(string Title, SonarrSeriesRecord? Series, WatchProgress Watched, string? RequestedBy, long Size)
+/// <summary>A continuing show, and how much of its latest season someone watched.</summary>
+public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long Size)
 {
-    public string Reason => Watched.Best is { } best
-        ? $"{best.Text}{(best.Position is { } position ? $" · {position}" : "")} · {best.User}, {FormattingHelper.FormatDate(Watched.LastWatched!.Value)}"
-        : RequestedBy != null ? $"Never played · requested by {RequestedBy}" : "Never played";
+    public string Reason => string.Join(" · ", new[]
+    {
+        Interest == null ? null : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched{(Interest.User != null ? $" by {Interest.User}" : "")}",
+        Interest?.LastWatched is { } last ? $"last play {last.ToLocalTime():yyyy-MM-dd}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
+    }.OfType<string>());
 
-    /// <summary>The largest shows first, because their next season is likely large too.</summary>
-    public static List<UnmonitorItem> From(IEnumerable<MatchedMediaEntry> entries) => entries.Where(e => e.ShouldUnmonitor)
-        .GroupBy(e => RetentionPolicyService.Keys(e).First())
-        .Select(show =>
-        {
-            var series = show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series)
-                .OfType<SonarrSeriesRecord>().OrderByDescending(s => s.WillDownloadMore).FirstOrDefault();
-            return new UnmonitorItem(series?.Title ?? show.First().FileName, series, WatchProgress.For(show),
-                show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername, show.Sum(e => e.TotalSize));
-        })
-        .OrderByDescending(i => i.Size).ToList();
+    /// <summary>Shows to stop: nobody finished the latest season. The largest first, because their next season is likely large too.</summary>
+    public static List<MonitoringItem> ToStop(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
+        [.. entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now)).OrderByDescending(i => i.Size)];
+
+    /// <summary>Shows that someone keeps up with, while their next season is not downloaded. The last watched first.</summary>
+    public static List<MonitoringItem> ToStart(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
+        [.. entries.GroupBy(Key).Where(show =>
+            {
+                var series = SeriesOf(show).ToList();
+                return series.Any(s => s.IsContinuing) && !series.Any(s => s.WillDownloadMore)
+                    && !show.Any(e => e.RetentionPolicy is RetentionPolicyType.Delete or RetentionPolicyType.Disposable);
+            })
+            .Select(show => Create([.. show], now)).Where(i => i.Interest is { IsFinished: true }).OrderByDescending(i => i.Interest!.LastWatched)];
+
+    private static string? Key(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry).FirstOrDefault();
+
+    private static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
+        show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<SonarrSeriesRecord>();
+
+    private static MonitoringItem Create(List<MatchedMediaEntry> show, DateTime now)
+    {
+        var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
+        return new(series?.Title ?? show[0].FileName, series, SeasonInterest.For(show, now),
+            show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername, show.Sum(e => e.TotalSize));
+    }
 }
 
 public sealed class DashboardPanel(string name, Func<Task> load)

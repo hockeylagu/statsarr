@@ -36,6 +36,10 @@ else
 {
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
         <SearchField @bind-Value="_searchQuery" Placeholder="Title or year" />
+        @if (_only != null)
+        {
+            <OnlyTitle Title="@Title" Page="media" />
+        }
         <div style="flex: 0 1 260px;">
             <MudSelect T="string" Label="Library" Value="@_selectedLibraryKey" ValueChanged="OnLibraryChanged"
                        Variant="Variant.Outlined" Margin="Margin.Dense">
@@ -47,7 +51,10 @@ else
             </MudSelect>
         </div>
     </MudStack>
-    <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
+    @* The key builds the tabs again, or a tab that comes back would be placed last. *@
+    <MudTabs @key="Only" Elevation="1" Rounded="true" ApplyEffectsToContainer="true">
+        @if (_only == null || FilteredMovies.Any())
+        {
         <MudTabPanel Text="Movies">
             <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
@@ -89,6 +96,9 @@ else
                 </PagerContent>
             </MudDataGrid>
         </MudTabPanel>
+        }
+        @if (_only == null || FilteredShows.Any())
+        {
         <MudTabPanel Text="Shows">
             <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
@@ -186,10 +196,18 @@ else
                 </PagerContent>
             </MudDataGrid>
         </MudTabPanel>
+        }
     </MudTabs>
 }
 
 @code {
+    /// <summary>The title the page was opened on, and its ids. See <see cref="Statsarr.Models.TitleLink"/>.</summary>
+    [SupplyParameterFromQuery] public string? Title { get; set; }
+    [SupplyParameterFromQuery] public string? Only { get; set; }
+    private HashSet<string>? _only;
+
+    protected override void OnParametersSet() => _only = Statsarr.Models.TitleLink.Parse(Only);
+
     private bool _loadFailed;
     private Statsarr.Services.AppLinks? _links;
     private List<PlexLibraryRecord> _libraries = new();
@@ -208,6 +226,7 @@ else
 
     private IEnumerable<PlexMovieRecord> FilteredMovies => 
         _movies
+            .Where(m => _only?.Contains(m.PlexKey) != false)
             .Where(m => string.IsNullOrEmpty(_selectedLibraryKey) || m.LibraryKey == _selectedLibraryKey);
 
     private static string Resolutions(PlexMovieRecord movie) => movie.MediaFiles.Count == 0
@@ -215,6 +234,7 @@ else
 
     private IEnumerable<PlexShowRecord> FilteredShows => 
         _shows
+            .Where(s => _only?.Contains(s.PlexKey) != false)
             .Where(s => string.IsNullOrEmpty(_selectedLibraryKey) || s.LibraryKey == _selectedLibraryKey);
 
     private Func<PlexMovieRecord, bool> QuickFilterMovies => x =>

@@ -26,4 +26,19 @@ public class DatabaseMigrationTests
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Equal("http://example.test", (await db.AppConfigs.SingleAsync()).PlexUrl);
     }
+
+    [Fact]
+    public async Task TitlesStoredTwiceDoNotStopTheUpgrade()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        await db.GetService<IMigrator>().MigrateAsync("20261228005502_AddWatchProgress");
+        for (var i = 0; i < 2; i++)
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO PlexMovieRecords (PlexKey, Title, LibraryKey, LastUpdated, AddedAt) VALUES ('7', 'Dune', '1', '2026-01-01', '2026-01-01');");
+
+        await db.Database.MigrateAsync();
+
+        Assert.Equal("7", (await db.PlexMovieRecords.SingleAsync()).PlexKey);
+    }
 }

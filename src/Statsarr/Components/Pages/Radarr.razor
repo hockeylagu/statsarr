@@ -32,6 +32,10 @@ else
 {
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
         <SearchField @bind-Value="_searchQuery" />
+        @if (_only != null)
+        {
+            <OnlyTitle Title="@Title" Page="radarr" />
+        }
         <div style="flex: 0 1 260px;">
             <MudSelect T="int" Label="Instances" MultiSelection="true" @bind-SelectedValues="_selectedInstanceIds"
                        ToStringFunc="@(id => _instances.FirstOrDefault(i => i.Id == id)?.Name ?? "")"
@@ -130,6 +134,13 @@ else
 }
 
 @code {
+    /// <summary>The title the page was opened on, and its ids. See <see cref="Statsarr.Models.TitleLink"/>.</summary>
+    [SupplyParameterFromQuery] public string? Title { get; set; }
+    [SupplyParameterFromQuery] public string? Only { get; set; }
+    private HashSet<string>? _only;
+
+    protected override void OnParametersSet() => _only = Statsarr.Models.TitleLink.Parse(Only);
+
     private bool _loadFailed;
     private Statsarr.Services.AppLinks? _links;
     private List<RadarrInstance> _instances = new();
@@ -152,6 +163,8 @@ else
 
     private Func<CombinedMovie, bool> QuickFilterCombinedMovies => x =>
     {
+        if (_only != null && !_only.Contains(x.TmdbId.ToString()))
+            return false;
         if (_selectedInstanceIds != null && _selectedInstanceIds.Count > 0)
         {
             if (!_selectedInstanceIds.All(id => x.MovieRecords.Any(m => m.RadarrInstanceId == id)))
@@ -169,6 +182,8 @@ else
 
     private Func<RadarrMovieRecord, bool> QuickFilterMovies => x =>
     {
+        if (_only != null && !_only.Contains(x.TmdbId.ToString()))
+            return false;
         if (string.IsNullOrWhiteSpace(_searchQuery))
             return true;
         if (x.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))

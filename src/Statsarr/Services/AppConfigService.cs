@@ -48,6 +48,7 @@ public class AppConfigService : IAppConfigService
                     && property.Metadata.Name != "Id")
                     property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
             stored.MatchesStale = true;
+            stored.MatchesRevision++;
         }
         await db.SaveChangesAsync(ct);
         _logger.LogInformation("Application configuration updated.");

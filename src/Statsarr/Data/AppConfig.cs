@@ -53,6 +53,8 @@ public class AppConfig
     public DateTime? SeerLastAttempt { get; set; }
 
     public bool MatchesStale { get; set; } = true;
+    /// <summary>Goes up with each change, so matches calculated from older data are not taken for current.</summary>
+    public long MatchesRevision { get; set; }
     public DateTime? MatchesComputedAtUtc { get; set; }
     public string? MatchesStateKey { get; set; }
 }
