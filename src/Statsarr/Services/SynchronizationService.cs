@@ -71,6 +71,8 @@ public class SynchronizationService : ISynchronizationService
         finally { SyncLock.Release(); }
     }
 
+    private const string Files = "Files";
+
     private async Task<SyncResult> SyncAllCoreAsync(bool forceFullSync, IProgress<SyncProgress>? progress, bool scanFiles, CancellationToken ct)
     {
         _logger.LogInformation("Starting global synchronization...");
@@ -97,7 +99,7 @@ public class SynchronizationService : ISynchronizationService
         {
             // First, so the titles are matched with these files at the end. A failure doesn't stop the services.
             var scan = scanFiles && _fileScanner != null
-                ? await RunServiceSyncAsync("Files", () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
+                ? await RunServiceSyncAsync(Files, () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
             Task<ServiceSyncResult[]> RunAsync((string Name, Func<Task> Action)[] jobs) =>
                 Task.WhenAll(jobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)));
             results = [.. await RunAsync(serviceJobs), .. await RunAsync(lookupJobs)];
@@ -147,7 +149,7 @@ public class SynchronizationService : ISynchronizationService
         }
         else
         {
-            var failedNames = string.Join(", ", syncResult.FailedServices.Select(s => s.ServiceName));
+            var failedNames = string.Join("; ", syncResult.FailedServices.Select(s => $"{s.ServiceName}: {s.ErrorMessage}"));
             _logger.LogWarning("Global synchronization completed with errors in {Duration}. Failed services: {FailedServices}", syncResult.TotalDuration, failedNames);
         }
 
@@ -184,7 +186,8 @@ public class SynchronizationService : ISynchronizationService
         catch (Exception ex)
         {
             sw.Stop();
-            _logger.LogError(ex, "Error syncing {ServiceName}", serviceName);
+            // The services log their own failures, with the instance.
+            if (serviceName == Files) _logger.LogError(ex, "File scan failed");
             return new ServiceSyncResult
             {
                 ServiceName = serviceName,

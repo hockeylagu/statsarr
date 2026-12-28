@@ -29,7 +29,7 @@ public class PlexClient : IPlexClient
         var pin = await SendAsync<PlexPinDto>(HttpMethod.Post, $"{PlexTv}/pins?strong=true", clientIdentifier, null, cancellationToken);
         if (pin is not { Id: > 0 } || string.IsNullOrEmpty(pin.Code))
             throw new InvalidDataException("Plex did not return a sign-in code.");
-        _logger.LogInformation("Requested Plex sign-in PIN {PinId}", pin.Id);
+        _logger.LogDebug("Requested Plex sign-in PIN {PinId}", pin.Id);
         return (pin.Id.ToString(), pin.Code);
     }
 
@@ -122,7 +122,7 @@ public class PlexClient : IPlexClient
 
             if (total == null || items.Count >= total)
             {
-                _logger.LogInformation("Read {Count} items from Plex library {LibraryId}", items.Count, libraryId);
+                _logger.LogDebug("Read {Count} items from Plex library {LibraryId}", items.Count, libraryId);
                 return items.Values.ToList();
             }
             // The library can change while it is being read, so try once more before giving up.

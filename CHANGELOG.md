@@ -9,7 +9,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Free up space** shows what was cleaned up: the titles you marked for deletion that are gone, why and when, and the space they freed. A title counts once a file scan finds none of its files.
 - Remove a show from **Next seasons** on the dashboard, with a reason and for how long, like in **Free up space**. Its details in **Matching** and **Sonarr** show the reason and can put it back.
 - An opened show in **Matching**, and its details, say what to do about its next season apart from whether to delete it: unmonitor it, monitor it, or leave it as it is. The seasons list shows which ones are monitored.
-- **Unmonitor next seasons**, **Monitor next seasons**, **Unmonitor show** and **Unmonitor movie** change it in Sonarr or Radarr from Statsarr, with **Undo**. The first two are on the dashboard too. Nothing changes when the title is not as Statsarr shows it any more, when someone has an open request for it in Seer, or during a sync. They start no search and delete nothing. A season that is still airing stays monitored.
+- **Unmonitor next seasons**, **Monitor next seasons**, **Unmonitor show** and **Unmonitor movie** change it in Sonarr or Radarr from Statsarr, with **Undo**. The first two are on the dashboard too. Nothing changes when the title is not as Statsarr shows it any more, when someone has an open request for it in Seer, or during a sync. They start no search and delete nothing. A season that is still airing stays monitored. **Logs** says what each one changed, and what it was before.
+- **Logs** shows what people do: titles marked for deletion or kept, shows left out of **Next seasons**, files matched by hand, titles cleaned up, and the connections and settings that changed. Keys, tokens and passwords are never in it.
 - Mark or keep only one season from its details, and keep a title until a date.
 - **Stop keeping** releases a title that was kept.
 - **Settings** says when an app has no links because its **Web address** is missing.
@@ -21,6 +22,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Next seasons** on the dashboard says how long ago a show was played instead of the date, and starts with the size like **Free up space**.
 - **Cleanup** says **Never watched** for a title in Plex that nobody played. A dash now only means that it is not in Plex.
 - **Matches** starts with the title of a movie or show instead of its file name, and shows the season in Sonarr instead of the file of one episode.
+- A sync writes about 25 lines in **Logs** instead of hundreds, and one that fails gives one error instead of up to three.
 - **Added** in the **Matching** table shows the day without the time.
 - **Watched by** shows the day beside each name, and the seasons list keeps each season on one line.
 - The details of a title have the same buttons as its row in **Cleanup**, instead of a list of policies. What applies to the whole show or movie is apart from what applies to only the open season or version.

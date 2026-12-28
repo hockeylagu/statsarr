@@ -132,4 +132,16 @@ public class SynchronizationServiceTests
 
         Assert.Equal(["plex", "tautulli"], calls);
     }
+
+    [Fact]
+    public async Task AFailedServiceIsNotLoggedAgainAsAnError()
+    {
+        var radarr = new Mock<IRadarrService>();
+        radarr.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("radarr-4k: refused"));
+        var log = new TestSupport.LogLines<SynchronizationService>();
+        await new SynchronizationService(Mock.Of<IPlexService>(), radarr.Object, Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
+            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), log).SyncAllAsync();
+        Assert.Contains("Radarr: radarr-4k: refused", Assert.Single(log, l => l.Contains("refused")));
+    }
 }

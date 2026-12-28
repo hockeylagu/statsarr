@@ -26,6 +26,7 @@ public sealed class MonitoringServiceTests : IDisposable
     private string? _failing;
     private bool _ignoresChanges;
     private readonly Mock<ISeerClient> _seer = new();
+    private readonly LogLines<MonitoringService> _log = new();
 
     public MonitoringServiceTests()
     {
@@ -46,7 +47,7 @@ public sealed class MonitoringServiceTests : IDisposable
             if (!_shows.ContainsKey(url)) return new(HttpStatusCode.NotFound);
             return new(HttpStatusCode.OK) { Content = new StringContent(_shows[url].ToJsonString()) };
         }));
-        _service = new MonitoringService(_factory, new SonarrClient(http, NullLogger<SonarrClient>.Instance), new RadarrClient(http, NullLogger<RadarrClient>.Instance), _seer.Object, NullLogger<MonitoringService>.Instance);
+        _service = new MonitoringService(_factory, new SonarrClient(http, NullLogger<SonarrClient>.Instance), new RadarrClient(http, NullLogger<RadarrClient>.Instance), _seer.Object, _log);
         using var db = _factory.CreateDbContext();
         db.SonarrInstances.AddRange(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k" }, new SonarrInstance { Id = 2, Name = "French", Url = "http://s2", ApiKey = "k" });
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k" });
@@ -54,6 +55,32 @@ public sealed class MonitoringServiceTests : IDisposable
     }
 
     public void Dispose() => _factory.Dispose();
+
+    [Fact]
+    public async Task TheLogSaysWhatChangedAndWhatItWas()
+    {
+        var show = Show();
+        await (await _service.UnmonitorAsync(show))();
+        await _service.UnmonitorAsync(Stored(show.Id), wholeShow: true);
+        await _service.UnmonitorAsync(Stored(show.Id), wholeShow: true);
+        Assert.Equal([
+            "Sonarr (TV): Show, new seasons all → none, season 3 monitored → unmonitored",
+            "Undo in Sonarr (TV): Show, new seasons none → all, season 3 unmonitored → monitored",
+            "Sonarr (TV): Show, show monitored → unmonitored, new seasons all → none, season 3 monitored → unmonitored",
+            "Sonarr (TV): Show, already set, nothing changed"], _log);
+    }
+
+    [Fact]
+    public async Task TheLogSaysWhenAChangeIsPutBackBecauseAnotherFailed()
+    {
+        var show = Show();
+        Show(2);
+        _failing = "http://s2";
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.UnmonitorAsync(show));
+        Assert.Equal([
+            "Sonarr (TV): Show, new seasons all → none, season 3 monitored → unmonitored",
+            "Put back in Sonarr (TV): Show, new seasons none → all, season 3 unmonitored → monitored"], _log);
+    }
 
     // Season 1 is complete, season 2 has some files, season 3 has none, and the specials are monitored.
     private SonarrSeriesRecord Show(int instance = 1, bool monitored = true, string newItems = "all", bool next = true, string? airing = null)

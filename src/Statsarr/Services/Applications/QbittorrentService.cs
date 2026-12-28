@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Clients;
 using Statsarr.Models;
 
@@ -34,6 +35,7 @@ public class QbittorrentService : IQbittorrentService
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         db.QbittorrentInstances.Add(instance);
         await db.SaveChangesAsync(ct);
+        _logger.LogInformation("Added qBittorrent {Name}", instance.Name);
     }
 
     public async Task UpdateInstanceAsync(Statsarr.Data.QbittorrentInstance instance, CancellationToken ct = default)
@@ -45,7 +47,9 @@ public class QbittorrentService : IQbittorrentService
         if (stored.Url != instance.Url) stored.LastSync = null;
         (stored.Name, stored.Url, stored.WebUrl, stored.Username, stored.Password) =
             (instance.Name, instance.Url, instance.WebUrl, instance.Username, instance.Password);
+        var changed = ChangedSettings.Of(db.Entry(stored));
         await db.SaveChangesAsync(ct);
+        if (changed.Length > 0) _logger.LogInformation("Changed qBittorrent {Name}: {Settings}", stored.Name, changed);
     }
 
     public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
@@ -59,6 +63,7 @@ public class QbittorrentService : IQbittorrentService
             db.TorrentRecords.RemoveRange(await db.TorrentRecords.Where(t => t.QbittorrentInstanceId == id).ToListAsync(ct));
             db.QbittorrentInstances.Remove(instance);
             await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Removed qBittorrent {Name}", instance.Name);
         }
     }
 
@@ -71,7 +76,7 @@ public class QbittorrentService : IQbittorrentService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error testing qBittorrent connection for URL: {Url}", url);
+            _logger.LogWarning(ex, "Error testing qBittorrent connection for URL: {Url}", url);
             return false;
         }
     }
@@ -112,8 +117,6 @@ public class QbittorrentService : IQbittorrentService
     {
         using var turn = await SyncTurn.TakeAsync($"qbittorrent {instanceId}", progress, ct);
         using var invalidate = _matchStore.MarkStaleWhenDone();
-        _logger.LogInformation("Starting synchronization for qBittorrent instance ID: {InstanceId}", instanceId);
-
         using var db = _dbContextFactory.CreateDbContext();
         var instance = await db.QbittorrentInstances.FindAsync(new object[] { instanceId }, ct);
 
@@ -122,6 +125,7 @@ public class QbittorrentService : IQbittorrentService
             _logger.LogWarning("qBit instance with ID {InstanceId} not found in database.", instanceId);
             return;
         }
+        _logger.LogInformation("Starting synchronization for qBittorrent instance: {Name} ({Url})", instance.Name, instance.Url);
 
         try
         {
@@ -262,7 +266,7 @@ public class QbittorrentService : IQbittorrentService
         }
 
         // Fall back to API if not cached
-        _logger.LogInformation("No cached files for hash {Hash}, fetching from API.", hash);
+        _logger.LogDebug("No cached files for hash {Hash}, fetching from API.", hash);
         var instance = await db.QbittorrentInstances.FindAsync(new object[] { instanceId }, ct);
 
         if (instance == null)
@@ -290,7 +294,7 @@ public class QbittorrentService : IQbittorrentService
                 });
                 db.TorrentFileRecords.AddRange(records);
                 await db.SaveChangesAsync(ct);
-                _logger.LogInformation("Cached {Count} files for torrent {Hash} in DB.", files.Count, hash);
+                _logger.LogDebug("Cached {Count} files for torrent {Hash} in DB.", files.Count, hash);
             }
         }
 

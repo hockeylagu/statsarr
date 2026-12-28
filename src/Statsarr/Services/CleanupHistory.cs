@@ -15,7 +15,7 @@ public enum CleanedState { Freed, StillOnDisk, WaitingForScan }
 /// Keeps what became of the titles marked for deletion. One counts when no app has it any more and a file scan
 /// finds none of its files, under any name, so a seeding torrent, a recycle bin or a failed sync never counts as freed space.
 /// </summary>
-public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory)
+public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILogger<CleanupHistory>? logger = null)
 {
     // Two pages can calculate the matches at once.
     private static readonly SemaphoreSlim Lock = new(1, 1);
@@ -43,9 +43,13 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory)
             }).ToListAsync(ct);
             if (scanned.Count == 0) return;
 
+            var alreadyGone = open.Where(r => r.GoneAt != null).ToHashSet();
             Settle(db, open, entries, scanned, scannedAt);
             Remember(db, open.Where(r => db.Entry(r).State != EntityState.Deleted && r.FreedAt == null).ToList(), marked, scanned);
             await db.SaveChangesAsync(ct);
+            foreach (var record in open.Where(r => r.FreedAt != null || r.GoneAt != null && !alreadyGone.Contains(r)))
+                logger?.LogInformation("Cleaned up: {Title}{Season}, {Result}", record.Title, record.Season is { } season ? $" - Season {season:D2}" : "",
+                    record.FreedAt != null ? $"{Helpers.FormattingHelper.FormatSize(record.FreedBytes)} freed" : "its space is not free yet");
         }
         finally
         {

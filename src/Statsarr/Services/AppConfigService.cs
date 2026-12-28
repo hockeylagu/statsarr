@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Helpers;
 
 namespace Statsarr.Services;
 
@@ -33,6 +34,7 @@ public class AppConfigService : IAppConfigService
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var stored = await db.AppConfigs.FindAsync([config.Id], ct);
+        var changed = "";
         if (stored == null) db.AppConfigs.Add(config);
         else
         {
@@ -47,10 +49,11 @@ public class AppConfigService : IAppConfigService
                     && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier) or nameof(AppConfig.PlexMachineId))
                     && property.Metadata.Name != "Id")
                     property.CurrentValue = db.Entry(config).Property(property.Metadata.Name).CurrentValue;
+            changed = ChangedSettings.Of(db.Entry(stored));
             stored.MatchesStale = true;
             stored.MatchesRevision++;
         }
         await db.SaveChangesAsync(ct);
-        _logger.LogInformation("Application configuration updated.");
+        if (changed.Length > 0) _logger.LogInformation("Settings changed: {Settings}", changed);
     }
 }

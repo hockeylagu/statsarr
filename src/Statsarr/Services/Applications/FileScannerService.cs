@@ -131,9 +131,8 @@ public class FileScannerService : IFileScannerService
         progress?.Report(new SyncProgress { Operation = "Looking for copies that could be hardlinks..." });
         await Task.Run(() => UnlinkedCopies.Mark(records, directoryPath, ct: cancellationToken), cancellationToken);
 
-        _logger.LogInformation("Saving scan results to database... Total files processed: {Count}, Total Directories: {DirCount}", fileCount, usedDirectories.Count);
         await dbContext.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Successfully completed file scan for directory: {DirectoryPath}", directoryPath);
+        _logger.LogInformation("Successfully scanned {DirectoryPath}: {Count} files in {DirCount} folders.", directoryPath, fileCount, usedDirectories.Count);
     }
 
     private record ScannedFile(string Path, long Size, FileAllocation? Allocation);

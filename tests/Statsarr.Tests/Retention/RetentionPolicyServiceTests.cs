@@ -485,4 +485,31 @@ public class RetentionPolicyServiceTests
         await engine.PopulateDeletionPrioritiesAsync([.. files, better]);
         Assert.All(files.Append(better), f => Assert.Equal(RetentionPolicyType.KeepForever, f.RetentionPolicy));
     }
+
+    [Fact]
+    public async Task TheLogSaysWhatWasDecided()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var log = new LogLines<RetentionPolicyService>();
+        var policies = new RetentionPolicyService(factory, logger: log);
+        var movie = CreateMovie("up.mkv", 5);
+        var show = new SonarrSeriesRecord { Title = "Friends", TvdbId = 7 };
+
+        await policies.MarkForDeletionAsync(Row(movie));
+        await policies.KeepAsync(Row(movie), "Favorite", new DateOnly(2030, 1, 2));
+        await policies.UnkeepAsync([Row(movie)]);
+        await policies.UnkeepAsync([Row(movie)]);
+        await policies.SetPolicyAsync(movie, RetentionPolicyType.Disposable);
+        await policies.SetPolicyAsync(movie, RetentionPolicyType.Standard);
+        await policies.DeletePolicyAsync(await policies.SkipNextSeasonsAsync(show, "Requested later"));
+
+        Assert.Equal([
+            "Marked for deletion: up.mkv",
+            "Kept until 2030-01-02: up.mkv, Favorite (was marked for deletion)",
+            "No longer kept until 2030-01-02: up.mkv",
+            "Disposable: up.mkv",
+            "No longer disposable: up.mkv",
+            "Left out of Next seasons: Friends, Requested later",
+            "Back in Next seasons: Friends"], log);
+    }
 }

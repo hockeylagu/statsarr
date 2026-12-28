@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Clients;
 using Statsarr.Models;
 
@@ -26,7 +27,6 @@ public class RadarrService : IRadarrService
 
     public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting synchronization for all Radarr instances...");
         var instances = await GetInstancesAsync(ct);
         progress?.Report(new SyncProgress { Operation = "Syncing all Radarr instances...", Total = instances.Count });
         var failures = new List<Exception>();
@@ -309,6 +309,7 @@ public class RadarrService : IRadarrService
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         db.RadarrInstances.Add(instance);
         await db.SaveChangesAsync(ct);
+        _logger.LogInformation("Added Radarr {Name}", instance.Name);
     }
 
     public async Task UpdateInstanceAsync(RadarrInstance instance, CancellationToken ct = default)
@@ -320,7 +321,9 @@ public class RadarrService : IRadarrService
         if (stored.Url != instance.Url) stored.LastSync = null;
         (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
             (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey, instance.RemotePath, instance.LocalPath);
+        var changed = ChangedSettings.Of(db.Entry(stored));
         await db.SaveChangesAsync(ct);
+        if (changed.Length > 0) _logger.LogInformation("Changed Radarr {Name}: {Settings}", stored.Name, changed);
     }
 
     public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
@@ -332,6 +335,7 @@ public class RadarrService : IRadarrService
         {
             db.RadarrInstances.Remove(instance);
             await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Removed Radarr {Name}", instance.Name);
         }
     }
 
@@ -344,7 +348,7 @@ public class RadarrService : IRadarrService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error testing Radarr connection for URL: {Url}", url);
+            _logger.LogWarning(ex, "Error testing Radarr connection for URL: {Url}", url);
             return false;
         }
     }

@@ -264,7 +264,6 @@ else
 
         try
         {
-            Logger.LogInformation("Starting LoadMovies (Manual Refresh)...");
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await RadarrService.SyncAllInstancesAsync(progress: progress);
@@ -279,7 +278,6 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error in manual refresh");
             _syncProgress = new SyncProgress 
             { 
                 Operation = "Radarr sync failed", 

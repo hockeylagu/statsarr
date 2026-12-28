@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Clients;
 using Statsarr.Models;
 
@@ -26,7 +27,6 @@ public class SonarrService : ISonarrService
 
     public async Task SyncAllInstancesAsync(bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default)
     {
-        _logger.LogInformation("Starting synchronization for all Sonarr instances...");
         var instances = await GetInstancesAsync(ct);
         progress?.Report(new SyncProgress { Operation = "Syncing all Sonarr instances...", Total = instances.Count });
         var failures = new List<Exception>();
@@ -421,6 +421,7 @@ public class SonarrService : ISonarrService
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         db.SonarrInstances.Add(instance);
         await db.SaveChangesAsync(ct);
+        _logger.LogInformation("Added Sonarr {Name}", instance.Name);
     }
 
     public async Task UpdateInstanceAsync(SonarrInstance instance, CancellationToken ct = default)
@@ -432,7 +433,9 @@ public class SonarrService : ISonarrService
         if (stored.Url != instance.Url) stored.LastSync = null;
         (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
             (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey, instance.RemotePath, instance.LocalPath);
+        var changed = ChangedSettings.Of(db.Entry(stored));
         await db.SaveChangesAsync(ct);
+        if (changed.Length > 0) _logger.LogInformation("Changed Sonarr {Name}: {Settings}", stored.Name, changed);
     }
 
     public async Task DeleteInstanceAsync(int id, CancellationToken ct = default)
@@ -444,6 +447,7 @@ public class SonarrService : ISonarrService
         {
             db.SonarrInstances.Remove(instance);
             await db.SaveChangesAsync(ct);
+            _logger.LogInformation("Removed Sonarr {Name}", instance.Name);
         }
     }
 
@@ -456,7 +460,7 @@ public class SonarrService : ISonarrService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error testing Sonarr connection for URL: {Url}", url);
+            _logger.LogWarning(ex, "Error testing Sonarr connection for URL: {Url}", url);
             return false;
         }
     }

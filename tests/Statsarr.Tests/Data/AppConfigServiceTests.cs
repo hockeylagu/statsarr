@@ -97,4 +97,27 @@ public class AppConfigServiceTests
         Assert.False(stored.HistoryImported);
         Assert.Null(stored.SeerLastSync);
     }
+
+    [Fact]
+    public async Task TheLogNamesTheChangedSettingsButNeverAKeyOrAddress()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var log = new LogLines<AppConfigService>();
+        var service = new AppConfigService(factory, log);
+        await service.GetConfigAsync();
+        log.Clear();
+
+        var form = await service.GetConfigAsync();
+        await service.UpdateConfigAsync(form);
+        Assert.Empty(log);
+
+        (form.PlexUrl, form.PlexToken, form.TautulliApiKey, form.SeerApiKey, form.SyncSchedule) = ("http://private", "secret1", "secret2", "secret3", null);
+        form.RootScanFolder = "/data";
+        await service.UpdateConfigAsync(form);
+
+        var line = Assert.Single(log);
+        foreach (var part in new[] { "plex URL", "plex token", "tautulli API key", "seer API key", "root scan folder none → /data", "→ none" }) Assert.Contains(part, line);
+        Assert.DoesNotContain("secret", line);
+        Assert.DoesNotContain("private", line);
+    }
 }

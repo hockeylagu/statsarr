@@ -201,7 +201,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     private async Task<List<MatchedMediaEntry>> ComputeMatchesAsync(CancellationToken ct)
     {
-        _logger.LogInformation("Starting media matching...");
+        _logger.LogDebug("Starting media matching...");
 
         // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers)
         var radarrLookupTask = _radarrService.GetMovieFileLookupAsync(ct);
@@ -750,7 +750,7 @@ public class MediaMatchingService : IMediaMatchingService
         // 12. Populate Deletion Priorities and Rules
         await _deletionRuleService.PopulateDeletionPrioritiesAsync(results, ct);
 
-        _logger.LogInformation("Successfully matched {Total} media entries.", results.Count);
+        _logger.LogDebug("Successfully matched {Total} media entries.", results.Count);
 
         var statusSummary = results.GroupBy(r => r.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
@@ -964,7 +964,7 @@ public class MediaMatchingService : IMediaMatchingService
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         int removed = results.RemoveAll(e =>
             e.Status == MatchStatus.QbitOnly && !e.IsManualMatch && e.Torrent != null && linked.Contains(e.Torrent.Hash));
-        if (removed > 0) _logger.LogInformation("Skipped {Count} extra files that belong to linked torrents.", removed);
+        if (removed > 0) _logger.LogDebug("Skipped {Count} extra files that belong to linked torrents.", removed);
     }
 
     /// <summary>

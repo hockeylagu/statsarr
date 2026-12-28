@@ -180,7 +180,7 @@ public class TautulliService : ITautulliService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error testing Tautulli connection for URL: {Url}", url);
+            _logger.LogWarning(ex, "Error testing Tautulli connection for URL: {Url}", url);
             return false;
         }
     }

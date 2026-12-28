@@ -88,4 +88,23 @@ public class ManualMatchServiceTests
         Assert.Equal(20, saved.SonarrEpisodeId);
         Assert.Equal(21, saved.SonarrEpisodeId2);
     }
+
+    [Fact]
+    public async Task TheLogSaysWhatAFileWasMatchedWith()
+    {
+        using var factory = TestSupport.TestDbContextFactory.CreateSqlite();
+        using (var db = factory.CreateDbContext())
+        {
+            db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s", ApiKey = "k" });
+            db.SonarrSeriesRecords.Add(new SonarrSeriesRecord
+            {
+                SonarrInstanceId = 1, SonarrSeriesId = 4, Title = "Friends",
+                EpisodeRecords = [new() { SonarrEpisodeId = 10, SeriesId = 4, SeasonNumber = 1, EpisodeNumber = 2 }]
+            });
+            await db.SaveChangesAsync();
+        }
+        var log = new TestSupport.LogLines<ManualMatchService>();
+        await new ManualMatchService(factory, log).SaveManualMatchAsync(new ManualMatch { FileName = "a.mkv", SonarrInstanceId = 1, SonarrSeriesId = 4, SonarrEpisodeId = 10, TorrentHash = "abc" });
+        Assert.Equal(["Matched by hand: a.mkv with Sonarr Friends S01E02, qBittorrent abc"], log);
+    }
 }

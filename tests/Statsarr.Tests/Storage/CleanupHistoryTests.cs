@@ -167,4 +167,21 @@ public sealed class CleanupHistoryTests : IDisposable
         await _history.UpdateAsync([]);
         Assert.Equal(0, (await SingleAsync()).Bytes);
     }
+
+    [Fact]
+    public async Task TheLogSaysOnceWhatWasCleanedUp()
+    {
+        var log = new LogLines<CleanupHistory>();
+        var history = new CleanupHistory(_factory, log);
+        await ScanAsync((Library, "1"));
+        await history.UpdateAsync([Movie()]);
+        await history.UpdateAsync([]);
+        await history.UpdateAsync([]);
+        await ScanAsync();
+        await history.UpdateAsync([]);
+        await history.UpdateAsync([]);
+        Assert.Equal(2, log.Count);
+        Assert.Equal("Cleaned up: Up (2009), its space is not free yet", log[0]);
+        Assert.Matches("^Cleaned up: Up \\(2009\\), 4.* freed$", log[1]);
+    }
 }

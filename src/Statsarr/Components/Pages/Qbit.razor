@@ -221,7 +221,6 @@ else
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Global error in manual refresh");
             _syncProgress = new SyncProgress 
             { 
                 Operation = "qBittorrent sync failed", 
@@ -232,7 +231,6 @@ else
         finally
         {
             _isLoading = false;
-            Logger.LogInformation("Manual refresh complete.");
             StateHasChanged();
         }
     }

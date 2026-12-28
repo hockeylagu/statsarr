@@ -482,7 +482,11 @@ public class PlexService : IPlexService
             await _client.GetLibrariesAsync(new PlexServer(url, token, await GetClientIdentifierAsync(ct)), ct);
             return null;
         }
-        catch (PlexAuthenticationException ex) { return ex.Message; }
+        catch (PlexAuthenticationException ex)
+        {
+            _logger.LogWarning("Plex connection test failed for {Url}: {Reason}", url, ex.Message);
+            return ex.Message;
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Plex connection test failed for {Url}", url);

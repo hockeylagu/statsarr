@@ -72,7 +72,7 @@ public class StorageVolumeService : IStorageVolumeService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed = true;
-                _logger.LogWarning(ex, "Could not fetch diskspace from Radarr instance {Name}", instance.Name);
+                _logger.LogWarning("Could not read the disk space from Radarr {Name}: {Reason}", instance.Name, ex.Message);
             }
         }
 
@@ -90,7 +90,7 @@ public class StorageVolumeService : IStorageVolumeService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed = true;
-                _logger.LogWarning(ex, "Could not fetch diskspace from Sonarr instance {Name}", instance.Name);
+                _logger.LogWarning("Could not read the disk space from Sonarr {Name}: {Reason}", instance.Name, ex.Message);
             }
         }
 

@@ -44,26 +44,14 @@ public class SeerClient : ISeerClient
         using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
         request.Headers.Add("X-Api-Key", apiKey);
 
-        try
-        {
-            _logger.LogInformation("Fetching requests from Seer at {Url} (Skip {Skip}, Take {Take})", url, skip, take);
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-                throw new InvalidOperationException("Seer refused the API key.");
-            response.EnsureSuccessStatusCode();
+        _logger.LogDebug("Fetching requests from Seer at {Url} (Skip {Skip}, Take {Take})", url, skip, take);
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            throw new InvalidOperationException("Seer refused the API key.");
+        response.EnsureSuccessStatusCode();
 
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            return await JsonSerializer.DeserializeAsync<SeerRequestPage>(stream, JsonOptions, ct) ?? new SeerRequestPage();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch requests from Seer at {Url}", url);
-            throw;
-        }
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        return await JsonSerializer.DeserializeAsync<SeerRequestPage>(stream, JsonOptions, ct) ?? new SeerRequestPage();
     }
 
     public async Task<string?> GetTitleAsync(string url, string apiKey, string mediaType, int tmdbId, CancellationToken ct = default)
@@ -104,7 +92,7 @@ public class SeerClient : ISeerClient
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to test connection to Seer at {Url}", url);
+            _logger.LogWarning(ex, "Failed to test connection to Seer at {Url}", url);
             return false;
         }
     }

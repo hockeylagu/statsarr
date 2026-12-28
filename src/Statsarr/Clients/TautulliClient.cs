@@ -40,37 +40,24 @@ public class TautulliClient : ITautulliClient
             }
         }
 
-        _logger.LogInformation("Fetching history from Tautulli at {Url} (Start {Start}, Length {Length})", url, start, length);
+        _logger.LogDebug("Fetching history from Tautulli at {Url} (Start {Start}, Length {Length})", url, start, length);
 
-        try
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        // Refusals (wrong key, API turned off) come as 4xx with the reason in the usual JSON.
+        if (!response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json")
+            response.EnsureSuccessStatusCode();
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, JsonOptions, cancellationToken);
+
+        if (result?.Response.Result == "success")
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            // Refusals (wrong key, API turned off) come as 4xx with the reason in the usual JSON.
-            if (!response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json")
-                response.EnsureSuccessStatusCode();
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var result = await JsonSerializer.DeserializeAsync<TautulliResponse<TautulliHistoryData>>(stream, JsonOptions, cancellationToken);
-
-            if (result?.Response.Result == "success")
-            {
-                return result.Response.Data;
-            }
-
-            var errorMessage = result?.Response.Message ?? "Unknown Tautulli API error";
-            _logger.LogWarning("Tautulli API returned error: {Message}", errorMessage);
-            throw new InvalidOperationException($"Tautulli API returned error: {errorMessage}");
+            return result.Response.Data;
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to fetch Tautulli history");
-            throw;
-        }
+
+        var errorMessage = result?.Response.Message ?? "Unknown Tautulli API error";
+        throw new InvalidOperationException($"Tautulli API returned error: {errorMessage}");
     }
 
     public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)

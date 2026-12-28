@@ -379,4 +379,22 @@ public class ArrServiceTests : IDisposable
 
         Assert.False(await store.IsFreshAsync("state-1"));
     }
+
+    [Fact]
+    public async Task TheLogSaysWhichConnectionChangedWithoutItsKey()
+    {
+        var log = new LogLines<RadarrService>();
+        var service = new RadarrService(_radarr.Object, _factory, log);
+        var added = new RadarrInstance { Name = "4K", Url = "http://r2", ApiKey = "secret1" };
+        await service.AddInstanceAsync(added);
+        await service.UpdateInstanceAsync(added);
+        await service.UpdateInstanceAsync(new RadarrInstance { Id = added.Id, Name = "UHD", Url = "http://r3", ApiKey = "secret2" });
+        await service.DeleteInstanceAsync(added.Id);
+
+        Assert.Equal(3, log.Count);
+        Assert.Equal("Added Radarr 4K", log[0]);
+        foreach (var part in new[] { "Changed Radarr UHD: ", "name 4K → UHD", "URL", "API key" }) Assert.Contains(part, log[1]);
+        Assert.Equal("Removed Radarr UHD", log[2]);
+        Assert.DoesNotContain(log, l => l.Contains("secret"));
+    }
 }

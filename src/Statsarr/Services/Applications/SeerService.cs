@@ -167,7 +167,7 @@ public class SeerService : ISeerService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error testing Seer connection for URL: {Url}", url);
+            _logger.LogWarning(ex, "Error testing Seer connection for URL: {Url}", url);
             return false;
         }
     }

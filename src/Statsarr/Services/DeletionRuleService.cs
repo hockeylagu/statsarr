@@ -63,8 +63,6 @@ public class DeletionRuleService : IDeletionRuleService
 
     public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, bool verifyAllocation, CancellationToken ct = default)
     {
-        _logger.LogInformation("Calculating deletion priorities for {Count} entries...", entries.Count);
-
         var now = DateTime.UtcNow;
         var todayLocal = DateOnly.FromDateTime(DateTime.Now);
 
@@ -595,12 +593,8 @@ public class DeletionRuleService : IDeletionRuleService
 
         var summary = entries.GroupBy(e => e.DeletionLevel)
             .Select(g => new { Level = g.Key, Count = g.Count() })
-            .OrderBy(s => s.Level);
-
-        foreach (var s in summary)
-        {
-            _logger.LogInformation("Flagged {Count} items for deletion priority: {Level}", s.Count, s.Level);
-        }
+            .OrderByDescending(s => s.Level);
+        _logger.LogInformation("Matched {Count} titles. Deletion priority: {Levels}", entries.Count, string.Join(", ", summary.Select(s => $"{s.Level} {s.Count}")));
     }
 
     /// <summary>

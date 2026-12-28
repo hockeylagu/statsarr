@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Statsarr.Data;
 using Statsarr.Models;
 
@@ -8,11 +9,41 @@ public class RetentionPolicyService : IRetentionPolicyService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IMatchStore? _matchStore;
+    private readonly ILogger _logger;
 
-    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMatchStore? matchStore = null)
+    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMatchStore? matchStore = null, ILogger<RetentionPolicyService>? logger = null)
     {
         _dbContextFactory = dbContextFactory;
         _matchStore = matchStore;
+        _logger = logger ?? NullLogger<RetentionPolicyService>.Instance;
+    }
+
+    private void LogSet(RetentionPolicyRecord record, string before)
+    {
+        var choice = Choice(record);
+        _logger.LogInformation("{Choice}: {Title}{Reason}{Before}", char.ToUpperInvariant(choice[0]) + choice[1..], record.Title,
+            string.IsNullOrWhiteSpace(record.Notes) ? "" : $", {record.Notes}", before.Length == 0 || before == choice ? "" : $" (was {before})");
+    }
+
+    private void LogRemoved(IEnumerable<RetentionPolicyRecord> records)
+    {
+        foreach (var record in records)
+            if (record.StableKey.StartsWith(SkipPrefix)) _logger.LogInformation("Back in Next seasons: {Title}", record.Title);
+            else _logger.LogInformation("No longer {Choice}: {Title}", Choice(record), record.Title);
+    }
+
+    private static string Choice(RetentionPolicyRecord record)
+    {
+        var until = record.KeepUntilDate is { } day ? $" until {day:yyyy-MM-dd}" : "";
+        if (record.StableKey.StartsWith(SkipPrefix)) return "left out of Next seasons" + until;
+        return record.Policy switch
+        {
+            RetentionPolicyType.Delete => "marked for deletion",
+            RetentionPolicyType.HighReplayValue => "kept for its high replay value",
+            RetentionPolicyType.Disposable => "disposable",
+            RetentionPolicyType.Standard => "standard",
+            _ => "kept" + (until.Length > 0 ? until : " forever")
+        };
     }
 
     public async Task<List<RetentionPolicyRecord>> GetPoliciesAsync(CancellationToken ct = default)
@@ -52,11 +83,13 @@ public class RetentionPolicyService : IRetentionPolicyService
             if (existing != null || kept.Count > 0)
             {
                 await db.SaveChangesAsync(ct);
+                LogRemoved(existing != null ? kept.Append(existing) : kept);
                 if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
             }
             return;
         }
 
+        var before = existing == null ? "" : Choice(existing);
         if (existing != null)
         {
             existing.Policy = policy;
@@ -68,7 +101,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         }
         else
         {
-            db.RetentionPolicies.Add(new RetentionPolicyRecord
+            db.RetentionPolicies.Add(existing = new RetentionPolicyRecord
             {
                 StableKey = stableKey,
                 Aliases = string.Join(",", keys.Skip(1)),
@@ -82,6 +115,8 @@ public class RetentionPolicyService : IRetentionPolicyService
         }
 
         await db.SaveChangesAsync(ct);
+        LogRemoved(kept);
+        LogSet(existing, before);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
@@ -136,6 +171,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         var record = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == key, ct)
             // The show can be stored under another of its ids.
             ?? (row.IsWholeShow ? (await db.RetentionPolicies.ToListAsync(ct)).FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
+        var before = record == null ? "" : Choice(record);
         if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
         record.MediaType = row.IsWholeShow || IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
         record.Title = row.FileName;
@@ -144,6 +180,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         record.Notes = notes;
         record.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        LogSet(record, before);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
         return record.StableKey;
     }
@@ -165,6 +202,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (marks.Count == 0) return;
         db.RetentionPolicies.RemoveRange(marks);
         await db.SaveChangesAsync(ct);
+        LogRemoved(marks);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
@@ -176,6 +214,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         {
             db.RetentionPolicies.Remove(existing);
             await db.SaveChangesAsync(ct);
+            LogRemoved([existing]);
             if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
         }
     }

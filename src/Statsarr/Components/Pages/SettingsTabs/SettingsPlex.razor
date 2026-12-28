@@ -7,6 +7,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JSRuntime
+@inject ILogger<SettingsPlex> Logger
 
 <MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
@@ -194,6 +195,7 @@
 
             if (token == null)
             {
+                Logger.LogWarning("Plex sign-in was not approved in time");
                 Snackbar.Add("Plex sign-in timed out. Please try again.", Severity.Error);
                 return;
             }
@@ -202,6 +204,8 @@
             _signedIn = true;
             await SaveConfig();
             var error = await PlexService.TestConnectionAsync(Config.PlexUrl, token, ct);
+            if (error == null) Logger.LogInformation("Signed in to Plex");
+            else Logger.LogWarning("Signed in to Plex, but the server did not accept the connection: {Reason}", error);
             Snackbar.Add(error == null ? "Signed in to Plex." : $"Signed in, but the server did not accept the connection. {error}",
                 error == null ? Severity.Success : Severity.Warning);
         }
@@ -211,6 +215,7 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Plex sign-in failed");
             Snackbar.Add($"Error communicating with Plex: {ex.Message}", Severity.Error);
         }
         finally

@@ -43,18 +43,38 @@ public class ManualMatchService : IManualMatchService
             existing.TorrentHash = match.TorrentHash;
             existing.LastUpdated = DateTime.UtcNow;
             db.ManualMatches.Update(existing);
-            _logger.LogInformation("Updated manual match for file {FileName}.", match.FileName);
         }
         else
         {
             match.CreatedAt = DateTime.UtcNow;
             match.LastUpdated = DateTime.UtcNow;
             db.ManualMatches.Add(match);
-            _logger.LogInformation("Created manual match for file {FileName}.", match.FileName);
         }
 
         await db.SaveChangesAsync(ct);
+        _logger.LogInformation("Matched by hand: {FileName} with {Match}", match.FileName, await DescribeAsync(db, match, ct));
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+    }
+
+    private static async Task<string> DescribeAsync(AppDbContext db, ManualMatch match, CancellationToken ct)
+    {
+        var parts = new List<string>();
+        if (match.RadarrMovieId is { } movie)
+            parts.Add("Radarr " + (await db.RadarrMovieRecords.Where(m => m.RadarrMovieId == movie && m.RadarrInstanceId == match.RadarrInstanceId).Select(m => m.Title).FirstOrDefaultAsync(ct) ?? $"movie {movie}"));
+        if (match.SonarrSeriesId is { } series)
+        {
+            var title = await db.SonarrSeriesRecords.Where(s => s.SonarrSeriesId == series && s.SonarrInstanceId == match.SonarrInstanceId).Select(s => s.Title).FirstOrDefaultAsync(ct) ?? $"series {series}";
+            var episodes = await db.SonarrEpisodeRecords.Where(e => e.Series!.SonarrInstanceId == match.SonarrInstanceId && e.Series.SonarrSeriesId == series
+                    && (e.SonarrEpisodeId == match.SonarrEpisodeId || e.SonarrEpisodeId == match.SonarrEpisodeId2))
+                .OrderBy(e => e.EpisodeNumber).Select(e => new { e.SeasonNumber, e.EpisodeNumber }).ToListAsync(ct);
+            parts.Add(string.Join(" ", episodes.Select(e => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}").Prepend("Sonarr " + title)));
+        }
+        if (!string.IsNullOrEmpty(match.PlexKey))
+            parts.Add("Plex " + (await db.PlexMovieRecords.Where(m => m.PlexKey == match.PlexKey).Select(m => m.Title).FirstOrDefaultAsync(ct)
+                ?? await db.PlexEpisodeRecords.Where(e => e.PlexKey == match.PlexKey).Select(e => e.Title).FirstOrDefaultAsync(ct) ?? match.PlexKey));
+        if (!string.IsNullOrEmpty(match.TorrentHash))
+            parts.Add("qBittorrent " + (await db.TorrentRecords.Where(t => t.Hash == match.TorrentHash).Select(t => t.Name).FirstOrDefaultAsync(ct) ?? match.TorrentHash));
+        return parts.Count == 0 ? "nothing" : string.Join(", ", parts);
     }
 
     public async Task DeleteManualMatchAsync(int id, CancellationToken ct = default)
@@ -67,7 +87,7 @@ public class ManualMatchService : IManualMatchService
             db.ManualMatches.Remove(match);
             await db.SaveChangesAsync(ct);
             if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
-            _logger.LogInformation("Deleted manual match for file {FileName}.", fileName);
+            _logger.LogInformation("Removed the match by hand of {FileName}", fileName);
         }
     }
 }
