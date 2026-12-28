@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "statsarr",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "watch",
+        "--non-interactive",
+        "--project",
+        "src/Statsarr",
+        "run",
+        "--no-launch-profile",
+        "--",
+        "--environment",
+        "Development",
+        "--urls",
+        "http://localhost:5010"
+      ],
+      "port": 5010
+    }
+  ]
+}
