@@ -6,6 +6,9 @@ namespace Statsarr.Services;
 
 public class DeletionRuleService : IDeletionRuleService
 {
+    /// <summary>Titles that score less are not suggested.</summary>
+    public const int LowestScore = 20;
+
     public const string SeedingRule = "Protected: Actively seeding";
     public const string WaitingForShow = "Waiting for the rest of the show";
     private const string KeptLabel = "Protected: Torrent marked";
@@ -573,7 +576,7 @@ public class DeletionRuleService : IDeletionRuleService
             entry.DeletionReasons = reasons;
             entry.DeletionLevel = finalScore switch
             {
-                < 20 => DeletionPriority.None,
+                < LowestScore => DeletionPriority.None,
                 < 40 => DeletionPriority.Low,
                 < 60 => DeletionPriority.Normal,
                 < 80 => DeletionPriority.Important,

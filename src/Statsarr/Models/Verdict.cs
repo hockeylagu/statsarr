@@ -2,16 +2,20 @@ using Statsarr.Data;
 
 namespace Statsarr.Models;
 
-public enum VerdictKind { No, NotYet, Maybe, Probably, Yes, Marked }
+public enum VerdictKind { No, NotYet, Check, Maybe, Probably, Yes, Marked }
 
 /// <summary>The answer to "should I delete it?", in a few words, and the one thing that decides it.</summary>
 public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null)
 {
+    /// <summary>
+    /// The colours mean the same everywhere: red for deleting and for what failed, orange for what someone has to look at or decide,
+    /// green for what is safe or works, and none for what waits by itself or only is a fact.
+    /// </summary>
     public MudBlazor.Color Color => Kind switch
     {
         VerdictKind.Yes or VerdictKind.Marked => MudBlazor.Color.Error,
-        VerdictKind.Probably or VerdictKind.NotYet => MudBlazor.Color.Warning,
-        VerdictKind.Maybe => MudBlazor.Color.Default,
+        VerdictKind.Probably or VerdictKind.Check => MudBlazor.Color.Warning,
+        VerdictKind.Maybe or VerdictKind.NotYet => MudBlazor.Color.Default,
         _ => MudBlazor.Color.Success
     };
 
@@ -33,8 +37,8 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
         if (entry.RetentionPolicy == RetentionPolicyType.Delete)
             return new(VerdictKind.Marked, "Marked for deletion", entry.DeletionLevel == DeletionPriority.None ? why : null);
         if (entry.IsPolicyProtected) return new(VerdictKind.No, "Keep it", why);
-        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.NotYet, "Can't tell yet", why);
-        if (rule.StartsWith("Review required")) return new(VerdictKind.NotYet, "Check it first", why);
+        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.Check, "Can't tell yet", why);
+        if (rule.StartsWith("Review required")) return new(VerdictKind.Check, "Check it first", why);
         if (entry.DeletionLevel != DeletionPriority.None)
             return entry.DeletionLevel switch
             {
@@ -43,9 +47,15 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
                 _ => new(VerdictKind.Maybe, "Maybe", "low score")
             };
         if (rule.Contains("[Score:")) return new(VerdictKind.No, "No", "low score");
+        // It would not be suggested after the wait either.
+        if (entry.IsScoredOnly && entry.ShownScore < Services.DeletionRuleService.LowestScore)
+        {
+            if (entry.DeletionReasons is not [{ ScoreDelta: 0 } only]) return new(VerdictKind.No, "No", "low score");
+            return IsNew(only.Description) ? new(VerdictKind.NotYet, "Not yet", Lower(only.Description)) : new(VerdictKind.No, "No", Lower(only.Description));
+        }
         // These pass by themselves or after a change elsewhere. The others say that someone still wants it.
         if (rule is Services.DeletionRuleService.SeedingRule or Services.DeletionRuleService.UnmonitorRule
-            || rule.StartsWith("Waiting for") || rule.StartsWith("Protected: Added") || rule.StartsWith("Protected: Requested"))
+            || rule.StartsWith("Waiting for") || IsNew(rule.Replace("Protected: ", "")))
             return new(VerdictKind.NotYet, "Not yet", why);
         return new(VerdictKind.No, "No", why.Length > 0 ? why : "nothing speaks for it");
     }
@@ -57,6 +67,8 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
         DeletionPriority.Important => "Probably",
         _ => "Maybe"
     };
+
+    private static bool IsNew(string reason) => reason.StartsWith("Added within") || reason.StartsWith("Requested within");
 
     private static string Lower(string text) => text.Length > 1 && char.IsLower(text[1]) ? char.ToLowerInvariant(text[0]) + text[1..] : text;
 }

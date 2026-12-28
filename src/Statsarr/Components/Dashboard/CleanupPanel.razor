@@ -120,7 +120,7 @@
                     </MudText>
                     @if (item.State != CleanedState.Freed)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Warning">@(item.State == CleanedState.StillOnDisk ? "Files still on disk" : "Waiting for a file scan")</MudText>
+                        <MudText Typo="Typo.body2" Color="@(item.State == CleanedState.StillOnDisk ? Color.Warning : Color.Default)">@(item.State == CleanedState.StillOnDisk ? "Files still on disk" : "Waiting for a file scan")</MudText>
                     }
                 </div>
             }

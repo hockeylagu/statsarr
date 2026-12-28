@@ -17,6 +17,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
+- Orange now only marks what needs a look or a decision. A title that just waits, such as one that still seeds, has no colour, and says "Don't delete" when it scores too low to be suggested anyway.
 - A title on the dashboard opens in **Cleanup**, on its own and with its row open. So does a request that is still waiting for some of its episodes.
 - Keeping a show only protects its files. It no longer hides the show from **Next seasons**.
 - Long times are in months and years, such as "Unwatched for 3 years" instead of "1209 days".

@@ -40,7 +40,7 @@
                         </div>
                         @if (Entry.IsSuggestedFavorite)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
                         }
                         <DecisionActions Entry="scope.Title" Rows="scope.Rows" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
                         @if (scope.Choice == RetentionPolicyType.Standard)
