@@ -3,6 +3,7 @@
 @inject IConfiguration Configuration
 
 @((MarkupString)$"<style>{_colors.ToCss()}</style>")
+@((MarkupString)Statsarr.Helpers.ServiceIcons.Gradients)
 <MudThemeProvider Theme="_theme" @rendermode="InteractiveServer" IsDarkMode="true" />
 <MudDialogProvider @rendermode="InteractiveServer" />
 <MudSnackbarProvider @rendermode="InteractiveServer" />
