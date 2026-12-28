@@ -75,7 +75,7 @@ else if (_storage.Ready)
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
         <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
-        <UnmonitorPanel Matches="_matches" />
+        <UnmonitorPanel Matches="_matches" OnChanged="ReloadMatches" />
     </div>
 }
 else if (_matching.Busy)

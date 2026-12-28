@@ -9,6 +9,8 @@ public interface IRetentionPolicyService
     Task SetPolicyAsync(MatchedMediaEntry entry, RetentionPolicyType policy, DateOnly? keepUntilDate = null, string? notes = null, CancellationToken ct = default);
     /// <summary>Keeps one row (a movie, a show, a season, an episode or a download) out of the cleanup suggestions. Returns the key that undoes it.</summary>
     Task<string> KeepAsync(MatchedMediaRecord row, string reason, DateOnly? until = null, CancellationToken ct = default);
+    /// <summary>Leaves a show out of the advice on its next seasons. It can still be suggested for deletion. Returns the key that undoes it.</summary>
+    Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string reason, DateOnly? until = null, CancellationToken ct = default);
     /// <summary>Marks one row for deletion. Deletes nothing. Returns the key that undoes it.</summary>
     Task<string> MarkForDeletionAsync(MatchedMediaRecord row, CancellationToken ct = default);
     Task<string> MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default);

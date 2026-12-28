@@ -23,14 +23,17 @@
 </MudDialog>
 
 @code {
-    public sealed record Choice(string Reason, DateOnly? Until);
+    // Why the next seasons of a show stay as they are.
+    public static readonly string[] KeepMonitored = ["Want to watch", "Favorite", "Someone asked for it", "Watch when it ends"];
+    public static readonly string[] KeepUnmonitored = ["Don't want more", "Fine as it is"];
 
-    private static readonly string[] Reasons = ["Want to watch", "Favorite", "Someone asked for it", "Hard to find again"];
+    public sealed record Choice(string Reason, DateOnly? Until);
 
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
 
     [Parameter] public string Action { get; set; } = "Remove";
+    [Parameter] public string[] Reasons { get; set; } = ["Want to watch", "Favorite", "Someone asked for it", "Hard to find again"];
 
     private string _reason = "";
     private int _months;

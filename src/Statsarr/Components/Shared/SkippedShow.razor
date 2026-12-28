@@ -1,0 +1,53 @@
+@using Statsarr.Data
+@using Statsarr.Services
+@inject IRetentionPolicyService Policies
+@inject ISnackbar Snackbar
+@inject ILogger<SkippedShow> Logger
+@* Says that a show was removed from Next seasons and why, and puts it back. Nothing for other shows. *@
+@if (_choice is { } choice)
+{
+    <div class="d-flex align-center flex-wrap gap-2 @Class">
+        <MudText Typo="Typo.body2">Removed from Next seasons: @choice.Notes@(choice.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="PutBackAsync">Put back</MudButton>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public SonarrSeriesRecord? Series { get; set; }
+    [Parameter] public string Class { get; set; } = "";
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private SonarrSeriesRecord? _loaded;
+    private RetentionPolicyRecord? _choice;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_loaded, Series)) return;
+        var series = _loaded = Series;
+        _choice = null;
+        if (series == null) return;
+        var choice = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).GetValueOrDefault(RetentionPolicyService.SkipKey(series));
+        if (ReferenceEquals(series, _loaded)) _choice = choice;
+    }
+
+    private async Task PutBackAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Policies.DeletePolicyAsync(_choice!.StableKey);
+            _choice = null;
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not put {Title} back in Next seasons", Series?.Title);
+            Snackbar.Add($"Could not put {Series?.Title} back. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

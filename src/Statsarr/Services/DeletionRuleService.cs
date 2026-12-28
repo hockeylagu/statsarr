@@ -11,7 +11,7 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 20;
+    public const int RulesVersion = 21;
     public const string UnmonitorRule = "Not watched: unmonitor the next season in Sonarr first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
@@ -160,6 +160,7 @@ public class DeletionRuleService : IDeletionRuleService
             var dropped = WatchProgress.For(files).IsDropped(now, _options.DroppedAfterDays);
             foreach (var file in files) (file.ShouldUnmonitor, file.IsDropped) = (false, dropped);
         }
+        var skipped = RetentionPolicyService.SkippedShows(policies);
         foreach (var (show, parts) in shows)
         {
             var progress = WatchProgress.For(parts);
@@ -167,10 +168,11 @@ public class DeletionRuleService : IDeletionRuleService
             var neverWatched = progress.State == WatchState.NotWatched && parts.Any(p => p.PlexEpisode != null)
                 && parts.Max(p => p.AddedDate) < now.AddDays(-_options.RequestGraceDays);
             var unwatched = (dropped || neverWatched) && !tautulliStale;
-            var downloadsMore = parts.SelectMany(p => p.GroupedEntries.Append(p))
-                .Any(p => (p.SonarrSeries ?? p.SonarrEpisode?.Series)?.WillDownloadMore == true);
+            var series = parts.SelectMany(p => p.GroupedEntries.Append(p)).Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series)
+                .OfType<SonarrSeriesRecord>().Distinct().ToList();
+            var downloadsMore = series.Any(s => s.WillDownloadMore);
             var isProtected = parts.Any(p => p.IsPolicyProtected);
-            var notFollowed = downloadsMore && !isProtected && !tautulliStale
+            var notFollowed = downloadsMore && !isProtected && !tautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
                 && SeasonInterest.For(parts, now) is { IsFinished: false } interest && !interest.IsWatchedNow(now);
             foreach (var part in parts)
             {

@@ -214,6 +214,34 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
+    public async Task AShowRemovedFromNextSeasonsIsNoLongerSuggestedToStop()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var engine = CreateRuleService(policies);
+        var season = CreateSeason(2);
+        var series = season.SonarrSeries!;
+        (series.Status, series.Monitored, series.MonitorsNext) = ("continuing", true, true);
+        await engine.PopulateDeletionPrioritiesAsync([season]);
+        Assert.True(season.ShouldUnmonitor);
+
+        var key = await policies.SkipNextSeasonsAsync(series, "Favorite");
+        await engine.PopulateDeletionPrioritiesAsync([season]);
+        Assert.False(season.ShouldUnmonitor);
+        // It is not a choice about deleting the show.
+        Assert.False(season.IsPolicyProtected);
+        Assert.Equal(("Favorite", "series"), (RetentionPolicyService.SkippedShows(await policies.GetPoliciesAsync())[key].Notes, (await policies.GetPoliciesAsync())[0].MediaType));
+
+        await policies.SkipNextSeasonsAsync(series, "Favorite", DateOnly.FromDateTime(DateTime.Now).AddDays(-1));
+        await engine.PopulateDeletionPrioritiesAsync([season]);
+        Assert.True(season.ShouldUnmonitor);
+        Assert.Single(await policies.GetPoliciesAsync());
+
+        await policies.DeletePolicyAsync(key);
+        Assert.Empty(await policies.GetPoliciesAsync());
+    }
+
+    [Fact]
     public async Task KeepingNeedsAReason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();

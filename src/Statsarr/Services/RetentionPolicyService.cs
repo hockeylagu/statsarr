@@ -91,6 +91,21 @@ public class RetentionPolicyService : IRetentionPolicyService
         return SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever, reason.Trim(), until, ct);
     }
 
+    public Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string reason, DateOnly? until = null, CancellationToken ct = default) =>
+        KeepAsync(new MatchedMediaRecord { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }, reason, until, ct);
+
+    // The prefix keeps this choice apart from the ones about deleting the show.
+    private const string SkipPrefix = "next:";
+
+    public static string SkipKey(SonarrSeriesRecord series) => SkipKey(series.TvdbId > 0 ? $"tvdb:{series.TvdbId}" : $"sonarr:{series.SonarrInstanceId}:{series.SonarrSeriesId}");
+
+    public static string SkipKey(string stableKey) => SkipPrefix + stableKey;
+
+    /// <summary>The shows that are left out of the advice on next seasons today, by <see cref="SkipKey(SonarrSeriesRecord)"/>.</summary>
+    public static Dictionary<string, RetentionPolicyRecord> SkippedShows(IEnumerable<RetentionPolicyRecord> policies) => policies
+        .Where(p => p.StableKey.StartsWith(SkipPrefix) && (p.KeepUntilDate == null || p.KeepUntilDate >= DateOnly.FromDateTime(DateTime.Now)))
+        .ToDictionary(p => p.StableKey);
+
     public Task<string> MarkForDeletionAsync(MatchedMediaRecord row, CancellationToken ct = default) =>
         SetItemAsync(row, RetentionPolicyType.Delete, null, null, ct);
 
@@ -122,7 +137,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             // The show can be stored under another of its ids.
             ?? (row.IsWholeShow ? (await db.RetentionPolicies.ToListAsync(ct)).FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
         if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
-        record.MediaType = IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
+        record.MediaType = row.IsWholeShow || IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
         record.Title = row.FileName;
         record.Policy = policy;
         record.KeepUntilDate = until;
