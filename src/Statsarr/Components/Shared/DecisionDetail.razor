@@ -76,16 +76,19 @@
             </MudPaper>
             </MudItem>
         }
-        else if (Rows.Count > 1 || (_next != null || _series?.OnlyAiring == true) && Show.Count == 1)
+        else if (Rows.Count > 1 || (_next != null || _series?.OnlyAiring == true || _unmonitored.Count > 0) && Show.Count == 1)
         {
             <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">Seasons</MudText>
                 <div style="max-height:260px;overflow-y:auto">
+                    @{ var shown = 0; }
                     @foreach (var season in Rows.GroupBy(r => (Number: TitleRow.SeasonOf(r), Name: TitleRow.SeasonOf(r) == null ? r.FileName : null)).OrderBy(g => g.Key.Number).ThenBy(g => g.Key.Name))
                     {
                         var part = season.MaxBy(r => r.TotalSize)!;
                         var size = season.Sum(r => r.TotalSize);
+                        @Unmonitored(shown, season.Key.Number)
+                        shown = season.Key.Number ?? shown;
                         <div class="d-flex align-center gap-1" @key="season.Key">
                             <MudText Typo="Typo.body2" Class="@(season.Key.Number == null ? "break-any mr-auto" : "flex-none mr-auto")">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
                             @* The episodes go above the size when there is no room beside it, so the name stays whole. *@
@@ -93,6 +96,7 @@
                             <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
+                    @Unmonitored(shown, null)
                     @if (_next != null || _series?.OnlyAiring == true)
                     {
                         var later = _next?.MonitorsLater == true;
@@ -151,6 +155,18 @@
         }
     </text>;
 
+    /// <summary>The seasons between two rows, which Sonarr knows and does not download.</summary>
+    private RenderFragment Unmonitored(int after, int? before) => @<text>
+        @foreach (var seasons in _unmonitored.Where(s => s.First > after && (before == null || s.First < before)))
+        {
+            <div class="d-flex justify-space-between gap-3 py-1" title="@(seasons.Skipped ? "Sonarr waits for a later season" : null)">
+                <MudText Typo="Typo.body2">@seasons.Name</MudText>
+                <MudText Typo="Typo.body2" Class="mr-8" Color="@(seasons.Skipped ? Color.Warning : Color.Default)">Not monitored</MudText>
+            </div>
+        }
+    </text>;
+
+    private List<UnmonitoredSeasons> _unmonitored = [];
     private List<GoneFile> _old = [];
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
@@ -184,6 +200,11 @@
         SetNext(NextSeason.For(Show, DateTime.UtcNow));
         var shown = _shown;
         _old = [];
+        _unmonitored = [];
+        // One season of a show says nothing about the others.
+        var unmonitored = Rows.Count == Show.Count ? await Insights.LoadUnmonitoredSeasonsAsync(Show) : [];
+        if (!ReferenceEquals(shown, _shown)) return;
+        _unmonitored = unmonitored;
         var titles = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.PlexMovie?.PlexKey ?? r.PlexEpisode?.ShowPlexKey).OfType<string>().ToHashSet();
         var seasons = Rows.Select(TitleRow.SeasonOf).ToHashSet();
         var old = titles.Count == 0 ? [] : (await Insights.LoadGoneAsync()).Where(f => titles.Contains(f.TitleKey) && (f.Season == null || seasons.Contains(f.Season))).ToList();

@@ -91,6 +91,32 @@ public class DashboardInsightsTests
         Assert.Equal(["Waiting", "Airing", "Fulfilled"], listed.Select(r => r.State));
     }
 
+    [Theory]
+    // The next seasons are monitored, or only season 7, or nothing.
+    [InlineData(true, "", "Season 1:False, Season 3:True, Seasons 5–6:True, Season 8:True")]
+    [InlineData(false, "7", "Season 1:False, Season 3:True, Seasons 5–6:True, Season 8:False")]
+    [InlineData(false, "", "Season 1:False, Season 3:False, Seasons 5–6:False, Season 8:False")]
+    public async Task SeasonsThatSonarrDoesNotDownloadAreListed(bool monitorsNew, string empty, string expected)
+    {
+        using var factory = TestSupport.TestDbContextFactory.CreateSqlite();
+        SonarrSeriesRecord series;
+        using (var db = factory.CreateDbContext())
+        {
+            series = new() { Title = "Show", Path = "/tv/Show", TvdbId = 7, Status = "continuing", Monitored = true, MonitorsNext = monitorsNew || empty != "", MonitorsNewSeasons = monitorsNew, EmptySeasons = empty,
+                SonarrInstance = new() { Name = "Sonarr", Url = "http://sonarr", ApiKey = "k" } };
+            foreach (var season in Enumerable.Range(0, 9))
+                foreach (var episode in new[] { 1, 2 })
+                    series.EpisodeRecords.Add(new() { SonarrEpisodeId = season * 10 + episode, SeasonNumber = season, EpisodeNumber = episode, Title = "x", Monitored = season == 7, FilePath = season is 2 or 4 ? $"/tv/{season}{episode}.mkv" : null });
+            db.Add(series);
+            db.SaveChanges();
+        }
+        MatchedMediaEntry Row(int season, long size) => new() { FileName = "Show", SeasonNumber = season, SonarrSeries = series, PlexFile = size > 0 ? new() { Size = size } : null };
+
+        var found = await new DashboardInsights(factory, Mock.Of<IServiceHealthService>()).LoadUnmonitoredSeasonsAsync([Row(2, 10), Row(4, 10), Row(7, 0)]);
+
+        Assert.Equal(expected, string.Join(", ", found.Select(s => $"{s.Name}:{s.Skipped}")));
+    }
+
     [Fact]
     public async Task ARequestThatNeedsSomeoneIsListedOnItsOwnUntilItIsHandled()
     {

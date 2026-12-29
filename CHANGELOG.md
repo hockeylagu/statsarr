@@ -10,6 +10,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 
+- An open show in **Library** left out seasons that are not monitored in Sonarr and have no files. They are listed now, in orange when Sonarr waits for a later season.
 - **Next seasons** listed shows with nothing to stop, because only the season that is airing is still monitored. Statsarr never stops a season halfway.
 
 ## [0.3.0] - 2026-12-28

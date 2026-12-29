@@ -132,6 +132,38 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             ? new(false, new(blocked.Title, blocked, null, null, 0), Unblock: true) : null;
     }
 
+    /// <summary>Seasons that Sonarr knows and does not download, and that no row of the show has. Seasons in a row are one line.</summary>
+    /// <param name="show">All rows of the show.</param>
+    public async Task<List<UnmonitoredSeasons>> LoadUnmonitoredSeasonsAsync(IReadOnlyCollection<MatchedMediaEntry> show)
+    {
+        var series = MonitoringItem.SeriesOf(show).DistinctBy(s => s.Id).ToList();
+        if (series.Count == 0) return [];
+        var ids = series.Select(s => s.Id).ToList();
+        using var db = await factory.CreateDbContextAsync();
+        var known = await db.SonarrEpisodeRecords.AsNoTracking().Where(e => ids.Contains(e.SonarrSeriesRecordId) && e.SeasonNumber > 0)
+            .GroupBy(e => e.SeasonNumber).Select(g => new { Season = g.Key, Wanted = g.Any(e => e.Monitored || e.FilePath != null) }).OrderBy(g => g.Season).ToListAsync();
+        var rows = show.Select(TitleRow.SeasonOf).ToHashSet();
+        var first = show.Where(r => r.TotalSize > 0).Select(TitleRow.SeasonOf).Where(n => n > 0).Min() ?? int.MaxValue;
+        var next = series.Where(s => s.WillDownloadMore).ToList();
+        var later = next.Any(s => s.MonitorsNewSeasons == true) ? int.MaxValue
+            : next.SelectMany(s => $"{s.EmptySeasons},{s.AiringSeasons}".Split(',', StringSplitOptions.RemoveEmptyEntries)).Select(int.Parse).DefaultIfEmpty(0).Max();
+
+        List<UnmonitoredSeasons> found = [];
+        int? previous = null;
+        foreach (var season in known)
+        {
+            if (season.Wanted || rows.Contains(season.Season)) previous = null;
+            else
+            {
+                var skipped = season.Season > first && season.Season < later;
+                if (previous != null && found[^1].Skipped == skipped) found[^1] = found[^1] with { Last = season.Season };
+                else found.Add(new(season.Season, season.Season, skipped));
+                previous = season.Season;
+            }
+        }
+        return found;
+    }
+
     /// <summary>What Radarr and Sonarr should have by now, newest first. The first day is left out, because a download takes a while.</summary>
     public async Task<List<MissingFile>> LoadMissingAsync()
     {
@@ -648,6 +680,12 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
 }
 
 /// <summary>A continuing show, and how much of its latest season someone watched.</summary>
+/// <param name="Skipped">Sonarr waits for a later season, so this one would be missing in between.</param>
+public sealed record UnmonitoredSeasons(int First, int Last, bool Skipped)
+{
+    public string Name => First == Last ? $"Season {First}" : $"Seasons {First}–{Last}";
+}
+
 public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long Size)
 {
     /// <summary>How much of the latest season was watched, and when someone last played the show.</summary>
