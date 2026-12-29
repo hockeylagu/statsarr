@@ -2,23 +2,39 @@
 
 # Statsarr
 
-A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, and suggests what you could remove.
+A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, suggests what you could remove, and lists what needs your attention.
 
-**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. It changes only two things in your apps, and only when you select the button for it: what Radarr and Sonarr monitor, and the trash of Plex, which lists files that are already gone.
+**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. It changes only two things in your apps, and only when you select the button for it:
+
+- what Radarr and Sonarr monitor
+- the trash of Plex, where Plex keeps the entries of files it can't find
 
 ## What it does
 
-- **Storage:** shows disk use as a treemap, by service and title.
-- **Suggestions:** scores titles by watch history, requests, age and seeding, with the reasons for each score.
-- **Missing hardlinks:** finds videos stored twice on the same disk that could be one file. Statsarr never changes your files.
-- **Library:** suggests what to delete in **Cleanup**, and in **Matches** links each Plex title to its Radarr or Sonarr entry and its torrent, including cross-seeds and hardlinks.
-- **Gaps:** lists downloads that aren't linked to anything, and titles Radarr and Sonarr don't manage.
+**Dashboard**
+
+- **Storage:** what movies, shows and other downloads use on your disks, with the largest titles.
+- **Free up space:** the best titles to delete, with a score and the main reason. It also lists files stored twice on the same disk that could be one hardlink.
+- **Next seasons:** shows whose latest season nobody finished, so you can stop the next one. It also finds shows you did watch whose next season isn't monitored, and shows that Seer can't request.
+- **Activity:** what was added, watched and requested. What needs you comes first:
+  - requests to approve and requests that failed, with a link to Seer
+  - released movies and aired episodes that have no file
+  - files that are gone from the disk but still in Plex, with **Empty Plex trash**
+- **Library gaps:** downloads that aren't in your library, and titles that Radarr and Sonarr don't manage.
+
+**Library**
+
+- **Cleanup** answers **Delete it?** for each title, from its watch history, requests, age and seeding. Open a title to see why, who watched it and what deleting it would free.
+- Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Where to delete** then links to each app that has the title.
+- **Matches** links each Plex title to its Radarr or Sonarr entry, its request and its torrents, including cross-seeds and hardlinks. **Fix match** corrects one.
+
+Plex, Radarr, Sonarr and qBittorrent also have their own page with what was synced, and **Files** shows the scanned folders.
 
 Radarr, Sonarr and qBittorrent can each have several instances.
 
 ## Before you install
 
-- **There is no login.** Anyone who can open Statsarr can use it, change its settings and change what Radarr and Sonarr monitor. Keep it on your home network, or behind a proxy that asks for a login.
+- **There is no login.** Anyone who can open Statsarr can use it, change its settings, change what Radarr and Sonarr monitor, and empty the trash of Plex. Keep it on your home network, or behind a proxy that asks for a login.
 - **Its database holds your service tokens, API keys and passwords, unencrypted.** Don't share `statsarr.db` or its backups.
 
 ## Install on Unraid
@@ -55,7 +71,9 @@ docker run -d --name statsarr \
 Open `http://your-server:8282`, then:
 
 1. In **Settings**, add your services and set the root folder to `/data`.
-2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks and work out how much space a title would free.
+2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks, notice files that are gone, and work out how much space a title would free.
+
+If the names in Seer and Tautulli differ, link them in **Settings → Users**, so Statsarr knows whether people watched what they asked for.
 
 ## Links to your apps
 
@@ -73,7 +91,7 @@ Statsarr syncs every service each day at 6:00, and scans your files every Sunday
 | `0 */6 * * *` | Every 6 hours |
 | `0 6 * * 0` | Every Sunday at 6:00 |
 
-Statsarr also syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync reads only what changed.
+Statsarr also syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync reads only what changed. When the last full sync is more than 36 hours old, opening Statsarr runs a full one instead.
 
 A sync only calls the services. A scan reads every folder, which can wake sleeping disks. On Unraid, the Dynamix Cache Directories plugin can avoid most of that by keeping folder listings in memory.
 
