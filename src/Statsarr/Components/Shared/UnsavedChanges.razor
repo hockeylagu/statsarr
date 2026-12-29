@@ -1,0 +1,24 @@
+@using Statsarr.Services
+@implements IDisposable
+@* Says that a form has changes, and tells the page, which marks the tab and asks before leaving. *@
+@if (IsDirty)
+{
+    <MudText role="status" Typo="Typo.body2">Unsaved changes</MudText>
+    @if (!HideDiscard)
+    {
+        <MudButton Variant="Variant.Text" OnClick="OnDiscard">Discard</MudButton>
+    }
+}
+
+@code {
+    [CascadingParameter] private UnsavedTabs? Tabs { get; set; }
+    [Parameter, EditorRequired] public string Tab { get; set; } = "";
+    [Parameter, EditorRequired] public bool IsDirty { get; set; }
+    [Parameter] public EventCallback OnDiscard { get; set; }
+    /// <summary>For a form that has its own Cancel.</summary>
+    [Parameter] public bool HideDiscard { get; set; }
+
+    protected override void OnParametersSet() => Tabs?.Set(this, Tab, IsDirty);
+
+    public void Dispose() => Tabs?.Set(this, Tab, false);
+}

@@ -122,6 +122,8 @@ public class RadarrLookupResult
 }
 public class RadarrSystemStatus
 {
+    [JsonPropertyName("appName")]
+    public string? AppName { get; set; }
     [JsonPropertyName("version")]
     public string Version { get; set; } = string.Empty;
 }

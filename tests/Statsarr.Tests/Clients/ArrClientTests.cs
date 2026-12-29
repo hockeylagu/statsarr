@@ -282,10 +282,12 @@ public class ArrClientTests
         await Assert.ThrowsAsync<HttpRequestException>(() => serverError.GetRequestsAsync("http://seer", "key"));
 
         var okHandler = StubHttpMessageHandler.Json("""{"version":"2.0.0"}""");
-        Assert.True(await new SeerClient(new HttpClient(okHandler), NullLogger<SeerClient>.Instance).TestConnectionAsync("http://seer", "key"));
+        await new SeerClient(new HttpClient(okHandler), NullLogger<SeerClient>.Instance).TestConnectionAsync("http://seer", "key");
         Assert.Equal("http://seer/api/v1/settings/about", okHandler.LastRequest!.RequestUri!.ToString());
-        Assert.False(await unauth.TestConnectionAsync("http://seer", "bad"));
-        Assert.False(await new SeerClient(new HttpClient(new StubHttpMessageHandler((_, _) => throw new HttpRequestException("offline"))), NullLogger<SeerClient>.Instance).TestConnectionAsync("http://seer", "key"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Assert.ThrowsAsync<HttpRequestException>(() => unauth.TestConnectionAsync("http://seer", "bad"))).StatusCode);
+        // Another app that answers everything with its own page.
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => new SeerClient(new HttpClient(StubHttpMessageHandler.Json("<html></html>")), NullLogger<SeerClient>.Instance).TestConnectionAsync("http://seer", "key"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => new SeerClient(new HttpClient(new StubHttpMessageHandler((_, _) => throw new HttpRequestException("offline"))), NullLogger<SeerClient>.Instance).TestConnectionAsync("http://seer", "key"));
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();

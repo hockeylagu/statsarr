@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Clients;
 using Statsarr.Models;
 
@@ -417,7 +418,7 @@ public class PlexService : IPlexService
                 if (failed != null)
                 {
                     failed.PlexLastAttempt = DateTime.UtcNow;
-                    failed.PlexLastError = ex is PlexAuthenticationException ? ServiceHealthItem.SignInRequired : ex.GetType().Name;
+                    failed.PlexLastError = ex is PlexAuthenticationException ? ServiceHealthItem.SignInRequired : SyncFailure.Describe(ex, "Plex", failed.PlexUrl);
                     await failedDb.SaveChangesAsync();
                 }
             }
@@ -507,7 +508,7 @@ public class PlexService : IPlexService
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Plex connection test failed for {Url}", url);
-            return "Could not reach Plex. Check the server URL.";
+            return SyncFailure.Describe(ex, "Plex", url);
         }
     }
 

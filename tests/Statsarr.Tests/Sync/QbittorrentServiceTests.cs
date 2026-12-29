@@ -97,12 +97,12 @@ public class QbittorrentServiceTests : IDisposable
     public async Task OneFailingInstance_DoesNotStopTheOther()
     {
         _client.Setup(c => c.LoginAsync("http://q1", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("refused"));
+            .ThrowsAsync(new InvalidOperationException("qBittorrent refused the username or password."));
         Torrents("http://q2", Torrent("b", files: []));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.SyncAllInstancesAsync());
 
-        Assert.Contains("main: refused", error.Message);
+        Assert.Contains("main: qBittorrent refused the username or password.", error.Message);
         using var db = Db();
         Assert.Equal(2, db.TorrentRecords.Single().QbittorrentInstanceId);
     }

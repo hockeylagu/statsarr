@@ -1,10 +1,9 @@
 @using Statsarr.Data
 @using Statsarr.Services
 @using MudBlazor
+@inherits SettingsTab
 @inject IAppConfigService ConfigService
 @inject IFileScannerService FileScanner
-@inject IDialogService DialogService
-@inject ISnackbar Snackbar
 @inject SyncMonitor Monitor
 @inject ILogger<SettingsGeneral> Logger
 @implements IDisposable
@@ -17,20 +16,28 @@
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scan @FormattingHelper.FormatDate(Config.FileScannerLastSync.Value)</MudText>
             }
+            @if (Draft.IsDirty(FolderFields))
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Save your changes to scan</MudText>
+            }
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ScanNow" Disabled="@(_scanLoading || Monitor.IsRunning || string.IsNullOrEmpty(Config.RootScanFolder))" StartIcon="@Icons.Material.Filled.Search">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="ScanNow" Disabled="@(!CanScan)" StartIcon="@Icons.Material.Filled.Search">
                 @(_scanLoading ? "Scanning..." : "Scan now")
             </MudButton>
         </CardHeaderActions>
     </MudCardHeader>
     <MudCardContent>
-        <MudTextField @bind-Value="Config.RootScanFolder" Label="Root folder" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudForm SuppressImplicitSubmission="false">
+            <MudTextField @bind-Value="Config.RootScanFolder" Label="Root folder" HelperText="Example: /data" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+            <SubmitOnEnter OnSubmit="SaveConfig" />
+        </MudForm>
     </MudCardContent>
     <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearScanData">Clear data</MudButton>
+        <UnsavedChanges Tab="general" IsDirty="Draft.IsDirty(FolderFields)" OnDiscard="() => Draft.Discard(FolderFields)" />
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
     </MudCardActions>
+    <StoredData Text="Clear file list" OnClear="ClearScanData" />
 </MudCard>
 
 <MudCard Elevation="0" Class="mt-4">
@@ -41,61 +48,54 @@
         </CardHeaderContent>
     </MudCardHeader>
     <MudCardContent>
-        <MudTextField @bind-Value="Config.SyncSchedule" Immediate="true" Label="Sync all services" Placeholder="@SyncSchedule.Default" HelperText="@NextRun(Config.SyncSchedule)"
-                      Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
-        <MudTextField @bind-Value="Config.ScanSchedule" Immediate="true" Label="Scan files" Placeholder="@SyncSchedule.DefaultScan" HelperText="@NextRun(Config.ScanSchedule)"
-                      Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
+        <MudForm SuppressImplicitSubmission="false">
+            <MudTextField @bind-Value="Config.SyncSchedule" Immediate="true" Label="Sync all services" HelperText="@NextRun(Config.SyncSchedule, SyncSchedule.Default)"
+                          Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
+            <MudTextField @bind-Value="Config.ScanSchedule" Immediate="true" Label="Scan files" HelperText="@NextRun(Config.ScanSchedule, SyncSchedule.DefaultScan)"
+                          Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
+            <SubmitOnEnter OnSubmit="SaveSchedule" />
+        </MudForm>
     </MudCardContent>
-    <MudCardActions Class="justify-end">
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveSchedule" Disabled="@((SyncSchedule.Validate(Config.SyncSchedule) ?? SyncSchedule.Validate(Config.ScanSchedule)) != null)">Save</MudButton>
+    <MudCardActions Class="justify-end flex-wrap gap-2">
+        <UnsavedChanges Tab="general" IsDirty="Draft.IsDirty(ScheduleFields)" OnDiscard="() => Draft.Discard(ScheduleFields)" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveSchedule" Disabled="@(!ValidSchedule)">Save</MudButton>
     </MudCardActions>
 </MudCard>
 
 @code {
-    [Parameter] public AppConfig Config { get; set; } = new();
+    [Parameter, EditorRequired] public SettingsDraft Draft { get; set; } = null!;
+    private AppConfig Config => Draft.Values;
+
+    private static readonly string[] FolderFields = [nameof(AppConfig.RootScanFolder)];
+    private static readonly string[] ScheduleFields = [nameof(AppConfig.SyncSchedule), nameof(AppConfig.ScanSchedule)];
+    // A scan reads the saved folder, not the typed one.
+    private bool CanScan => !_scanLoading && !Monitor.IsRunning && !Draft.IsDirty(FolderFields) && !string.IsNullOrEmpty(Draft.Saved.RootScanFolder);
     private bool _scanLoading = false;
 
-    private static string NextRun(string? schedule) =>
-        SyncSchedule.Next(schedule, DateTime.UtcNow) is { } next ? $"Next run {FormattingHelper.FormatDate(next)}" : "Off";
+    private static string NextRun(string? schedule, string example) =>
+        SyncSchedule.Next(schedule, DateTime.UtcNow) is { } next ? $"Next run {FormattingHelper.FormatDate(next)}" : $"Off. Example: {example}";
+
+    private bool ValidSchedule => (SyncSchedule.Validate(Config.SyncSchedule) ?? SyncSchedule.Validate(Config.ScanSchedule)) == null;
 
     private async Task SaveSchedule()
     {
-        await ConfigService.UpdateConfigAsync(Config);
-        Snackbar.Add("Schedule saved.", Severity.Success);
+        if (ValidSchedule) await TryAsync(() => Draft.SaveAsync(ConfigService, ScheduleFields), "Saved");
     }
 
-    private async Task SaveConfig()
-    {
-        await ConfigService.UpdateConfigAsync(Config);
-        Snackbar.Add("General configuration saved.", Severity.Success);
-    }
+    private Task SaveConfig() => TryAsync(() => Draft.SaveAsync(ConfigService, FolderFields), "Saved");
 
     private async Task ClearScanData()
     {
-        var parameters = new DialogParameters<MudMessageBox>
-        {
-            { x => x.Title, "Confirm Clear" },
-            { x => x.Message, "Are you sure you want to clear all file scan data? This cannot be undone." },
-            { x => x.YesText, "Clear" },
-            { x => x.CancelText, "Cancel" }
-        };
-        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
-        bool? result = await dialog.GetReturnValueAsync<bool?>();
-
-
-        if (result == true)
-        {
-            await FileScanner.ClearScanDataAsync();
-            Config.FileScannerLastSync = null;
-            Snackbar.Add("Scan data cleared successfully.", Severity.Success);
-        }
+        if (!await ConfirmAsync("Clear the list of files?", "This removes what the last scan found. Your files stay as they are. The next scan reads them again. Until then, Statsarr can't tell how much space a title frees.", "Clear")) return;
+        if (!await TryAsync(() => FileScanner.ClearScanDataAsync(), "List of files cleared. Scan to read it again", "Could not clear it. Try again.")) return;
+        await Draft.ReloadAsync(ConfigService);
     }
 
     protected override void OnInitialized() => Monitor.RunsChanged += OnRunsChanged;
 
     private async Task ScanNow()
     {
-        if (_scanLoading) return;
+        if (!CanScan) return;
         _scanLoading = true;
         try { await FileScanner.ScanFromConfigAsync(); }
         catch (Exception ex) { Logger.LogError(ex, "Folder scan failed"); }
@@ -105,7 +105,7 @@
     // Also when another page or the schedule started it.
     private void OnRunsChanged(Statsarr.Services.SyncRun run) => _ = InvokeAsync(async () =>
     {
-        if (!run.IsRunning) Config.FileScannerLastSync = (await ConfigService.GetConfigAsync()).FileScannerLastSync;
+        if (!run.IsRunning) await Draft.ReloadAsync(ConfigService);
         StateHasChanged();
     });
 

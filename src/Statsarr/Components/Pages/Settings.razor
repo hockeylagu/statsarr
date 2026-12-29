@@ -6,75 +6,147 @@
 @inject ILogger<Settings> Logger
 @inject NavigationManager Navigation
 @inject IAppConfigService ConfigService
+@inject IDialogService Dialogs
+@inject IServiceHealthService HealthService
+@inject SyncMonitor Monitor
 @rendermode InteractiveServer
 
 <PageHeader Title="Settings" />
+<NavigationLock ConfirmExternalNavigation="@_unsaved.Any" OnBeforeInternalNavigation="ConfirmLeaveAsync" />
 
 @if (_failed)
 {
     <LoadError Resource="settings" Retry="LoadSettings" />
 }
-else if (_config == null)
+else if (_draft == null)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else
 {
-    <MudTabs ApplyEffectsToContainer="true" ActivePanelIndex="ActiveTab" ActivePanelIndexChanged="ChangeTab" Elevation="1" Rounded="true">
-        <MudTabPanel Text="General" Icon="@Icons.Material.Filled.Settings">
-            <SettingsGeneral Config="_config" />
+    @* Kept alive, so that what was typed on a tab is still there after a look at another one. *@
+    <CascadingValue Value="_unsaved" IsFixed="true">
+    @* The tabs need more room than a small screen has. *@
+    <MudSelect T="string" Label="Settings for" Value="Tabs[ActiveTab]" ValueChanged="tab => ChangeTab(Array.IndexOf(Tabs, tab))" ToStringFunc="NameOf"
+               Variant="Variant.Outlined" Margin="Margin.Dense" Class="d-lg-none mb-4" HelperText="@OtherTabs">
+        @foreach (var tab in Tabs)
+        {
+            <MudSelectItem Value="tab">@NameOf(tab)@(StateOf(tab) is { } state ? $" · {state}" : "")</MudSelectItem>
+        }
+    </MudSelect>
+    <MudTabs MinimumTabWidth="0" TabHeaderClass="d-none d-lg-block" TabButtonsClass="px-3" TabPanelsClass="settings-panels" KeepPanelsAlive="true" ApplyEffectsToContainer="true" ActivePanelIndex="ActiveTab" ActivePanelIndexChanged="ChangeTab" Elevation="1" Rounded="true">
+        <MudTabPanel Text="General" BadgeDot="@_unsaved.Has("general")" BadgeIcon="@FailureIcon("general")" BadgeColor="@BadgeColor("general")" ToolTip="@Failure("general")" Icon="@Icons.Material.Filled.Settings">
+            <SettingsGeneral Draft="_draft" />
         </MudTabPanel>
-        <MudTabPanel Text="Plex" Icon="@ServiceIcons.Plex">
-            <SettingsPlex Config="_config" />
+        <MudTabPanel Text="Plex" BadgeDot="@_unsaved.Has("plex")" BadgeIcon="@FailureIcon("plex")" BadgeColor="@BadgeColor("plex")" ToolTip="@Failure("plex")" Icon="@ServiceIcons.Plex">
+            <SettingsPlex Draft="_draft" OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="Radarr" Icon="@ServiceIcons.Radarr">
-            <SettingsRadarr />
+        <MudTabPanel Text="Radarr" BadgeDot="@_unsaved.Has("radarr")" BadgeIcon="@FailureIcon("radarr")" BadgeColor="@BadgeColor("radarr")" ToolTip="@Failure("radarr")" Icon="@ServiceIcons.Radarr">
+            <SettingsRadarr OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="Sonarr" Icon="@ServiceIcons.Sonarr">
-            <SettingsSonarr />
+        <MudTabPanel Text="Sonarr" BadgeDot="@_unsaved.Has("sonarr")" BadgeIcon="@FailureIcon("sonarr")" BadgeColor="@BadgeColor("sonarr")" ToolTip="@Failure("sonarr")" Icon="@ServiceIcons.Sonarr">
+            <SettingsSonarr OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="qBittorrent" Icon="@ServiceIcons.QBittorrent">
-            <SettingsQbittorrent />
+        <MudTabPanel Text="qBittorrent" BadgeDot="@_unsaved.Has("qbittorrent")" BadgeIcon="@FailureIcon("qbittorrent")" BadgeColor="@BadgeColor("qbittorrent")" ToolTip="@Failure("qbittorrent")" Icon="@ServiceIcons.QBittorrent">
+            <SettingsQbittorrent OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="Tautulli" Icon="@ServiceIcons.Tautulli">
-            <SettingsTautulli Config="_config" />
+        <MudTabPanel Text="Tautulli" BadgeDot="@_unsaved.Has("tautulli")" BadgeIcon="@FailureIcon("tautulli")" BadgeColor="@BadgeColor("tautulli")" ToolTip="@Failure("tautulli")" Icon="@ServiceIcons.Tautulli">
+            <SettingsTautulli Draft="_draft" OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="Seer" Icon="@ServiceIcons.Seer">
-            <SettingsSeer Config="_config" />
+        <MudTabPanel Text="Seer" BadgeDot="@_unsaved.Has("seer")" BadgeIcon="@FailureIcon("seer")" BadgeColor="@BadgeColor("seer")" ToolTip="@Failure("seer")" Icon="@ServiceIcons.Seer">
+            <SettingsSeer Draft="_draft" OnSynced="LoadHealth" />
         </MudTabPanel>
-        <MudTabPanel Text="Users" Icon="@Icons.Material.Filled.PersonSearch">
+        <MudTabPanel Text="Users" BadgeDot="@_unsaved.Has("users")" BadgeIcon="@FailureIcon("users")" BadgeColor="@BadgeColor("users")" ToolTip="@Failure("users")" Icon="@Icons.Material.Filled.PersonSearch">
             <SettingsUserMapping />
         </MudTabPanel>
     </MudTabs>
+    </CascadingValue>
 }
 
 @code {
-    private AppConfig? _config;
+    private SettingsDraft? _draft;
+    private UnsavedTabs _unsaved = null!;
 
     private bool _failed;
     private static readonly string[] Tabs = ["general", "plex", "radarr", "sonarr", "qbittorrent", "tautulli", "seer", "users"];
+    private static string NameOf(string? tab) => tab switch
+    {
+        null => "",
+        "qbittorrent" => "qBittorrent",
+        _ => char.ToUpperInvariant(tab[0]) + tab[1..]
+    };
+    private string? StateOf(string tab) => _unsaved.Has(tab) ? "unsaved changes" : Failure(tab) != null ? "sync failed" : null;
+    /// <summary>What the marks on the tabs say, where the tabs are hidden.</summary>
+    private string? OtherTabs => string.Join(", ", Tabs.Where((t, i) => i != ActiveTab && StateOf(t) != null).Select(t => $"{NameOf(t)}: {StateOf(t)}")) is { Length: > 0 } text ? text : null;
     [SupplyParameterFromQuery] public string? Tab { get; set; }
     private int ActiveTab => Math.Max(0, Array.IndexOf(Tabs, Tab?.ToLowerInvariant()));
 
     private bool _closed;
 
-    public void Dispose() => _closed = true;
+    public void Dispose()
+    {
+        _closed = true;
+        Monitor.RunsChanged -= OnRunsChanged;
+    }
+
+    private List<ServiceHealthItem>? _health;
+
+    /// <summary>Why the last sync of a tab failed, or null. What is not saved comes first, because that is about to be lost.</summary>
+    private string? Failure(string tab) => _unsaved.Has(tab) ? null
+        : _health?.FirstOrDefault(i => i.SettingsTab == tab && i.State is (SourceHealthState.Failed or SourceHealthState.Disconnected))?.Problem;
+    private string? FailureIcon(string tab) => Failure(tab) == null ? null : Icons.Material.Filled.PriorityHigh;
+    private Color BadgeColor(string tab) => Failure(tab) == null ? Color.Warning : Color.Error;
+
+    private void OnRunsChanged(SyncRun run)
+    {
+        if (!run.IsRunning) _ = InvokeAsync(LoadHealth);
+    }
+
+    // The tabs work without it.
+    private async Task LoadHealth()
+    {
+        try
+        {
+            _health = (await HealthService.GetHealthSummaryAsync()).Items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not read which syncs failed");
+        }
+        StateHasChanged();
+    }
 
     private void ChangeTab(int index)
     {
         // The tabs also report a change while the page is built or closed. Those are not clicks.
         if (RendererInfo.IsInteractive && !_closed && index >= 0 && index < Tabs.Length && index != ActiveTab)
+        {
             Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("tab", Tabs[index]));
+        }
     }
 
-    protected override Task OnInitializedAsync() => LoadSettings();
+    protected override async Task OnInitializedAsync()
+    {
+        _unsaved = new(() => _ = InvokeAsync(StateHasChanged));
+        Monitor.RunsChanged += OnRunsChanged;
+        await LoadSettings();
+        await LoadHealth();
+    }
+
+    private async Task ConfirmLeaveAsync(LocationChangingContext context)
+    {
+        // The tabs are addresses of this same page.
+        if (!_unsaved.Any || Navigation.ToAbsoluteUri(context.TargetLocation).AbsolutePath == new Uri(Navigation.Uri).AbsolutePath) return;
+        if (!await ConfirmDialog.AskAsync(Dialogs, "Unsaved changes", "Leave Settings without saving?", "Leave", "Stay"))
+            context.PreventNavigation();
+    }
 
     private async Task LoadSettings()
     {
         _failed = false;
         try
         {
-            _config = await ConfigService.GetConfigAsync();
+            _draft = await SettingsDraft.LoadAsync(ConfigService);
         }
         catch (Exception ex)
         {

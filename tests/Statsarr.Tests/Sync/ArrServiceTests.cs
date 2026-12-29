@@ -335,10 +335,10 @@ public class ArrServiceTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _movies.SyncAllInstancesAsync());
 
-        Assert.Contains("Movies: down", ex.Message);
+        Assert.Contains("Movies: Can't reach Radarr at r1", ex.Message);
         using var check = Db();
         Assert.Equal(2, check.RadarrMovieRecords.Single().RadarrInstanceId);
-        Assert.Equal("HttpRequestException", check.RadarrInstances.Single(i => i.Id == 1).LastSyncError);
+        Assert.StartsWith("Can't reach Radarr at r1", check.RadarrInstances.Single(i => i.Id == 1).LastSyncError);
         Assert.Null(check.RadarrInstances.Single(i => i.Id == 2).LastSyncError);
     }
 

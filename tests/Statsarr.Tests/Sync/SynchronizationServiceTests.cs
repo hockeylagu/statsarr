@@ -84,7 +84,7 @@ public class SynchronizationServiceTests
         plexMock.Setup(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         radarrMock.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("Radarr 500"));
+            .ThrowsAsync(new HttpRequestException("x", null, System.Net.HttpStatusCode.InternalServerError));
         sonarrMock.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         qbitMock.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
@@ -111,7 +111,7 @@ public class SynchronizationServiceTests
 
         var failed = Assert.Single(result.FailedServices);
         Assert.Equal("Radarr", failed.ServiceName);
-        Assert.Contains("Radarr 500", failed.ErrorMessage);
+        Assert.Contains("error 500", failed.ErrorMessage);
         Assert.Equal(5, result.Services.Count(s => s.Success));
     }
 

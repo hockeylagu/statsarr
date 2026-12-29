@@ -32,4 +32,39 @@ public class UserMappingServiceTests
         Assert.Null(await service.GetTautulliUserAsync("seer_alice"));
         Assert.Empty(await service.GetMappingsAsync());
     }
+
+    [Fact]
+    public async Task AddMapping_KeepsOneLinkForEachSeerName()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance);
+
+        Assert.True(await service.AddMappingAsync(new UserMapping { SeerUsername = "alice", TautulliUsername = "plex_alice" }));
+        Assert.False(await service.AddMappingAsync(new UserMapping { SeerUsername = "Alice", TautulliUsername = "other" }));
+
+        Assert.Equal("plex_alice", Assert.Single(await service.GetMappingsAsync()).TautulliUsername);
+    }
+
+    [Fact]
+    public async Task GetNames_ListsRequestersWithoutPlaysFirst()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        using (var db = factory.CreateDbContext())
+        {
+            db.TautulliHistoryRecords.AddRange(
+                new TautulliHistoryRecord { TautulliRowId = 1, User = "bob" },
+                new TautulliHistoryRecord { TautulliRowId = 2, User = "plex_carl" },
+                new TautulliHistoryRecord { TautulliRowId = 3, User = "bob" });
+            db.SeerRequestRecords.AddRange(
+                new SeerRequestRecord { ExternalId = 1, RequestedByUsername = "Bob" },
+                new SeerRequestRecord { ExternalId = 2, RequestedByUsername = "carl", PlexUsername = "plex_carl" },
+                new SeerRequestRecord { ExternalId = 3, RequestedByUsername = "zoe" });
+            await db.SaveChangesAsync();
+        }
+        var names = await new UserMappingService(factory, NullLogger<UserMappingService>.Instance).GetNamesAsync();
+
+        Assert.Equal(["bob", "plex_carl"], names.Viewers);
+        Assert.Equal(["zoe"], names.Unmatched);
+        Assert.Equal(["zoe", "Bob", "carl"], names.Requesters);
+    }
 }

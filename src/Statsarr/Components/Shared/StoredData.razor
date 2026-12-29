@@ -1,0 +1,10 @@
+@* Away from Save, because it is about what is synced and not about the form. *@
+<MudDivider />
+<MudCardActions Class="py-2">
+    <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" OnClick="OnClear">@Text</MudButton>
+</MudCardActions>
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback OnClear { get; set; }
+}

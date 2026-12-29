@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Clients;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -112,7 +113,7 @@ public class SeerService : ISeerService
                 if (failed != null)
                 {
                     failed.SeerLastAttempt = DateTime.UtcNow;
-                    failed.SeerLastError = ex.GetType().Name;
+                    failed.SeerLastError = SyncFailure.Describe(ex, "Seer", failed.SeerUrl);
                     await failedDb.SaveChangesAsync();
                 }
             }
@@ -197,16 +198,17 @@ public class SeerService : ISeerService
         return await db.SeerRequestRecords.AsNoTracking().ToListAsync(ct);
     }
 
-    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    public async Task<string?> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
     {
         try
         {
-            return await _client.TestConnectionAsync(url, apiKey, ct);
+            await _client.TestConnectionAsync(url, apiKey, ct);
+            return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Error testing Seer connection for URL: {Url}", url);
-            return false;
+            return SyncFailure.Describe(ex, "Seer", url);
         }
     }
 

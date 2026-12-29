@@ -178,6 +178,8 @@ public class SonarrLookupResult
 }
 public class SonarrSystemStatus
 {
+    [JsonPropertyName("appName")]
+    public string? AppName { get; set; }
     [JsonPropertyName("version")]
     public string Version { get; set; } = string.Empty;
 }

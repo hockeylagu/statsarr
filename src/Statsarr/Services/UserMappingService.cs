@@ -26,13 +26,32 @@ public class UserMappingService : IUserMappingService
         return await db.UserMappings.AsNoTracking().OrderBy(m => m.SeerUsername).ToListAsync();
     }
 
-    public async Task AddMappingAsync(UserMapping mapping)
+    public async Task<UserNames> GetNamesAsync()
     {
         using var db = await _dbContextFactory.CreateDbContextAsync();
+        var viewers = Names(await db.TautulliHistoryRecords.Select(h => h.User).Distinct().ToListAsync());
+        var requests = await db.SeerRequestRecords.Select(r => new { r.RequestedByUsername, r.PlexUsername }).Distinct().ToListAsync();
+        var requesters = Names(requests.Select(r => r.RequestedByUsername));
+        // The same name as the cleanup score looks for.
+        var found = requests.Where(r => viewers.Contains((string.IsNullOrWhiteSpace(r.PlexUsername) ? r.RequestedByUsername : r.PlexUsername).Trim(), StringComparer.OrdinalIgnoreCase))
+            .Select(r => r.RequestedByUsername.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unmatched = viewers.Count == 0 ? [] : requesters.Where(r => !found.Contains(r)).ToList();
+        return new([.. requesters.OrderBy(r => unmatched.Contains(r) ? 0 : 1)], viewers, unmatched);
+    }
+
+    private static List<string> Names(IEnumerable<string> names) =>
+        [.. names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)];
+
+    public async Task<bool> AddMappingAsync(UserMapping mapping)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync();
+        var linked = await db.UserMappings.Select(m => m.SeerUsername).ToListAsync();
+        if (linked.Contains(mapping.SeerUsername, StringComparer.OrdinalIgnoreCase)) return false;
         db.UserMappings.Add(mapping);
         await db.SaveChangesAsync();
         if (_matchStore != null) await _matchStore.MarkStaleAsync();
         _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
+        return true;
     }
 
     public async Task DeleteMappingAsync(int id)

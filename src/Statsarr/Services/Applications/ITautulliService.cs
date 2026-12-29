@@ -12,6 +12,7 @@ public interface ITautulliService
     /// <summary>Reads only the newest plays, unless there are more new ones than that.</summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
     Task<List<TautulliHistoryRecord>> GetHistoryRecordsAsync(CancellationToken cancellationToken = default);
-    Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+    /// <summary>What is wrong with the connection, or null when it works.</summary>
+    Task<string?> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
     Task ClearAllHistoryAsync(CancellationToken cancellationToken = default);
 }

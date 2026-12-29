@@ -1,0 +1,26 @@
+@* MudMessageBox puts the focus on its last button. Here it is on the first, so a stray Enter removes nothing. *@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <MudText Typo="Typo.body2">@Message</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog.Cancel()">@No</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="() => Dialog.Close()">@Yes</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    /// <summary>What the red button does, in one word.</summary>
+    [Parameter, EditorRequired] public string Yes { get; set; } = "";
+
+    [Parameter] public string No { get; set; } = "Cancel";
+
+    public static async Task<bool> AskAsync(IDialogService dialogs, string title, string message, string yes, string no = "Cancel")
+    {
+        var parameters = new DialogParameters<ConfirmDialog> { { x => x.Message, message }, { x => x.Yes, yes }, { x => x.No, no } };
+        var dialog = await dialogs.ShowAsync<ConfirmDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        return await dialog.Result is { Canceled: false };
+    }
+}

@@ -7,7 +7,7 @@
     @if (Progress.IsFailed || Progress.IsCompleted)
     {
         <MudAlert Severity="@(Progress.IsFailed ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4"
-                  ShowCloseIcon="true" CloseIconClicked="() => _isHidden = true">
+                  role="@(Progress.IsFailed ? "alert" : "status")" ShowCloseIcon="true" CloseIconClicked="() => _isHidden = true">
             <strong>@Progress.Operation</strong>
             @if (!string.IsNullOrEmpty(Progress.Detail)) { <div>@Progress.Detail</div> }
         </MudAlert>
@@ -22,7 +22,7 @@
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@Progress.Current.ToString("N0") of @Progress.Total.ToString("N0")</MudText>
                 }
             </MudStack>
-            <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" />
+            <MudProgressLinear Color="Color.Primary" Value="@Progress.Percentage" Indeterminate="@(Progress.Total == 0)" Class="my-2" aria-label="@Progress.Operation" />
             @if (!string.IsNullOrEmpty(Progress.Detail))
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block text-truncate">@Progress.Detail</MudText>

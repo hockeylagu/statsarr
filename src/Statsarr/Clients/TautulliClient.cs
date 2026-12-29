@@ -60,29 +60,17 @@ public class TautulliClient : ITautulliClient
         throw new InvalidOperationException($"Tautulli API returned error: {errorMessage}");
     }
 
-    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)
+    public async Task TestConnectionAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url).TrimEnd('/');
-        var requestUrl = $"{url}/api/v2?apikey={Uri.EscapeDataString(apiKey)}&cmd=server_status";
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{url}/api/v2?apikey={Uri.EscapeDataString(apiKey)}&cmd=server_status");
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json")
+            response.EnsureSuccessStatusCode();
 
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode) return false;
-
-            using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, default, cancellationToken);
-            return document.RootElement.GetProperty("response").GetProperty("result").GetString() == "success";
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Tautulli connection test failed");
-            return false;
-        }
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var answer = (await JsonSerializer.DeserializeAsync<TautulliResponse<JsonElement?>>(stream, JsonOptions, cancellationToken))?.Response;
+        if (string.IsNullOrEmpty(answer?.Result)) throw new JsonException("This is not an answer from Tautulli.");
+        if (answer.Result != "success") throw new InvalidOperationException($"Tautulli API returned error: {answer.Message}");
     }
 }

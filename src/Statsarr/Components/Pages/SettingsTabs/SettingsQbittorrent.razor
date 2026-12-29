@@ -1,9 +1,8 @@
 @using Statsarr.Data
 @using Statsarr.Services
 @using MudBlazor
+@inherits SettingsTab
 @inject IQbittorrentService QbittorrentService
-@inject ISnackbar Snackbar
-@inject IDialogService DialogService
 
 <MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
@@ -11,7 +10,7 @@
             <MudText Typo="Typo.h6" HtmlTag="h2">qBittorrent</MudText>
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
                 @(_syncLoading ? "Syncing..." : "Sync now")
             </MudButton>
         </CardHeaderActions>
@@ -30,17 +29,14 @@
                     <MudListItem>
                         <div class="d-flex justify-space-between align-center w-100">
                             <div>
-                                <MudText Typo="Typo.body1"><strong>@instance.Name</strong></MudText>
+                                <MudText Typo="Typo.body1"><strong>@instance.Name</strong>@if (_isEditing && _original.Id == instance.Id) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Primary" Class="ml-2">Editing</MudText> }</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">@instance.Url</MudText>
                                 <Statsarr.Components.Shared.MissingLinks Url="@instance.Url" WebUrl="@instance.WebUrl" />
-                                @if (instance.LastSync.HasValue)
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Last sync @FormattingHelper.FormatDate(instance.LastSync.Value)</MudText>
-                                }
+                                <SyncState Last="instance.LastSync" Attempt="instance.LastSyncAttempt" Error="@instance.LastSyncError" />
                             </div>
                             <div>
                                 <MudIconButton aria-label="@($"Edit {instance.Name}")" Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />
-                                <MudIconButton aria-label="@($"Delete {instance.Name}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
+                                <MudIconButton aria-label="@($"Remove {instance.Name}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
                             </div>
                         </div>
                     </MudListItem>
@@ -49,42 +45,44 @@
         }
 
         <MudDivider Class="my-4" />
-        <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-2">@(_isEditing ? "Edit instance" : "Add instance")</MudText>
+        <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-2 scroll-target" id="qbittorrent-form">@(_isEditing ? $"Edit {_original.Name}" : "Add instance")</MudText>
 
-        <MudForm @ref="_nameForm">
-            <MudTextField Required="true" RequiredError="Enter an instance name." @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+        <MudForm @ref="_nameForm" SuppressImplicitSubmission="false">
+            <MudTextField @ref="_nameField" T="string" Required="true" RequiredError="Enter an instance name." @bind-Value="_editingInstance.Name" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+            <SubmitOnEnter OnSubmit="SaveInstance" />
         </MudForm>
-        <ConnectionTest @key="_editingInstance" @ref="_connectionForm" Test="() => QbittorrentService.TestConnectionAsync(_editingInstance.Url, _editingInstance.Username, _editingInstance.Password)">
+        <ConnectionTest OnSubmit="SaveInstance" @key="_editingInstance" @ref="_connectionForm" Test="() => QbittorrentService.TestConnectionAsync(_editingInstance.Url, _editingInstance.Username, _editingInstance.Password)">
             <Fields>
-                <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:8080" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="_editingInstance.WebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:8080" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" HelperText="Example: http://192.168.1.10:8080" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="_editingInstance.WebUrl" Label="Address for links (optional)" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.Username" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.Password" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" autocomplete="off" />
             </Fields>
-            <Actions>
+            <Save>
+                <UnsavedChanges Tab="qbittorrent" IsDirty="IsDirty" OnDiscard="CancelEdit" HideDiscard="_isEditing" />
                 @if (_isEditing)
                 {
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateInstance">Save</MudButton>
                     <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="CancelEdit">Cancel</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="UpdateInstance">Save</MudButton>
                 }
                 else
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddInstance">Add</MudButton>
                 }
-            </Actions>
+            </Save>
         </ConnectionTest>
 
     </MudCardContent>
-    <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearQbtData">Clear data</MudButton>
-    </MudCardActions>
+    <StoredData Text="Clear qBittorrent data" OnClear="ClearQbtData" />
 </MudCard>
 
 @code {
     private List<QbittorrentInstance> _instances = new();
-    private QbittorrentInstance _editingInstance = new();
+    private QbittorrentInstance _editingInstance = new(), _original = new();
+    private bool IsDirty => !SettingsDraft.Same(_editingInstance, _original);
     private bool _isEditing = false;
     private MudForm? _nameForm;
+    private MudTextField<string>? _nameField;
 
     private async Task<bool> ValidateInstance()
     {
@@ -99,7 +97,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadInstances();
+        await TryAsync(LoadInstances, failure: "Could not load this tab. Reload the page.");
     }
 
     private async Task LoadInstances()
@@ -107,39 +105,38 @@
         _instances = await QbittorrentService.GetInstancesAsync();
     }
 
+    private Task SaveInstance() => _isEditing ? UpdateInstance() : AddInstance();
+
     private async Task AddInstance()
     {
         if (!await ValidateInstance()) return;
 
-        await QbittorrentService.AddInstanceAsync(_editingInstance);
+        if (!await TryAsync(() => QbittorrentService.AddInstanceAsync(_editingInstance), $"Added {_editingInstance.Name}")) return;
+        CancelEdit();
         await LoadInstances();
-        _editingInstance = new QbittorrentInstance();
-        Snackbar.Add("Instance added successfully.", Severity.Success);
     }
 
     private async Task SyncAll()
     {
         if (_syncLoading) return;
         _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
+        _syncProgress = new SyncProgress { Operation = "Syncing..." };
         try
         {
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await QbittorrentService.SyncAllInstancesAsync(progress: progress);
             syncDone = true;
-            Snackbar.Add("Sync completed successfully!", Severity.Success);
             await LoadInstances();
             _syncProgress = new SyncProgress
             {
-                Operation = "qBittorrent sync",
-                Detail = "All qBittorrent instances synchronized successfully.",
+                Operation = "Synced",
                 IsCompleted = true
             };
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
+            await TryAsync(LoadInstances, failure: "Could not load this tab. Reload the page.");
             _syncProgress = new SyncProgress
             {
                 Operation = "qBittorrent sync failed",
@@ -150,76 +147,55 @@
         finally
         {
             _syncLoading = false;
+            await OnSynced.InvokeAsync();
         }
     }
 
-    private void EditInstance(QbittorrentInstance instance)
+    private async Task EditInstance(QbittorrentInstance instance)
     {
+        if (IsDirty && !await ConfirmDiscardAsync(_isEditing ? _original.Name : "the new instance")) return;
         _isEditing = true;
-        _editingInstance = new QbittorrentInstance
-        {
-            Id = instance.Id,
-            Name = instance.Name,
-            Url = instance.Url,
-            WebUrl = instance.WebUrl,
-            Username = instance.Username,
-            Password = instance.Password,
-            LastSync = instance.LastSync
-        };
+        (_editingInstance, _original) = (Copy(instance), Copy(instance));
+        await ShowFormAsync("qbittorrent-form", _nameField);
     }
+
+    private static QbittorrentInstance Copy(QbittorrentInstance instance) => new()
+    {
+        Id = instance.Id,
+        Name = instance.Name,
+        Url = instance.Url,
+        WebUrl = instance.WebUrl,
+        Username = instance.Username,
+        Password = instance.Password,
+        LastSync = instance.LastSync
+    };
 
     private void CancelEdit()
     {
         _isEditing = false;
-        _editingInstance = new QbittorrentInstance();
+        (_editingInstance, _original) = (new(), new());
     }
 
     private async Task UpdateInstance()
     {
         if (!await ValidateInstance()) return;
-
-        await QbittorrentService.UpdateInstanceAsync(_editingInstance);
-        await LoadInstances();
+        if (!await TryAsync(() => QbittorrentService.UpdateInstanceAsync(_editingInstance), "Saved")) return;
         CancelEdit();
-        Snackbar.Add("Instance updated successfully.", Severity.Success);
+        await LoadInstances();
     }
 
     private async Task RemoveInstance(QbittorrentInstance instance)
     {
-        var parameters = new DialogParameters<MudMessageBox>
-        {
-            { x => x.Title, "Delete Instance" },
-            { x => x.Message, $"Are you sure you want to delete the instance '{instance.Name}'?" },
-            { x => x.YesText, "Delete" },
-            { x => x.CancelText, "Cancel" }
-        };
-        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
-        bool? result = await dialog.GetReturnValueAsync<bool?>();
-
-        if (result == true)
-        {
-            await QbittorrentService.DeleteInstanceAsync(instance.Id);
-            await LoadInstances();
-            Snackbar.Add("Instance removed successfully.", Severity.Success);
-        }
+        if (!await ConfirmAsync($"Remove {instance.Name} from Statsarr?", "Its details and its synced titles are removed here. Nothing changes in qBittorrent.", "Remove")) return;
+        if (!await TryAsync(() => QbittorrentService.DeleteInstanceAsync(instance.Id), failure: "Could not remove it. Try again.")) return;
+        if (_editingInstance.Id == instance.Id) CancelEdit();
+        await LoadInstances();
+        Snackbar.Add($"Removed {instance.Name}", Severity.Success);
     }
 
     private async Task ClearQbtData()
     {
-        var parameters = new DialogParameters<MudMessageBox>
-        {
-            { x => x.Title, "Clear Data" },
-            { x => x.Message, "Are you sure you want to clear all qBittorrent data? This cannot be undone." },
-            { x => x.YesText, "Clear" },
-            { x => x.CancelText, "Cancel" }
-        };
-        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
-        bool? result = await dialog.GetReturnValueAsync<bool?>();
-
-        if (result == true)
-        {
-            await QbittorrentService.ClearAllDataAsync();
-            Snackbar.Add("qBittorrent data cleared successfully.", Severity.Success);
-        }
+        if (!await ConfirmAsync("Clear qBittorrent data?", ClearText("qBittorrent"), "Clear")) return;
+        await TryAsync(() => QbittorrentService.ClearAllDataAsync(), "qBittorrent data cleared. Sync to read it again", "Could not clear it. Try again.");
     }
 }

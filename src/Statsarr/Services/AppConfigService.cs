@@ -30,21 +30,24 @@ public class AppConfigService : IAppConfigService
         return config;
     }
 
-    public async Task UpdateConfigAsync(AppConfig config, CancellationToken ct = default)
+    public async Task UpdateConfigAsync(AppConfig config, IReadOnlyCollection<string>? fields = null, CancellationToken ct = default)
     {
+        bool Saves(string name) => fields == null || fields.Contains(name);
+
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var stored = await db.AppConfigs.FindAsync([config.Id], ct);
         var changed = "";
         if (stored == null) db.AppConfigs.Add(config);
         else
         {
-            if (stored.TautulliUrl != config.TautulliUrl) { stored.HistoryImported = false; stored.TautulliLastSync = null; }
-            if (stored.PlexUrl != config.PlexUrl) { stored.PlexLastSync = null; stored.PlexMachineId = null; }
-            if (stored.PlexToken != config.PlexToken) stored.PlexLastError = null;
-            if (stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
+            if (Saves(nameof(AppConfig.TautulliUrl)) && stored.TautulliUrl != config.TautulliUrl) { stored.HistoryImported = false; stored.TautulliLastSync = null; }
+            if (Saves(nameof(AppConfig.PlexUrl)) && stored.PlexUrl != config.PlexUrl) { stored.PlexLastSync = null; stored.PlexMachineId = null; }
+            if (Saves(nameof(AppConfig.PlexToken)) && stored.PlexToken != config.PlexToken) stored.PlexLastError = null;
+            if (Saves(nameof(AppConfig.SeerUrl)) && stored.SeerUrl != config.SeerUrl) stored.SeerLastSync = null;
             // Settings forms may have been open during a sync.
             foreach (var property in db.Entry(stored).Properties)
-                if (!property.Metadata.Name.Contains("Last")
+                if (Saves(property.Metadata.Name)
+                    && !property.Metadata.Name.Contains("Last")
                     && !property.Metadata.Name.StartsWith("Matches", StringComparison.Ordinal)
                     && property.Metadata.Name is not ("HistoryImported" or nameof(AppConfig.PlexClientIdentifier) or nameof(AppConfig.PlexMachineId))
                     && property.Metadata.Name != "Id")

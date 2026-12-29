@@ -41,7 +41,7 @@ public class RadarrService : IRadarrService
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 // One unreachable instance must not keep the others out of date.
-                failures.Add(new InvalidOperationException($"{instance.Name}: {ex.Message}", ex));
+                failures.Add(new InvalidOperationException($"{instance.Name}: {SyncFailure.Describe(ex, "Radarr", instance.Url)}", ex));
             }
         }
         if (failures.Count > 0)
@@ -164,7 +164,7 @@ public class RadarrService : IRadarrService
                 if (failed != null)
                 {
                     failed.LastSyncAttempt = DateTime.UtcNow;
-                    failed.LastSyncError = ex.GetType().Name;
+                    failed.LastSyncError = SyncFailure.Describe(ex, "Radarr", failed.Url);
                     await failedDb.SaveChangesAsync();
                 }
             }
@@ -352,17 +352,19 @@ public class RadarrService : IRadarrService
         }
     }
 
-    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    public async Task<string?> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
     {
         try
         {
             var systemStatus = await _client.GetSystemStatusAsync(url, apiKey, ct);
-            return systemStatus != null;
+            // Radarr and Sonarr answer the same questions, so the right key is not enough.
+            return systemStatus == null || systemStatus.AppName is { Length: > 0 } name && name != "Radarr"
+                ? SyncFailure.WrongApp("Radarr", SyncFailure.Address(url)) : null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Error testing Radarr connection for URL: {Url}", url);
-            return false;
+            return SyncFailure.Describe(ex, "Radarr", url);
         }
     }
 

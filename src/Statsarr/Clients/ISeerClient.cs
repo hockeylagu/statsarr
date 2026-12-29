@@ -9,5 +9,6 @@ public interface ISeerClient
     Task<List<SeerRequest>> GetOpenRequestsAsync(string url, string apiKey, CancellationToken ct = default);
     /// <summary>The name of a movie or show, or null when Seer cannot give it.</summary>
     Task<string?> GetTitleAsync(string url, string apiKey, string mediaType, int tmdbId, CancellationToken ct = default);
-    Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+    /// <summary>Throws when the app can't be used like this.</summary>
+    Task TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
 }

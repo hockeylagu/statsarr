@@ -1,23 +1,23 @@
 @using Statsarr.Data
 @using Statsarr.Services
+@inherits SettingsTab
 @inject ISeerService SeerService
 @inject IAppConfigService ConfigService
-@inject ISnackbar Snackbar
-@inject IDialogService DialogService
 
 <MudCard Elevation="0">
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
             <MudText Typo="Typo.h6" HtmlTag="h2">Seer</MudText>
-            @if (Config.SeerLastSync.HasValue)
+            <SyncState Last="Config.SeerLastSync" Attempt="Config.SeerLastAttempt" Error="@Config.SeerLastError" />
+            @if (IsDirty)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.SeerLastSync.Value)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Save your changes to sync</MudText>
             }
             <Statsarr.Components.Shared.MissingLinks Url="@Config.SeerUrl" WebUrl="@Config.SeerWebUrl" />
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncRequests" Disabled="@_syncLoading" StartIcon="@Icons.Material.Filled.Sync">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SyncRequests" Disabled="@(!CanSync)" StartIcon="@Icons.Material.Filled.Sync">
                     @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
@@ -25,23 +25,30 @@
     </MudCardHeader>
     <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
-        <ConnectionTest @ref="_connectionForm" Test="() => SeerService.TestConnectionAsync(Config.SeerUrl!, Config.SeerApiKey!)">
+        <ConnectionTest OnSubmit="SaveConfig" @ref="_connectionForm" Test="() => SeerService.TestConnectionAsync(Config.SeerUrl!, Config.SeerApiKey!)">
             <Fields>
-                <MudTextField @bind-Value="Config.SeerUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <MudTextField @bind-Value="Config.SeerWebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.SeerUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" HelperText="Example: http://192.168.1.10:5055" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.SeerWebUrl" Label="Address for links (optional)" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="Config.SeerApiKey" Label="API key" Required="true" RequiredError="Enter the API key." Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" autocomplete="off" />
             </Fields>
+            <Save>
+                <UnsavedChanges Tab="seer" IsDirty="IsDirty" OnDiscard="() => Draft.Discard(Fields)" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
+            </Save>
         </ConnectionTest>
 
     </MudCardContent>
-    <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearRequestData">Clear data</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
-    </MudCardActions>
+    <StoredData Text="Clear Seer data" OnClear="ClearRequestData" />
 </MudCard>
 
 @code {
-    [Parameter] public AppConfig Config { get; set; } = new();
+    [Parameter, EditorRequired] public SettingsDraft Draft { get; set; } = null!;
+    private AppConfig Config => Draft.Values;
+
+    private static readonly string[] Fields = [nameof(AppConfig.SeerUrl), nameof(AppConfig.SeerWebUrl), nameof(AppConfig.SeerApiKey)];
+    private bool IsDirty => Draft.IsDirty(Fields);
+    // A sync reads the saved details, not the typed ones.
+    private bool CanSync => !_syncLoading && !IsDirty && !string.IsNullOrWhiteSpace(Draft.Saved.SeerUrl) && !string.IsNullOrWhiteSpace(Draft.Saved.SeerApiKey);
 
     private ConnectionTest? _connectionForm;
     private bool _syncLoading = false;
@@ -53,61 +60,48 @@
         {
             if (_connectionForm is null || !await _connectionForm.ValidateAsync()) return;
         }
-        await ConfigService.UpdateConfigAsync(Config);
-        Snackbar.Add("Seer configuration saved.", Severity.Success);
+        await TryAsync(() => Draft.SaveAsync(ConfigService, Fields), "Saved");
     }
 
     private async Task SyncRequests()
     {
+        if (!CanSync) return;
         _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
+        _syncProgress = new SyncProgress { Operation = "Syncing..." };
         try
         {
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await SeerService.SyncRequestsAsync(progress);
             syncDone = true;
-            Config.SeerLastSync = (await ConfigService.GetConfigAsync()).SeerLastSync;
-            Snackbar.Add("Requests sync completed successfully!", Severity.Success);
+            await Draft.ReloadAsync(ConfigService);
             _syncProgress = new SyncProgress
             {
-                Operation = "Seer sync",
-                Detail = "All Seer requests synchronized successfully.",
+                Operation = "Synced",
                 IsCompleted = true
             };
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error syncing requests: {ex.Message}", Severity.Error);
+            var reason = SyncFailure.Describe(ex, "Seer", Config.SeerUrl);
+            await TryAsync(() => Draft.ReloadAsync(ConfigService), failure: "Could not load this tab. Reload the page.");
             _syncProgress = new SyncProgress
             {
                 Operation = "Seer sync failed",
-                Detail = ex.Message,
+                Detail = reason,
                 IsFailed = true
             };
         }
         finally
         {
             _syncLoading = false;
+            await OnSynced.InvokeAsync();
         }
     }
 
     private async Task ClearRequestData()
     {
-        var parameters = new DialogParameters<MudMessageBox>
-        {
-            { x => x.Title, "Clear Data" },
-            { x => x.Message, "Are you sure you want to clear all Seer request data? This cannot be undone." },
-            { x => x.YesText, "Clear" },
-            { x => x.CancelText, "Cancel" }
-        };
-        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
-        bool? result = await dialog.GetReturnValueAsync<bool?>();
-
-        if (result == true)
-        {
-            await SeerService.ClearAllRequestsAsync();
-            Snackbar.Add("Seer request data cleared successfully.", Severity.Success);
-        }
+        if (!await ConfirmAsync("Clear Seer data?", ClearText("Seer"), "Clear")) return;
+        await TryAsync(() => SeerService.ClearAllRequestsAsync(), "Seer data cleared. Sync to read it again", "Could not clear it. Try again.");
     }
 }

@@ -1,35 +1,56 @@
 @using Statsarr.Data
 @using Statsarr.Services
 @inject IUserMappingService MappingService
-@inject ISnackbar Snackbar
+@inherits SettingsTab
 
 <MudCard Elevation="0">
     <MudCardHeader>
         <CardHeaderContent>
             <MudText Typo="Typo.h6" HtmlTag="h2">Same person in Seer and Tautulli</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Link names that differ. Then a request counts as watched when that person watches it.</MudText>
         </CardHeaderContent>
     </MudCardHeader>
     <MudCardContent>
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
-            <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.SeerUsername" Label="Seer username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
-            <div style="flex: 1 1 200px;"><MudTextField @bind-Value="_newMapping.TautulliUsername" Label="Tautulli username" Variant="Variant.Outlined" Margin="Margin.Dense" /></div>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMapping">Add</MudButton>
+        @if (Unmatched.Count > 0)
+        {
+            <MudText Typo="Typo.body2" Class="mb-1">Asked for titles, but not found in Tautulli:</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" Class="mb-4">
+                @foreach (var name in Unmatched)
+                {
+                    <MudChip T="string" @key="name" Size="Size.Small" Variant="Variant.Outlined" title="@($"Link {name}")" OnClick="() => PickAsync(name)">@name</MudChip>
+                }
+            </MudStack>
+        }
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Start" Class="toolbar-row mb-4">
+            <div style="flex: 1 1 200px;">
+                <MudAutocomplete T="string" @bind-Value="_newMapping.SeerUsername" Label="Name in Seer" SearchFunc="@((text, _) => Search(_names.Requesters, text))" CoerceValue="true" MaxItems="null"
+                                 HelperText="@Unknown(_newMapping.SeerUsername, _names.Requesters, "Seer")" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
+            </div>
+            <div style="flex: 1 1 200px;">
+                <MudAutocomplete T="string" @ref="_viewer" @bind-Value="_newMapping.TautulliUsername" Label="Name in Tautulli" SearchFunc="@((text, _) => Search(_names.Viewers, text))" CoerceValue="true" MaxItems="null"
+                                 HelperText="@Unknown(_newMapping.TautulliUsername, _names.Viewers, "Tautulli")" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
+            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddMapping">Link</MudButton>
+        </MudStack>
+        @* On its own line, so the fields stay where they are. *@
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <UnsavedChanges Tab="users" IsDirty="@(!SettingsDraft.Same(_newMapping, new UserMapping()))" OnDiscard="() => _newMapping = new UserMapping()" />
         </MudStack>
 
         <MudTable Items="_mappings" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" Loading="_isLoading" Elevation="0">
             <HeaderContent>
-                <MudTh>Seer username</MudTh>
-                <MudTh>Tautulli username</MudTh>
+                <MudTh>Name in Seer</MudTh>
+                <MudTh>Name in Tautulli</MudTh>
                 <MudTh Style="width: 50px"></MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Seer username">@context.SeerUsername</MudTd>
-                <MudTd DataLabel="Tautulli username">@context.TautulliUsername</MudTd>
+                <MudTd DataLabel="Name in Seer">@context.SeerUsername</MudTd>
+                <MudTd DataLabel="Name in Tautulli">@context.TautulliUsername</MudTd>
                 <MudTd>
-                    <MudIconButton aria-label="@($"Delete mapping for {context.SeerUsername}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => DeleteMapping(context.Id))" Size="Size.Small" />
+                    <MudIconButton aria-label="@($"Unlink {context.SeerUsername}")" title="Unlink" Icon="@Icons.Material.Filled.LinkOff" OnClick="@(() => DeleteMapping(context))" Size="Size.Small" />
                 </MudTd>
             </RowTemplate>
-            <NoRecordsContent>No users linked yet</NoRecordsContent>
+            <NoRecordsContent>No names linked yet</NoRecordsContent>
         </MudTable>
     </MudCardContent>
 </MudCard>
@@ -37,11 +58,21 @@
 @code {
     private List<UserMapping> _mappings = new();
     private UserMapping _newMapping = new();
+    private UserNames _names = new([], [], []);
+    private MudAutocomplete<string>? _viewer;
     private bool _isLoading = true;
+
+    private List<string> Unmatched => _names.Unmatched.Where(n => Linked(n) == null).ToList();
+
+    private UserMapping? Linked(string seerName) => _mappings.FirstOrDefault(m => string.Equals(m.SeerUsername, seerName, StringComparison.OrdinalIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadMappings();
+        await TryAsync(async () =>
+        {
+            _names = await MappingService.GetNamesAsync();
+            await LoadMappings();
+        }, failure: "Could not load this tab. Reload the page.");
     }
 
     private async Task LoadMappings()
@@ -51,29 +82,53 @@
         _isLoading = false;
     }
 
+    private static Task<IEnumerable<string>> Search(List<string> names, string? text) =>
+        Task.FromResult(string.IsNullOrWhiteSpace(text) || names.Contains(text) ? names : names.Where(n => n.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    // Allowed, because the next sync can bring the name. But mostly it is a typing mistake.
+    private static string? Unknown(string? name, List<string> names, string app) =>
+        !string.IsNullOrWhiteSpace(name) && names.Count > 0 && !names.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase) ? $"Not a name that was synced from {app}" : null;
+
+    private async Task PickAsync(string name)
+    {
+        _newMapping.SeerUsername = name;
+        if (_viewer != null) await _viewer.FocusAsync();
+    }
+
     private async Task AddMapping()
     {
         if (string.IsNullOrWhiteSpace(_newMapping.SeerUsername) || string.IsNullOrWhiteSpace(_newMapping.TautulliUsername))
         {
-            Snackbar.Add("Both usernames are required", Severity.Warning);
+            Snackbar.Add("Choose both names first.", Severity.Warning);
             return;
         }
 
-        await MappingService.AddMappingAsync(new UserMapping 
-        { 
-            SeerUsername = _newMapping.SeerUsername, 
-            TautulliUsername = _newMapping.TautulliUsername 
-        });
-
-        _newMapping = new UserMapping();
-        await LoadMappings();
-        Snackbar.Add("Mapping added successfully", Severity.Success);
+        if (await LinkAsync(_newMapping.SeerUsername.Trim(), _newMapping.TautulliUsername.Trim())) _newMapping = new UserMapping();
     }
 
-    private async Task DeleteMapping(int id)
+    private async Task<bool> LinkAsync(string seer, string tautulli)
     {
-        await MappingService.DeleteMappingAsync(id);
+        var added = false;
+        if (!await TryAsync(async () => added = await MappingService.AddMappingAsync(new UserMapping { SeerUsername = seer, TautulliUsername = tautulli }))) return false;
+        await TryAsync(LoadMappings, failure: "Could not load this tab. Reload the page.");
+        if (added) Snackbar.Add($"Linked {seer} to {tautulli}", Severity.Success);
+        else Snackbar.Add($"{seer} is already linked to {Linked(seer)?.TautulliUsername}. Unlink it first.", Severity.Warning);
+        return added;
+    }
+
+    private async Task DeleteMapping(UserMapping mapping)
+    {
+        if (!await TryAsync(() => MappingService.DeleteMappingAsync(mapping.Id), failure: "Could not unlink it. Try again.")) return;
         await LoadMappings();
-        Snackbar.Add("Mapping deleted", Severity.Info);
+        Snackbar.Add($"Unlinked {mapping.SeerUsername}", Severity.Normal, options =>
+        {
+            options.Action = "Undo";
+            options.VisibleStateDuration = 10_000;
+            options.OnClick = _ => InvokeAsync(async () =>
+            {
+                await LinkAsync(mapping.SeerUsername, mapping.TautulliUsername);
+                StateHasChanged();
+            });
+        });
     }
 }

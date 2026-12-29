@@ -18,6 +18,7 @@ public interface ISonarrService
     Task AddInstanceAsync(SonarrInstance instance, CancellationToken ct = default);
     Task UpdateInstanceAsync(SonarrInstance instance, CancellationToken ct = default);
     Task DeleteInstanceAsync(int id, CancellationToken ct = default);
-    Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
+    /// <summary>What is wrong with the connection, or null when it works.</summary>
+    Task<string?> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default);
     Task ClearAllDataAsync(CancellationToken ct = default);
 }

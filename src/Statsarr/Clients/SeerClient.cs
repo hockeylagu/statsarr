@@ -73,27 +73,16 @@ public class SeerClient : ISeerClient
         }
     }
 
-    public async Task<bool> TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
+    public async Task TestConnectionAsync(string url, string apiKey, CancellationToken ct = default)
     {
-        url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v1/settings/about";
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v1/settings/about");
         request.Headers.Add("X-Api-Key", apiKey);
 
-        try
-        {
-            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            return response.IsSuccessStatusCode;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to test connection to Seer at {Url}", url);
-            return false;
-        }
+        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        // Another app can answer any address with its own page.
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var about = await JsonDocument.ParseAsync(stream, default, ct);
+        if (about.RootElement.ValueKind != JsonValueKind.Object || !about.RootElement.TryGetProperty("version", out _)) throw new JsonException("This is not an answer from Seer.");
     }
 }

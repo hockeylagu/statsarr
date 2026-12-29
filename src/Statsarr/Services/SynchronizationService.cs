@@ -261,7 +261,7 @@ public class SynchronizationService : ISynchronizationService
             {
                 ServiceName = serviceName,
                 Success = false,
-                ErrorMessage = ex.Message,
+                ErrorMessage = Helpers.SyncFailure.Describe(ex, serviceName),
                 Duration = sw.Elapsed
             };
         }

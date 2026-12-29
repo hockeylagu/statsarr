@@ -1,0 +1,6 @@
+@* Makes Enter in a field do what the button of its form does. The MudForm around it needs SuppressImplicitSubmission="false". *@
+<button type="submit" style="display:none" tabindex="-1" aria-hidden="true" @onclick="OnSubmit" @onclick:preventDefault="true"></button>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback OnSubmit { get; set; }
+}

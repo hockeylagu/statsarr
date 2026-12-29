@@ -1,0 +1,15 @@
+@* When an app last synced, and why it did not since. *@
+@if (Last is { } last)
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Last sync @FormattingHelper.FormatDate(last)</MudText>
+}
+@if (SyncFailure.Readable(Error) is { } reason)
+{
+    <MudText Typo="Typo.body2" Color="Color.Error" Class="break-any">Failed@(Attempt is { } at ? $" {FormattingHelper.FormatDate(at)}" : ""): @reason</MudText>
+}
+
+@code {
+    [Parameter] public DateTime? Last { get; set; }
+    [Parameter] public DateTime? Attempt { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

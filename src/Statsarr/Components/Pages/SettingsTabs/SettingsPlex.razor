@@ -1,11 +1,10 @@
 @using Statsarr.Data
 @using Statsarr.Services
 @using MudBlazor
+@inherits SettingsTab
 @implements IDisposable
 @inject IAppConfigService ConfigService
 @inject IPlexService PlexService
-@inject IDialogService DialogService
-@inject ISnackbar Snackbar
 @inject IJSRuntime JSRuntime
 @inject ILogger<SettingsPlex> Logger
 
@@ -13,15 +12,16 @@
     <MudCardHeader Class="flex-wrap gap-3">
         <CardHeaderContent>
             <MudText Typo="Typo.h6" HtmlTag="h2">Plex</MudText>
-            @if (Config.PlexLastSync.HasValue)
+            <SyncState Last="Config.PlexLastSync" Attempt="Config.PlexLastAttempt" Error="@(Config.PlexLastError == ServiceHealthItem.SignInRequired ? null : Config.PlexLastError)" />
+            @if (IsDirty)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last sync @FormattingHelper.FormatDate(Config.PlexLastSync.Value)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Save your changes to sync</MudText>
             }
             <Statsarr.Components.Shared.MissingLinks Url="@Config.PlexUrl" WebUrl="@Config.PlexWebUrl" />
         </CardHeaderContent>
         <CardHeaderActions>
             <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(_syncLoading || string.IsNullOrEmpty(Config.PlexToken))" StartIcon="@Icons.Material.Filled.Sync">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SyncPlex" Disabled="@(!CanSync)" StartIcon="@Icons.Material.Filled.Sync">
                     @(_syncLoading ? "Syncing..." : "Sync now")
                 </MudButton>
             </MudStack>
@@ -29,48 +29,60 @@
     </MudCardHeader>
     <div class="px-4"><SyncProgressIndicator Progress="_syncProgress" /></div>
     <MudCardContent>
-        <MudTextField @bind-Value="Config.PlexUrl" Label="URL" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://localhost:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="Config.PlexWebUrl" Label="Web address" HelperText="For links, if your browser needs another address" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Placeholder="http://192.168.1.10:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-        <MudTextField @bind-Value="Config.PlexToken" Label="Token" Variant="Variant.Outlined" ReadOnly="true" Margin="Margin.Dense" Class="mb-3" InputType="InputType.Password" Placeholder="Sign in to get a token" />
-        @if (Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn)
+        <ConnectionTest OnSubmit="SaveConfig" @ref="_connectionForm" Test="TestAsync">
+            <Fields>
+                <MudTextField @bind-Value="Config.PlexUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" HelperText="Example: http://192.168.1.10:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                <MudTextField @bind-Value="Config.PlexWebUrl" Label="Address for links (optional)" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
+                @if (Rejected)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">Plex rejected the saved sign-in. Sign in again.</MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="@(HasToken ? Color.Success : Color.Default)">@(HasToken ? "Signed in to Plex" : "Not signed in to Plex")</MudText>
+                }
+            </Fields>
+            <Actions>
+                @if (_pinLoading)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="true">Waiting for Plex...</MudButton>
+                    <MudButton Variant="Variant.Text" OnClick="() => _plexCts?.Cancel()">Cancel</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoginWithPlex">@(HasToken ? "Sign in again" : "Sign in with Plex")</MudButton>
+                }
+            </Actions>
+            <Save>
+                <UnsavedChanges Tab="plex" IsDirty="IsDirty" OnDiscard="() => Draft.Discard(Fields)" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
+            </Save>
+        </ConnectionTest>
+        @if (_authUrl != null)
         {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">Plex rejected the saved sign-in. Sign in again.</MudAlert>
+            <MudText Typo="Typo.body2" Class="mt-2">
+                <MudLink Href="@_authUrl" Target="_blank" rel="noopener">Open the Plex sign-in page</MudLink>
+            </MudText>
         }
 
-        <div class="mt-2">
-            @if (_pinLoading)
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="true">Waiting for Plex...</MudButton>
-            }
-            else
-            {
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoginWithPlex">Sign in with Plex</MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="TestConnection" Class="ml-2"
-                           Disabled="@(_testing || string.IsNullOrWhiteSpace(Config.PlexUrl) || string.IsNullOrEmpty(Config.PlexToken))">
-                    @(_testing ? "Testing…" : "Test connection")
-                </MudButton>
-            }
-            @if (_authUrl != null)
-            {
-                <MudText Typo="Typo.body2" Class="mt-2">
-                    <MudLink Href="@_authUrl" Target="_blank" rel="noopener">Open the Plex sign-in page</MudLink>
-                </MudText>
-            }
-        </div>
-
     </MudCardContent>
-    <MudCardActions Class="justify-end flex-wrap gap-2">
-        <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="ClearPlexData">Clear data</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>
-    </MudCardActions>
+    <StoredData Text="Clear Plex data" OnClear="ClearPlexData" />
 </MudCard>
 
 @code {
-    [Parameter] public AppConfig Config { get; set; } = new();
+    [Parameter, EditorRequired] public SettingsDraft Draft { get; set; } = null!;
+    private AppConfig Config => Draft.Values;
+
+    private static readonly string[] Fields = [nameof(AppConfig.PlexUrl), nameof(AppConfig.PlexWebUrl), nameof(AppConfig.PlexToken)];
+    private bool IsDirty => Draft.IsDirty(Fields);
+    // A sync reads the saved details, not the typed ones.
+    private bool CanSync => !_syncLoading && !IsDirty && !string.IsNullOrWhiteSpace(Draft.Saved.PlexUrl) && !string.IsNullOrEmpty(Draft.Saved.PlexToken);
 
     private bool _pinLoading = false;
     private bool _syncLoading = false;
-    private bool _testing;
+    private ConnectionTest? _connectionForm;
+    private bool HasToken => !string.IsNullOrEmpty(Config.PlexToken);
+    private bool Rejected => Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn;
     private bool _signedIn;
     private string? _authUrl;
     private SyncProgress? _syncProgress;
@@ -78,89 +90,64 @@
 
     private async Task SaveConfig()
     {
-        if ((ServiceUrl.Validate(Config.PlexUrl) ?? ServiceUrl.Validate(Config.PlexWebUrl)) is string error)
+        // An empty form disconnects Plex.
+        if (!string.IsNullOrWhiteSpace(Config.PlexUrl) || !string.IsNullOrWhiteSpace(Config.PlexWebUrl))
         {
-            Snackbar.Add(error, Severity.Error);
-            return;
+            if (_connectionForm is null || !await _connectionForm.ValidateAsync()) return;
         }
-        await ConfigService.UpdateConfigAsync(Config);
-        Snackbar.Add("Plex configuration saved.", Severity.Success);
+        await TryAsync(() => Draft.SaveAsync(ConfigService, Fields), "Saved");
     }
 
     private async Task ClearPlexData()
     {
-        var parameters = new DialogParameters<MudMessageBox>
-        {
-            { x => x.Title, "Clear Data" },
-            { x => x.Message, "Are you sure you want to clear all Plex data (sessions, history, etc.)? This cannot be undone." },
-            { x => x.YesText, "Clear" },
-            { x => x.CancelText, "Cancel" }
-        };
-        var dialog = await DialogService.ShowAsync<MudMessageBox>("Confirm", parameters);
-        bool? result = await dialog.GetReturnValueAsync<bool?>();
-
-        if (result == true)
-        {
-            await PlexService.ClearAllPlexDataAsync();
-            Snackbar.Add("Plex data cleared successfully.", Severity.Success);
-        }
+        if (!await ConfirmAsync("Clear Plex data?", ClearText("Plex"), "Clear")) return;
+        await TryAsync(() => PlexService.ClearAllPlexDataAsync(), "Plex data cleared. Sync to read it again", "Could not clear it. Try again.");
     }
 
     private async Task SyncPlex()
     {
-        if (_syncLoading) return;
+        if (!CanSync) return;
         _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Starting sync..." };
+        _syncProgress = new SyncProgress { Operation = "Syncing..." };
         try
         {
             bool syncDone = false;
             var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
             await PlexService.SyncPlexDataAsync(progress: progress);
             syncDone = true;
-            Config.PlexLastSync = (await ConfigService.GetConfigAsync()).PlexLastSync;
-            Snackbar.Add("Plex sync completed successfully!", Severity.Success);
+            await Draft.ReloadAsync(ConfigService);
             _syncProgress = new SyncProgress
             {
-                Operation = "Plex sync",
-                Detail = "Plex libraries and media synchronized successfully.",
+                Operation = "Synced",
                 IsCompleted = true
             };
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error during sync: {ex.Message}", Severity.Error);
+            var reason = SyncFailure.Describe(ex, "Plex", Config.PlexUrl);
+            await TryAsync(() => Draft.ReloadAsync(ConfigService), failure: "Could not load this tab. Reload the page.");
             _syncProgress = new SyncProgress
             {
                 Operation = "Plex sync failed",
-                Detail = ex.Message,
+                Detail = reason,
                 IsFailed = true
             };
         }
         finally
         {
             _syncLoading = false;
+            await OnSynced.InvokeAsync();
         }
     }
 
-    private async Task TestConnection()
-    {
-        _testing = true;
-        try
-        {
-            var error = await PlexService.TestConnectionAsync(Config.PlexUrl, Config.PlexToken);
-            Snackbar.Add(error ?? "Connected to Plex.", error == null ? Severity.Success : Severity.Error);
-        }
-        finally
-        {
-            _testing = false;
-        }
-    }
+    private async Task<string?> TestAsync() =>
+        HasToken ? await PlexService.TestConnectionAsync(Config.PlexUrl, Config.PlexToken) : "Sign in with Plex first.";
 
     private async Task LoginWithPlex()
     {
         if (string.IsNullOrWhiteSpace(Config.PlexUrl) || ServiceUrl.Validate(Config.PlexUrl) != null)
         {
-            Snackbar.Add("Enter the Plex server URL first.", Severity.Error);
+            Snackbar.Add("Enter the URL first.", Severity.Error);
             return;
         }
 
@@ -196,27 +183,28 @@
             if (token == null)
             {
                 Logger.LogWarning("Plex sign-in was not approved in time");
-                Snackbar.Add("Plex sign-in timed out. Please try again.", Severity.Error);
+                Snackbar.Add("The sign-in took too long. Try again.", Severity.Error);
                 return;
             }
 
             Config.PlexToken = token;
+            // The web address may still be half typed, so that one waits for Save.
+            if (!await TryAsync(() => Draft.SaveAsync(ConfigService, nameof(AppConfig.PlexUrl), nameof(AppConfig.PlexToken)))) return;
             _signedIn = true;
-            await SaveConfig();
             var error = await PlexService.TestConnectionAsync(Config.PlexUrl, token, ct);
             if (error == null) Logger.LogInformation("Signed in to Plex");
             else Logger.LogWarning("Signed in to Plex, but the server did not accept the connection: {Reason}", error);
-            Snackbar.Add(error == null ? "Signed in to Plex." : $"Signed in, but the server did not accept the connection. {error}",
+            Snackbar.Add(error == null ? "Signed in to Plex" : $"Signed in, but the connection to your server failed. {error}",
                 error == null ? Severity.Success : Severity.Warning);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // The page was closed.
+            // Cancelled, or the page was closed.
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Plex sign-in failed");
-            Snackbar.Add($"Error communicating with Plex: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Could not sign in to Plex. {ex.Message}", Severity.Error);
         }
         finally
         {
