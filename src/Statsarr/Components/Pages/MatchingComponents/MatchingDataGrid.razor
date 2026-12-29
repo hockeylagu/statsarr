@@ -226,8 +226,8 @@ else
             </PropertyColumn>
             <TemplateColumn Title="Actions" Resizable="true" StickyRight="true">
                 <CellTemplate>
-                    <div class="row-actions justify-end" @onclick:stopPropagation="true">
-                        @* The row decides, for every title and at every width. What comes after that is in the open row. *@
+                    @* An open row has these as buttons below. They keep their place, so the columns don't move. *@
+                    <div class="row-actions justify-end @(context.Open ? "invisible" : "")" @onclick:stopPropagation="true">
                         <DecisionActions Entry="@context.Item" Rows="@PartsOf(context.Item)" Compact="true" OnChanged="OnChanged" />
                     </div>
                 </CellTemplate>

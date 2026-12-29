@@ -7,16 +7,15 @@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
-        <MudText Typo="Typo.subtitle1" Class="mr-auto"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
-        <div class="row-actions">
-            @* The row has no room for these on phones. *@
-            <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
-            <span class="row-actions d-sm-none"><DecisionActions Entry="Entry" Rows="Rows" Compact="true" OnChanged="OnChanged" /></span>
-            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" BesideRow="true" OnChanged="OnChanged" />
+        <MudText Typo="Typo.subtitle1" Class="mr-auto verdict"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+        @* The row has no room for this on phones. *@
+        <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
+        <div class="row-actions decision-actions">
+            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" OnChanged="OnChanged" />
             @* With several seasons or versions, each one has its own in the list below. *@
             @if (Rows.Count == 1)
             {
-                <RowAction Text="All details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {Entry.Title}")" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))" />
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
             }
         </div>
     </div>

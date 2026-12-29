@@ -17,12 +17,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - In a menu with several torrents, each one starts with what tells it apart, such as the episode or the category, instead of the same long name. They come after the apps, and the menu stays on the screen of a phone. **All details** still has the full names.
 - A torrent that seeds says **Seeding**, without **(idle)**. That changes too fast to mean anything here.
 - **Check again** in **Where to delete** only looks up that title, in its apps and on the disk, instead of syncing everything. The window stays open and says for each one whether it is deleted, what is left, or why it could not be checked.
-- The buttons of a title in **Library** are always in the same place: the row has the decision (mark, keep or undo) for every title, and the open row has what comes next (**Where to delete** and **All details**). On phones the open row has them all.
+- **Library** and **Logs** scroll with the page, instead of having a second scrollbar in the table. The headers of the columns stay in view.
+- A title in **Library** has its decision (mark, keep or undo) as icons on the row. When you open it, those become buttons with their names, next to **Where to delete** and **All details**.
 
 ### Fixed
 
 - After following a link to another app on a phone, buttons such as the one that opens the links did nothing for up to 30 seconds, or a menu stayed open.
 - When the connection to Statsarr was lost, the page stopped answering without a word, and stayed that way after a restart of Statsarr. Now it says **Connection lost** within 15 seconds and reconnects by itself.
+- Opening a title or a window in **Library** moved the columns of the table a little.
 - In a window of medium width, **All details** was missing in **Cleanup**, and columns of **Library** were cut off or hidden behind the buttons, even **Delete it?**.
 
 ## [0.4.0] - 2026-12-29

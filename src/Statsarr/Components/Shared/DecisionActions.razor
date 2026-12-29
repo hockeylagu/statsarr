@@ -13,19 +13,13 @@
 {
     if (!OnlyMark)
     {
-        if (!BesideRow) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
+        @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}")
         if (!Compact)
         {
-            @* On phones an opened title only has icons. *@
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Class="@(Scoped ? "" : "d-none d-sm-flex")" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
-            @if (!Scoped)
-            {
-                <span class="d-sm-none"><RowAction Text="Where to delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Label="@($"Where to delete {Name}")" Disabled="_busy" OnClick="DeleteAsync" /></span>
-            }
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
         }
     }
 }
-else if (BesideRow) { }
 else if (Decided is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate)
 {
     if (!OnlyMark && !Entry.IsKeptByTag) { @Button("Stop keeping", Icons.Material.Filled.Undo, UnkeepAsync, $"Stop keeping {Name}") }
@@ -50,8 +44,6 @@ else if (Entry.IsDownloaded)
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
     [Parameter] public string? MarkText { get; set; }
-    /// <summary>The row above has the icons, so only what is not there shows.</summary>
-    [Parameter] public bool BesideRow { get; set; }
     /// <summary>Decides on these rows alone, and not on their whole show.</summary>
     [Parameter] public bool OnlyThis { get; set; }
     /// <summary>A heading says what the buttons are about, so they don't repeat it.</summary>

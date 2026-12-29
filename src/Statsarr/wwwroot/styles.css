@@ -176,10 +176,14 @@
 
 /* The big tables. On phones their rows are stacked instead. */
 @media (min-width: 600px) {
-    /* The rows scroll below their header, which stays. */
+    /* The page scrolls, not the table. The header stays below the app bar. */
     .mud-table-sticky-header > .mud-table-container {
-        max-height: max(320px, calc(100dvh - var(--mud-appbar-height) - 96px));
-        overflow-y: auto;
+        overflow: visible;
+    }
+
+    .mud-table-sticky-header > .mud-table-container > .mud-table-root > .mud-table-head,
+    .mud-table-sticky-header > .mud-table-container > * > .mud-table-root > .mud-table-head {
+        top: var(--mud-appbar-height) !important;
     }
 
     .long-list {
@@ -377,7 +381,13 @@ main:focus {
 /* A pinned column looks like the rest of its row. It covers what scrolls below it. */
 /* A table can be wider than its frame. What an opened row shows stays in the part that is in view. */
 .mud-data-grid .mud-table-container { container-type: inline-size; }
-.match-detail { position: sticky; left: 12px; width: calc(100cqi - 24px); }
+/* The margin takes its width back, so that it doesn't count for the columns and they stay where they are. */
+.match-detail { position: sticky; left: 12px; width: calc(100cqi - 24px); margin-inline-end: calc(24px - 100cqi); }
+
+/* The page keeps the room of its scrollbar, so nothing moves when an opened row makes it longer. */
+html { scrollbar-gutter: stable; }
+/* MudBlazor makes that room itself while a dialog is open, which would be twice. */
+body.scroll-locked { padding-right: 0; }
 .mud-data-grid .mud-table-cell.sticky-right {
     background-color: var(--mud-palette-surface) !important;
 }
@@ -558,6 +568,7 @@ h1:focus {
     .match-detail {
         width: 100%;
         min-width: 0;
+        margin-inline-end: 0;
     }
 
     /* What an opened row shows has no label, and lines up with the rest of the card. */
@@ -678,6 +689,11 @@ h1:focus {
         border-radius: 0;
     }
 
+    /* The answer and the link to the apps on one line, the buttons below. */
+    .match-detail .verdict {
+        flex: 1;
+    }
+
     .match-detail .row-actions {
         gap: 0;
     }
@@ -685,6 +701,18 @@ h1:focus {
     .match-detail .row-actions .mud-icon-button {
         min-width: 44px;
         min-height: 44px;
+    }
+
+    .match-detail .decision-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+        width: 100%;
+    }
+
+    .match-detail .decision-actions .mud-button-root {
+        flex: 1 1 auto;
+        min-height: 44px;
+        padding-inline: 6px;
     }
 
     /* The search and the filters on one line, the view and Select on the next. */
