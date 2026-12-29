@@ -97,6 +97,25 @@ public class MediaMatchingServiceTests
     }
 
     [Fact]
+    public async Task GetMatchedMediaAsync_LeavesOutFilesThatAreGoneFromTheDisk()
+    {
+        using var db = CreateContext();
+        db.PlexMovieRecords.Add(new PlexMovieRecord
+        {
+            PlexKey = "key1", Title = "Movie",
+            MediaFiles = [new() { FilePath = "/data/movies/Movie/new.REPACK.mkv", Size = 10 }, new() { FilePath = "/data/movies/Movie/old.mkv", Size = 20, IsGone = true }]
+        });
+        // The download of the old one is still there, so it is what can be deleted.
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "h", Name = "old", QbittorrentInstanceId = 1 });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h", Name = "old.mkv", Size = 20 });
+        await db.SaveChangesAsync();
+
+        var results = await CreateService().GetMatchedMediaAsync();
+
+        Assert.Equal([("new.REPACK.mkv", MatchStatus.PlexOnly), ("old.mkv", MatchStatus.QbitOnly)], results.Select(r => (r.FileName, r.Status)).Order());
+    }
+
+    [Fact]
     public async Task GetMatchedMediaAsync_SonarrAllThreeMatch_ReturnsAllThreeSonarr()
     {
         // Arrange

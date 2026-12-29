@@ -1,0 +1,42 @@
+@using Statsarr.Services
+@inject PlexTrash Trash
+@inject SyncMonitor Monitor
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<EmptyPlexTrash> Logger
+@* Plex keeps a deleted file in its list until its trash is emptied. *@
+<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.DeleteSweep" Disabled="@(_busy || Monitor.IsRunning)" OnClick="EmptyAsync" Style="flex:none">
+    @(_busy ? "Emptying..." : "Empty Plex trash")
+</MudButton>
+
+@code {
+    [Parameter, EditorRequired] public List<GoneFile> Files { get; set; } = [];
+
+    private bool _busy;
+
+    private async Task EmptyAsync()
+    {
+        var copies = Files.Count(f => f.Copy != null && !f.CopySeeds);
+        if (!await ConfirmDialog.AskAsync(Dialogs, "Empty Plex trash?",
+            $"Plex stops listing {(Files.Count == 1 ? "this file" : $"these {Files.Count:N0} files")} and any others it can't find. Nothing is deleted from the disk"
+            + (copies == 0 ? "." : $", so {Count(copies, "old copy stays", "old copies stay")} there."), "Empty", color: Color.Primary)) return;
+        _busy = true;
+        try
+        {
+            var left = await Trash.EmptyAsync();
+            if (left == 0) Snackbar.Add("Plex trash emptied", Severity.Success);
+            else Snackbar.Add($"Plex still lists {Count(left, "file", "files")}. Scan the library files in Plex, then try again.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not empty the trash of Plex");
+            Snackbar.Add(SyncFailure.Describe(ex, "Plex"), Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
+}

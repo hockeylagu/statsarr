@@ -220,6 +220,26 @@ else if (_activity.Busy)
         if (panel.Error != null) Logger.LogError(panel.Error, "Failed to load {Panel}", panel.Name);
         else if (panel == _storage || panel == _library || panel == _matching) UpdateStorage(panel);
         StateHasChanged();
+        if (panel == _matching && panel.Error == null) await UpdateGoneAsync();
+    }
+
+    // Matching finds what is gone from the disk, and activity can be loaded before it is done.
+    private async Task UpdateGoneAsync()
+    {
+        while (_activity.Busy) await Task.Delay(100);
+        if (_activitySnapshot == null) return;
+        try
+        {
+            var gone = await Insights.LoadGoneAsync();
+            if (gone.SequenceEqual(_activitySnapshot.Gone)) return;
+            _activitySnapshot = _activitySnapshot with { Gone = gone };
+            _usage = DashboardInsights.BuildActivity(_activitySnapshot, _days);
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load the files that are gone from the disk");
+        }
     }
 
     private async Task ReloadMatches()

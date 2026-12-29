@@ -19,6 +19,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Sort by** in **Library** on phones.
 - **Users** in **Settings** suggests the names that were synced, and lists who asked for titles but is not found in Tautulli.
 - **Skip to content** for the keyboard, before the menu.
+- **Not on disk, still in Plex** in **Activity**: files that were deleted or replaced, and where an old copy is left. **Empty Plex trash** makes Plex forget them. It refuses when Statsarr can't see all folders of a library, because Plex would also forget what is on a drive that is not connected.
 - **Removed** in **Activity**: titles that are gone from Radarr or Sonarr, and requests that are gone from Seer, with the date a sync noticed it. It starts empty, and lists what you delete from now on.
 
 ### Changed
@@ -41,6 +42,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The dashboard names each app that failed to sync with the reason, and says what pauses the suggestions.
 - **Test connection** says what is wrong: the app can't be reached, it refused the key, or it is another app.
 - Each count above **Matches** is one filter now, instead of four. An empty table says which filters are on.
+- A file that is gone from the disk but still in Plex no longer counts in sizes and suggestions. An open title in **Library** says **Not on disk, still in Plex**.
 - Downloads that are not in Plex, Radarr or Sonarr have one name everywhere: **Downloads not in library**.
 - The header of the table in **Library** and **Logs** stays in view while the rows scroll.
 - All tabs of **Settings** fit on a large screen. On a smaller one, a list replaces them.

@@ -120,6 +120,7 @@ public class PlexService : IPlexService
                 {
                     existing.Title = l.Title;
                     existing.Type = l.Type;
+                    existing.Folders = string.Join('\n', l.Folders);
                     existing.LastUpdated = now;
                     existingLibraries.Remove(l.Id);
                 }
@@ -130,6 +131,7 @@ public class PlexService : IPlexService
                         LibraryKey = l.Id, 
                         Title = l.Title, 
                         Type = l.Type, 
+                        Folders = string.Join('\n', l.Folders),
                         LastUpdated = now 
                     });
                 }

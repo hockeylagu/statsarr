@@ -5,21 +5,23 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">@No</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="() => Dialog.Close()">@Yes</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@Color" OnClick="() => Dialog.Close()">@Yes</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
     [Parameter, EditorRequired] public string Message { get; set; } = "";
-    /// <summary>What the red button does, in one word.</summary>
+    /// <summary>What the filled button does, in one word.</summary>
     [Parameter, EditorRequired] public string Yes { get; set; } = "";
 
     [Parameter] public string No { get; set; } = "Cancel";
+    /// <summary>Red when something is lost.</summary>
+    [Parameter] public Color Color { get; set; } = Color.Error;
 
-    public static async Task<bool> AskAsync(IDialogService dialogs, string title, string message, string yes, string no = "Cancel")
+    public static async Task<bool> AskAsync(IDialogService dialogs, string title, string message, string yes, string no = "Cancel", Color color = Color.Error)
     {
-        var parameters = new DialogParameters<ConfirmDialog> { { x => x.Message, message }, { x => x.Yes, yes }, { x => x.No, no } };
+        var parameters = new DialogParameters<ConfirmDialog> { { x => x.Message, message }, { x => x.Yes, yes }, { x => x.No, no }, { x => x.Color, color } };
         var dialog = await dialogs.ShowAsync<ConfirmDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         return await dialog.Result is { Canceled: false };
     }

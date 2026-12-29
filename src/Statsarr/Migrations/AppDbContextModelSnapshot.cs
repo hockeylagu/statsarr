@@ -496,6 +496,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsGone")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PlexEpisodeRecordId")
                         .HasColumnType("INTEGER");
 
@@ -572,6 +575,9 @@ namespace Statsarr.Migrations
                     b.Property<string>("ContentKey")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Folders")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
@@ -615,6 +621,9 @@ namespace Statsarr.Migrations
                     b.Property<string>("FilePath")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsGone")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("PlexMovieRecordId")
                         .HasColumnType("INTEGER");

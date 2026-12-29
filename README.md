@@ -4,7 +4,7 @@
 
 A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, and suggests what you could remove.
 
-**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. The only thing it changes in your apps is what Radarr and Sonarr monitor, when you select one of the **Unmonitor** or **Monitor** buttons.
+**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. It changes only two things in your apps, and only when you select the button for it: what Radarr and Sonarr monitor, and the trash of Plex, which lists files that are already gone.
 
 ## What it does
 

@@ -59,7 +59,14 @@ public class PlexClient : IPlexClient
         var response = await SendAsync<PlexRootResponse>(HttpMethod.Get, $"{BaseUrl(server.Url)}/library/sections",
             server.ClientIdentifier, server.Token, cancellationToken);
         return (response?.MediaContainer?.Directory ?? [])
-            .Select(d => new PlexLibrary { Id = d.Key ?? "", Title = d.Title ?? "", Type = d.Type ?? "", ChangedAt = $"{d.ContentChangedAt}|{d.ScannedAt}|{d.UpdatedAt}" }).ToList();
+            .Select(d => new PlexLibrary { Id = d.Key ?? "", Title = d.Title ?? "", Type = d.Type ?? "", ChangedAt = $"{d.ContentChangedAt}|{d.ScannedAt}|{d.UpdatedAt}",
+                Folders = (d.Location ?? []).Select(l => l.Path).OfType<string>().ToList() }).ToList();
+    }
+
+    public async Task EmptyTrashAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default)
+    {
+        using var response = await RequestAsync(HttpMethod.Put, $"{BaseUrl(server.Url)}/library/sections/{Uri.EscapeDataString(libraryId)}/emptyTrash",
+            server.ClientIdentifier, server.Token, cancellationToken);
     }
 
     public async Task<string?> GetContentKeyAsync(PlexServer server, PlexLibrary library, CancellationToken cancellationToken = default)
@@ -143,6 +150,14 @@ public class PlexClient : IPlexClient
 
     private async Task<T?> SendAsync<T>(HttpMethod method, string url, string clientIdentifier, string? token, CancellationToken ct, int? start = null, int size = PageSize)
     {
+        using var response = await RequestAsync(method, url, clientIdentifier, token, ct, start, size);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, ct);
+    }
+
+    /// <summary>Sends it, and fails when Plex refuses.</summary>
+    private async Task<HttpResponseMessage> RequestAsync(HttpMethod method, string url, string clientIdentifier, string? token, CancellationToken ct, int? start = null, int size = PageSize)
+    {
         using var request = new HttpRequestMessage(method, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Add("X-Plex-Product", ProductName);
@@ -154,12 +169,15 @@ public class PlexClient : IPlexClient
             request.Headers.Add("X-Plex-Container-Size", size.ToString());
         }
 
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (response.StatusCode == HttpStatusCode.Unauthorized || (int)response.StatusCode == 498)
-            throw new PlexAuthenticationException(response.StatusCode);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, ct);
+        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.IsSuccessStatusCode) return response;
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized || (int)response.StatusCode == 498)
+                throw new PlexAuthenticationException(response.StatusCode);
+            response.EnsureSuccessStatusCode();
+            return response;
+        }
     }
 
     private static string BaseUrl(string url) => UrlHelper.EnsureScheme(url).TrimEnd('/');

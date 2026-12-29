@@ -23,6 +23,7 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly IServiceHealthService? _healthService;
     private readonly IRetentionPolicyService? _retentionPolicyService;
     private readonly CleanupHistory? _cleanups;
+    private readonly GoneFiles? _goneFiles;
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
@@ -80,8 +81,10 @@ public class MediaMatchingService : IMediaMatchingService
         IServiceHealthService? healthService = null,
         IRetentionPolicyService? retentionPolicyService = null,
         AllocationVerifier? allocationVerifier = null,
-        CleanupHistory? cleanups = null)
+        CleanupHistory? cleanups = null,
+        GoneFiles? goneFiles = null)
     {
+        _goneFiles = goneFiles;
         _cleanups = cleanups;
         _allocationVerifier = allocationVerifier;
         _plexService = plexService;
@@ -211,6 +214,18 @@ public class MediaMatchingService : IMediaMatchingService
     {
         _logger.LogDebug("Starting media matching...");
 
+        if (_goneFiles != null)
+        {
+            try
+            {
+                await _goneFiles.CheckAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
+            }
+        }
+
         // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers)
         var radarrLookupTask = _radarrService.GetMovieFileLookupAsync(ct);
         var sonarrLookupTask = _sonarrService.GetEpisodeFileLookupAsync(ct);
@@ -248,6 +263,9 @@ public class MediaMatchingService : IMediaMatchingService
         // 2. Map Plex (Movies and Episodes)
         var plexMovies = await plexMoviesTask;
         var plexEpisodes = await plexEpisodesTask;
+        // Plex keeps a deleted file until its trash is emptied. It takes no space, and there is nothing left to decide.
+        foreach (var movie in plexMovies) movie.MediaFiles.RemoveAll(f => f.IsGone);
+        foreach (var episode in plexEpisodes) episode.MediaFiles.RemoveAll(f => f.IsGone);
 
         var plexByFile = MapPlexMedia(plexMovies, plexEpisodes, radarrBridge, sonarrBridge);
 

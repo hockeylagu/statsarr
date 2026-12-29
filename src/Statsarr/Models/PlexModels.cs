@@ -22,6 +22,7 @@ public class PlexLibrary
     public string Type { get; set; } = string.Empty;
     /// <summary>Moves when Plex scans the library or its content changes.</summary>
     public string ChangedAt { get; set; } = string.Empty;
+    public List<string> Folders { get; set; } = [];
 }
 
 public class PlexMovie
@@ -94,6 +95,13 @@ public class PlexDirectoryDto
     public long? UpdatedAt { get; set; }
     public long? ScannedAt { get; set; }
     public long? ContentChangedAt { get; set; }
+    [JsonPropertyName("Location")]
+    public List<PlexLocationDto>? Location { get; set; }
+}
+
+public class PlexLocationDto
+{
+    public string? Path { get; set; }
 }
 
 public class PlexMetadataDto

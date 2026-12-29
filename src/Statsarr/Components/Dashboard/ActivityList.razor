@@ -1,7 +1,10 @@
 @if (Rows.Count > 0)
 {
     <MudItem xs="12" md="6">
-        <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-1"><strong>@Title</strong></MudText>
+        <div class="d-flex align-center justify-space-between gap-3 mb-1">
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3"><strong>@Title</strong></MudText>
+            @Action
+        </div>
         @foreach (var row in Rows.Take(_all ? Rows.Count : Shown))
         {
             <div class="d-flex flex-wrap justify-space-between py-1 gap-x-3 border-t border-solid mud-border-lines-default">
@@ -39,6 +42,8 @@
 
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public List<Row> Rows { get; set; } = [];
+    /// <summary>A button for all of them, beside the title.</summary>
+    [Parameter] public RenderFragment? Action { get; set; }
     /// <summary>Links each name to its matches.</summary>
     [Parameter] public bool Linked { get; set; }
 }

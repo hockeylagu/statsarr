@@ -72,6 +72,7 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                     </div>
                 }
+                @Old
             </MudPaper>
             </MudItem>
         }
@@ -99,6 +100,7 @@
                             <MudText Typo="Typo.body2" Class="mr-8" Color="@(_next.MonitorsLater ? Color.Warning : Color.Default)">@(_next.MonitorsLater ? "Monitored" : "Not monitored")</MudText>
                         </div>
                     }
+                    @Old
                 </div>
             </MudPaper>
             </MudItem>
@@ -116,6 +118,7 @@
                     </div>
                 }
                 <MudText Typo="Typo.body2" Class="break-any py-1">@files.Path</MudText>
+                @Old
             </MudPaper>
             </MudItem>
         }
@@ -136,6 +139,18 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>A match was fixed, so everything has to sync.</summary>
 
+    /// <summary>Files that Plex still lists, so that nobody looks for them here.</summary>
+    private RenderFragment Old => @<text>
+        @foreach (var file in _old)
+        {
+            <div class="d-flex justify-space-between gap-4 py-1" title="@file.Path">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@file.What</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">Not on disk, still in Plex</MudText>
+            </div>
+        }
+    </text>;
+
+    private List<GoneFile> _old = [];
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
@@ -166,8 +181,14 @@
         _plex = TitleLink.Plex(Entry.Title, Rows);
         _monitoredMovies = Rows.Select(r => r.RadarrMovie).OfType<RadarrMovieRecord>().Where(m => m.Monitored).DistinctBy(m => m.Id).ToList();
         SetNext(NextSeason.For(Show, DateTime.UtcNow));
-        if (_next != null) return;
         var shown = _shown;
+        _old = [];
+        var titles = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.PlexMovie?.PlexKey ?? r.PlexEpisode?.ShowPlexKey).OfType<string>().ToHashSet();
+        var seasons = Rows.Select(TitleRow.SeasonOf).ToHashSet();
+        var old = titles.Count == 0 ? [] : (await Insights.LoadGoneAsync()).Where(f => titles.Contains(f.TitleKey) && (f.Season == null || seasons.Contains(f.Season))).ToList();
+        if (!ReferenceEquals(shown, _shown)) return;
+        _old = old;
+        if (_next != null) return;
         if (await Insights.LoadNextSeasonAsync(Show) is { } next && ReferenceEquals(shown, _shown)) SetNext(next);
     }
 

@@ -81,6 +81,8 @@ try
     builder.Services.AddScoped<IRetentionPolicyService, RetentionPolicyService>();
     builder.Services.AddScoped<Decisions>();
     builder.Services.AddScoped<AllocationVerifier>();
+    builder.Services.AddScoped<GoneFiles>();
+    builder.Services.AddScoped<PlexTrash>();
     builder.Services.AddScoped<CleanupHistory>();
     builder.Services.AddScoped<MonitoringService>();
     builder.Services.AddScoped<DashboardInsights>();

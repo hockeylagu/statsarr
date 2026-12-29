@@ -2,7 +2,7 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count > 0)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count > 0)
 {
     <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -46,6 +46,13 @@
                     <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@MissingFile.Summary(Value.Missing)</MudText>
                 </MudItem>
             }
+            @if (Value.Gone.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Not on disk, still in Plex</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@GoneFile.Summary(Value.Gone)</MudText>
+                </MudItem>
+            }
         </MudGrid>
 
         <MudCollapse Expanded="_open" id="activity-details">
@@ -56,6 +63,11 @@
             else if (_loaded)
             {
                 <MudGrid Spacing="4" Class="mt-0">
+                    @* What to act on comes before what happened. *@
+                    <ActivityList Title="Missing files" Linked="true" Rows="_missing" />
+                    <ActivityList Title="Not on disk, still in Plex" Linked="true" Rows="_gone">
+                        <Action><EmptyPlexTrash Files="Value.Gone" /></Action>
+                    </ActivityList>
                     @if (Value.PlexCurrent)
                     {
                         <ActivityList Title="Recently added" Linked="true" Rows="_added" />
@@ -69,7 +81,6 @@
                     {
                         <ActivityList Title="Requests" Linked="true" Rows="_requests" />
                     }
-                    <ActivityList Title="Missing files" Linked="true" Rows="_missing" />
                     <ActivityList Title="Removed" Linked="true" Rows="_removed" />
                 </MudGrid>
             }
@@ -92,11 +103,12 @@
     [Parameter] public EventCallback<int> DaysChanged { get; set; }
 
     // Four next to each other would be too narrow on a tablet.
-    private int Width => Value.Missing.Count > 0 ? 6 : 4;
-    private int WideWidth => Value.Missing.Count > 0 ? 3 : 4;
+    private int Width => Value.Missing.Count + Value.Gone.Count > 0 ? 6 : 4;
+    // One more makes four in a row. Two more go on a second row.
+    private int WideWidth => Value.Missing.Count > 0 != Value.Gone.Count > 0 ? 3 : 4;
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [], _removed = [];
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [], _gone = [], _removed = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
@@ -121,6 +133,9 @@
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
             _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.InLibrary, r.Key)).ToList();
             _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · since {Day(m.Since)}", m.Url != null, Page: m.Url)).ToList();
+            _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
+                g.What + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
+                Key: g.Key, Hint: g.Copy)).ToList();
             var start = DateTime.UtcNow.AddDays(-Days);
             _removed = source.Removed.Where(r => r.RemovedAt >= start).Select(r => new ActivityList.Row(r.Title,
                 $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {Day(r.RemovedAt)}",

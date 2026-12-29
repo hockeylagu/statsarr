@@ -33,4 +33,7 @@ public class PlexMovieFileRecord
 
     [Required]
     public string Container { get; set; } = string.Empty;
+
+    /// <summary>Plex still lists it, but it is not on the disk any more. Set by <see cref="Statsarr.Services.GoneFiles"/>.</summary>
+    public bool IsGone { get; set; }
 }

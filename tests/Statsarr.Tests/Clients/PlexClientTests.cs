@@ -9,6 +9,26 @@ namespace Statsarr.Tests.Clients;
 public class PlexClientTests
 {
     [Fact]
+    public async Task EmptyTrashAsync_AsksForOneLibraryAndNeedsNoAnswer()
+    {
+        var handler = StubHttpMessageHandler.Status(HttpStatusCode.OK);
+        await new PlexClient(new HttpClient(handler), NullLogger<PlexClient>.Instance).EmptyTrashAsync(new PlexServer("plex:32400", "token", "id"), "3");
+        Assert.Equal((HttpMethod.Put, "http://plex:32400/library/sections/3/emptyTrash"), (handler.LastRequest!.Method, handler.LastRequest.RequestUri!.ToString()));
+
+        var refused = new PlexClient(new HttpClient(StubHttpMessageHandler.Status(HttpStatusCode.Forbidden)), NullLogger<PlexClient>.Instance);
+        await Assert.ThrowsAsync<HttpRequestException>(() => refused.EmptyTrashAsync(new PlexServer("plex:32400", "token", "id"), "3"));
+    }
+
+    [Fact]
+    public async Task GetLibrariesAsync_ReadsTheFolders()
+    {
+        var handler = StubHttpMessageHandler.Json("""{"MediaContainer":{"Directory":[{"key":"1","title":"Movies","type":"movie","Location":[{"id":1,"path":"/data/movies"},{"id":2,"path":"/data/movies-4k"}]},{"key":"2","title":"TV","type":"show"}]}}""");
+        var libraries = await new PlexClient(new HttpClient(handler), NullLogger<PlexClient>.Instance).GetLibrariesAsync(new PlexServer("plex:32400", "token", "id"));
+        Assert.Equal(["/data/movies", "/data/movies-4k"], libraries[0].Folders);
+        Assert.Empty(libraries[1].Folders);
+    }
+
+    [Fact]
     public async Task GetMoviesAsync_SendsTokenInHeaderAndParsesExternalGuids()
     {
         const string payload = """

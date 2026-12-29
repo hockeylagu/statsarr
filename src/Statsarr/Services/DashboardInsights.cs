@@ -30,14 +30,32 @@ public record MissingFile(string Title, int Id, List<(int Season, int Episode)> 
 
     public static string Summary(IReadOnlyCollection<MissingFile> missing)
     {
+        return Summary(missing.Count(m => m.Episodes.Count == 0), missing.Sum(m => m.Episodes.Count));
+    }
+
+    /// <summary>Such as "2 movies · 1 episode".</summary>
+    public static string Summary(int movies, int episodes)
+    {
         static string Count(int n, string unit) => $"{n:N0} {unit}{(n == 1 ? "" : "s")}";
-        var (movies, episodes) = (missing.Count(m => m.Episodes.Count == 0), missing.Sum(m => m.Episodes.Count));
         return string.Join(" · ", new[] { movies > 0 ? Count(movies, "movie") : null, episodes > 0 ? Count(episodes, "episode") : null }.OfType<string>());
     }
 }
 
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed);
+/// <summary>A file that Plex still lists, although it is gone from the disk.</summary>
+/// <param name="What">Which one it is: its quality, or its episode.</param>
+/// <param name="Copy">The same file in another folder, such as the download it came from.</param>
+/// <param name="CopyBytes">What deleting that copy frees. 0 while a torrent uses it.</param>
+/// <param name="Episodes">0 for a movie.</param>
+public record GoneFile(string Title, string What, string Path, long Size, string? Key, string TitleKey, string? Copy = null, long CopyBytes = 0, bool CopySeeds = false, int? Season = null, int Episodes = 0)
+{
+    /// <summary>Its folder, with the one above it.</summary>
+    public string? CopyFolder => Copy == null ? null : string.Join('/', Copy.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)[..^1].TakeLast(2));
+
+    public static string Summary(IReadOnlyCollection<GoneFile> gone) => MissingFile.Summary(gone.Count(g => g.Episodes == 0), gone.Sum(g => g.Episodes));
+}
+
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null, string? Key = null)
@@ -120,6 +138,48 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .OrderByDescending(m => m.Since).ToList();
     }
 
+    /// <summary>What Plex still lists after it left the disk, by title. <see cref="GoneFiles"/> finds them before each matching.</summary>
+    public async Task<List<GoneFile>> LoadGoneAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var movies = await db.PlexMovieFileRecords.Where(f => f.IsGone)
+            .Select(f => new { f.FilePath, f.Size, f.Resolution, f.Movie!.PlexKey, f.Movie.Title, f.Movie.Year, f.Movie.TmdbId }).ToListAsync();
+        var episodes = await (from f in db.PlexEpisodeFileRecords.Where(f => f.IsGone)
+            join show in db.PlexShowRecords on f.Episode!.ShowPlexKey equals show.PlexKey
+            select new { f.FilePath, f.Size, show.PlexKey, show.Title, show.TvdbId, f.Episode!.SeasonNumber, f.Episode.EpisodeNumber }).ToListAsync();
+        if (movies.Count + episodes.Count == 0) return [];
+
+        List<GoneFile> gone =
+        [
+            .. movies.Select(m => new GoneFile(MatchedMediaEntry.MovieTitle(m.Title, m.Year), MediaQuality.Of(new() { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
+                m.FilePath, m.Size, m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : null, m.PlexKey)),
+            // One file can hold several episodes.
+            .. episodes.GroupBy(e => e.FilePath).Select(g => (First: g.OrderBy(e => e.EpisodeNumber).First(), Numbers: g.Select(e => e.EpisodeNumber).Distinct().Order().ToList()))
+                .Select(g => new GoneFile(g.First.Title, $"S{g.First.SeasonNumber:00}" + string.Concat(g.Numbers.Select(n => $"E{n:00}")),
+                    g.First.FilePath, g.First.Size, g.First.TvdbId > 0 ? $"tvdb:{g.First.TvdbId}" : null, g.First.PlexKey, Season: g.First.SeasonNumber, Episodes: g.Numbers.Count))
+        ];
+
+        var sizes = gone.Select(g => g.Size).Distinct().ToList();
+        var copies = (await db.FileRecords.Where(f => sizes.Contains(f.Size)).ToListAsync()).ToLookup(f => (NameOf(f.FilePath), f.Size));
+        var seeding = (await (from f in db.TorrentFileRecords.Where(f => sizes.Contains(f.Size))
+                join t in db.TorrentRecords on f.TorrentRecordId equals t.Id
+                select new { f.Name, f.Size, Torrent = t }).ToListAsync())
+            .Where(f => f.Torrent.IsInUse).Select(f => (NameOf(f.Name), f.Size)).ToHashSet();
+        return gone.Select(g =>
+        {
+            var name = (NameOf(g.Path), g.Size);
+            var found = copies[name].OrderBy(f => f.FilePath, StringComparer.Ordinal).ToList();
+            if (found.Count == 0) return g;
+            var seeds = seeding.Contains(name);
+            // Space that another path still uses is not freed.
+            var bytes = seeds ? 0 : found.Where(f => f.Identity != null).GroupBy(f => f.Identity).Where(same => same.Count() >= same.Max(f => f.HardlinkCount)).Sum(same => same.First().Allocated);
+            return g with { Copy = found[0].FilePath, CopyBytes = bytes, CopySeeds = seeds };
+        }).OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.What, StringComparer.Ordinal).ToList();
+
+        static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+    }
+
     /// <summary>What syncs no longer found, newest first. One line for a title that is gone from several apps, and none where it is back.</summary>
     public async Task<List<RemovedTitle>> LoadRemovedAsync()
     {
@@ -158,6 +218,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 
         var missingTask = Task.Run(LoadMissingAsync);
         var removedTask = Task.Run(LoadRemovedAsync);
+        var goneTask = Task.Run(LoadGoneAsync);
         var moviesTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
@@ -220,7 +281,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask, await removedTask);
+        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -230,7 +291,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             snapshot.CanMeasure,
             snapshot.PlexCurrent,
             snapshot.Missing,
-            snapshot.Removed);
+            snapshot.Removed,
+            snapshot.Gone);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();
@@ -300,8 +362,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         // The same title can sit in several Plex libraries. Titles without an external id count individually.
         var movieIds = await db.PlexMovieRecords.Select(m => new { m.PlexKey, m.TmdbId }).ToListAsync();
         var showIds = await db.PlexShowRecords.Select(s => new { s.PlexKey, s.TvdbId }).ToListAsync();
-        var movieFiles = await db.PlexMovieFileRecords.Select(f => new MediaFile(f.FilePath, f.Size, true)).ToListAsync();
-        var showFiles = await db.PlexEpisodeFileRecords.Select(f => new MediaFile(f.FilePath, f.Size, false)).ToListAsync();
+        var movieFiles = await db.PlexMovieFileRecords.Where(f => !f.IsGone).Select(f => new MediaFile(f.FilePath, f.Size, true)).ToListAsync();
+        var showFiles = await db.PlexEpisodeFileRecords.Where(f => !f.IsGone).Select(f => new MediaFile(f.FilePath, f.Size, false)).ToListAsync();
         return new(
             movieIds.DistinctBy(m => m.TmdbId > 0 ? m.TmdbId.ToString() : "key:" + m.PlexKey).Count(),
             showIds.DistinctBy(s => s.TvdbId > 0 ? s.TvdbId.ToString() : "key:" + s.PlexKey).Count(),
