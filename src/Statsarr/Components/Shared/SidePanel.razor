@@ -1,4 +1,6 @@
-@* A panel from the right, over the page. Escape and the cross close it. *@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@* A panel from the right, over the page. Escape, the cross and Back in the browser close it. *@
 <MudDrawer Open="@Open" OpenChanged="OpenChanged" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="@Width"
            Class="mud-drawer-fixed">
     @* The trap takes the focus when it appears, keeps it, and gives it back when it goes. *@
@@ -32,6 +34,20 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private string Id => $"{Name.Replace(' ', '-')}-title";
+
+    private bool _known;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_known == Open) return;
+        _known = Open;
+        await JS.SetPanelAsync(Id, Open);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_known) await JS.SetPanelAsync(Id, false);
+    }
 
     private Task CloseOnEscape(KeyboardEventArgs key) => key.Key == "Escape" ? OpenChanged.InvokeAsync(false) : Task.CompletedTask;
 }

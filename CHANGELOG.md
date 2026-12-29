@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- Back in the browser closes an open side panel, or the menu on phones, instead of leaving the page.
+
 ## [0.4.0] - 2026-12-29
 
 ### Removed
