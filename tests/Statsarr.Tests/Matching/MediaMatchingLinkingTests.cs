@@ -355,6 +355,79 @@ public class MediaMatchingLinkingTests
     }
 
     [Fact]
+    public async Task EveryTorrentOfAFileMatchedBySizeStays()
+    {
+        var (service, db, _) = CreateService();
+        const long size = 50L * 1024 * 1024;
+        db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "p", Title = "Movie", MediaFiles = [new() { FilePath = "/movies/Movie/renamed.mkv", Size = size }] });
+        foreach (var hash in new[] { "a", "b" })
+        {
+            db.TorrentRecords.Add(new TorrentRecord { Hash = hash, Name = "Movie.2019.mkv", State = "stalledUP" });
+            db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = hash, Name = "Movie.2019.mkv", Size = size });
+        }
+        await db.SaveChangesAsync();
+
+        Assert.Equal(["a", "b"], Assert.Single(await service.GetMatchedMediaAsync()).LinkedTorrents.Select(t => t.Hash).Order());
+    }
+
+    [Fact]
+    public async Task ADiscIsOneDownloadWithAllOfItsTorrents()
+    {
+        var (service, db, _) = CreateService();
+        const long size = 50L * 1024 * 1024;
+        foreach (var (hash, name) in new[] { ("a", "One.2019"), ("b", "One.2019"), ("c", "Two.2020") })
+        {
+            db.TorrentRecords.Add(new TorrentRecord { Hash = hash, Name = name, State = "stalledUP" });
+            foreach (var i in new[] { 1, 2 })
+                db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = hash, Name = $"{name}/BDMV/STREAM/0000{i}.m2ts", Size = size * i });
+            db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = hash, Name = $"{name}/BDMV/index.bdmv", Size = 100 });
+        }
+        await db.SaveChangesAsync();
+
+        var results = await service.GetMatchedMediaAsync();
+
+        // Both discs have a 00001.m2ts.
+        Assert.Equal(["One.2019", "Two.2020"], results.Select(r => r.FileName));
+        Assert.All(results, r => Assert.Equal((MatchStatus.QbitOnly, size * 3), (r.Status, r.TotalSize)));
+        Assert.Equal(["a", "b"], AppLinks.Torrents(results[0].GroupedEntries).Select(t => t.Hash).Order());
+    }
+
+    [Theory]
+    [InlineData("Movie.2019.1080p.WEB.X264-GRP", null, 1)]
+    // A sample does not stand for the movie.
+    [InlineData("Movie.2019.1080p.WEB.X264-GRP", "Sample/sample.mkv", 1)]
+    [InlineData("Some.Game-GRP", null, 0)]
+    public async Task AMovieInRarFilesIsADownload_ButAGameIsNot(string name, string? sample, int found)
+    {
+        var (service, db, _) = CreateService();
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "h", Name = name, State = "stalledUP" });
+        foreach (var part in new[] { "rar", "r00" })
+            db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h", Name = $"{name}/file.{part}", Size = 50L * 1024 * 1024 });
+        if (sample != null) db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h", Name = $"{name}/{sample}", Size = 1024 });
+        await db.SaveChangesAsync();
+
+        var results = await service.GetMatchedMediaAsync();
+
+        Assert.Equal(found, results.Count);
+        Assert.All(results, r => Assert.True(r.TotalSize >= 100L * 1024 * 1024));
+    }
+
+    [Fact]
+    public async Task RarFilesThatSonarrUnpackedBelongToTheEpisode()
+    {
+        var (service, db, _) = CreateService();
+        await AddSeasonAsync(db, "RAR", 1000);
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "rar", Name = "Show.S01E01.720p.HDTV.x264-GRP", State = "stalledUP" });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "rar", Name = "Show.S01E01.720p.HDTV.x264-GRP/show.rar", Size = 50L * 1024 * 1024 });
+        await db.SaveChangesAsync();
+
+        var episode = Assert.Single(await service.GetMatchedMediaAsync());
+
+        Assert.True(episode.IsSeeding);
+        Assert.Equal((MatchStatus.AllThreeSonarr, 1000L), (episode.Status, episode.TotalSize));
+    }
+
+    [Fact]
     public async Task RenamedSeasonPack_LinksEachFileToItsEpisode()
     {
         var (service, db, _) = CreateService();

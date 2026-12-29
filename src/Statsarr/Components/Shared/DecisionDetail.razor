@@ -55,11 +55,11 @@
         <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">If deleted@(_seasons > 1 ? $" · {_seasons} seasons" : Entry.Versions > 1 ? $" · {Entry.Versions} versions" : "")</MudText>
-                @foreach (var (label, value, here, stop) in _facts)
+                @foreach (var (label, value, app, stop) in _facts)
                 {
                     <div class="d-flex justify-space-between gap-4 py-1" @key="label">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@label</MudText>
-                        <MudText Typo="Typo.body2" Align="Align.End">@if (stop) { if (value != Monitored) { <text>@value · </text> } <MonitorButton Movies="_monitoredMovies" Series="@(Entry.RadarrMovie == null ? _series : null)" WholeShow="true" Inline="true" OnChanged="OnChanged" /> } else if (here != null) { <MudLink Href="@here" Typo="Typo.body2">@value</MudLink> } else { @value }</MudText>
+                        <MudText Typo="Typo.body2" Align="Align.End">@if (stop) { if (value != Monitored) { <text>@value · </text> } <MonitorButton Movies="_monitoredMovies" Series="@(Entry.RadarrMovie == null ? _series : null)" WholeShow="true" Inline="true" OnChanged="OnChanged" /> } else if (label == "Torrents" && app != null) { <TorrentsLink Rows="Rows" Text="@value" /> } else { <OpenInApp Href="@Apps.FirstOrDefault(a => a.Name == app)?.Url" Text="@value" /> }</MudText>
                     </div>
                 }
             </MudPaper>
@@ -185,8 +185,8 @@
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
     private List<WatchedByPerson> _people = [];
-    /// <summary>A line has one link at most: the page in Statsarr, or the button to unmonitor it.</summary>
-    private List<(string Label, string Value, string? Page, bool CanUnmonitor)> _facts = [];
+    /// <summary>A line has one link at most: the app it is about, or the button to unmonitor it.</summary>
+    private List<(string Label, string Value, string? App, bool CanUnmonitor)> _facts = [];
     private int _seasons;
     private bool _inRow;
     private MediaFiles? _files;
@@ -251,12 +251,11 @@
         var frees = Rows.Sum(r => r.VerifiedBytes ?? 0);
         facts.Add(("Frees", frees > 0 ? FormattingHelper.FormatSize(frees) : "—", null, false));
 
-        var torrents = Rows.SelectMany(r => r.GroupedEntries.Append(r)).SelectMany(r => r.LinkedTorrents.Prepend(r.Torrent)).OfType<TorrentRecord>()
-            .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).ToList();
+        var torrents = AppLinks.Torrents(Rows.SelectMany(r => r.GroupedEntries.Append(r)));
         if (torrents.Count > 0)
         {
             var active = torrents.Count(t => t.IsInUse);
-            facts.Add(("Torrents", string.Join(", ", new[] { active > 0 ? $"{active} seeding" : null, torrents.Count > active ? $"{torrents.Count - active} stopped" : null }.OfType<string>()), TorrentSelection.Href(Entry.Title, torrents), false));
+            facts.Add(("Torrents", string.Join(", ", new[] { active > 0 ? $"{active} seeding" : null, torrents.Count > active ? $"{torrents.Count - active} stopped" : null }.OfType<string>()), "qBittorrent", false));
             facts.Add((torrents.Count > 1 ? "Best ratio" : "Ratio", torrents.Max(t => t.Ratio) is var ratio && ratio < 0 ? "∞" : ratio.ToString("N2"), null, false));
         }
         else
@@ -267,17 +266,17 @@
 
         var series = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.SonarrSeries ?? r.SonarrEpisode?.Series).FirstOrDefault(s => s != null);
         if (Entry.RadarrMovie is { } movie)
-            facts.Add(("Radarr", _monitoredMovies.Count > 0 ? Monitored : "Not monitored", TitleLink.Radarr(movie), _monitoredMovies.Count > 0));
+            facts.Add(("Radarr", _monitoredMovies.Count > 0 ? Monitored : "Not monitored", "Radarr", _monitoredMovies.Count > 0));
         else if (series != null)
         {
             var again = Rows.Any(r => r.MayDownloadAgain);
             // A season is not stopped halfway, unless the show has to go.
             if (_next == null && series.OnlyAiring && Entry.RetentionPolicy != RetentionPolicyType.Delete)
-                facts.Add(("Sonarr", series.MonitoringSteps, TitleLink.Sonarr(series), false));
+                facts.Add(("Sonarr", series.MonitoringSteps, "Sonarr", false));
             // The line about the next season says the rest.
             else if (_next == null || again)
                 facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
-                    TitleLink.Sonarr(series),
+                    "Sonarr",
                     // Next to the button for the next seasons, this one only matters when the show can go.
                     (again || series.WillDownloadMore) && (_next == null || _inRow)));
         }

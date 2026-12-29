@@ -1,8 +1,0 @@
-@inject NavigationManager Navigation
-@* Says that a page shows a single title, and goes back to the whole page. *@
-<MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined" OnClose="@(() => Navigation.NavigateTo(Page))">@(string.IsNullOrWhiteSpace(Title) ? "One title" : Title)</MudChip>
-
-@code {
-    [Parameter] public string? Title { get; set; }
-    [Parameter, EditorRequired] public string Page { get; set; } = "";
-}

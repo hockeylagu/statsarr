@@ -329,8 +329,12 @@
 
         if (Entry.Torrent != null || Entry.TorrentFile != null)
         {
+            var others = AppLinks.Torrents(Entry.GroupedEntries.Append(Entry)).Where(t => t.Hash != Entry.Torrent?.Hash).ToList();
             yield return new PanelSection("qBittorrent", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile,
-                "Torrent", $"File{oneOf}");
+                "Torrent", $"File{oneOf}", others.Count == 0 || _links is not { } links ? null : @<text>
+                    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@(others.Count == 1 ? "Other torrent" : $"{others.Count:N0} other torrents")</MudText>
+                    <TorrentList Torrents="others.Select(links.TorrentLink).ToList()" />
+                </text>);
         }
     }
 }

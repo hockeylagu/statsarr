@@ -1,6 +1,7 @@
 @using Statsarr.Models
 @using Statsarr.Data
 @using Statsarr.Helpers
+@using Statsarr.Services
 @inject Statsarr.Services.AppLinkService AppLinkService
 
 <div class="match-detail py-2">
@@ -78,7 +79,13 @@
     private void BuildRows()
     {
         _rows.Clear();
-        if (IsGroup)
+        if (Entry.IsTorrentGroup && Entry.GroupedEntries.Any(PackedRelease.IsPart))
+        {
+            // The parts of a disc or archive say nothing on their own.
+            AddTorrents(Entry, AppLinks.Torrents(Entry.GroupedEntries.Append(Entry)), Entry.TotalSize);
+            _groupDefinition = null;
+        }
+        else if (IsGroup)
         {
             foreach (var subEntry in Entry.GroupedEntries)
             {
@@ -170,18 +177,7 @@
         }
 
         // qBit
-        if (entry.TorrentFile != null)
-        {
-            _rows.Add(new DetailRow(
-                entry.FileName,
-                "qBit",
-                entry.Torrent?.Name ?? "Unknown",
-                $"{entry.Torrent?.SavePath}/{entry.TorrentFile.Name}",
-                FormattingHelper.FormatSize(entry.TorrentFile.Size),
-                ServiceIcons.QBittorrent,
-                _links?.Qbittorrent(entry.Torrent)
-            ));
-        }
+        AddTorrents(entry, AppLinks.Torrents([entry]).OrderByDescending(t => t.Hash == entry.Torrent?.Hash), entry.TotalSize);
 
         // Seer
         if (entry.SeerRequest != null)
@@ -194,6 +190,23 @@
                 "—",
                 ServiceIcons.Seer,
                 _links?.Seer(entry.SeerRequest)
+            ));
+        }
+    }
+
+    private void AddTorrents(MatchedMediaEntry entry, IEnumerable<TorrentRecord> torrents, long size)
+    {
+        foreach (var torrent in torrents)
+        {
+            var isFile = entry.TorrentFile != null && torrent.Hash == entry.Torrent?.Hash;
+            _rows.Add(new DetailRow(
+                entry.FileName,
+                "qBit",
+                torrent.Name,
+                $"{(isFile ? $"{torrent.SavePath}/{entry.TorrentFile!.Name}" : torrent.ContentPath)}\n{_links?.TorrentLink(torrent).Detail}",
+                FormattingHelper.FormatSize(size),
+                ServiceIcons.QBittorrent,
+                _links?.Qbittorrent(torrent)
             ));
         }
     }

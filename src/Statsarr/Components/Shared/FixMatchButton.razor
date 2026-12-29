@@ -25,7 +25,7 @@ else if (_files.Count > 1)
     private List<MatchedMediaEntry> _files = [];
 
     protected override void OnParametersSet() =>
-        _files = Rows.SelectMany(r => r.GroupedEntries.Count > 0 ? r.GroupedEntries : [r]).OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+        _files = Rows.SelectMany(r => r.GroupedEntries.Count > 0 ? r.GroupedEntries : [r]).Where(f => !PackedRelease.IsPart(f)).OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
 
     private async Task FixAsync(MatchedMediaEntry file)
     {

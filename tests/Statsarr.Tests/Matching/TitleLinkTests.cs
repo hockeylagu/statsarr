@@ -7,21 +7,6 @@ namespace Statsarr.Tests.Matching;
 public class TitleLinkTests
 {
     [Fact]
-    public void LinksOpenTheTitleById()
-    {
-        Assert.Equal("radarr?title=Lilo%20%26%20Stitch&only=11544", TitleLink.Radarr(new() { Title = "Lilo & Stitch", TmdbId = 11544 }));
-        Assert.Equal("sonarr?title=Friends&only=79168", TitleLink.Sonarr(new() { Title = "Friends", TvdbId = 79168 }));
-        Assert.Null(TitleLink.Radarr(null));
-    }
-
-    [Fact]
-    public void ParseReadsEveryId()
-    {
-        Assert.Equal(["1", "2"], TitleLink.Parse("1, 2,"));
-        Assert.Null(TitleLink.Parse(null));
-    }
-
-    [Fact]
     public void ALinkToCleanupOpensItsTitleOnly()
     {
         MatchedMediaEntry Show(string title, int id) => new() { FileName = title, IsSeasonGroup = true, SonarrSeries = new() { Title = title, TvdbId = id } };

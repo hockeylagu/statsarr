@@ -292,17 +292,6 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Radarr_ReturnsTheHistoryOfTheRequestedMovie()
-    {
-        Movies(Movie(1), Movie(2));
-        MovieHistory(Import(1, 1, 5, "H1", "a.mkv", "A.mkv", 1), Import(2, 2, 6, "H2", "b.mkv", "B.mkv", 1));
-        await _movies.SyncInstanceAsync(1);
-
-        Assert.Equal("H2", Assert.Single(await _movies.GetHistoryRecordsForMovieAsync(1, 2)).DownloadId);
-        Assert.Equal("H2", Assert.Single(await _movies.GetHistoryRecordsForMovieAsync(0, 2)).DownloadId);
-    }
-
-    [Fact]
     public async Task EmptyListsKeepExistingData()
     {
         using (var db = Db())

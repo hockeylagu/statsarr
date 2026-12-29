@@ -14,7 +14,7 @@ public class DeletionRuleService : IDeletionRuleService
     private const string KeptLabel = "Protected: Torrent marked";
     private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 24;
+    public const int RulesVersion = 25;
     public const string UnmonitorRule = "Not watched: unmonitor the next season first";
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;

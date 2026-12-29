@@ -217,18 +217,6 @@
         container-type: inline-size;
     }
 
-    @container (max-width: 1500px) {
-        .hide-below-wide {
-            display: none;
-        }
-    }
-
-    @container (max-width: 1150px) {
-        .hide-below-medium {
-            display: none;
-        }
-    }
-
     @container (max-width: 1080px) {
         .file-name {
             min-width: 120px;
@@ -830,3 +818,8 @@ h1:focus {
 /* File names are long, so they wrap instead of widening the menu. */
 .fix-match-files { max-width: min(560px, 90vw); }
 .fix-match-files .mud-menu-item-text { white-space: normal; }
+
+/* As wide as the details of a title on a phone. */
+.torrent-menu {
+    max-width: calc(100vw - 48px);
+}

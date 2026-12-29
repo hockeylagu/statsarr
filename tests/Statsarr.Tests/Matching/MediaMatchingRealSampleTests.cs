@@ -857,55 +857,6 @@ public class MediaMatchingRealSampleTests
     }
 
     [Fact]
-    public async Task GetHistoryRecordsForEpisodeAsync_ResolvesInstanceAndMapsPath()
-    {
-        // Arrange
-        var (service, db) = CreateService();
-        var sonarrService = (SonarrService)service.GetType().GetField("_sonarrService", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(service)!;
-
-        // 1. Configure Sonarr Instance with Path Mapping
-        var instance = db.SonarrInstances.Find(1);
-        Assert.NotNull(instance);
-        instance.RemotePath = "/data/torrents_2/";
-        instance.LocalPath = "/data/torrents/";
-        db.SaveChanges();
-
-        string fileName = "Toujours.Canadiens.2025.S01E02.mkv";
-        string remoteSourcePath = $"/data/torrents_2/tv/{fileName}";
-        string localSourcePath = $"/data/torrents/tv/{fileName}";
-
-        var series = new SonarrSeriesRecord { Id = 12, SonarrSeriesId = 12, SonarrInstanceId = 1, Title = "Toujours Canadiens" };
-        db.SonarrSeriesRecords.Add(series);
-        var episode = new SonarrEpisodeRecord { Id = 12, SonarrEpisodeId = 1102, SonarrSeriesRecordId = 12, Title = "Episode 2", SeasonNumber = 1, EpisodeNumber = 2 };
-        db.SonarrEpisodeRecords.Add(episode);
-
-        var history = new SonarrHistoryRecord
-        {
-            SonarrInstanceId = 1,
-            EpisodeId = 1102,
-            EventType = "downloadFolderImported",
-            SourcePath = remoteSourcePath,
-            ImportedPath = $"/data/media/{fileName}",
-            Date = DateTime.Now.AddMinutes(-10),
-            SonarrEpisodeRecordId = 12
-        };
-        db.SonarrHistoryRecords.Add(history);
-        await db.SaveChangesAsync();
-
-        // Act
-        // Simulate UI call where instanceId is 0 initially (common in Blazor if not carefully passed)
-        // or where we rely on the service to resolve it from the episode's series.
-        var result = await sonarrService.GetHistoryRecordsForEpisodeAsync(0, 1102);
-
-        // Assert
-        var recordedHistory = Assert.Single(result);
-        // Slashes might be normalized by ApplyPathMapping now
-        var normalizedHistoryPath = recordedHistory.SourcePath.Replace('\\', '/');
-        var normalizedExpectedPath = localSourcePath.Replace('\\', '/');
-        Assert.Equal(normalizedExpectedPath, normalizedHistoryPath);
-    }
-
-    [Fact]
     public async Task GetMatchedMediaAsync_SonarrRename_SonarrOnly_MatchesCorrectly()
     {
         // Arrange

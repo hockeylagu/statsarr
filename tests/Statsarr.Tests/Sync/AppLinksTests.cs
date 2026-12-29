@@ -47,8 +47,6 @@ public class AppLinksTests
         Assert.Equal("http://10.0.0.1:4/#/torrent/ff00", links.Qbittorrent(new TorrentRecord { QbittorrentInstanceId = 1, Hash = "ff00" }));
         Assert.Equal("http://10.0.0.1:8181/info?rating_key=42", links.Tautulli("42"));
         Assert.Equal("http://10.0.0.1:5055/tv/7", links.Seer(new SeerRequestRecord { MediaType = "tv", TmdbId = 7 }));
-        Assert.Equal(["HD", "4K"], links.RadarrApps.Select(a => a.Name));
-        Assert.Equal(["main"], links.QbittorrentApps.Select(a => a.Name));
     }
 
     [Fact]
@@ -150,6 +148,5 @@ public class AppLinksTests
         Assert.Null(links.Qbittorrent(new TorrentRecord { QbittorrentInstanceId = 2, Hash = "ff00" }));
         Assert.Null(links.Tautulli("42"));
         Assert.Null(links.Seer(new SeerRequestRecord { MediaType = "movie", TmdbId = 603 }));
-        Assert.Single(links.PlexApps);
     }
 }

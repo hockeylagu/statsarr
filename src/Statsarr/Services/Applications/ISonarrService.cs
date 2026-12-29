@@ -11,8 +11,6 @@ public interface ISonarrService
     Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<SonarrInstance>> GetInstancesAsync(CancellationToken ct = default);
     Task<List<SonarrSeriesRecord>> GetSeriesRecordsAsync(CancellationToken ct = default);
-    Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsForSeriesAsync(int instanceId, int seriesId, CancellationToken ct = default);
-    Task<List<SonarrHistoryRecord>> GetHistoryRecordsForEpisodeAsync(int instanceId, int episodeId, CancellationToken ct = default);
     Task<List<SonarrEpisodeRecord>> GetEpisodeRecordsAsync(CancellationToken ct = default);
     Task<SonarrLookupResult> GetEpisodeFileLookupAsync(CancellationToken ct = default);
     Task AddInstanceAsync(SonarrInstance instance, CancellationToken ct = default);

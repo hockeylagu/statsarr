@@ -9,7 +9,6 @@ public interface IRadarrService
     Task SyncInstanceAsync(int instanceId, bool forceFullSync = false, IProgress<SyncProgress>? progress = null, CancellationToken ct = default);
     Task<List<RadarrInstance>> GetInstancesAsync(CancellationToken ct = default);
     Task<List<RadarrMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
-    Task<List<RadarrHistoryRecord>> GetHistoryRecordsForMovieAsync(int instanceId, int movieId, CancellationToken ct = default);
     Task AddInstanceAsync(RadarrInstance instance, CancellationToken ct = default);
     Task UpdateInstanceAsync(RadarrInstance instance, CancellationToken ct = default);
     Task DeleteInstanceAsync(int id, CancellationToken ct = default);

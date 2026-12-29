@@ -29,7 +29,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     internal static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm"
+        ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm", ".m4v", ".mpg", ".mpeg"
     };
 
     // Matches S01E01, S01E01E02, S01E01-E02, S01E01_E02, S01E01-02, S01E01E02E03
@@ -278,9 +278,11 @@ public class MediaMatchingService : IMediaMatchingService
         // 4. Map qBit torrents (supporting cross-seeds and DownloadId hash bridges)
         var torrents = await torrentsTask;
         var torrentFiles = await torrentFilesTask;
+        var unpackedTorrents = new Dictionary<string, List<TorrentRecord>>(StringComparer.OrdinalIgnoreCase);
         var qbitByFile = MapQbitTorrents(
             torrents,
             torrentFiles,
+            unpackedTorrents,
             radarrBridge,
             sonarrBridge,
             radarrLookup.DownloadIdToImportedFile,
@@ -656,6 +658,16 @@ public class MediaMatchingService : IMediaMatchingService
 
             entry.Status = ComputeStatus(entry);
             results.Add(entry);
+        }
+
+        // 6.6 Torrents that Radarr or Sonarr unpacked
+        foreach (var entry in results.Where(e => !e.IsManualMatch))
+        {
+            if (!unpackedTorrents.TryGetValue(entry.FileName, out var owners)) continue;
+            entry.LinkedTorrents.AddRange(owners.ExceptBy(entry.LinkedTorrents.Select(t => t.Hash), t => t.Hash, StringComparer.OrdinalIgnoreCase).ToList());
+            entry.Torrent ??= owners.OrderByDescending(t => t.IsActive).First();
+            entry.MatchReasons.Add(new MatchReason(entry.RadarrMovie != null ? "qBit↔Radarr" : "qBit↔Sonarr", MatchMethod.DownloadHash, $"Matched by the download ID in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}"));
+            entry.Status = ComputeStatus(entry);
         }
 
         // 6.7 Tier 2: External ID & Folder-Path Fallback (Plex ↔ Radarr/Sonarr) for non-manual unmatched Plex entries
@@ -1089,10 +1101,9 @@ public class MediaMatchingService : IMediaMatchingService
             // Attach torrent(s) to target
             if (qbitEntry.Torrent != null)
             {
-                if (!target.LinkedTorrents.Any(t => t.Hash.Equals(qbitEntry.Torrent.Hash, StringComparison.OrdinalIgnoreCase)))
-                {
-                    target.LinkedTorrents.Add(qbitEntry.Torrent);
-                }
+                // Several torrents can have this file under the same name.
+                target.LinkedTorrents.AddRange(qbitEntry.LinkedTorrents.Append(qbitEntry.Torrent).DistinctBy(t => t.Hash, StringComparer.OrdinalIgnoreCase)
+                    .ExceptBy(target.LinkedTorrents.Select(t => t.Hash), t => t.Hash, StringComparer.OrdinalIgnoreCase).ToList());
 
                 if (target.Torrent == null || (!target.Torrent.IsActive && qbitEntry.Torrent.IsActive))
                 {
@@ -1439,7 +1450,7 @@ public class MediaMatchingService : IMediaMatchingService
             foreach (var file in movie.MediaFiles)
             {
                 var fileName = Path.GetFileName(file.FilePath);
-                if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
+                if (!string.IsNullOrEmpty(fileName))
                 {
                     bool viaBridge = radarrBridge.TryGetValue(fileName, out var importedName);
                     var matchKey = viaBridge ? importedName! : fileName;
@@ -1462,7 +1473,7 @@ public class MediaMatchingService : IMediaMatchingService
             foreach (var file in episode.MediaFiles)
             {
                 var fileName = Path.GetFileName(file.FilePath);
-                if (!string.IsNullOrEmpty(fileName) && IsVideoFile(fileName))
+                if (!string.IsNullOrEmpty(fileName))
                 {
                     bool viaBridge = sonarrBridge.TryGetValue(fileName, out var importedName);
                     var matchKey = viaBridge ? importedName! : fileName;
@@ -1499,7 +1510,8 @@ public class MediaMatchingService : IMediaMatchingService
 
     private Dictionary<string, List<QbitMappedFile>> MapQbitTorrents(
         IEnumerable<TorrentRecord> torrents,
-        IEnumerable<TorrentFileRecord> torrentFiles,
+        IReadOnlyCollection<TorrentFileRecord> torrentFiles,
+        Dictionary<string, List<TorrentRecord>> unpackedTorrents,
         IReadOnlyDictionary<string, string> radarrBridge,
         IReadOnlyDictionary<string, string> sonarrBridge,
         IReadOnlyDictionary<string, string> radarrByDownloadId,
@@ -1510,11 +1522,34 @@ public class MediaMatchingService : IMediaMatchingService
             .GroupBy(t => t.Hash, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.IsActive).First(), StringComparer.OrdinalIgnoreCase);
         var qbitByFile = new Dictionary<string, List<QbitMappedFile>>(StringComparer.OrdinalIgnoreCase);
+        var packed = torrentFiles.GroupBy(f => f.TorrentHash, StringComparer.OrdinalIgnoreCase)
+            .Where(g => torrentLookup.TryGetValue(g.Key, out var t) && PackedRelease.Is(t.Name, g.Select(f => (f.Name, f.Size, IsVideoFile(f.Name))).ToList()))
+            .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var hash in packed)
+        {
+            // Radarr or Sonarr took the video out of it, so it belongs to that video and is no download of its own.
+            var imported = radarrByDownloadId.TryGetValue(hash, out var movieFile) ? [movieFile] : sonarrByDownloadId.GetValueOrDefault(hash) ?? [];
+            foreach (var file in imported)
+            {
+                if (!unpackedTorrents.TryGetValue(file, out var owners)) unpackedTorrents[file] = owners = [];
+                owners.Add(torrentLookup[hash]);
+            }
+            if (imported.Count > 0) known.Add(hash);
+        }
 
         foreach (var f in torrentFiles)
         {
             var fileName = Path.GetFileName(f.Name);
-            if (string.IsNullOrEmpty(fileName) || !IsVideoFile(fileName)) continue;
+            if (string.IsNullOrEmpty(fileName)) continue;
+            if (!IsVideoFile(fileName))
+            {
+                if (!packed.Contains(f.TorrentHash) || known.Contains(f.TorrentHash) || !PackedRelease.IsPart(f.Name, f.Size)) continue;
+                // With its folder: every disc has a 00001.m2ts.
+                Add(f.Name, new QbitMappedFile { Torrent = torrentLookup[f.TorrentHash], File = f });
+                continue;
+            }
 
             string matchKey = fileName;
             bool viaBridge = false;
@@ -1576,12 +1611,7 @@ public class MediaMatchingService : IMediaMatchingService
 
             torrentLookup.TryGetValue(f.TorrentHash, out var torrent);
 
-            if (!qbitByFile.TryGetValue(matchKey, out var list))
-            {
-                list = new List<QbitMappedFile>();
-                qbitByFile[matchKey] = list;
-            }
-            list.Add(new QbitMappedFile
+            Add(matchKey, new QbitMappedFile
             {
                 Torrent = torrent,
                 File = f,
@@ -1591,6 +1621,12 @@ public class MediaMatchingService : IMediaMatchingService
         }
 
         return qbitByFile;
+
+        void Add(string key, QbitMappedFile file)
+        {
+            if (!qbitByFile.TryGetValue(key, out var list)) qbitByFile[key] = list = [];
+            list.Add(file);
+        }
     }
 
     private static MatchStatus ComputeStatus(MatchedMediaEntry entry)

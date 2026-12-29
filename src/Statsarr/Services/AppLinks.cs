@@ -8,6 +8,10 @@ namespace Statsarr.Services;
 
 public record AppLink(string Name, string Url);
 
+/// <param name="Detail">The instance, category and state, because cross-seeds often share one name.</param>
+/// <param name="Url">Null when the browser can't open qBittorrent.</param>
+public record TorrentLink(string Name, string Detail, string? Url);
+
 /// <summary>Where a title has to be deleted. <paramref name="Url"/> is null when the browser can't open that app.</summary>
 /// <param name="HasOthers">Deleting it also takes away seasons that are not marked.</param>
 public record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false);
@@ -102,11 +106,6 @@ public class AppLinks
         _qbit = Instances(qbit.Select(i => (i.Id, i.Name, Base(i.WebUrl, i.Url))));
     }
 
-    public IReadOnlyCollection<AppLink> PlexApps => _plex == null ? [] : [new("Plex", $"{_plex}/web/index.html")];
-    public IReadOnlyCollection<AppLink> RadarrApps => _radarr.Values;
-    public IReadOnlyCollection<AppLink> SonarrApps => _sonarr.Values;
-    public IReadOnlyCollection<AppLink> QbittorrentApps => _qbit.Values;
-
     /// <summary>Every app that has this title, and each of its torrents.</summary>
     public IReadOnlyCollection<AppLink> For(MatchedMediaEntry entry)
     {
@@ -119,20 +118,23 @@ public class AppLinks
             ("Sonarr", Sonarr(parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null)))
         };
         var torrents = Torrents(parts);
-        links.AddRange(torrents.Select(t => (torrents.Count == 1 ? "qBittorrent" : $"qBittorrent: {Describe(t)}", Qbittorrent(t))));
+        links.AddRange(torrents.Select(t => (torrents.Count == 1 ? "qBittorrent" : $"qBittorrent: {t.Name} · {TorrentLink(t).Detail}", Qbittorrent(t))));
         links.Add(("Tautulli", Tautulli(plexKey)));
         links.Add(("Seer", Seer(entry.SeerRequest)));
         return links.Where(l => l.Url != null).Select(l => new AppLink(l.Name, l.Url!)).ToList();
     }
 
-    internal static List<TorrentRecord> Torrents(IEnumerable<MatchedMediaEntry> parts) => parts.SelectMany(p => p.LinkedTorrents.Prepend(p.Torrent)).OfType<TorrentRecord>()
+    public static List<TorrentRecord> Torrents(IEnumerable<MatchedMediaEntry> parts) => parts.SelectMany(p => p.LinkedTorrents.Prepend(p.Torrent)).OfType<TorrentRecord>()
         .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).OrderBy(t => t.Name).ToList();
 
-    // Cross-seeds often share the same name.
-    private string Describe(TorrentRecord torrent) => string.Join(" · ", new[]
+    /// <summary>Every torrent of these rows.</summary>
+    public List<TorrentLink> TorrentLinks(IEnumerable<MatchedMediaEntry> rows) =>
+        Torrents(rows.SelectMany(r => r.GroupedEntries.Append(r))).Select(TorrentLink).ToList();
+
+    public TorrentLink TorrentLink(TorrentRecord torrent) => new(torrent.Name, string.Join(" · ", new[]
     {
-        torrent.Name, _qbit.GetValueOrDefault(torrent.QbittorrentInstanceId)?.Name, torrent.Category, QbittorrentState.Label(torrent.State)
-    }.Where(text => !string.IsNullOrEmpty(text)));
+        _qbit.GetValueOrDefault(torrent.QbittorrentInstanceId)?.Name, torrent.Category, QbittorrentState.Label(torrent.State)
+    }.Where(text => !string.IsNullOrEmpty(text))), Qbittorrent(torrent));
 
     /// <summary>A movie, show or episode.</summary>
     public string? Plex(string? key) => _plex == null || string.IsNullOrEmpty(_plexServer) || string.IsNullOrEmpty(key)

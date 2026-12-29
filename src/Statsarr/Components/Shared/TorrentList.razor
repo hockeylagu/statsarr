@@ -1,0 +1,16 @@
+@using Statsarr.Services
+@* Each torrent on its own line, with what tells cross-seeds of the same name apart. *@
+@foreach (var torrent in Torrents)
+{
+    <div class="d-flex align-center gap-2 py-1">
+        <div class="flex-grow-1" style="min-width:0">
+            <MudText Typo="Typo.body2" Class="break-any">@torrent.Name</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@torrent.Detail</MudText>
+        </div>
+        <OpenInApp Href="@torrent.Url" App="qBittorrent" />
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<TorrentLink> Torrents { get; set; } = [];
+}

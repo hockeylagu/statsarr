@@ -250,57 +250,6 @@ public class QbittorrentService : IQbittorrentService
         return await db.TorrentRecords.AsNoTracking().ToListAsync(ct);
     }
 
-    public async Task<List<QbitFile>> GetTorrentFilesAsync(int instanceId, string hash, CancellationToken ct = default)
-    {
-        using var db = _dbContextFactory.CreateDbContext();
-
-        // Check DB cache first
-        var cached = await db.TorrentFileRecords
-            .AsNoTracking()
-            .Where(f => f.TorrentHash == hash && f.TorrentRecord.QbittorrentInstanceId == instanceId)
-            .ToListAsync(ct);
-
-        if (cached.Any())
-        {
-            return cached.Select(f => new QbitFile { Name = f.Name, Size = f.Size }).ToList();
-        }
-
-        // Fall back to API if not cached
-        _logger.LogDebug("No cached files for hash {Hash}, fetching from API.", hash);
-        var instance = await db.QbittorrentInstances.FindAsync(new object[] { instanceId }, ct);
-
-        if (instance == null)
-        {
-            _logger.LogWarning("qBit instance with ID {InstanceId} not found in database.", instanceId);
-            return new List<QbitFile>();
-        }
-
-        var cookie = await _client.LoginAsync(instance.Url, instance.Username, instance.Password, ct);
-        var files = (await _client.GetTorrentFilesAsync(instance.Url, cookie, hash, ct)).Where(f => f.Priority > 0).ToList();
-
-        if (files.Any())
-        {
-            var torrentRecord = await db.TorrentRecords.FirstOrDefaultAsync(t => t.Hash == hash && t.QbittorrentInstanceId == instanceId, ct);
-            if (torrentRecord is { IsFinished: true })
-            {
-                var now = DateTime.UtcNow;
-                var records = files.Select(f => new TorrentFileRecord
-                {
-                    TorrentHash = hash,
-                    Name = f.Name,
-                    Size = f.Size,
-                    LastUpdated = now,
-                    TorrentRecordId = torrentRecord.Id
-                });
-                db.TorrentFileRecords.AddRange(records);
-                await db.SaveChangesAsync(ct);
-                _logger.LogDebug("Cached {Count} files for torrent {Hash} in DB.", files.Count, hash);
-            }
-        }
-
-        return files;
-    }
-
     public async Task<List<TorrentFileRecord>> GetTorrentFileRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();

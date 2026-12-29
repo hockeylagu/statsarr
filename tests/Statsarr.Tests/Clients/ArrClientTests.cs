@@ -173,12 +173,6 @@ public class ArrClientTests
         Assert.Single(page.Records);
         Assert.Equal("http://192.168.2.10:7878/api/v3/history?page=2&pageSize=50&sortKey=date&sortDirection=descending", historyHandler.LastRequest!.RequestUri!.ToString());
 
-        var movieHistoryHandler = StubHttpMessageHandler.Json("""[{"id":11,"movieId":7,"eventType":"downloadFolderImported"}]""");
-        radarr = new RadarrClient(new HttpClient(movieHistoryHandler), NullLogger<RadarrClient>.Instance);
-        var movieHistory = await radarr.GetMovieHistoryAsync("http://r1", "rk", 7);
-        Assert.Single(movieHistory);
-        Assert.Equal("http://r1/api/v3/history/movie?movieId=7", movieHistoryHandler.LastRequest!.RequestUri!.ToString());
-
         var statusHandler = StubHttpMessageHandler.Json("""{"appName":"Radarr","version":"5.10.0"}""");
         radarr = new RadarrClient(new HttpClient(statusHandler), NullLogger<RadarrClient>.Instance);
         var status = await radarr.GetSystemStatusAsync("http://r1", "rk");
@@ -197,7 +191,6 @@ public class ArrClientTests
     {
         var radarr = new RadarrClient(new HttpClient(StubHttpMessageHandler.Status(HttpStatusCode.BadGateway)), NullLogger<RadarrClient>.Instance);
         await Assert.ThrowsAsync<HttpRequestException>(() => radarr.GetHistoryAsync("http://r1", "rk"));
-        await Assert.ThrowsAsync<HttpRequestException>(() => radarr.GetMovieHistoryAsync("http://r1", "rk", 1));
         await Assert.ThrowsAsync<HttpRequestException>(() => radarr.GetHistorySinceAsync("http://r1", "rk", DateTime.UtcNow));
         await Assert.ThrowsAsync<HttpRequestException>(() => radarr.GetSystemStatusAsync("http://r1", "rk"));
         await Assert.ThrowsAsync<HttpRequestException>(() => radarr.GetDiskSpaceAsync("http://r1", "rk"));

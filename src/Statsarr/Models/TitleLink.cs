@@ -20,15 +20,4 @@ public static class TitleLink
         return found.Count > 0 ? found : rows.Where(r => Same(r.FullTitle, title) || Same(r.RadarrMovie?.Title ?? r.PlexMovie?.Title, title)
             || Same((r.SonarrSeries ?? r.SonarrEpisode?.Series)?.Title, title)).ToList();
     }
-
-    public static string? Radarr(RadarrMovieRecord? movie) => movie == null ? null : Href("radarr", movie.Title, [movie.TmdbId.ToString()]);
-
-    public static string? Sonarr(SonarrSeriesRecord? series) => series == null ? null : Href("sonarr", series.Title, [series.TvdbId.ToString()]);
-
-    /// <summary>The ids in the address, or null when it names none.</summary>
-    public static HashSet<string>? Parse(string? only) =>
-        string.IsNullOrWhiteSpace(only) ? null : only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
-
-    private static string? Href(string page, string title, IEnumerable<string> ids) => string.Join(",", ids.Where(id => id.Length > 0).Distinct()) is { Length: > 0 } only
-        ? $"{page}?title={Uri.EscapeDataString(title)}&only={Uri.EscapeDataString(only)}" : null;
 }

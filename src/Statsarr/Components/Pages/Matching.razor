@@ -228,7 +228,7 @@ else if (_matches.Any())
 
         bool Matches(MatchedMediaEntry x) => Contains(x.FileName) || Contains(x.FullTitle) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
             || Contains(x.RadarrMovie?.Title) || Contains(x.SonarrSeries?.Title) || Contains(x.SonarrEpisode?.Title)
-            || Contains(x.Torrent?.Name) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);
+            || Statsarr.Services.AppLinks.Torrents(x.GroupedEntries.Append(x)).Any(t => Contains(t.Name)) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);
     }
 
     protected override async Task OnInitializedAsync()

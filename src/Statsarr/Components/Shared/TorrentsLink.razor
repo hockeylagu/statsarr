@@ -1,0 +1,43 @@
+@using Statsarr.Models
+@using Statsarr.Services
+@inject AppLinkService AppLinkService
+@* Opens the torrents of a title in qBittorrent. With several, it lists them. *@
+@if (_torrents is [{ Url: { } url }])
+{
+    <MudLink Href="@url" Target="_blank" rel="noopener noreferrer" Typo="Typo.body2">@Text</MudLink>
+}
+else if (_torrents.Count > 0)
+{
+    <MudMenu Dense="true" ListClass="torrent-menu" MaxHeight="400" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <ActivatorContent Context="menu"><MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="pa-0 inline-action" aria-label="@($"Torrents: {Text}")" OnClick="@(e => menu.ToggleAsync(e))">@Text</MudButton></ActivatorContent>
+        <ChildContent>
+            @foreach (var torrent in _torrents)
+            {
+                <MudMenuItem Href="@torrent.Url" Target="_blank" rel="noopener noreferrer" Disabled="@(torrent.Url == null)">
+                    <MudText Typo="Typo.body2" Class="break-any">@torrent.Name</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@torrent.Detail</MudText>
+                </MudMenuItem>
+            }
+        </ChildContent>
+    </MudMenu>
+}
+else
+{
+    @Text
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    private AppLinks? _links;
+    private List<TorrentLink> _torrents = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _links = await AppLinkService.GetAsync();
+        OnParametersSet();
+    }
+
+    protected override void OnParametersSet() => _torrents = _links?.TorrentLinks(Rows) ?? [];
+}

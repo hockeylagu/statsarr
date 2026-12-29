@@ -455,12 +455,6 @@ public class PlexService : IPlexService
     private static InvalidDataException Emptied(List<PlexLibrary> libraries) =>
         new($"Plex returned no titles for {string.Join(", ", libraries.Select(l => l.Title))}. Existing data was kept. If it is really empty, delete the library in Plex or clear the Plex data here.");
 
-    public async Task<List<PlexLibraryRecord>> GetLibraryRecordsAsync(CancellationToken ct = default)
-    {
-        using var db = _dbContextFactory.CreateDbContext();
-        return await db.PlexLibraryRecords.AsNoTracking().ToListAsync(ct);
-    }
-
     public async Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
