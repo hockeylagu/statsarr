@@ -6,6 +6,15 @@ namespace Statsarr.Tests.TestSupport;
 
 internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDisposable
 {
+    private static readonly Lazy<SqliteConnection> Empty = new(() =>
+    {
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        db.Database.EnsureCreated();
+        return connection;
+    });
+
     private readonly DbContextOptions<AppDbContext> _options;
     private readonly SqliteConnection? _sqliteConnection;
 
@@ -33,10 +42,8 @@ internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, ID
             .UseSqlite(connection)
             .Options;
 
-        using (var db = new AppDbContext(options))
-        {
-            db.Database.EnsureCreated();
-        }
+        // Copying the empty tables is much faster than making them for each test.
+        lock (Empty.Value) Empty.Value.BackupDatabase(connection);
 
         return new TestDbContextFactory(options, connection);
     }
