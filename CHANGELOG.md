@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Removed
 
 - The **Plex**, **Radarr**, **Sonarr** and **qBittorrent** pages. **Library** has every title of theirs, and its links open the title in the app itself. Old bookmarks open **Library**.
@@ -311,7 +313,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/hockeylagu/statsarr/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/hockeylagu/statsarr/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/hockeylagu/statsarr/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hockeylagu/statsarr/compare/v0.2.3...v0.3.0
