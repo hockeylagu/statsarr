@@ -355,6 +355,78 @@ public class MediaMatchingLinkingTests
     }
 
     [Fact]
+    public async Task RenamedSeasonPack_LinksEachFileToItsEpisode()
+    {
+        var (service, db, _) = CreateService();
+        await AddSeasonAsync(db, "PACK", 1000, 2000);
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "pack", Name = "A.Scene.Pack", State = "uploading" });
+        db.TorrentFileRecords.AddRange(
+            new TorrentFileRecord { TorrentHash = "pack", Name = "A.Scene.Pack/scene.s01e02.mkv", Size = 2000 },
+            new TorrentFileRecord { TorrentHash = "pack", Name = "A.Scene.Pack/scene.s01e01.mkv", Size = 1000 },
+            new TorrentFileRecord { TorrentHash = "pack", Name = "A.Scene.Pack/interview.mkv", Size = 3000 });
+        await db.SaveChangesAsync();
+
+        var season = Assert.Single(await service.GetMatchedMediaAsync(), r => r.IsSeasonGroup);
+
+        // Otherwise the season would look unused while it still seeds.
+        Assert.True(season.IsSeeding);
+        Assert.Equal([(1, 1000L), (2, 2000L)], season.GroupedEntries.Select(e => (e.SonarrEpisode!.EpisodeNumber, e.TorrentFile!.Size)).Order());
+        Assert.All(season.GroupedEntries, e => Assert.Contains(e.MatchReasons, r => r.Method == MatchMethod.DownloadHash));
+    }
+
+    [Fact]
+    public async Task RenamedDownloadOfOneEpisode_NeedsNoEpisodeNumber()
+    {
+        var (service, db, _) = CreateService();
+        await AddSeasonAsync(db, "ONE", 1000);
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "one", Name = "a1b2c3", State = "uploading" });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "one", Name = "a1b2c3.mkv", Size = 1000 });
+        await db.SaveChangesAsync();
+
+        var results = await service.GetMatchedMediaAsync();
+
+        Assert.Equal("one", Assert.Single(results).Torrent?.Hash);
+        Assert.True(results[0].IsSeeding);
+    }
+
+    [Theory]
+    [InlineData("other.name.s01e02.mkv", 2)]
+    // Never a guess.
+    [InlineData("other.name.s01e03.mkv", null)]
+    [InlineData("other.name.mkv", null)]
+    public async Task EpisodesOfTheSameSize_AreToldApartByTheirNumber(string download, int? linkedTo)
+    {
+        var (service, db, _) = CreateService();
+        const long size = 50L * 1024 * 1024;
+        await AddSeasonAsync(db, null, size, size);
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "h", Name = "other", State = "uploading" });
+        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h", Name = download, Size = size });
+        await db.SaveChangesAsync();
+
+        var files = (await service.GetMatchedMediaAsync()).SelectMany(r => r.IsSeasonGroup ? r.GroupedEntries : [r]).ToList();
+
+        Assert.Equal(linkedTo, Assert.Single(files, f => f.Torrent != null).SonarrEpisode?.EpisodeNumber);
+    }
+
+    /// <summary>A season that Sonarr imported under new names, with a file of each size.</summary>
+    private static async Task AddSeasonAsync(AppDbContext db, string? downloadId, params long[] sizes)
+    {
+        db.SonarrSeriesRecords.Add(new SonarrSeriesRecord { Id = 1, SonarrSeriesId = 1, SonarrInstanceId = 1, Title = "Show" });
+        foreach (var (size, i) in sizes.Select((s, i) => (s, i + 1)))
+        {
+            var file = $"/tv/Show/Season 01/Show - S01E{i:D2}.mkv";
+            db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = i, SonarrEpisodeId = 100 + i, SonarrSeriesRecordId = 1, SeasonNumber = 1, EpisodeNumber = i, Title = $"E{i}" });
+            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord
+            {
+                SonarrInstanceId = 1, SonarrEpisodeRecordId = i, EpisodeId = 100 + i, EventType = "downloadFolderImported",
+                SourcePath = $"/unpacked/{i}.mkv", ImportedPath = file, DownloadId = downloadId, Date = DateTime.UtcNow
+            });
+            db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = $"e{i}", Title = $"E{i}", SeasonNumber = 1, EpisodeNumber = i, MediaFiles = [new() { FilePath = file, Size = size }] });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
     public async Task ManualMatchOverride_IsLockedFromAutomaticFallbacks()
     {
         var (service, db, manualMatchService) = CreateService();

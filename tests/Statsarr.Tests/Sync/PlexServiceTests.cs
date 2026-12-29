@@ -71,6 +71,35 @@ public class PlexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Sync_ReplacesTheFileOfAnUpgradedMovie()
+    {
+        var added = DateTime.UtcNow.AddYears(-1);
+        using (var db = Db())
+        {
+            foreach (var key in new[] { "changed", "same" })
+                db.PlexMovieRecords.Add(new PlexMovieRecord
+                {
+                    PlexKey = key, Title = key, LibraryKey = "1", AddedAt = added,
+                    MediaFiles = [new PlexMovieFileRecord { FilePath = $"/movies/{key}.mkv", Size = 1 }]
+                });
+            db.SaveChanges();
+        }
+        int SameFileId() { using var db = Db(); return db.PlexMovieFileRecords.Single(f => f.FilePath == "/movies/same.mkv").Id; }
+        var sameFileId = SameFileId();
+        PlexMovie Movie(string key, string file, long size) => new() { PlexKey = key, Title = key, AddedAt = added, Media = [new PlexMedia { FilePath = file, Size = size }] };
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
+        _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Movie("changed", "/movies/better.mkv", 9), Movie("same", "/movies/same.mkv", 1)]);
+
+        await _service.SyncPlexDataAsync();
+
+        using var check = Db();
+        Assert.Equal([("changed", "/movies/better.mkv", 9L), ("same", "/movies/same.mkv", 1L)],
+            check.PlexMovieFileRecords.Select(f => new { f.Movie!.PlexKey, f.FilePath, f.Size }).ToList().Select(f => (f.PlexKey, f.FilePath, f.Size)).Order());
+        Assert.Equal(sameFileId, SameFileId());
+    }
+
+    [Fact]
     public async Task Sync_StoresTheServerIdForLinksUntilTheAddressChanges()
     {
         Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
