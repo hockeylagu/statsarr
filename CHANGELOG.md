@@ -16,6 +16,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - Texts and icons in buttons and rows of the **Dashboard** and **Library** sat a little too high.
+- On phones, the dialogs are as wide as the cards, their buttons line up with their fields, and the icons of a marked title stay on one line.
 - On phones, a message such as **Marked for deletion** touched the left side of the screen.
 - On phones, an opened title on the Plex, Radarr, Sonarr and qBittorrent pages was squeezed into a narrow strip, with a long empty space.
 - On phones, the arrow of a title in **Library** was over the edge of its card, and the details had a wide empty margin on the left.

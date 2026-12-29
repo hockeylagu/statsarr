@@ -17,7 +17,7 @@
     </TitleContent>
     <DialogContent>
         @* What there is to go by. *@
-        <MudText Typo="Typo.body1" Class="break-any">@Path</MudText>
+        <MudText Typo="Typo.body2" Class="break-any">@Path</MudText>
         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
             @string.Join(" · ", new[] { Entry.TotalSize > 0 ? FormattingHelper.FormatSize(Entry.TotalSize) : null, _existing != null ? "Matched by hand" : null }.OfType<string>())
         </MudText>
@@ -35,7 +35,7 @@
                 <MudToggleItem Value="true" Text="Movie" />
                 <MudToggleItem Value="false" Text="Episode" />
             </MudToggleGroup>
-            <div class="d-flex flex-column gap-4">
+            <div class="d-flex flex-column gap-4 dialog-fields">
                 @if (_isMovie)
                 {
                     <MudAutocomplete T="RadarrMovieRecord" Label="Radarr movie" Value="_selectedMovie" ValueChanged="OnMovieChanged" SearchFunc="SearchMovies"

@@ -1,7 +1,7 @@
 <MudDialog>
     <DialogContent>
         <MudText Class="mb-3" Style="overflow-wrap:anywhere"><strong>@Name</strong></MudText>
-        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" Class="mb-3">
+        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="chip-row mb-4">
             @foreach (var reason in Reasons)
             {
                 <MudChip T="string" Size="Size.Small" Color="@(_reason == reason ? Color.Primary : Color.Default)"
@@ -9,7 +9,8 @@
                          aria-pressed="@(_reason == reason ? "true" : "false")" OnClick="@(() => _reason = _reason == reason ? "" : reason)">@reason</MudChip>
             }
         </MudStack>
-        <MudTextField @bind-Value="_reason" Label="Reason (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" Class="mb-3" />
+        <div class="d-flex flex-column gap-4 dialog-fields">
+        <MudTextField @bind-Value="_reason" Label="Reason (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" />
         <MudSelect @bind-Value="_months" Label="For" Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem Value="0">Always</MudSelectItem>
             <MudSelectItem Value="3">3 months</MudSelectItem>
@@ -19,8 +20,9 @@
         </MudSelect>
         @if (_months == UntilDate)
         {
-            <MudDatePicker @bind-Date="_until" Label="Until" MinDate="DateTime.Today" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            <MudDatePicker @bind-Date="_until" Label="Until" MinDate="DateTime.Today" Variant="Variant.Outlined" Margin="Margin.Dense" />
         }
+        </div>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>

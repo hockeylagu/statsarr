@@ -242,6 +242,28 @@ public class MediaMatchingOptimizationTests
     }
 
     [Fact]
+    public async Task ANewCalculationShowsTheSameNamesAsTheStoredOne()
+    {
+        using (var db = CreateContext())
+        {
+            foreach (var (title, year) in new[] { ("Slap Shot", 1977), ("Solo", 2018), ("Solo", 2023) })
+                db.PlexMovieRecords.Add(new PlexMovieRecord
+                {
+                    PlexKey = title + year, Title = title, Year = year,
+                    MediaFiles = [new() { FilePath = $"{title}.{year}.mkv", Size = year }]
+                });
+            await db.SaveChangesAsync();
+        }
+        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
+        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
+        var service = CreateService(new SqliteMatchStore(dbFactory.Object));
+
+        string[] expected = ["Slap Shot", "Solo (2018)", "Solo (2023)"];
+        Assert.Equal(expected, (await service.GetMatchedMediaAsync()).Select(m => m.Title).Order());
+        Assert.Equal(expected, (await service.GetMatchedMediaAsync()).Select(m => m.Title).Order());
+    }
+
+    [Fact]
     public async Task MaterializedScoreRechecksTimeAndFailure()
     {
         using (var db = CreateContext())

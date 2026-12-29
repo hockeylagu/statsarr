@@ -111,6 +111,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
 
             await db.SaveChangesAsync(ct);
             if (tx != null) await tx.CommitAsync(ct);
+            // The page shows these entries as they are, without loading them again.
+            (await MovieNames.LoadAsync(db, ct)).Apply(entries);
         }
         finally
         {
@@ -241,8 +243,6 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 DeletionReasons = DeserializeList<DeletionReason>(row.DeletionReasonsJson)
             };
 
-            entry.ShowsYear = names.Shorten(entry.FullTitle) == entry.FullTitle;
-
             entriesById[row.Id] = entry;
             if (row.ParentId == null)
             {
@@ -254,6 +254,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             }
         }
 
+        names.Apply(topLevel);
         return topLevel;
     }
 

@@ -17,7 +17,12 @@
         if (!BesideRow) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
         if (!Compact)
         {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
+            @* On phones an opened title only has icons. *@
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" Class="@(Scoped ? "" : "d-none d-sm-flex")" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
+            @if (!Scoped)
+            {
+                <span class="d-sm-none"><RowAction Text="Where to delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Label="@($"Where to delete {Name}")" Disabled="_busy" OnClick="DeleteAsync" /></span>
+            }
         }
     }
 }

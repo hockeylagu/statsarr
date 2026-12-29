@@ -760,6 +760,31 @@ h1:focus {
 /* The details fill the drawer, and only what is below their title scrolls. */
 .details-focus, .details-focus > :has(> .details-panel), .details-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
+/* The buttons end where the fields above them do. */
+.mud-dialog .mud-dialog-actions {
+    padding: 8px 24px 24px;
+}
+
+/* The gap between fields is the same everywhere, so they bring none of their own. */
+.dialog-fields .mud-input-control.mud-input-control {
+    margin: 0;
+}
+
+/* On phones as wide as the cards behind it, with chips a finger can hit. */
+@media (max-width: 599.98px) {
+    .mud-dialog-container .mud-dialog.mud-dialog {
+        width: calc(100% - 32px);
+        max-width: none;
+        margin: 16px;
+    }
+
+    .mud-dialog .chip-row .mud-chip {
+        height: 32px;
+        padding-inline: 12px;
+        border-radius: 16px;
+    }
+}
+
 /* The menu is muted, but what a panel says is not. */
 .details-panel {
     color: var(--mud-palette-text-primary);

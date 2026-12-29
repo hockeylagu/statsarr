@@ -36,6 +36,16 @@ public sealed partial class MovieNames
     /// <summary>The same for a name that has its year already: "Uncharted (2022) · 4K" becomes "Uncharted · 4K".</summary>
     public string Shorten(string title) => AreShared(YearAtEnd().Split(title)[0]) ? title : WithoutYear(title);
 
+    /// <summary>Tells each title, and the files in it, whether it shows its year.</summary>
+    public void Apply(IEnumerable<MatchedMediaEntry> entries)
+    {
+        foreach (var entry in entries)
+        {
+            entry.ShowsYear = Shorten(entry.FullTitle) == entry.FullTitle;
+            Apply(entry.GroupedEntries);
+        }
+    }
+
     public static string WithoutYear(string title) => YearAtEnd().Replace(title, "", 1);
 
     [GeneratedRegex(@"(?<=\S) \((?:19|20)\d\d\)(?= · |$)")]
