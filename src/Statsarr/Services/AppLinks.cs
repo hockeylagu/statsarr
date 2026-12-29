@@ -6,11 +6,15 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public record AppLink(string Name, string Url);
+/// <param name="Name">The app, and for one of several torrents also which one.</param>
+/// <param name="Torrent">Set when the menu lists several torrents.</param>
+public record AppLink(string Name, string Url, TorrentLink? Torrent = null);
 
 /// <param name="Detail">The instance, category and state, because cross-seeds often share one name.</param>
 /// <param name="Url">Null when the browser can't open qBittorrent.</param>
-public record TorrentLink(string Name, string Detail, string? Url);
+/// <param name="Label">What tells it apart from the other torrents of the title, for a menu.</param>
+/// <param name="Facts">What the label does not say yet.</param>
+public record TorrentLink(string Name, string Detail, string? Url, string Label = "", string Facts = "");
 
 /// <summary>Where a title has to be deleted. <paramref name="Url"/> is null when the browser can't open that app.</summary>
 /// <param name="HasOthers">Deleting it also takes away seasons that are not marked.</param>
@@ -111,25 +115,41 @@ public class AppLinks
     {
         var parts = entry.GroupedEntries.Append(entry).ToList();
         var plexKey = entry.PlexMovie?.PlexKey ?? (entry.IsSeasonGroup ? entry.PlexEpisode?.ShowPlexKey : entry.PlexEpisode?.PlexKey);
-        var links = new List<(string Name, string? Url)>
+        var links = new List<(string Name, string? Url, TorrentLink? Torrent)>
         {
-            ("Plex", Plex(plexKey)),
-            ("Radarr", Radarr(entry.RadarrMovie)),
-            ("Sonarr", Sonarr(parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null)))
+            ("Plex", Plex(plexKey), null),
+            ("Radarr", Radarr(entry.RadarrMovie), null),
+            ("Sonarr", Sonarr(parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null)), null)
         };
-        var torrents = Torrents(parts);
-        links.AddRange(torrents.Select(t => (torrents.Count == 1 ? "qBittorrent" : $"qBittorrent: {t.Name} · {TorrentLink(t).Detail}", Qbittorrent(t))));
-        links.Add(("Tautulli", Tautulli(plexKey)));
-        links.Add(("Seer", Seer(entry.SeerRequest)));
-        return links.Where(l => l.Url != null).Select(l => new AppLink(l.Name, l.Url!)).ToList();
+        var torrents = TorrentLinks([entry]);
+        if (torrents.Count == 1) links.Add(("qBittorrent", torrents[0].Url, null));
+        links.Add(("Tautulli", Tautulli(plexKey), null));
+        links.Add(("Seer", Seer(entry.SeerRequest), null));
+        // A season can have many, so they come after the apps.
+        if (torrents.Count > 1) links.AddRange(torrents.Select(t => ($"qBittorrent: {t.Name} · {t.Detail}", t.Url, (TorrentLink?)t)));
+        return links.Where(l => l.Url != null).Select(l => new AppLink(l.Name, l.Url!, l.Torrent)).ToList();
     }
 
     public static List<TorrentRecord> Torrents(IEnumerable<MatchedMediaEntry> parts) => parts.SelectMany(p => p.LinkedTorrents.Prepend(p.Torrent)).OfType<TorrentRecord>()
         .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).OrderBy(t => t.Name).ToList();
 
     /// <summary>Every torrent of these rows.</summary>
-    public List<TorrentLink> TorrentLinks(IEnumerable<MatchedMediaEntry> rows) =>
-        Torrents(rows.SelectMany(r => r.GroupedEntries.Append(r))).Select(TorrentLink).ToList();
+    public List<TorrentLink> TorrentLinks(IEnumerable<MatchedMediaEntry> rows)
+    {
+        var torrents = TorrentLabels.Of(Torrents(rows.SelectMany(r => r.GroupedEntries.Append(r))));
+        var instances = torrents.Select(t => t.Torrent.QbittorrentInstanceId).Distinct().Count();
+        var categories = torrents.Select(t => t.Torrent.Category).Distinct().Count();
+        return torrents.Select(t => TorrentLink(t.Torrent) with
+        {
+            Label = t.Label,
+            Facts = string.Join(" · ", new[]
+            {
+                instances > 1 ? _qbit.GetValueOrDefault(t.Torrent.QbittorrentInstanceId)?.Name : null,
+                categories > 1 && t.Label != t.Torrent.Category ? t.Torrent.Category : null, QbittorrentState.Label(t.Torrent.State),
+                $"ratio {(t.Torrent.Ratio < 0 ? "∞" : t.Torrent.Ratio.ToString("N2"))}"
+            }.Where(text => !string.IsNullOrEmpty(text)))
+        }).ToList();
+    }
 
     public TorrentLink TorrentLink(TorrentRecord torrent) => new(torrent.Name, string.Join(" · ", new[]
     {

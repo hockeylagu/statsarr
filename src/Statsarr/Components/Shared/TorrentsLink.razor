@@ -8,14 +8,13 @@
 }
 else if (_torrents.Count > 0)
 {
-    <MudMenu Dense="true" ListClass="torrent-menu" MaxHeight="400" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+    <MudMenu Dense="true" PopoverClass="link-menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
         <ActivatorContent Context="menu"><MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Class="pa-0 inline-action" aria-label="@($"Torrents: {Text}")" OnClick="@(e => menu.ToggleAsync(e))">@Text</MudButton></ActivatorContent>
         <ChildContent>
             @foreach (var torrent in _torrents)
             {
-                <MudMenuItem Href="@torrent.Url" Target="_blank" rel="noopener noreferrer" Disabled="@(torrent.Url == null)">
-                    <MudText Typo="Typo.body2" Class="break-any">@torrent.Name</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@torrent.Detail</MudText>
+                <MudMenuItem Href="@torrent.Url" Target="_blank" rel="noopener noreferrer" Disabled="@(torrent.Url == null)" title="@torrent.Name" aria-label="@($"{torrent.Name} · {torrent.Detail}")">
+                    <TorrentText Torrent="torrent" />
                 </MudMenuItem>
             }
         </ChildContent>

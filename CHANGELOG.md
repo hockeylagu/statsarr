@@ -7,6 +7,13 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - Back in the browser closes an open side panel, or the menu on phones, instead of leaving the page.
+- The menu that opens a title in another app shows the icon of each app. On phones, the choices of a menu are further apart.
+- In a menu with several torrents, each one starts with what tells it apart, such as the episode or the category, instead of the same long name. They come after the apps, and the menu stays on the screen of a phone. **All details** still has the full names.
+- A torrent that seeds says **Seeding**, without **(idle)**. That changes too fast to mean anything here.
+
+### Fixed
+
+- After following a link to another app on a phone, buttons such as the one that opens the links did nothing for up to 30 seconds, or a menu stayed open.
 
 ## [0.4.0] - 2026-12-29
 

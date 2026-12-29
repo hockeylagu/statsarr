@@ -1,0 +1,8 @@
+@using Statsarr.Services
+@* One of several torrents in a menu: what tells it apart, and below it what qBittorrent says about it. *@
+<MudText Typo="Typo.body2" Class="break-any">@Torrent.Label</MudText>
+<MudText Typo="Typo.caption" Class="mud-text-secondary">@Torrent.Facts</MudText>
+
+@code {
+    [Parameter, EditorRequired] public TorrentLink Torrent { get; set; } = null!;
+}

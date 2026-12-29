@@ -47,13 +47,12 @@ public static class QbittorrentState
     public static bool IsFinished(string state, long completionOn) =>
         IsFinished(state) || (state is Moving or CheckingResumeData or Error) && completionOn is > 0 and < uint.MaxValue;
 
-    /// <summary>The names qBittorrent itself shows for its states.</summary>
+    /// <summary>The names qBittorrent itself shows for its states. Whether a seed is idle changes too fast to show.</summary>
     public static string Label(string state) => state switch
     {
         Error => "Errored",
         MissingFiles => "Missing files",
-        Uploading => "Seeding",
-        StalledUpload => "Seeding (idle)",
+        Uploading or StalledUpload => "Seeding",
         ForcedUpload => "Seeding (forced)",
         QueuedUpload or QueuedDownload => "Queued",
         PausedUpload or StoppedUpload => "Completed",

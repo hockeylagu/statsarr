@@ -64,9 +64,20 @@ public class AppLinksTests
 
         Assert.Equal(["Plex", "Sonarr", $"qBittorrent: Pack · main · tv · {QbittorrentState.Label("stoppedUP")}", $"qBittorrent: Pack · main · tv.cross-seed · {QbittorrentState.Label("stalledUP")}"], links.For(season).Select(l => l.Name));
         Assert.EndsWith("metadata%2Fshow", links.For(season).First().Url);
+        Assert.Equal([("tv", "Completed · ratio 0.00"), ("tv.cross-seed", "Seeding · ratio 0.00")], links.For(season).Select(l => l.Torrent).OfType<TorrentLink>().Select(t => (t.Label, t.Facts)));
         // A download that is in no other app.
         Assert.Equal([new AppLink("qBittorrent", "http://10.0.0.1:4/#/torrent/aa")], links.For(new MatchedMediaEntry { Torrent = pack }));
     }
+
+    [Theory]
+    [InlineData("Show.S01.1080p.WEB-A|Show.S02E10.Name.1080p.WEB-A.mkv|show.s02e02.1080p.WEB-A.mkv", "Season 01|S02E02|S02E10")]
+    [InlineData("Film.2020.1080p.WEB-A|Film.2020.2160p.WEB-B", "1080p|4K")]
+    [InlineData("Show.S01E01.1080p.WEB-A|Show.S01E01.1080p.WEB-B|Show.S01E02.1080p.WEB-A", "S01E01 · A|S01E01 · B|S01E02 · A")]
+    [InlineData("Film.2020.1080p.WEB-A.mkv|Film.2020.1080p.WEB-A", "movies|movies")]
+    [InlineData("Film 2020 1080p|Film.2020.1080p.WEB-A", "1080p|A")]
+    [InlineData("Something|Film.2020.1080p.WEB-A", "1080p|Something")]
+    public void TorrentLabels_SayWhatTellsThemApart(string names, string labels) =>
+        Assert.Equal(labels.Split('|'), TorrentLabels.Of(names.Split('|').Select(n => new TorrentRecord { Name = n, Category = "movies" })).Select(t => t.Label));
 
     [Fact]
     public async Task WhereToDelete_ListsEveryPlaceOfAShow()

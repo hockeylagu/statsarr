@@ -2,6 +2,18 @@ namespace Statsarr.Helpers;
 
 public static class ServiceIcons
 {
+    /// <param name="link">The name of a link: the app, or the app and what it opens, such as "qBittorrent: a torrent".</param>
+    public static string? For(string link) => link.Split(':')[0] switch
+    {
+        "Plex" => Plex,
+        "Radarr" => Radarr,
+        "Sonarr" => Sonarr,
+        "qBittorrent" => QBittorrent,
+        "Tautulli" => Tautulli,
+        "Seer" => Seer,
+        _ => null
+    };
+
     /// <summary>The same drawing as wwwroot/icon.svg.</summary>
     public const string Statsarr = @"<svg xmlns=""http://www.w3.org/2000/svg"" viewBox=""0 0 64 64""><rect width=""64"" height=""64"" rx=""13"" fill=""#182437""/><rect x=""11.0"" y=""9.0"" width=""13.0"" height=""28.0"" rx=""3"" fill=""#7DBDFF""/><rect x=""27.5"" y=""9.0"" width=""25.5"" height=""10.5"" rx=""3"" fill=""#FFC230""/><rect x=""27.5"" y=""27.0"" width=""9.0"" height=""10.0"" rx=""3"" fill=""#45D6A0""/><rect x=""40.0"" y=""27.0"" width=""13.0"" height=""28.0"" rx=""3"" fill=""#00C0F0""/><rect x=""11.0"" y=""44.5"" width=""25.5"" height=""10.5"" rx=""3"" fill=""#C395FC""/></svg>";
 

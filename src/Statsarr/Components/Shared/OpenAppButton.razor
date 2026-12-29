@@ -6,11 +6,13 @@
 }
 else if (Apps.Count > 1)
 {
-    <MudMenu Icon="@Icons.Material.Filled.OpenInNew" Size="Size" MaxHeight="400" title="@Label" AriaLabel="@Label" Dense="true"
+    <MudMenu Icon="@Icons.Material.Filled.OpenInNew" Size="Size" PopoverClass="link-menu" title="@Label" AriaLabel="@Label" Dense="true"
              AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
         @foreach (var app in Apps)
         {
-            <MudMenuItem Href="@app.Url" Target="_blank" rel="noopener noreferrer">@app.Name</MudMenuItem>
+            <MudMenuItem Href="@app.Url" Target="_blank" rel="noopener noreferrer" Icon="@ServiceIcons.For(app.Name)" title="@app.Torrent?.Name" aria-label="@app.Name">
+                @if (app.Torrent is { } torrent) { <TorrentText Torrent="torrent" /> } else { @app.Name }
+            </MudMenuItem>
         }
     </MudMenu>
 }

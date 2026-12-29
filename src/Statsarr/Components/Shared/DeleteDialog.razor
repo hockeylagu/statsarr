@@ -17,7 +17,7 @@
         @foreach (var place in Places)
         {
             <div class="d-flex align-center gap-3 py-2">
-                <MudIcon Icon="@IconOf(place.App)" Size="Size.Small" Class="flex-none" />
+                <MudIcon Icon="@ServiceIcons.For(place.App)" Size="Size.Small" Class="flex-none" />
                 <div class="mr-auto break-any">
                     <MudText Typo="Typo.body2">@place.Name</MudText>
                     @if (place.Detail != "")
@@ -64,12 +64,4 @@
     private void OnRunsChanged(SyncRun run) => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
-
-    private static string IconOf(string app) => app switch
-    {
-        "Radarr" => ServiceIcons.Radarr,
-        "Sonarr" => ServiceIcons.Sonarr,
-        "qBittorrent" => ServiceIcons.QBittorrent,
-        _ => ServiceIcons.Plex
-    };
 }

@@ -1,0 +1,35 @@
+// A phone lets the connection of a page in the background die, and Blazor only notices after 30 seconds.
+// Until then nothing on the page answers. So check it when someone comes back, and rejoin at once.
+(() => {
+    let connection;
+    let checking = false;
+
+    Blazor.start({
+        circuit: {
+            configureSignalR(builder) {
+                const build = builder.build;
+                builder.build = () => connection = build.call(builder);
+            }
+        }
+    });
+
+    const wait = ms => new Promise(done => setTimeout(done, ms));
+
+    document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState !== "visible" || checking || !connection) return;
+        checking = true;
+        // Still open when the server could not finish closing the menu of the link that was followed.
+        const link = document.querySelector(".mud-popover-open .mud-menu-item[target=_blank]");
+        try {
+            if (connection.state === "Connected") {
+                const answer = DotNet.invokeMethodAsync("Statsarr", "IsConnected").catch(() => false);
+                // Blazor rejoins by itself once it knows, and the page stays as it is.
+                if (!await Promise.race([answer, wait(2000)])) await connection.stop();
+            }
+            for (let i = 0; i < 20 && connection.state !== "Connected"; i++) await wait(250);
+            if (link?.isConnected) document.querySelector(".mud-overlay")?.click();
+        } finally {
+            checking = false;
+        }
+    });
+})();

@@ -819,10 +819,18 @@ h1:focus {
 .fix-match-files { max-width: min(560px, 90vw); }
 .fix-match-files .mud-menu-item-text { white-space: normal; }
 
-/* As wide as the details of a title on a phone. */
-.torrent-menu {
-    max-width: calc(100vw - 48px);
+/* Room for a finger. */
+@media (max-width: 599.98px) {
+    .mud-menu-item { min-height: 48px; }
 }
+
+.link-menu {
+    max-height: min(560px, 70vh);
+    overflow-y: auto;
+}
+
+/* As wide as the details of a title on a phone. */
+.link-menu .mud-list { max-width: calc(100vw - 48px); }
 
 .file-tree-row {
     display: flex;

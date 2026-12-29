@@ -7,7 +7,7 @@ public class QbittorrentStateTests
 {
     [Theory]
     [InlineData("uploading", "Seeding")]
-    [InlineData("stalledUP", "Seeding (idle)")]
+    [InlineData("stalledUP", "Seeding")]
     [InlineData("stoppedUP", "Completed")]
     [InlineData("pausedUP", "Completed")]
     [InlineData("stoppedDL", "Stopped")]
