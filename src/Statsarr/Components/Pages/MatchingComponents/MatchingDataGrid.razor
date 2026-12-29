@@ -187,7 +187,7 @@ else
                     @if (context.Item.Watched is { Best: { } best } watched)
                     {
                         @* One line, to keep the rows low. The tooltip and the details have the rest. *@
-                        <MudTooltip Text="@($"{(best.Position is { } position ? $"{position} · " : "")}{(watched.Viewers.Count > 1 ? $"{watched.Viewers.Count} people" : best.User)} · {FormattingHelper.FormatDate(watched.LastWatched!.Value)}")">
+                        <MudTooltip Text="@($"{(best.Position is { } position ? $"{position} · " : "")}{(watched.Viewers.Count > 1 ? $"{watched.Viewers.Count} people" : best.Name)} · {FormattingHelper.FormatDate(watched.LastWatched!.Value)}")">
                             <MudText Typo="Typo.body2" Style="white-space:nowrap" Color="@(context.Item.IsDropped ? Color.Warning : Color.Default)">@best.Text@(best.Position != null ? $" · {best.StoppedAt}" : "")</MudText>
                         </MudTooltip>
                     }
@@ -255,7 +255,7 @@ else
         </Columns>
         <ChildRowContent>
             <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Show="@ShowOf(context.Item)"
-                            OnDetailsClick="OnShowDetails" OnChanged="OnChanged" />
+                            OnDetailsClick="OnShowDetails" OnHistoryClick="OnShowHistory" OnChanged="OnChanged" />
         </ChildRowContent>
         <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
@@ -273,6 +273,7 @@ else
     /// <summary>Tautulli has plays, so a title in Plex without any was never watched.</summary>
     [Parameter] public bool HasPlays { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
+    [Parameter] public EventCallback<MatchedMediaEntry> OnShowHistory { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
     /// <summary>The titles to decide on together, in Cleanup.</summary>
     [Parameter] public HashSet<MatchedMediaEntry> Selected { get; set; } = [];

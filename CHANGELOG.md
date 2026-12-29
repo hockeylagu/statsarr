@@ -4,6 +4,19 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Watched by** in an open title in **Library** shows every play of the whole show or movie, by person and season, with a link to Tautulli. It used to open the Plex page, which says nothing about plays.
+- **Watched by** says from when to when each person watched, and what they watched again. Hover over a season to see who watched it and when.
+
+### Changed
+
+- People have the name that Tautulli shows, instead of their account name. **Settings** still links the account names.
+
+### Fixed
+
+- A season that Sonarr waits for said **Not downloaded** when there was no suggestion to stop the show. It always says **Monitored** now.
+
 ## [0.3.1] - 2026-12-28
 
 ### Changed

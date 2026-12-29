@@ -18,7 +18,7 @@ else
         <RowTemplate>
             <MudTd DataLabel="Watched">@FormattingHelper.FormatDate(context.WatchedAt)</MudTd>
             @if (Episodes.Count > 0) { <MudTd DataLabel="Episode">@Episodes.GetValueOrDefault(context.PlexKey, "—")</MudTd> }
-            <MudTd DataLabel="User">@context.User</MudTd>
+            <MudTd DataLabel="User">@context.Viewer</MudTd>
             <MudTd DataLabel="Duration" Class="d-none d-sm-table-cell">@FormatDuration(context.Duration)</MudTd>
             <MudTd DataLabel="%">@context.PercentComplete%</MudTd>
         </RowTemplate>

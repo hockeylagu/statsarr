@@ -8,183 +8,166 @@
 @inject ISnackbar Snackbar
 @inject ILogger<ModelViewerPanel> Logger
 
-<MudDrawer Open="@Open" OpenChanged="OpenChanged" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="min(800px, 100vw)"
-           Class="mud-drawer-fixed">
-    @* The trap takes the focus when it appears, keeps it, and gives it back when it goes. *@
-    @if (Open)
+<SidePanel Open="@Open" OpenChanged="OpenChanged" Title="@Title">
+    @if (Entry != null)
     {
-        <MudFocusTrap Class="details-focus">
-            <div class="details-panel" role="dialog" aria-modal="true" aria-labelledby="details-title" @onkeydown="CloseOnEscape">
-                <MudDrawerHeader Style="height:auto; min-height:unset;" Class="pa-4 align-start gap-2">
-                    <MudText id="details-title" Typo="Typo.h6" HtmlTag="h2" Class="break-any flex-grow-1">@Title</MudText>
-                    <MudIconButton aria-label="Close details" Icon="@Icons.Material.Filled.Close" Size="Size.Small" Class="mt-1" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
-                </MudDrawerHeader>
-                @* A divider takes all the height that is left, unless told not to. *@
-                <MudDivider Class="flex-grow-0" />
-                <div class="pa-4 overflow-y-auto">
-                    @if (Entry != null)
-                    {
-                        var apps = _links?.For(Entry) ?? [];
-                        <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
-                            @* Each block is about one thing, and its heading says what the buttons under it change. *@
-                            @if (_scope is { } scope)
-                            {
-                                var isShow = Statsarr.Services.RetentionPolicyService.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
-                                var whole = isShow ? "Whole show" : "Whole movie";
-                                @if (scope.Part != null)
-                                {
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@whole · @(isShow ? $"{TitleRow.SeasonsOnDisk(scope.Rows)} seasons" : $"{scope.Rows.Count} versions") · @FormattingHelper.FormatSize(scope.Rows.Sum(r => r.TotalSize))</MudText>
-                                }
-                                <NextSeasonLine Advice="_next" Series="_series" Stacked="true" Class="mb-3" OnChanged="OnPolicyChanged" />
-                                <div class="d-flex align-center flex-wrap gap-2">
-                                    <div class="mud-width-full">
-                                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
-                                        @if (scope.Title.IsPolicyProtected && !scope.Title.RetentionSource.StartsWith("Manual"))
-                                        {
-                                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@scope.Title.RetentionSource</MudText>
-                                        }
-                                    </div>
-                                    @if (Entry.IsSuggestedFavorite)
-                                    {
-                                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
-                                    }
-                                    <DecisionActions Entry="scope.Title" Rows="scope.Rows" Show="Seasons" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
-                                    @if (scope.Choice == RetentionPolicyType.Standard)
-                                    {
-                                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@(scope.Part != null ? $"More for the {whole.ToLowerInvariant()}" : "More")" Disabled="_isSavingPolicy">
-                                            <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.HighReplayValue)">High replay value (manual review)</MudMenuItem>
-                                            @if (scope.Title.RetentionPolicy == RetentionPolicyType.Disposable)
-                                            {
-                                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Standard)">Not disposable</MudMenuItem>
-                                            }
-                                            else
-                                            {
-                                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Disposable)">Disposable (+10 after completion)</MudMenuItem>
-                                            }
-                                        </MudMenu>
-                                    }
-                                </div>
-                                @if (scope.Part is { } part)
-                                {
-                                    <MudDivider Class="my-3" />
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@PartHeading(part, isShow) · @FormattingHelper.FormatSize(part.TotalSize)</MudText>
-                                    <div class="d-flex align-center flex-wrap gap-2">
-                                        @if (scope.PartFollows)
-                                        {
-                                            <MudText Typo="Typo.body2">@(part.IsPolicyProtected ? "Kept" : "Marked") with the @(isShow ? "show" : "movie")</MudText>
-                                        }
-                                        else
-                                        {
-                                            @if (scope.PartChoice != RetentionPolicyType.Standard)
-                                            {
-                                                <MudText Typo="Typo.body2" Class="mud-width-full">@(part.IsPolicyProtected ? $"Kept · {part.RetentionSource}" : "Marked for deletion")</MudText>
-                                            }
-                                            <DecisionActions Entry="part" Rows="[part]" Show="Seasons" Choice="scope.PartChoice" OnlyThis="true" Scoped="true" OnChanged="OnPolicyChanged" />
-                                        }
-                                    </div>
-                                }
-                                <MudDivider Class="my-3" />
-                            }
-                            <div class="d-flex align-center flex-wrap gap-2">
-                                <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Entry.DeletionScore}/100")</MudChip>
-                                @if (Entry.HasVerifiedSavings)
-                                {
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Frees @FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault())</MudText>
-                                }
-                            </div>
-                            @foreach (var reason in Entry.DeletionReasons)
-                            {
-                                <div class="d-flex justify-space-between gap-4">
-                                    <MudText Typo="Typo.body2">@reason.Description</MudText>
-                                    <MudText Typo="Typo.body2"><strong>@reason.ScoreDelta.ToString("+0;-0;0")</strong></MudText>
-                                </div>
-                            }
-                        </MudPaper>
-
-                        @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
+        var apps = _links?.For(Entry) ?? [];
+        <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+            @* Each block is about one thing, and its heading says what the buttons under it change. *@
+            @if (_scope is { } scope)
+            {
+                var isShow = Statsarr.Services.RetentionPolicyService.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
+                var whole = isShow ? "Whole show" : "Whole movie";
+                @if (scope.Part != null)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@whole · @(isShow ? $"{TitleRow.SeasonsOnDisk(scope.Rows)} seasons" : $"{scope.Rows.Count} versions") · @FormattingHelper.FormatSize(scope.Rows.Sum(r => r.TotalSize))</MudText>
+                }
+                <NextSeasonLine Advice="_next" Series="_series" Stacked="true" Class="mb-3" OnChanged="OnPolicyChanged" />
+                <div class="d-flex align-center flex-wrap gap-2">
+                    <div class="mud-width-full">
+                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+                        @if (scope.Title.IsPolicyProtected && !scope.Title.RetentionSource.StartsWith("Manual"))
                         {
-                            <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@TitleLink.Plex(Entry.Title, Seasons.Count > 0 ? Seasons : [Entry])" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@scope.Title.RetentionSource</MudText>
                         }
-
-                        <MudExpansionPanels MultiExpansion="true">
-                            <MudExpansionPanel Expanded="true">
-                                <TitleContent>
-                                    <div class="d-flex align-center gap-2">
-                                        <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
-                                        <MudText Typo="Typo.subtitle1">How it was matched</MudText>
-                                        <MudChip T="string" Size="Size.Small" Color="@GetConfidenceColor(Entry.MatchConfidence)" Variant="Variant.Outlined">@ConfidenceText(Entry.MatchConfidence)</MudChip>
-                                    </div>
-                                </TitleContent>
-                                <ChildContent>
-                                    @if (Entry.MatchReasons.Count > 0)
-                                    {
-                                        @foreach (var same in Entry.MatchReasons.GroupBy(m => m.Detail))
-                                        {
-                                            <MudText Typo="Typo.body2" Class="mb-1"><strong>@string.Join(", ", same.Select(m => m.Link.Replace("↔", " ↔ ")).Distinct())</strong>: @How(same.Key)</MudText>
-                                        }
-                                    }
-                                    else
-                                    {
-                                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Only one app has this title.@(CanFix ? " If another one has it too, fix the match." : "")</MudText>
-                                    }
-                                    @if (CanFix) { <div class="mt-2"><FixMatchButton Rows="[Entry]" OnFixed="OnFixed" /></div> }
-                                </ChildContent>
-                            </MudExpansionPanel>
-
-                            @foreach (var panel in GetSections())
+                    </div>
+                    @if (Entry.IsSuggestedFavorite)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
+                    }
+                    <DecisionActions Entry="scope.Title" Rows="scope.Rows" Show="Seasons" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
+                    @if (scope.Choice == RetentionPolicyType.Standard)
+                    {
+                        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@(scope.Part != null ? $"More for the {whole.ToLowerInvariant()}" : "More")" Disabled="_isSavingPolicy">
+                            <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.HighReplayValue)">High replay value (manual review)</MudMenuItem>
+                            @if (scope.Title.RetentionPolicy == RetentionPolicyType.Disposable)
                             {
-                                <MudExpansionPanel>
-                                    <TitleContent>
-                                        <div class="d-flex align-center flex-grow-1">
-                                            @if (!string.IsNullOrEmpty(panel.Icon))
-                                            {
-                                                <MudIcon Icon="@panel.Icon" Size="Size.Small" Class="mr-2" />
-                                            }
-                                            <MudText Typo="Typo.subtitle1">@panel.Title</MudText>
-                                            @* The title also opens and closes the section. *@
-                                            <span class="ml-1" @onclick:stopPropagation="true">
-                                                <OpenAppButton App="@panel.Title" Size="Size.Small" Apps="@apps.Where(a => a.Name == panel.Title || a.Name.StartsWith(panel.Title + ": ")).ToList()" />
-                                            </span>
-                                        </div>
-                                    </TitleContent>
-                                    <ChildContent>
-                                        @if (panel.PrimaryObj != null)
-                                        {
-                                            @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
-                                            {
-                                                <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
-                                            }
-                                            <PropertyTable Object="@panel.PrimaryObj" />
-                                        }
-
-                                        @if (panel.SecondaryObj != null)
-                                        {
-                                            @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
-                                            {
-                                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
-                                            }
-                                            <PropertyTable Object="@panel.SecondaryObj" />
-                                        }
-
-                                        @if (panel.CustomContent != null)
-                                        {
-                                            @panel.CustomContent
-                                        }
-                                    </ChildContent>
-                                </MudExpansionPanel>
+                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Standard)">Not disposable</MudMenuItem>
                             }
-                        </MudExpansionPanels>
+                            else
+                            {
+                                <MudMenuItem OnClick="() => SavePolicyAsync(RetentionPolicyType.Disposable)">Disposable (+10 after completion)</MudMenuItem>
+                            }
+                        </MudMenu>
+                    }
+                </div>
+                @if (scope.Part is { } part)
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@PartHeading(part, isShow) · @FormattingHelper.FormatSize(part.TotalSize)</MudText>
+                    <div class="d-flex align-center flex-wrap gap-2">
+                        @if (scope.PartFollows)
+                        {
+                            <MudText Typo="Typo.body2">@(part.IsPolicyProtected ? "Kept" : "Marked") with the @(isShow ? "show" : "movie")</MudText>
+                        }
+                        else
+                        {
+                            @if (scope.PartChoice != RetentionPolicyType.Standard)
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-width-full">@(part.IsPolicyProtected ? $"Kept · {part.RetentionSource}" : "Marked for deletion")</MudText>
+                            }
+                            <DecisionActions Entry="part" Rows="[part]" Show="Seasons" Choice="scope.PartChoice" OnlyThis="true" Scoped="true" OnChanged="OnPolicyChanged" />
+                        }
+                    </div>
+                }
+                <MudDivider Class="my-3" />
+            }
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudText Typo="Typo.subtitle1"><strong>Deletion score</strong></MudText>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(Entry.IsScoredOnly ? $"{Entry.ShownScore}/100 · not suggested" : Entry.DeletionLevel == DeletionPriority.None ? "None" : $"{Entry.DeletionScore}/100")</MudChip>
+                @if (Entry.HasVerifiedSavings)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Frees @FormattingHelper.FormatSize(Entry.VerifiedBytes.GetValueOrDefault())</MudText>
+                }
+            </div>
+            @foreach (var reason in Entry.DeletionReasons)
+            {
+                <div class="d-flex justify-space-between gap-4">
+                    <MudText Typo="Typo.body2">@reason.Description</MudText>
+                    <MudText Typo="Typo.body2"><strong>@reason.ScoreDelta.ToString("+0;-0;0")</strong></MudText>
+                </div>
+            }
+        </MudPaper>
+
+        @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
+        {
+            <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)" />
+        }
+
+        <MudExpansionPanels MultiExpansion="true">
+            <MudExpansionPanel Expanded="true">
+                <TitleContent>
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
+                        <MudText Typo="Typo.subtitle1">How it was matched</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@GetConfidenceColor(Entry.MatchConfidence)" Variant="Variant.Outlined">@ConfidenceText(Entry.MatchConfidence)</MudChip>
+                    </div>
+                </TitleContent>
+                <ChildContent>
+                    @if (Entry.MatchReasons.Count > 0)
+                    {
+                        @foreach (var same in Entry.MatchReasons.GroupBy(m => m.Detail))
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-1"><strong>@string.Join(", ", same.Select(m => m.Link.Replace("↔", " ↔ ")).Distinct())</strong>: @How(same.Key)</MudText>
+                        }
                     }
                     else
                     {
-                        <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Only one app has this title.@(CanFix ? " If another one has it too, fix the match." : "")</MudText>
                     }
-                </div>
-            </div>
-        </MudFocusTrap>
+                    @if (CanFix) { <div class="mt-2"><FixMatchButton Rows="[Entry]" OnFixed="OnFixed" /></div> }
+                </ChildContent>
+            </MudExpansionPanel>
+
+            @foreach (var panel in GetSections())
+            {
+                <MudExpansionPanel>
+                    <TitleContent>
+                        <div class="d-flex align-center flex-grow-1">
+                            @if (!string.IsNullOrEmpty(panel.Icon))
+                            {
+                                <MudIcon Icon="@panel.Icon" Size="Size.Small" Class="mr-2" />
+                            }
+                            <MudText Typo="Typo.subtitle1">@panel.Title</MudText>
+                            @* The title also opens and closes the section. *@
+                            <span class="ml-1" @onclick:stopPropagation="true">
+                                <OpenAppButton App="@panel.Title" Size="Size.Small" Apps="@apps.Where(a => a.Name == panel.Title || a.Name.StartsWith(panel.Title + ": ")).ToList()" />
+                            </span>
+                        </div>
+                    </TitleContent>
+                    <ChildContent>
+                        @if (panel.PrimaryObj != null)
+                        {
+                            @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
+                            {
+                                <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
+                            }
+                            <PropertyTable Object="@panel.PrimaryObj" />
+                        }
+
+                        @if (panel.SecondaryObj != null)
+                        {
+                            @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
+                            {
+                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
+                            }
+                            <PropertyTable Object="@panel.SecondaryObj" />
+                        }
+
+                        @if (panel.CustomContent != null)
+                        {
+                            @panel.CustomContent
+                        }
+                    </ChildContent>
+                </MudExpansionPanel>
+            }
+        </MudExpansionPanels>
     }
-</MudDrawer>
+    else
+    {
+        <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
+    }
+</SidePanel>
 
 @code {
     [Parameter] public bool Open { get; set; }
@@ -197,9 +180,8 @@
     /// <summary>A match was fixed, so everything has to sync.</summary>
     /// <summary>Cleanup is for deciding what to delete. Matches are fixed in the other view.</summary>
     [Parameter] public bool CanFix { get; set; }
+    [Parameter] public EventCallback<MatchedMediaEntry> OnHistoryClick { get; set; }
     [Parameter] public EventCallback OnFixed { get; set; }
-
-    private Task CloseOnEscape(KeyboardEventArgs key) => key.Key == "Escape" ? OpenChanged.InvokeAsync(false) : Task.CompletedTask;
 
     private AppLinks? _links;
     private MatchedMediaEntry? _lastEntry;

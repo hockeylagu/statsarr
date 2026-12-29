@@ -21,6 +21,18 @@ public sealed record ViewerProgress(string User, int Completed, int Total, strin
     public string Text => State == WatchState.Watched ? Total > 1 ? $"All {Total}" : "Watched"
         : Total > 1 ? $"{Completed} of {Total}" : $"Stopped at {Percent}%";
 
+    /// <summary>Their name in Tautulli.</summary>
+    public string Name { get; init; } = User;
+
+    public DateTime FirstWatched { get; init; }
+
+    /// <summary>How often they finished a movie, or how many episodes they finished more than once.</summary>
+    public int Repeats { get; init; }
+
+    /// <summary>How far they got, and what they watched again.</summary>
+    public string TextWithRepeats => StoppedAt == null ? Repeats > 1 ? $"{Text} {Repeats} times" : Text
+        : Repeats > 0 ? $"{Text} · {Repeats} rewatched" : Text;
+
     /// <summary>Where they are in a show they have not finished.</summary>
     public string? Position => StoppedAt == null || State == WatchState.Watched ? null
         : Percent >= WatchProgress.CompletedPercent ? $"up to {StoppedAt}" : $"stopped at {StoppedAt}, {Percent}%";
@@ -41,6 +53,8 @@ public sealed class WatchProgress
     /// <summary>Whoever stopped a movie later than this saw enough of it to not only have tried it.</summary>
     private const int TriedPercent = 30;
 
+    internal static string NameOf(string user) => string.IsNullOrWhiteSpace(user) ? "Unknown" : user;
+
     /// <summary>Someone tried it, nobody got far, and nobody came back to it.</summary>
     public bool IsDropped(DateTime now, int afterDays) => State == WatchState.Started && (Total > 1 || Viewers.All(v => v.Percent < TriedPercent)) && LastWatched < now.AddDays(-afterDays);
 
@@ -57,7 +71,7 @@ public sealed class WatchProgress
 
         var viewers = all.SelectMany(e => e.TautulliHistory).Distinct()
             .Where(h => !isShow || episodes.ContainsKey(h.PlexKey))
-            .GroupBy(h => string.IsNullOrWhiteSpace(h.User) ? "Unknown" : h.User, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(h => NameOf(h.User), StringComparer.OrdinalIgnoreCase)
             .Select(plays =>
             {
                 // A movie can have several versions, each with its own key.
@@ -66,7 +80,13 @@ public sealed class WatchProgress
                 var (at, percent) = parts[^1];
                 return new ViewerProgress(plays.Key, parts.Count(p => p.Percent >= CompletedPercent), total,
                     isShow ? $"S{at.Season:D2}E{at.Episode:D2}" : null, percent, plays.Max(h => h.WatchedAt),
-                    parts.Where(p => p.Percent >= CompletedPercent).GroupBy(p => p.Episode.Season).Any(s => seasons.TryGetValue(s.Key, out var count) && s.Count() == count));
+                    parts.Where(p => p.Percent >= CompletedPercent).GroupBy(p => p.Episode.Season).Any(s => seasons.TryGetValue(s.Key, out var count) && s.Count() == count))
+                {
+                    Name = plays.MaxBy(h => h.WatchedAt)!.Viewer,
+                    FirstWatched = plays.Min(h => h.WatchedAt),
+                    Repeats = isShow ? plays.Where(h => h.PercentComplete >= CompletedPercent).GroupBy(h => episodes[h.PlexKey]).Count(e => e.Count() > 1)
+                        : plays.Count(h => h.PercentComplete >= CompletedPercent)
+                };
             })
             .OrderByDescending(v => v.Completed).ThenByDescending(v => v.LastWatched).ToList();
         return new() { Total = total, Viewers = viewers };

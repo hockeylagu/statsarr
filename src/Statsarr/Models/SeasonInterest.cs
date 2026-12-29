@@ -30,7 +30,7 @@ public sealed record SeasonInterest(int Season, int Completed, int Total, string
         {
             var best = plays.Where(h => h.PercentComplete >= WatchProgress.CompletedPercent && episodes[h.PlexKey].SeasonNumber == season.Key)
                 .GroupBy(h => string.IsNullOrWhiteSpace(h.User) ? "Unknown" : h.User, StringComparer.OrdinalIgnoreCase)
-                .Select(p => (User: p.Key, Count: p.Select(h => episodes[h.PlexKey].EpisodeNumber).Distinct().Count()))
+                .Select(p => (User: p.First().Viewer, Count: p.Select(h => episodes[h.PlexKey].EpisodeNumber).Distinct().Count()))
                 .OrderByDescending(p => p.Count).FirstOrDefault();
             var interest = new SeasonInterest(season.Key, best.Count, season.Select(e => e.EpisodeNumber).Distinct().Count(), best.User, lastWatched);
             if (interest.IsFinished || season.Max(e => e.AddedAt) < now.AddDays(-RecentDays)) return interest;

@@ -25,10 +25,6 @@ public static class TitleLink
 
     public static string? Sonarr(SonarrSeriesRecord? series) => series == null ? null : Href("sonarr", series.Title, [series.TvdbId.ToString()]);
 
-    /// <summary>The movie or show of these rows. A movie can be in Plex more than once.</summary>
-    public static string? Plex(string title, IEnumerable<MatchedMediaEntry> rows) => Href("media", title,
-        rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.PlexMovie?.PlexKey ?? r.PlexEpisode?.ShowPlexKey).OfType<string>());
-
     /// <summary>The ids in the address, or null when it names none.</summary>
     public static HashSet<string>? Parse(string? only) =>
         string.IsNullOrWhiteSpace(only) ? null : only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();

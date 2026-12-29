@@ -1353,6 +1353,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("DisplayName")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Duration")
                         .HasColumnType("INTEGER");
 

@@ -618,6 +618,37 @@ public class DeletionRuleServiceTests
     }
 
     [Fact]
+    public void WatchHistoryListsEveryPlayByPersonAndSeason()
+    {
+        var seasons = Enumerable.Range(1, 2).Select(CreateSeason).ToList(); // 2 episodes each
+        foreach (var episode in seasons.SelectMany(s => s.GroupedEntries)) Watch(episode, "Bob", 300);
+        Watch(seasons[0].GroupedEntries[0], "Alice", 200);
+        Watch(seasons[0].GroupedEntries[0], "Alice", 20); // Again.
+        Watch(seasons[1].GroupedEntries[1], "alice", 100);
+        seasons[1].GroupedEntries[1].TautulliHistory[^1].PercentComplete = 12;
+
+        var people = WatchHistory.For(seasons);
+
+        // The last one who played comes first, and so does the season they played last.
+        Assert.Equal(["Alice", "Bob"], people.Select(p => p.Viewer.User));
+        Assert.Equal([(1, 1, 2, 2), (2, 0, 2, 1)], people[0].Seasons.Select(s => (s.Season!.Value, s.Completed, s.Total, s.Plays.Count)));
+        Assert.True(people[0].Seasons[0].First < people[0].Seasons[0].Last);
+        Assert.Equal((2, 12, false), (people[0].Seasons[1].Plays[0].Episode!.Value, people[0].Seasons[1].Plays[0].Percent, people[0].Seasons[1].Plays[0].IsFinished));
+
+        var movie = new MatchedMediaEntry { PlexMovie = new() { PlexKey = "1" }, TautulliHistory = [new() { PlexKey = "1", User = "Alice", PercentComplete = 95 }] };
+        var only = Assert.Single(Assert.Single(WatchHistory.For([movie])).Seasons);
+        Assert.Equal((null, 1, 1), (only.Season, only.Completed, only.Total));
+        Assert.Null(WatchHistory.For([movie])[0].Summary);
+        movie.TautulliHistory.Add(new() { PlexKey = "1", User = "Alice", PercentComplete = 90, WatchedAt = DateTime.UtcNow });
+        Assert.Equal(("2 times", 90), (WatchHistory.For([movie])[0].Summary, WatchHistory.For([movie])[0].Seasons[0].Plays[0].Percent));
+        Assert.Equal("Watched 2 times", movie.Watched.Best!.TextWithRepeats);
+        Assert.Equal(("1 of 4 · 1 rewatched", people[0].Seasons[0].First), (people[0].Viewer.TextWithRepeats, people[0].Viewer.FirstWatched));
+        Assert.StartsWith("1 of 2 · ", people[0].Seasons[0].Summary);
+        Assert.Equal("1 of 4", people[0].Summary); // The one they watched twice counts once.
+        Assert.Empty(WatchHistory.For([new()]));
+    }
+
+    [Fact]
     public void WatchProgressShowsWhereEachPersonStopped()
     {
         var seasons = Enumerable.Range(1, 5).Select(CreateSeason).ToList(); // 10 episodes

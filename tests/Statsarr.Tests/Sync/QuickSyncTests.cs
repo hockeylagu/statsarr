@@ -128,8 +128,8 @@ public class QuickSyncTests : IDisposable
             var config = db.AppConfigs.Single();
             (config.TautulliUrl, config.TautulliApiKey, config.HistoryImported, config.TautulliLastSync) = ("http://t", "k", true, DateTime.UtcNow);
             var at = storedMinutesAgo < 0 ? DateTime.UtcNow.AddDays(-9) : DateTimeOffset.FromUnixTimeSeconds(now - storedMinutesAgo * 60).UtcDateTime;
-            db.TautulliHistoryRecords.AddRange(new() { TautulliRowId = 1, PlexKey = "1", MediaType = "movie", User = "a", WatchedAt = at.AddDays(-1) },
-                new() { TautulliRowId = 2, PlexKey = "2", MediaType = "movie", User = "a", WatchedAt = at });
+            db.TautulliHistoryRecords.AddRange(new() { DisplayName = "x", TautulliRowId = 1, PlexKey = "1", MediaType = "movie", User = "a", WatchedAt = at.AddDays(-1) },
+                new() { DisplayName = "x", TautulliRowId = 2, PlexKey = "2", MediaType = "movie", User = "a", WatchedAt = at });
             db.SaveChanges();
         }
         TautulliHistoryEntry Play(long id, int minutesAgo) => new() { RowId = id, RatingKey = (int)id, Date = now - minutesAgo * 60, MediaType = "movie", User = "a" };

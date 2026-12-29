@@ -5,7 +5,7 @@
 @* How far each person got, starting with whoever got the furthest. *@
 <MudPaper Elevation="0" Class="@Class" Outlined="true">
     <div class="d-flex justify-space-between gap-4 mb-1">
-        <MudText Typo="Typo.subtitle2">@if (Page != null) { <MudLink Href="@Page" Typo="Typo.subtitle2">Watched by</MudLink> } else { <text>Watched by</text> }</MudText>
+        <MudText Typo="Typo.subtitle2">@if (OnOpen.HasDelegate && Progress.Viewers.Count > 0) { <MudButton Variant="Variant.Text" Color="Color.Primary" Class="pa-0 mud-typography-subtitle2" Style="text-transform:none; min-width:0; text-decoration:underline" aria-label="Watch history" title="Watch history" OnClick="OnOpen">Watched by</MudButton> } else { <text>Watched by</text> }</MudText>
         @if (Dropped)
         {
             <MudText Typo="Typo.subtitle2" Color="Color.Warning" Align="Align.End">Tried, then dropped</MudText>
@@ -15,17 +15,17 @@
     {
         <div class="py-1" @key="viewer.User">
             <div class="d-flex justify-space-between gap-2">
-                <MudText Typo="Typo.body2" Class="break-any"><strong>@viewer.User</strong></MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatDay(viewer.LastWatched)</MudText>
+                <MudText Typo="Typo.body2" Class="break-any"><strong>@viewer.Name</strong>@if (IsRequester(viewer.User)) { @Asked }</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none" title="@($"Last played {FormattingHelper.FormatDate(viewer.LastWatched)}")">@FormattingHelper.FormatPeriod(viewer.FirstWatched, viewer.LastWatched)</MudText>
             </div>
-            <MudText Typo="Typo.body2">@viewer.Text@(viewer.Position is { } position ? $" · {position}" : "")@(IsRequester(viewer.User) ? " · requester" : "")</MudText>
+            <MudText Typo="Typo.body2">@viewer.TextWithRepeats@(viewer.Position is { } position ? $" · {position}" : "")</MudText>
         </div>
     }
     @if (Request != null && !Progress.Viewers.Any(v => IsRequester(v.User)))
     {
         <div class="py-1">
-            <MudText Typo="Typo.body2" Class="break-any"><strong>@Request.RequestedByUsername</strong></MudText>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Never played it · requester</MudText>
+            <MudText Typo="Typo.body2" Class="break-any"><strong>@(_requester ?? Request.RequestedByUsername)</strong>@Asked</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Never played it</MudText>
         </div>
     }
     else if (Progress.Viewers.Count == 0)
@@ -39,19 +39,27 @@
     [Parameter] public string Class { get; set; } = "pa-4 mb-3";
     /// <summary>What to say when nobody played it.</summary>
     [Parameter] public string Nobody { get; set; } = "Nobody";
-    /// <summary>The title on the Plex page.</summary>
-    [Parameter] public string? Page { get; set; }
+    /// <summary>Shows every play.</summary>
+    [Parameter] public EventCallback OnOpen { get; set; }
     [Parameter] public bool Dropped { get; set; }
     [Parameter] public SeerRequestRecord? Request { get; set; }
 
+    // An icon, because the word often had to go on a line of its own.
+    private static readonly RenderFragment Asked = @<MudIcon Icon="@ServiceIcons.Seer" Size="Size.Small" Class="ml-1" Style="vertical-align:text-bottom; font-size:1.1rem" Title="Requested it in Seer" />;
+
     private List<UserMapping> _mappings = [];
+    private SeerRequestRecord? _request;
+    private string? _requester;
 
-    protected override async Task OnInitializedAsync() => _mappings = await Users.GetMappingsAsync();
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Request == null || ReferenceEquals(_request, Request)) return;
+        var request = _request = Request;
+        _requester = null;
+        var mappings = await Users.GetMappingsAsync();
+        var name = await Users.GetDisplayNameAsync(UserMapping.RequesterOf(mappings, request));
+        if (ReferenceEquals(request, _request)) (_mappings, _requester) = (mappings, name);
+    }
 
-    private bool IsRequester(string user) => Request is { } request &&
-        (_mappings.FirstOrDefault(m => string.Equals(m.SeerUsername, request.RequestedByUsername, StringComparison.OrdinalIgnoreCase)) is { } mapping
-            ? Same(mapping.TautulliUsername, user)
-            : Same(string.IsNullOrWhiteSpace(request.PlexUsername) ? request.RequestedByUsername : request.PlexUsername, user));
-
-    private static bool Same(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private bool IsRequester(string user) => UserMapping.IsRequester(_mappings, Request, user);
 }

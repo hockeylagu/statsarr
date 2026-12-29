@@ -15,6 +15,13 @@ public class FormattingHelperTests
     public void FormatSize_UsesBinaryMathWithBinaryLabels(long bytes, double value, string unit) =>
         Assert.Equal($"{value:N2}\u00A0{unit}", FormattingHelper.FormatSize(bytes));
 
+    [Theory]
+    [InlineData("2025-04-10", "2025-04-17", "Apr 2025")]
+    [InlineData("2025-01-10", "2025-04-17", "Jan – Apr 2025")]
+    [InlineData("2024-12-10", "2025-04-17", "Dec 2024 – Apr 2025")]
+    public void FormatPeriodNamesEachMonthAndYearOnce(string first, string last, string expected) =>
+        Assert.Equal(expected, FormattingHelper.FormatPeriod(DateTime.Parse(first).ToUniversalTime(), DateTime.Parse(last).ToUniversalTime()));
+
     [Fact]
     public void FormatDate_FormatsUtcTimestampInLocalTime()
     {

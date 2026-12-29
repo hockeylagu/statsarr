@@ -15,14 +15,9 @@ public class TitleLinkTests
     }
 
     [Fact]
-    public void PlexLinkNamesTheShowOnceAndEveryCopyOfAMovie()
+    public void ParseReadsEveryId()
     {
-        MatchedMediaEntry Episode() => new() { PlexEpisode = new() { PlexKey = "e", ShowPlexKey = "10" } };
-        MatchedMediaEntry Copy(string key) => new() { PlexMovie = new() { PlexKey = key } };
-
-        Assert.Equal("media?title=Friends&only=10", TitleLink.Plex("Friends", [new() { IsSeasonGroup = true, GroupedEntries = [Episode(), Episode()] }]));
-        Assert.Equal(["1", "2"], TitleLink.Parse(Uri.UnescapeDataString(TitleLink.Plex("Solo", [Copy("1"), Copy("2")])!.Split("only=")[1])));
-        Assert.Null(TitleLink.Plex("Leftover", [new()]));
+        Assert.Equal(["1", "2"], TitleLink.Parse("1, 2,"));
         Assert.Null(TitleLink.Parse(null));
     }
 

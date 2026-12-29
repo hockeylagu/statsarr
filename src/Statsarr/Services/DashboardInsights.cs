@@ -121,6 +121,13 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .OrderBy(s => s.Title).ToListAsync();
     }
 
+    /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
+    public async Task<DateTime?> LoadHistoryStartAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        return await db.TautulliHistoryRecords.MinAsync(h => (DateTime?)h.WatchedAt);
+    }
+
     /// <summary>What to do about the next season of a show, also when the only problem is that nobody can request it.</summary>
     /// <param name="show">All rows of the show.</param>
     public async Task<NextSeason?> LoadNextSeasonAsync(IReadOnlyCollection<MatchedMediaEntry> show)
@@ -394,7 +401,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .OrderByDescending(t => t.Viewers).ThenByDescending(t => t.Items).ThenBy(t => t.Title).ToList();
         var viewers = plays.Where(p => !string.IsNullOrWhiteSpace(p.User))
             .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new ActivityViewer(g.Key, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
+            .Select(g => new ActivityViewer(g.MaxBy(p => p.WatchedAt)!.Viewer, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
             .OrderByDescending(v => v.Time).ToList();
         // The ones not fulfilled come first, as they explain the number above the list. The ones that wait for someone have their own list.
         var made = requests.Where(r => !IsWaiting(r)).OrderBy(r => IsFulfilled(r) ? 3 : states?.GetValueOrDefault(r) is Airing or NotReleased ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)

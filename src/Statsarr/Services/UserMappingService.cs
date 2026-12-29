@@ -26,6 +26,13 @@ public class UserMappingService : IUserMappingService
         return await db.UserMappings.AsNoTracking().OrderBy(m => m.SeerUsername).ToListAsync();
     }
 
+    public async Task<string?> GetDisplayNameAsync(string tautulliUser)
+    {
+        using var db = await _dbContextFactory.CreateDbContextAsync();
+        var user = tautulliUser.Trim().ToLower();
+        return (await db.TautulliHistoryRecords.AsNoTracking().Where(h => h.User.ToLower() == user).OrderByDescending(h => h.WatchedAt).FirstOrDefaultAsync())?.Viewer;
+    }
+
     public async Task<UserNames> GetNamesAsync()
     {
         using var db = await _dbContextFactory.CreateDbContextAsync();

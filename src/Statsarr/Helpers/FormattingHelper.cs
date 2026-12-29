@@ -22,6 +22,15 @@ public static class FormattingHelper
     /// <summary>The local day alone, where the time says nothing more.</summary>
     public static string FormatDay(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd");
 
+    /// <summary>The local months from the first to the last, such as "Dec 2024 – Apr 2025".</summary>
+    public static string FormatPeriod(DateTime firstUtc, DateTime lastUtc)
+    {
+        var (first, last) = (Month(firstUtc), Month(lastUtc));
+        return first == last ? last : first[^4..] == last[^4..] ? $"{first[..^5]} – {last}" : $"{first} – {last}";
+
+        static string Month(DateTime utc) => utc.ToLocalTime().ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Days up to two months, then months up to two years, then years. Rounded down.</summary>
     public static string FormatDays(double days) => (int)days switch
     {

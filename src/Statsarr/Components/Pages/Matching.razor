@@ -62,7 +62,7 @@ else if (_matches.Any())
 {
     <MudPaper Class="mb-4">
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
-                          OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
+                          OnShowDetails="ShowAllDetails" OnShowHistory="ShowHistory" OnRefresh="SyncAll"
                           Open="@Open" PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()"
                           @bind-Selected="_selected">
             <Empty>
@@ -82,7 +82,8 @@ else if (_matches.Any())
     }
 }
 
-<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Seasons="_seasons" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches()" CanFix="ViewMode == MatchViewMode.Matches" OnFixed="SyncAll" />
+<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Seasons="_seasons" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches()" CanFix="ViewMode == MatchViewMode.Matches" OnFixed="SyncAll" OnHistoryClick="ShowHistory" />
+<WatchHistoryPanel @bind-Open="_historyOpen" Entry="_historyEntry" Rows="_historyRows" />
 
 @code {
     private List<MatchedMediaEntry> _matches = new();
@@ -106,6 +107,9 @@ else if (_matches.Any())
     private MatchedMediaEntry? _selectedEntry;
     private List<MatchedMediaEntry> _seasons = [];
     private string _detailsTitle = "";
+    private bool _historyOpen;
+    private MatchedMediaEntry? _historyEntry;
+    private List<MatchedMediaEntry> _historyRows = [];
     private bool _isSyncing;
 
     [Parameter, SupplyParameterFromQuery] public bool? Plex { get; set; }
@@ -359,6 +363,15 @@ else if (_matches.Any())
             || Statsarr.Services.RetentionPolicyService.IsMovieKey(key) && entry.IsVersion
             ? _matches.Where(m => Statsarr.Services.RetentionPolicyService.Keys(m).First() == key).ToList()
             : [entry];
+    }
+
+    private void ShowHistory(MatchedMediaEntry entry)
+    {
+        // A show can be two rows here, when only some seasons are marked.
+        _historyRows = SeasonsOf(entry) is { Count: > 1 } all ? all : PartsOf(entry);
+        _historyEntry = entry;
+        _detailsOpen = false;
+        _historyOpen = true;
     }
 
     private void ShowAllDetails(MatchedMediaEntry entry)

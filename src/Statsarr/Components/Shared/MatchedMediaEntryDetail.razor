@@ -111,7 +111,7 @@
                 entry.FileName,
                 "Tautulli",
                 $"{totalViews} views ({uniqueUsers} users)",
-                $"Last: {lastView.User} at {FormattingHelper.FormatDate(lastView.WatchedAt)}\n{lastView.Duration / 60}m watched, {lastView.PercentComplete}%",
+                $"Last: {lastView.Viewer} at {FormattingHelper.FormatDate(lastView.WatchedAt)}\n{lastView.Duration / 60}m watched, {lastView.PercentComplete}%",
                 "—",
                 ServiceIcons.Tautulli,
                 _links?.Tautulli(entry.PlexMovie?.PlexKey ?? entry.PlexEpisode?.PlexKey ?? lastView.PlexKey)

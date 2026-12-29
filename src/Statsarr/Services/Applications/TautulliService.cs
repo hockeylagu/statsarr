@@ -100,6 +100,12 @@ public class TautulliService : ITautulliService
                 record.PlexKey = plexKeys.Resolve(record);
             }
 
+            // Someone can get another name in Tautulli, also for plays that this sync did not read. The last play knows it.
+            var names = entries.Values.OrderBy(e => e.Date).GroupBy(e => e.User ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => string.IsNullOrWhiteSpace(g.Last().FriendlyName) ? g.Key : g.Last().FriendlyName.Trim(), StringComparer.OrdinalIgnoreCase);
+            foreach (var record in db.TautulliHistoryRecords.Local)
+                record.DisplayName = names.GetValueOrDefault(record.User) ?? record.DisplayName ?? record.User;
+
             db.ChangeTracker.DetectChanges();
             int upsertedCount = db.ChangeTracker.Entries<TautulliHistoryRecord>().Count(e => e.State != EntityState.Unchanged);
 
@@ -166,6 +172,8 @@ public class TautulliService : ITautulliService
             ?? throw new InvalidDataException("Missing history response.");
         var stored = await db.TautulliHistoryRecords.CountAsync(ct);
         var last = await db.TautulliHistoryRecords.MaxAsync(r => (DateTime?)r.WatchedAt, ct);
+        // The names of everyone are in the whole history only.
+        if (await db.TautulliHistoryRecords.AnyAsync(r => r.DisplayName == null, ct)) return null;
         if (page.RecordsFiltered * 2 < stored || !page.Data.Any(e => e.Date.HasValue && ToUtc(e.Date.Value) <= last)) return null;
         return page.Data.Where(e => IdOf(e) != null && IsTitle(e)).DistinctBy(IdOf).ToDictionary(e => IdOf(e)!.Value);
     }

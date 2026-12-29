@@ -1,0 +1,37 @@
+@* A panel from the right, over the page. Escape and the cross close it. *@
+<MudDrawer Open="@Open" OpenChanged="OpenChanged" Anchor="Anchor.Right" Elevation="1" Variant="@DrawerVariant.Temporary" Width="@Width"
+           Class="mud-drawer-fixed">
+    @* The trap takes the focus when it appears, keeps it, and gives it back when it goes. *@
+    @if (Open)
+    {
+        <MudFocusTrap Class="details-focus">
+            <div class="details-panel" role="dialog" aria-modal="true" aria-labelledby="@Id" @onkeydown="CloseOnEscape">
+                <MudDrawerHeader Style="height:auto; min-height:unset;" Class="pa-4 align-start gap-2">
+                    <MudText id="@Id" Typo="Typo.h6" HtmlTag="h2" Class="break-any flex-grow-1">@Title</MudText>
+                    <div class="mt-1 flex-none">@Actions</div>
+                    <MudIconButton aria-label="@($"Close {Name}")" Icon="@Icons.Material.Filled.Close" Size="Size.Small" Class="mt-1" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
+                </MudDrawerHeader>
+                @* A divider takes all the height that is left, unless told not to. *@
+                <MudDivider Class="flex-grow-0" />
+                <div class="pa-4 overflow-y-auto">
+                    @ChildContent
+                </div>
+            </div>
+        </MudFocusTrap>
+    }
+</MudDrawer>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>What it is, for the button that closes it.</summary>
+    [Parameter] public string Name { get; set; } = "details";
+    [Parameter] public string Width { get; set; } = "min(800px, 100vw)";
+    [Parameter] public RenderFragment? Actions { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Id => $"{Name.Replace(' ', '-')}-title";
+
+    private Task CloseOnEscape(KeyboardEventArgs key) => key.Key == "Escape" ? OpenChanged.InvokeAsync(false) : Task.CompletedTask;
+}

@@ -55,7 +55,7 @@
             </MudPaper>
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
-            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@_plex"
+            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
                        Nobody="@(Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null) ? "Nobody" : "Not in Plex")" />
         </MudItem>
         @if (Entry.Versions > 1)
@@ -89,10 +89,10 @@
                         var size = season.Sum(r => r.TotalSize);
                         @Unmonitored(shown, season.Key.Number)
                         shown = season.Key.Number ?? shown;
-                        <div class="d-flex align-center gap-1" @key="season.Key">
+                        <div class="d-flex align-center gap-1" @key="season.Key" title="@(size == 0 ? null : ViewersOf(season.Key.Number))">
                             <MudText Typo="Typo.body2" Class="@(season.Key.Number == null ? "break-any mr-auto" : "flex-none mr-auto")">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
                             @* The episodes go above the size when there is no room beside it, so the name stays whole. *@
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0 && IsMonitored(season.Key.Number)) { <span>Monitored</span> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
                             <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
@@ -140,6 +140,7 @@
     /// <summary>All rows of the show, also when this is one of its seasons.</summary>
     [Parameter] public List<MatchedMediaEntry> Show { get; set; } = [];
     [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
+    [Parameter] public EventCallback<MatchedMediaEntry> OnHistoryClick { get; set; }
     /// <summary>The title was marked, unmarked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>A match was fixed, so everything has to sync.</summary>
@@ -171,6 +172,7 @@
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
+    private List<WatchedByPerson> _people = [];
     /// <summary>A line has one link at most: the page in Statsarr, or the button to unmonitor it.</summary>
     private List<(string Label, string Value, string? Page, bool CanUnmonitor)> _facts = [];
     private int _seasons;
@@ -179,7 +181,17 @@
     private NextSeason? _next;
     private SonarrSeriesRecord? _series;
     private List<RadarrMovieRecord> _monitoredMovies = [];
-    private string? _plex;
+
+    /// <summary>One line for each person who played this season, or null for other files.</summary>
+    private string? ViewersOf(int? season)
+    {
+        if (season == null || !Rows.Any(r => r.PlexEpisode != null)) return null;
+        var lines = _people.SelectMany(p => p.Seasons.Where(s => s.Season == season).Select(s => $"{p.Viewer.Name}: {s.Summary}")).ToList();
+        return lines.Count == 0 ? "Nobody watched it" : string.Join("\n", lines);
+    }
+
+    /// <summary>Sonarr waits for this season, also when nobody suggests to stop it.</summary>
+    private bool IsMonitored(int? season) => season is { } number && MonitoringItem.SeriesOf(Show).Any(s => s.Monitored && (s.EmptySeasons ?? "").Split(',').Contains(number.ToString()));
 
     // Files of a season that did not match in the same apps are rows of their own.
     private static string EpisodesOf(IEnumerable<MatchedMediaEntry> season) =>
@@ -193,9 +205,9 @@
         _verdict = Verdict.For(Entry);
         _inRow = DecisionActions.InRow(Entry);
         _progress = WatchProgress.For(Rows);
+        _people = WatchHistory.For(Rows);
         _files = MediaFiles.Of(Entry);
         _seasons = Rows.Any(r => TitleRow.SeasonOf(r) != null) ? TitleRow.SeasonsOnDisk(Rows) : 0;
-        _plex = TitleLink.Plex(Entry.Title, Rows);
         _monitoredMovies = Rows.Select(r => r.RadarrMovie).OfType<RadarrMovieRecord>().Where(m => m.Monitored).DistinctBy(m => m.Id).ToList();
         SetNext(NextSeason.For(Show, DateTime.UtcNow));
         var shown = _shown;

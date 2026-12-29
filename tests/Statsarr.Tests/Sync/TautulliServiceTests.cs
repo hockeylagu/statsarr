@@ -57,6 +57,28 @@ public class TautulliServiceTests
     }
 
     [Fact]
+    public async Task EveryPlayGetsTheNameThatTautulliShowsNow()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        TautulliHistoryEntry Named(long id, string user, string name, int later = 0) { var play = Play(id); (play.User, play.FriendlyName, play.Date) = (user, name, Start + later); return play; }
+        List<TautulliHistoryEntry> plays = [Named(1, "alice", "Mom", 5), Named(2, "alice", "Old name"), Named(3, "bob", "")];
+        var (service, client) = await SetUpAsync(factory, [Stored(1), Stored(2)], plays);
+
+        // No name was read yet, so a quick sync reads the whole history.
+        await service.RefreshAsync();
+        Assert.Equal(["Mom", "Mom", "bob"], (await RowsAsync(factory)).Select(r => r.Viewer));
+        client.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 1000, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        // A new name also changes the plays that this sync does not read.
+        plays.RemoveAll(p => p.RowId == 2);
+        plays[0].FriendlyName = "Mother";
+        await service.RefreshAsync();
+        Assert.Equal(["Mother", "Mother", "bob"], (await RowsAsync(factory)).Select(r => r.Viewer));
+        client.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 0, 1000, It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal(["alice", "alice", "bob"], (await RowsAsync(factory)).Select(r => r.User));
+    }
+
+    [Fact]
     public async Task WaitsWhileAPlexSyncChangesThePlays()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
