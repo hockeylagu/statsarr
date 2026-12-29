@@ -7,10 +7,10 @@ namespace Statsarr.Services;
 
 public record LibraryItem(string Key, DateTime Added, int? Movie, int? Show, int Season, int Episode);
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
-public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped, int Airing = 0, int NotReleased = 0)
+public record Requests(int Total, int Available, double? AverageDays, int Timed, int Completed, int Known, int Unmapped, int Airing = 0, int NotReleased = 0, int Waiting = 0)
 {
-    /// <summary>What is still airing or not released is on its way, so only other requests make this "18 of 19".</summary>
-    public string Summary => $"{Available:N0}{(Available + Airing + NotReleased < Total || Airing + NotReleased == 0 ? $" of {Total:N0}" : "")} fulfilled"
+    /// <summary>What is still airing or not released is on its way, and what waits for someone has its own number, so only other requests make this "18 of 19".</summary>
+    public string Summary => $"{Available:N0}{(Available + Airing + NotReleased + Waiting < Total || Airing + NotReleased + Waiting == 0 ? $" of {Total:N0}" : "")} fulfilled"
         + (Airing > 0 ? $" · {Airing:N0} airing" : "") + (NotReleased > 0 ? $" · {NotReleased:N0} not released" : "");
 }
 /// <summary>A title that is gone from Radarr, Sonarr or Seer.</summary>
@@ -54,8 +54,19 @@ public record GoneFile(string Title, string What, string Path, long Size, string
     public static string Summary(IReadOnlyCollection<GoneFile> gone) => MissingFile.Summary(gone.Count(g => g.Episodes == 0), gone.Sum(g => g.Episodes));
 }
 
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone);
+/// <summary>A request that goes nowhere until someone opens Seer: to approve it, or because Seer could not send it on.</summary>
+/// <param name="Url">Its page in Seer, when the browser can open it.</param>
+public record WaitingRequest(string Title, string? Seasons, string User, DateTime CreatedAt, bool Failed, string? Url)
+{
+    public static string Summary(IReadOnlyCollection<WaitingRequest> waiting)
+    {
+        var failed = waiting.Count(r => r.Failed);
+        return string.Join(" · ", new[] { waiting.Count > failed ? $"{waiting.Count - failed:N0} to approve" : null, failed > 0 ? $"{failed:N0} failed" : null }.OfType<string>());
+    }
+}
+
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityRequest(string Title, string State, string User, DateTime CreatedAt, bool Fulfilled, string? Seasons = null, string? Key = null)
@@ -180,6 +191,16 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
     }
 
+    /// <summary>The requests that wait for someone in Seer, whenever they were made. The oldest waits longest, so it is first.</summary>
+    public async Task<List<WaitingRequest>> LoadWaitingAsync()
+    {
+        var links = await new AppLinkService(factory).GetAsync();
+        using var db = await factory.CreateDbContextAsync();
+        if (string.IsNullOrEmpty(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.SeerUrl).FirstOrDefaultAsync())) return [];
+        return (await db.SeerRequestRecords.AsNoTracking().Where(r => r.Status == 1 || r.Status == 4).ToListAsync()).Where(IsWaiting).OrderBy(r => r.CreatedAt)
+            .Select(r => new WaitingRequest(r.Title, ActivityRequest.SeasonsText(r.RequestedSeasons), r.RequestedByUsername, r.CreatedAt, r.Status == 4, links.Seer(r))).ToList();
+    }
+
     /// <summary>What syncs no longer found, newest first. One line for a title that is gone from several apps, and none where it is back.</summary>
     public async Task<List<RemovedTitle>> LoadRemovedAsync()
     {
@@ -219,6 +240,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var missingTask = Task.Run(LoadMissingAsync);
         var removedTask = Task.Run(LoadRemovedAsync);
         var goneTask = Task.Run(LoadGoneAsync);
+        var waitingTask = Task.Run(LoadWaitingAsync);
         var moviesTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
@@ -281,7 +303,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             requests = Periods.ToDictionary(days => days, days => SummarizeRequests(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask);
+        return new(movies, episodes, plays, requests, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask, await waitingTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -292,7 +314,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             snapshot.PlexCurrent,
             snapshot.Missing,
             snapshot.Removed,
-            snapshot.Gone);
+            snapshot.Gone,
+            snapshot.Waiting);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();
@@ -341,13 +364,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
             .Select(g => new ActivityViewer(g.Key, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
             .OrderByDescending(v => v.Time).ToList();
-        // The ones not fulfilled come first, as they explain the number above the list.
-        var made = requests.OrderBy(r => IsFulfilled(r) ? 3 : states?.GetValueOrDefault(r) is Airing or NotReleased ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
+        // The ones not fulfilled come first, as they explain the number above the list. The ones that wait for someone have their own list.
+        var made = requests.Where(r => !IsWaiting(r)).OrderBy(r => IsFulfilled(r) ? 3 : states?.GetValueOrDefault(r) is Airing or NotReleased ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
             .Select(r => new ActivityRequest(r.Title, IsFulfilled(r) ? "Fulfilled" : states?.GetValueOrDefault(r) ?? r.Status switch
             {
-                1 => "Not approved yet",
                 3 => "Declined",
-                4 => "Failed",
                 5 => "Removed since",
                 _ => "Waiting"
             }, r.RequestedByUsername, r.CreatedAt, IsFulfilled(r), ActivityRequest.SeasonsText(r.RequestedSeasons),
@@ -400,6 +421,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     private const string Airing = "Airing", NotReleased = "Not released", Missing = "Missing";
 
     private static bool IsFulfilled(SeerRequestRecord request) => request.Available && request.Status != 3;
+    private static bool IsWaiting(SeerRequestRecord request) => request.Status is 1 or 4 && !IsFulfilled(request);
 
     /// <summary>
     /// What approved requests wait for, when that is known. One is airing when a season of it gets more episodes, none that is out is
@@ -490,7 +512,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             if (required.All(i => plays[i.Key].Any(w => w.PercentComplete >= 80 && w.WatchedAt >= r.FulfilledAt &&
                 string.Equals(user, w.User, StringComparison.OrdinalIgnoreCase)))) completed++;
         }
-        return new(records.Count, available.Count, times.Count == 0 ? null : times.Average(), times.Count, completed, known, unmapped, records.Count(r => states?.GetValueOrDefault(r) == Airing), records.Count(r => states?.GetValueOrDefault(r) == NotReleased));
+        return new(records.Count, available.Count, times.Count == 0 ? null : times.Average(), times.Count, completed, known, unmapped, records.Count(r => states?.GetValueOrDefault(r) == Airing), records.Count(r => states?.GetValueOrDefault(r) == NotReleased), records.Count(IsWaiting));
     }
 }
 

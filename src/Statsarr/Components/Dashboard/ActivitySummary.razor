@@ -2,7 +2,7 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count > 0)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count > 0)
 {
     <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -39,6 +39,13 @@
                     <MudText Typo="Typo.h6" HtmlTag="p">@r.Summary</MudText>
                 </MudItem>
             }
+            @if (Value.Waiting.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Requests waiting for you</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@WaitingRequest.Summary(Value.Waiting)</MudText>
+                </MudItem>
+            }
             @if (Value.Missing.Count > 0)
             {
                 <MudItem xs="12" sm="@Width" md="@WideWidth">
@@ -64,6 +71,7 @@
             {
                 <MudGrid Spacing="4" Class="mt-0">
                     @* What to act on comes before what happened. *@
+                    <ActivityList Title="Requests waiting for you" Rows="_waiting" />
                     <ActivityList Title="Missing files" Linked="true" Rows="_missing" />
                     <ActivityList Title="Not on disk, still in Plex" Linked="true" Rows="_gone">
                         <Action><EmptyPlexTrash Files="Value.Gone" /></Action>
@@ -103,12 +111,13 @@
     [Parameter] public EventCallback<int> DaysChanged { get; set; }
 
     // Four next to each other would be too narrow on a tablet.
-    private int Width => Value.Missing.Count + Value.Gone.Count > 0 ? 6 : 4;
-    // One more makes four in a row. Two more go on a second row.
-    private int WideWidth => Value.Missing.Count > 0 != Value.Gone.Count > 0 ? 3 : 4;
+    private int Width => ToDo > 0 ? 6 : 4;
+    // One more makes four in a row. More than that go on a second row.
+    private int WideWidth => ToDo == 1 ? 3 : 4;
+    private int ToDo => new[] { Value.Waiting.Count, Value.Missing.Count, Value.Gone.Count }.Count(n => n > 0);
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _missing = [], _gone = [], _removed = [];
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [], _removed = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
@@ -132,6 +141,8 @@
             _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{Count(t.Viewers, "viewer")} · {Count(t.Items, "play")}", Key: t.Key)).ToList();
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
             _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.InLibrary, r.Key)).ToList();
+            _waiting = source.Waiting.Select(r => new ActivityList.Row(r.Title,
+                $"{(r.Failed ? "Failed · " : "")}{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.User} · {Day(r.CreatedAt)}", Page: r.Url)).ToList();
             _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · since {Day(m.Since)}", m.Url != null, Page: m.Url)).ToList();
             _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
                 g.What + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),

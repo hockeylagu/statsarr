@@ -92,6 +92,40 @@ public class DashboardInsightsTests
     }
 
     [Fact]
+    public async Task ARequestThatNeedsSomeoneIsListedOnItsOwnUntilItIsHandled()
+    {
+        var now = DateTime.UtcNow;
+        using var factory = TestSupport.TestDbContextFactory.CreateSqlite();
+        SeerRequestRecord Request(int id, int status, int daysAgo, bool available = false) => new()
+            { ExternalId = id, TmdbId = id, MediaType = "movie", Title = $"Movie {id}", Status = status, Available = available, RequestedByUsername = "Ann", CreatedAt = now.AddDays(-daysAgo) };
+        List<SeerRequestRecord> requests = [Request(1, 1, 5), Request(2, 4, 3), Request(3, 2, 2), Request(4, 3, 2), Request(5, 1, 1, available: true), Request(6, 1, 400)];
+        using (var db = factory.CreateDbContext())
+        {
+            db.SeerRequestRecords.AddRange(requests);
+            db.SaveChanges();
+        }
+        var insights = new DashboardInsights(factory, Mock.Of<IServiceHealthService>());
+        Assert.Empty(await insights.LoadWaitingAsync()); // Seer is not set up.
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Single().SeerUrl = "http://seer.local:5055";
+            db.SaveChanges();
+        }
+
+        var waiting = await insights.LoadWaitingAsync();
+
+        // One from long ago still waits.
+        Assert.Equal([("Movie 6", false), ("Movie 1", false), ("Movie 2", true)], waiting.Select(r => (r.Title, r.Failed)));
+        Assert.EndsWith("/movie/6", waiting[0].Url);
+        Assert.Equal("2 to approve · 1 failed", WaitingRequest.Summary(waiting));
+        Assert.Equal(["Movie 3", "Movie 4", "Movie 5"], DashboardInsights.BuildDetails([], [], requests, now.AddDays(-30), now).Requests.Select(r => r.Title).Order());
+        string Count(params SeerRequestRecord[] made) => DashboardInsights.SummarizeRequests([.. made], [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+            Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true).Summary;
+        Assert.Equal("1 fulfilled", Count(requests[0], requests[1], requests[4]));
+        Assert.Equal("1 of 3 fulfilled", Count(requests[0], requests[2], requests[4]));
+    }
+
+    [Fact]
     public void SummarizeRequests_TvSeasonRequiresFullCoverageAndMappedUserCompletion()
     {
         var now = DateTime.UtcNow;

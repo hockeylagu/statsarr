@@ -19,11 +19,13 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Sort by** in **Library** on phones.
 - **Users** in **Settings** suggests the names that were synced, and lists who asked for titles but is not found in Tautulli.
 - **Skip to content** for the keyboard, before the menu.
+- **Requests waiting for you** in **Activity**: requests to approve and requests that failed, with a link to Seer.
 - **Not on disk, still in Plex** in **Activity**: files that were deleted or replaced, and where an old copy is left. **Empty Plex trash** makes Plex forget them. It refuses when Statsarr can't see all folders of a library, because Plex would also forget what is on a drive that is not connected.
 - **Removed** in **Activity**: titles that are gone from Radarr or Sonarr, and requests that are gone from Seer, with the date a sync noticed it. It starts empty, and lists what you delete from now on.
 
 ### Changed
 
+- The details of **Activity** start with what you can act on, then the stats.
 - **Matching** is now called **Library**. Its address and your links to it stay the same.
 - **Mark** and **Keep** have the same icons on the dashboard and in **Library**, with their name on hover, and are larger on phones. On the dashboard, **Keep** was a cross named **Remove from list**.
 - **Priority** in **Library** is now **Delete it?**, with **Yes**, **Probably** or **Maybe**, and says **Marked** or **Kept** once you decided. The dashboard shows the same answer and score.
