@@ -69,6 +69,9 @@ public class SonarrSeriesRecord
     /// <summary>A season that is still airing is left alone, so then there can be nothing to unmonitor.</summary>
     public bool CanUnmonitorNext => MonitorsNewSeasons == true || !string.IsNullOrEmpty(EmptySeasons);
 
+    /// <summary>All that Sonarr still gets is a season that is airing, which is never stopped halfway.</summary>
+    public bool OnlyAiring => !CanUnmonitorNext && !string.IsNullOrEmpty(AiringSeasons);
+
     /// <summary>Whether Sonarr still monitors the same as this record says.</summary>
     public bool HasMonitoring(Models.SonarrSeriesResource series)
     {

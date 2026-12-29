@@ -173,7 +173,7 @@ public class DeletionRuleService : IDeletionRuleService
                 .OfType<SonarrSeriesRecord>().Distinct().ToList();
             var downloadsMore = series.Any(s => s.WillDownloadMore);
             // Keeping what is there says nothing about wanting more of it.
-            var notFollowed = downloadsMore && !tautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
+            var notFollowed = series.Any(s => s.WillDownloadMore && !s.OnlyAiring) && !tautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
                 && SeasonInterest.For(parts, now) is { IsFinished: false } interest && !interest.IsWatchedNow(now);
             foreach (var part in parts)
             {

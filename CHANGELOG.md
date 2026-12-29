@@ -4,6 +4,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- An open title in **Library** shows what deleting it frees right after its score, then who watched it.
+
+### Fixed
+
+- **Next seasons** listed shows with nothing to stop, because only the season that is airing is still monitored. Statsarr never stops a season halfway.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

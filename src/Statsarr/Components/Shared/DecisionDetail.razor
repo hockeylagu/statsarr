@@ -43,10 +43,6 @@
             </MudPaper>
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
-            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@_plex"
-                       Nobody="@(Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null) ? "Nobody" : "Not in Plex")" />
-        </MudItem>
-        <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">If deleted@(_seasons > 1 ? $" · {_seasons} seasons" : Entry.Versions > 1 ? $" · {Entry.Versions} versions" : "")</MudText>
                 @foreach (var (label, value, here, stop) in _facts)
@@ -57,6 +53,10 @@
                     </div>
                 }
             </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" lg="3">
+            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" Page="@_plex"
+                       Nobody="@(Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null) ? "Nobody" : "Not in Plex")" />
         </MudItem>
         @if (Entry.Versions > 1)
         {
@@ -76,7 +76,7 @@
             </MudPaper>
             </MudItem>
         }
-        else if (Rows.Count > 1 || _next != null && Show.Count == 1)
+        else if (Rows.Count > 1 || (_next != null || _series?.OnlyAiring == true) && Show.Count == 1)
         {
             <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
@@ -93,11 +93,12 @@
                             <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
-                    @if (_next != null)
+                    @if (_next != null || _series?.OnlyAiring == true)
                     {
+                        var later = _next?.MonitorsLater == true;
                         <div class="d-flex justify-space-between gap-3 py-1">
                             <MudText Typo="Typo.body2">Later seasons</MudText>
-                            <MudText Typo="Typo.body2" Class="mr-8" Color="@(_next.MonitorsLater ? Color.Warning : Color.Default)">@(_next.MonitorsLater ? "Monitored" : "Not monitored")</MudText>
+                            <MudText Typo="Typo.body2" Class="mr-8" Color="@(later ? Color.Warning : Color.Default)">@(later ? "Monitored" : "Not monitored")</MudText>
                         </div>
                     }
                     @Old
@@ -225,8 +226,11 @@
         else if (series != null)
         {
             var again = Rows.Any(r => r.MayDownloadAgain);
+            // A season is not stopped halfway, unless the show has to go.
+            if (_next == null && series.OnlyAiring && Entry.RetentionPolicy != RetentionPolicyType.Delete)
+                facts.Add(("Sonarr", series.MonitoringSteps, TitleLink.Sonarr(series), false));
             // The line about the next season says the rest.
-            if (_next == null || again)
+            else if (_next == null || again)
                 facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
                     TitleLink.Sonarr(series),
                     // Next to the button for the next seasons, this one only matters when the show can go.

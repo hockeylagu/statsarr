@@ -502,6 +502,29 @@ public class DeletionRuleServiceTests
     }
 
     [Theory]
+    [InlineData(false, "", false)]
+    [InlineData(true, "", true)]
+    [InlineData(false, "5", true)]
+    // Another Sonarr that would download the next season still counts.
+    [InlineData(false, "", true, true)]
+    public async Task AShowWithOnlyAnAiringSeasonLeftHasNothingToStop(bool monitorsNew, string empty, bool listed, bool second = false)
+    {
+        SonarrSeriesRecord Series(bool later, string waiting) => new() { Title = "Show", Status = "continuing", Monitored = true, MonitorsNext = true, MonitorsNewSeasons = later, AiringSeasons = "3", EmptySeasons = waiting };
+        var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
+        foreach (var season in seasons) season.SonarrSeries = Series(monitorsNew, empty);
+        if (second) seasons[1].SonarrSeries = Series(true, "");
+        Watch(seasons[0].GroupedEntries[0], "Alice", 200);
+
+        await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+
+        Assert.All(seasons, s => Assert.Equal(listed, s.ShouldUnmonitor));
+        // It still gets episodes, so it is not suggested for deletion either.
+        Assert.All(seasons, s => Assert.Equal((0, listed ? DeletionRuleService.UnmonitorRule : "Protected: Show is still continuing"), (s.DeletionScore, s.DeletionRule)));
+        var item = MonitoringItem.ToStop(seasons, DateTime.UtcNow).SingleOrDefault();
+        Assert.Equal((listed, listed), (item != null, item?.Series?.CanUnmonitorNext == true));
+    }
+
+    [Theory]
     [InlineData(100, false)]
     [InlineData(5, true)]
     public async Task AMovieStoredTwiceIsDroppedOnlyWhenNobodyGotFarInEither(int percentOfOther, bool dropped)

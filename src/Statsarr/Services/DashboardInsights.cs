@@ -681,7 +681,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
 
     private static MonitoringItem Create(List<MatchedMediaEntry> show, DateTime now)
     {
-        var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
+        var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore && !s.OnlyAiring).ThenByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
         return new(series?.Title ?? show[0].FileName, series, SeasonInterest.For(show, now),
             show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername, show.Sum(e => e.TotalSize));
     }
