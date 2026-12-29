@@ -210,6 +210,7 @@ public class QuickSyncTests : IDisposable
         monitor.RunsChanged += r => runs.Add((monitor.IsRunning, r.IsBackground, r.HasChanges));
         var plex = new Mock<IPlexService>();
         plex.Setup(p => p.RefreshAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
+        plex.Setup(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
         var sonarr = new Mock<ISonarrService>();
         var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), sonarr.Object, Mock.Of<IQbittorrentService>(), Mock.Of<ITautulliService>(),
             Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance, matchingService: matching.Object, monitor: monitor, dbContextFactory: _factory);
@@ -220,8 +221,35 @@ public class QuickSyncTests : IDisposable
         // One app that is offline doesn't stop the others.
         sonarr.Verify(s => s.RefreshAllInstancesAsync(It.IsAny<CancellationToken>()), Times.Once);
         plex.Verify(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()), Times.Never);
-        using (var db = Db()) Assert.Equal((true, false), (db.AppConfigs.Single().LastSyncAll != null, db.AppConfigs.Single().LastFullSync != null));
+    }
+
+    [Fact]
+    public async Task OnlyWhatWasReadCountsAsSynced()
+    {
+        var plex = new Mock<IPlexService>();
+        plex.Setup(p => p.RefreshAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
+        plex.Setup(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
+        var seer = new Mock<ISeerService>();
+        // The others are not set up, so they do nothing and don't fail.
+        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(), Mock.Of<ITautulliService>(),
+            seer.Object, NullLogger<SynchronizationService>.Instance, dbContextFactory: _factory);
+        (bool Any, bool Full) Synced() { using var db = Db(); var c = db.AppConfigs.Single(); return (c.LastSyncAll != null, c.LastFullSync != null); }
+
+        await service.RefreshAsync();
         await service.SyncAllAsync();
-        using (var db = Db()) Assert.NotNull(db.AppConfigs.Single().LastFullSync);
+        Assert.Equal((false, false), Synced());
+
+        seer.Setup(s => s.SyncRequestsAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).Returns(async () =>
+        {
+            using var db = Db();
+            db.AppConfigs.Single().SeerLastSync = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        });
+        await service.SyncAllAsync();
+        Assert.Equal((true, false), Synced());
+
+        plex.Setup(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        await service.SyncAllAsync();
+        Assert.Equal((true, true), Synced());
     }
 }

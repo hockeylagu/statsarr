@@ -96,7 +96,8 @@ public class RadarrService : IRadarrService
             }
             // One that is still listed was only added again, or Radarr was rebuilt and numbers them differently.
             var listed = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
-            var gone = existingMovies.Values.Where(m => !listed.Contains(m.TmdbId)).ToList();
+            // Without a last sync, what is stored can come from another server. Nothing was removed then.
+            var gone = existingMovies.Values.Where(m => instance.LastSync != null && !listed.Contains(m.TmdbId)).ToList();
             db.RemovedTitles.AddRange(gone.Select(m => new RemovedTitleRecord
             {
                 Key = RemovedTitleRecord.KeyOf(true, m.TmdbId), Title = m.Title, Year = m.Year > 0 ? m.Year : null, IsMovie = true,

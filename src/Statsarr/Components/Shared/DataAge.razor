@@ -2,6 +2,7 @@
 @inject LiveData Live
 @inject SyncMonitor Monitor
 @inject IJSRuntime JS
+@inject ILogger<DataAge> Logger
 @implements IDisposable
 @* Refreshes old data when a page opens. The dashboard also does it while it is open. *@
 @if (Repeat && (_updating || _syncedAt != null))
@@ -28,17 +29,29 @@
         {
             do
             {
-                // A browser tab in the background doesn't show anything to keep up to date.
-                if (await JS.GetValueAsync<string>("document.visibilityState") == "visible") await RefreshAsync();
-                else StateHasChanged(); // The age still has to be right when it is shown again.
+                try
+                {
+                    // A browser tab in the background doesn't show anything to keep up to date.
+                    if (await JS.GetValueAsync<string>("document.visibilityState") == "visible") await RefreshAsync();
+                    else StateHasChanged(); // The age still has to be right when it is shown again.
+                }
+                catch (Exception ex) when (!IsClosed(ex))
+                {
+                    // The page itself still works, and the next turn tries again.
+                    Logger.LogError(ex, "Could not check the age of the data");
+                    _updating = false;
+                    StateHasChanged();
+                }
             }
             while (Repeat && await _timer.WaitForNextTickAsync());
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (IsClosed(ex))
         {
             // The page was closed.
         }
     }
+
+    private static bool IsClosed(Exception ex) => ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException;
 
     private async Task RefreshAsync()
     {

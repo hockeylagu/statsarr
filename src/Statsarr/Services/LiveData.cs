@@ -10,9 +10,12 @@ public sealed class LiveData(IServiceScopeFactory scopes, SyncMonitor monitor, I
     /// <summary>Only a full sync finds everything. Longer than a day, so that a daily schedule keeps doing it.</summary>
     public static readonly TimeSpan FullAge = TimeSpan.FromHours(36);
 
+    /// <summary>A full sync that failed is tried again after this, with quick ones in between.</summary>
+    private static readonly TimeSpan FullRetryAge = TimeSpan.FromHours(1);
+
     private readonly Lock _lock = new();
     private Task<bool>? _refresh;
-    private DateTime _triedAt;
+    private DateTime _triedAt, _fullTriedAt;
 
     public async Task<DateTime?> GetSyncedAtAsync()
     {
@@ -49,7 +52,8 @@ public sealed class LiveData(IServiceScopeFactory scopes, SyncMonitor monitor, I
 
             _triedAt = now;
             var sync = services.GetRequiredService<ISynchronizationService>();
-            if (now - config.LastFullSync < FullAge) return await sync.RefreshAsync();
+            if (now - config.LastFullSync < FullAge || now - _fullTriedAt < FullRetryAge) return await sync.RefreshAsync();
+            _fullTriedAt = now;
             await sync.SyncAllAsync();
             return false;
         }

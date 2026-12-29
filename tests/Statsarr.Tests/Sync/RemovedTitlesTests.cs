@@ -105,6 +105,33 @@ public class RemovedTitlesTests : IDisposable
     }
 
     [Fact]
+    public async Task AnotherServerRemovedNothing()
+    {
+        Store(StoredShow(1, 71), StoredShow(2, 72));
+        Store(new RadarrMovieRecord { RadarrInstanceId = 1, RadarrMovieId = 1, TmdbId = 5, Title = "Old server" });
+        Store(StoredRequest(1, 71), StoredRequest(2, 72));
+        // Saving another URL does this.
+        using (var db = Db())
+        {
+            db.RadarrInstances.Single().LastSync = db.SonarrInstances.Single().LastSync = db.AppConfigs.Single().SeerLastSync = null;
+            db.SaveChanges();
+        }
+        (_shows, _movies, _requests) = ([Show(1, 71)], [new() { Id = 1, TmdbId = 6, Title = "New server", Path = "/m" }], [Request(1, 71)]);
+
+        await SyncShowsAsync();
+        await SyncMoviesAsync();
+        await SyncRequestsAsync();
+        Assert.Empty(Rows());
+        using (var db = Db()) Assert.Equal((1, "New server", 1), (db.SonarrSeriesRecords.Count(), db.RadarrMovieRecords.Single().Title, db.SeerRequestRecords.Count()));
+
+        // From then on it counts again.
+        (_movies, _shows) = ([new() { Id = 2, TmdbId = 7, Title = "Other", Path = "/m" }], [Show(3, 73)]);
+        await SyncMoviesAsync();
+        await SyncShowsAsync();
+        Assert.Equal(["New server", "Show 71"], Rows().Select(r => r.Title));
+    }
+
+    [Fact]
     public async Task AnEmptyOrIncompleteListRemovedNothing()
     {
         Store(StoredShow(1, 71));

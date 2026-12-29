@@ -62,7 +62,8 @@ public class SeerService : ISeerService
             // One that is requested again under a new number is not gone.
             var again = requests.Values.Where(r => !storedById.ContainsKey(r.Id))
                 .Select(r => KeyOf(r.Media?.MediaType, r.Media?.TmdbId, r.Media?.TvdbId)).OfType<string>().ToHashSet();
-            var removed = gone.Where(r => KeyOf(r.MediaType, r.TmdbId, r.TvdbId) is not { } key || !again.Contains(key)).Select(r => (Request: r, Title: new RemovedTitleRecord
+            // Without a last sync, what is stored can come from another server. Nothing was removed then.
+            var removed = gone.Where(r => config.SeerLastSync != null).Where(r => KeyOf(r.MediaType, r.TmdbId, r.TvdbId) is not { } key || !again.Contains(key)).Select(r => (Request: r, Title: new RemovedTitleRecord
             {
                 Key = KeyOf(r.MediaType, r.TmdbId, r.TvdbId), Title = r.Title, IsMovie = r.MediaType == "movie",
                 App = RemovedTitleRecord.Seer, Instance = RemovedTitleRecord.Seer, RequestedBy = r.RequestedByUsername, Seasons = r.RequestedSeasons,

@@ -119,7 +119,7 @@ public class SynchronizationService : ISynchronizationService
         {
             _logger.LogWarning(ex, "Failed to update the matches after a quick sync.");
         }
-        await SaveDatesAsync(startedAt, full: false, ct);
+        await SaveDatesAsync(startedAt, results, full: false, ct);
 
         var failed = results.Where(r => !r.Success).Select(r => r.ServiceName).ToList();
         _logger.Log(failed.Count > 0 ? LogLevel.Warning : changed ? LogLevel.Information : LogLevel.Debug,
@@ -128,13 +128,19 @@ public class SynchronizationService : ISynchronizationService
         return changed;
     }
 
-    private async Task SaveDatesAsync(DateTime startedAt, bool full, CancellationToken ct)
+    /// <summary>Data that was not read must not look new, and a full sync that missed an app has to be done again.</summary>
+    private async Task SaveDatesAsync(DateTime startedAt, ServiceSyncResult[] results, bool full, CancellationToken ct)
     {
         if (_dbContextFactory == null) return;
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
+        var complete = results.All(r => r.Success || r.ServiceName == Files);
+        // An app that is not set up doesn't fail either, so only the dates say whether one was read.
+        if (!complete && !new[] { config.PlexLastSync, config.TautulliLastSync, config.SeerLastSync }.Any(date => date >= startedAt)
+            && !await db.RadarrInstances.AnyAsync(i => i.LastSync >= startedAt, ct) && !await db.SonarrInstances.AnyAsync(i => i.LastSync >= startedAt, ct)
+            && !await db.QbittorrentInstances.AnyAsync(i => i.LastSync >= startedAt, ct)) return;
         config.LastSyncAll = startedAt;
-        if (full) config.LastFullSync = startedAt;
+        if (full && complete) config.LastFullSync = startedAt;
         await db.SaveChangesAsync(ct);
     }
 
@@ -203,7 +209,7 @@ public class SynchronizationService : ISynchronizationService
             }
         }
 
-        await SaveDatesAsync(startedAt, full: true, ct);
+        await SaveDatesAsync(startedAt, results, full: true, ct);
         totalSw.Stop();
 
         var syncResult = new SyncResult

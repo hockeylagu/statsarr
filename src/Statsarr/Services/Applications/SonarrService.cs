@@ -104,7 +104,8 @@ public class SonarrService : ISonarrService
             }
             // One that is still listed was only added again, or Sonarr was rebuilt and numbers them differently.
             var listed = series.Select(s => s.TvdbId).Where(id => id > 0).ToHashSet();
-            var gone = existingSeries.Values.Where(s => !listed.Contains(s.TvdbId)).ToList();
+            // Without a last sync, what is stored can come from another server. Nothing was removed then.
+            var gone = existingSeries.Values.Where(s => instance.LastSync != null && !listed.Contains(s.TvdbId)).ToList();
             var goneIds = gone.Select(s => s.Id).ToList();
             var withFiles = goneIds.Count == 0 ? [] : (await db.SonarrEpisodeRecords.Where(e => goneIds.Contains(e.SonarrSeriesRecordId) && e.FilePath != null)
                 .Select(e => e.SonarrSeriesRecordId).Distinct().ToListAsync(ct)).ToHashSet();
