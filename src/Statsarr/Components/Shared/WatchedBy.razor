@@ -5,7 +5,13 @@
 @* How far each person got, starting with whoever got the furthest. *@
 <MudPaper Elevation="0" Class="@Class" Outlined="true">
     <div class="d-flex justify-space-between gap-4 mb-1">
-        <MudText Typo="Typo.subtitle2">@if (OnOpen.HasDelegate && Progress.Viewers.Count > 0) { <MudButton Variant="Variant.Text" Color="Color.Primary" Class="pa-0 mud-typography-subtitle2" Style="text-transform:none; min-width:0; text-decoration:underline" aria-label="Watch history" title="Watch history" OnClick="OnOpen">Watched by</MudButton> } else { <text>Watched by</text> }</MudText>
+        <div class="d-flex">
+            <MudText Typo="Typo.subtitle2">Watched by</MudText>
+            @if (OnOpen.HasDelegate && Progress.Viewers.Count > 0)
+            {
+                <div class="heading-action"><RowAction Text="Watch history" Icon="@Icons.Material.Filled.History" Label="Watch history" OnClick="OnOpen" /></div>
+            }
+        </div>
         @if (Dropped)
         {
             <MudText Typo="Typo.subtitle2" Color="Color.Warning" Align="Align.End">Tried, then dropped</MudText>

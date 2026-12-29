@@ -1,11 +1,11 @@
 @namespace Statsarr.Components.Pages.MatchingComponents
 
-<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row library-toolbar mb-4">
     <SearchField Value="@SearchQuery" ValueChanged="OnSearchChanged" Placeholder="Title, file name or requester" />
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
-               aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
+               aria-label="@($"Filters ({Active})")" aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
                OnClick="@(() => _expanded = !_expanded)">
-        Filters (@(Filters.Count(f => f.Value != null) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
+        <span class="d-none d-sm-inline">Filters (@Active)</span>@if (Active > 0) { <span class="d-sm-none">@Active</span> }
     </MudButton>
     @ChildContent
 </MudStack>
@@ -43,7 +43,7 @@
 @* The search has its own button to clear it. *@
 @if (Filters.Any(f => f.Value != null) || !string.IsNullOrWhiteSpace(ActiveGroup))
 {
-    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
+    <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="chip-row mb-4">
         @if (!string.IsNullOrWhiteSpace(ActiveGroup))
         {
             <MudChip T="string" Color="Color.Primary" Variant="Variant.Outlined" OnClose="@(() => OnGroupChanged.InvokeAsync(null))">
@@ -73,6 +73,8 @@
     }
 
     [Parameter, EditorRequired] public IReadOnlyList<Filter> Filters { get; set; } = [];
+
+    private int Active => Filters.Count(f => f.Value != null) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1);
     [Parameter] public EventCallback<(string Key, string? Value)> OnFilterChanged { get; set; }
     [Parameter] public string? SearchQuery { get; set; }
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }

@@ -161,7 +161,7 @@ public class RemovedTitlesTests : IDisposable
 
         Assert.Equal(["Show 72", "Show 72"], Rows().Select(r => r.Title));
         var line = Assert.Single(await ListAsync());
-        Assert.Equal(("Show 72 (2025)", "tv, Seer", false, "Ann", false), (line.Title, string.Join(", ", line.From), line.HadFiles!.Value, line.RequestedBy, line.InLibrary));
+        Assert.Equal(("Show 72", "tv, Seer", false, "Ann", false), (line.Title, string.Join(", ", line.From), line.HadFiles!.Value, line.RequestedBy, line.InLibrary));
         _seer.Verify(c => c.GetTitleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

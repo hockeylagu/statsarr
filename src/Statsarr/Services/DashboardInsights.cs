@@ -181,7 +181,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .Where(m => m.Monitored && m.FilePath == null && m.Status == "released" && m.WantedSince < before).ToListAsync();
         var episodes = await db.SonarrEpisodeRecords.AsNoTracking().Include(e => e.Series!.SonarrInstance)
             .Where(e => e.Monitored && e.Series!.Monitored && e.FilePath == null && e.AirDateUtc < before).ToListAsync();
-        return movies.Select(m => new MissingFile(m.Title, m.TmdbId, [], m.RadarrInstance?.Name ?? "Radarr", m.WantedSince!.Value, links.Radarr(m)))
+        var names = await MovieNames.LoadAsync(db);
+        return movies.Select(m => new MissingFile(names.Of(m.Title, m.Year), m.TmdbId, [], m.RadarrInstance?.Name ?? "Radarr", m.WantedSince!.Value, links.Radarr(m)))
             .Concat(episodes.GroupBy(e => e.SonarrSeriesRecordId).Select(g => (Series: g.First().Series!, Episodes: g.ToList()))
                 .Select(g => new MissingFile(g.Series.Title, g.Series.TvdbId, g.Episodes.Select(e => (e.SeasonNumber, e.EpisodeNumber)).ToList(),
                     g.Series.SonarrInstance?.Name ?? "Sonarr", g.Episodes.Max(e => e.AirDateUtc!.Value), links.Sonarr(g.Series))))
@@ -199,10 +200,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             join show in db.PlexShowRecords on f.Episode!.ShowPlexKey equals show.PlexKey
             select new { f.FilePath, f.Size, show.PlexKey, show.Title, show.TvdbId, f.Episode!.SeasonNumber, f.Episode.EpisodeNumber }).ToListAsync();
         if (movies.Count + episodes.Count == 0) return [];
+        var names = await MovieNames.LoadAsync(db);
 
         List<GoneFile> gone =
         [
-            .. movies.Select(m => new GoneFile(MatchedMediaEntry.MovieTitle(m.Title, m.Year), MediaQuality.Of(new() { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
+            .. movies.Select(m => new GoneFile(names.Of(m.Title, m.Year), MediaQuality.Of(new() { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
                 m.FilePath, m.Size, m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : null, m.PlexKey)),
             // One file can hold several episodes.
             .. episodes.GroupBy(e => e.FilePath).Select(g => (First: g.OrderBy(e => e.EpisodeNumber).First(), Numbers: g.Select(e => e.EpisodeNumber).Distinct().Order().ToList()))
@@ -246,6 +248,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         using var db = await factory.CreateDbContextAsync();
         var rows = await db.RemovedTitles.AsNoTracking().ToListAsync();
         if (rows.Count == 0) return [];
+        var names = await MovieNames.LoadAsync(db);
         var back = (await db.RadarrMovieRecords.Select(m => new { m.RadarrInstance!.Name, m.TmdbId }).ToListAsync())
             .Select(m => (RemovedTitleRecord.Radarr, m.Name, RemovedTitleRecord.KeyOf(true, m.TmdbId))).ToHashSet();
         back.UnionWith((await db.SonarrSeriesRecords.Select(s => new { s.SonarrInstance!.Name, s.TvdbId }).ToListAsync())
@@ -257,10 +260,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
         return rows.GroupBy(r => r.Key ?? $"row:{r.Id}").Select(g =>
         {
-            // Radarr and Sonarr always have the name, and Seer does not. They also have the year.
+            // Radarr and Sonarr always have the name, and Seer does not. They also have the year, which a movie only needs when it shares its name.
             var newest = g.OrderBy(r => r.App == RemovedTitleRecord.Seer).ThenByDescending(r => r.RemovedAt).ToList();
             var last = newest.MaxBy(r => r.RemovedAt)!;
-            return new RemovedTitle(newest[0].Title + (newest[0].Year is { } year && !newest[0].Title.EndsWith($"({year})") ? $" ({year})" : ""),
+            return new RemovedTitle(newest[0].IsMovie ? names.Of(newest[0].Title, newest[0].Year) : newest[0].Title,
                 newest.Select(r => r.Instance).Distinct().ToList(),
                 newest.Any(r => r.HadFiles == true) ? true : newest.Any(r => r.HadFiles == false) ? false : null,
                 newest.Select(r => r.RequestedBy).FirstOrDefault(u => !string.IsNullOrEmpty(u) && u != "Unknown"),
@@ -368,7 +371,9 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var start = now.AddDays(-days);
         using var db = await factory.CreateDbContextAsync();
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-        var items = await db.PlexMovieRecords.Select(m => new NamedItem(m.PlexKey, m.Title, m.AddedAt, false, "plex-movie:" + m.PlexKey)).ToListAsync();
+        var names = await MovieNames.LoadAsync(db);
+        var items = (await db.PlexMovieRecords.Select(m => new { m.PlexKey, m.Title, m.Year, m.AddedAt }).ToListAsync())
+            .Select(m => new NamedItem(m.PlexKey, names.Of(m.Title, m.Year), m.AddedAt, false, "plex-movie:" + m.PlexKey)).ToList();
         items.AddRange(await (from e in db.PlexEpisodeRecords
             join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey
             select new NamedItem(e.PlexKey, show.Title, e.AddedAt, true, "plex-show:" + show.PlexKey)).ToListAsync());
@@ -376,7 +381,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var requests = await db.SeerRequestRecords.Where(r => r.CreatedAt >= start && r.CreatedAt <= now).ToListAsync();
         // Seer does not always give a title, so prefer the one Radarr or Sonarr has.
         var movies = await db.RadarrMovieRecords.ToListAsync();
-        var movieTitles = movies.ToLookup(m => m.TmdbId, m => m.Title);
+        var movieTitles = movies.ToLookup(m => m.TmdbId, m => names.Of(m.Title, m.Year));
         var series = await db.SonarrSeriesRecords.ToListAsync();
         var showTitles = series.ToLookup(s => s.TvdbId, s => s.Title);
         foreach (var r in requests)
@@ -695,9 +700,10 @@ public sealed record UnmonitoredSeasons(int First, int Last, bool Skipped)
 
 public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long Size)
 {
-    /// <summary>How much of the latest season was watched, and when someone last played the show.</summary>
-    public string Summary => Interest == null ? "Never played"
-        : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched · {(Interest.LastWatched is { } last ? FormattingHelper.FormatAgo(last) : "never played")}";
+    /// <summary>How much of the latest season was watched.</summary>
+    public string Progress => Interest == null ? "Never played" : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched";
+    /// <summary>When someone last played the show, unless <see cref="Progress"/> says that nobody did.</summary>
+    public string? LastPlayed => Interest == null ? null : Interest.LastWatched is { } last ? FormattingHelper.FormatAgo(last) : "never played";
 
     public string Reason => string.Join(" · ", new[]
     {

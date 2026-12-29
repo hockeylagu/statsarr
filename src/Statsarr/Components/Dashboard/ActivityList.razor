@@ -1,13 +1,13 @@
 @if (Rows.Count > 0)
 {
     <MudItem xs="12" md="6">
-        <div class="d-flex align-center justify-space-between gap-3 mb-1">
+        <div class="d-flex flex-wrap align-center justify-space-between gap-x-3 gap-y-1 mb-2">
             <MudText Typo="Typo.subtitle1" HtmlTag="h3"><strong>@Title</strong></MudText>
             @Action
         </div>
         @foreach (var row in Rows.Take(_all ? Rows.Count : Shown))
         {
-            <div class="d-flex flex-wrap justify-space-between py-1 gap-x-3 border-t border-solid mud-border-lines-default">
+            <div class="activity-row d-flex flex-wrap justify-space-between py-1 gap-x-3 border-t border-solid mud-border-lines-default">
                 <span style="overflow-wrap:anywhere">
                     @if (row.Page != null)
                     {
@@ -22,13 +22,12 @@
                         @row.Name
                     }
                 </span>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap" title="@row.Hint">@row.Detail</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary activity-detail" title="@row.Hint">@row.Detail</MudText>
             </div>
         }
         @if (Rows.Count > Shown)
         {
-            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")"
-                       EndIcon="@(_all ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@(_all ? "Less" : $"{Rows.Count - Shown:N0} more")</MudButton>
+            <div class="panel-more"><button type="button" class="link-button" @onclick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")">@(_all ? "Show fewer" : $"See all {Rows.Count:N0}")</button></div>
         }
     </MudItem>
 }

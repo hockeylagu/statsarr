@@ -82,7 +82,7 @@ public sealed class CleanupHistoryTests : IDisposable
         await ScanAsync();
         await _history.UpdateAsync([]);
         var title = await SingleAsync();
-        Assert.Equal(("Up (2009)", CleanedState.Freed, 4096L, "Unwatched for 900 days"), (title.Title, title.State, title.Bytes, title.Reason));
+        Assert.Equal(("Up", CleanedState.Freed, 4096L, "Unwatched for 900 days"), (title.Title, title.State, title.Bytes, title.Reason));
 
         // It stays when the movie comes back later.
         await ScanAsync((Library, "9"));

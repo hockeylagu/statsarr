@@ -17,7 +17,7 @@ public static class TitleLink
         var found = rows.Where(r => partsOf(r).Append(r).Any(p => Services.RetentionPolicyService.Keys(p).Contains(open))).ToList();
         // A movie and a download left over from it can have the same key.
         if (found.Where(r => partsOf(r).Any(p => Same(p.FileName, title))).ToList() is { Count: > 0 } exact) return exact;
-        return found.Count > 0 ? found : rows.Where(r => Same(r.Title, title) || Same(r.RadarrMovie?.Title ?? r.PlexMovie?.Title, title)
+        return found.Count > 0 ? found : rows.Where(r => Same(r.FullTitle, title) || Same(r.RadarrMovie?.Title ?? r.PlexMovie?.Title, title)
             || Same((r.SonarrSeries ?? r.SonarrEpisode?.Series)?.Title, title)).ToList();
     }
 

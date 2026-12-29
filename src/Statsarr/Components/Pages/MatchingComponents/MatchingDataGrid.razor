@@ -24,10 +24,10 @@
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
-                            @TitleRow.NameOf(context.Item)
+                            @FormattingHelper.KeepLastTogether(TitleRow.NameOf(context.Item))
                         </MudText>
                         @* Always takes its place, so that the icons line up. *@
-                        <div class="seer-slot flex-shrink-0">
+                        <div class="seer-slot flex-shrink-0 d-none d-sm-block">
                             @if (context.Item.SeerRequest != null)
                             {
                                 <MudTooltip Text="@($"Requested by {context.Item.SeerRequest.RequestedByUsername}")">
@@ -35,7 +35,7 @@
                                 </MudTooltip>
                             }
                         </div>
-                        <span @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.Title" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
+                        <span class="d-none d-sm-flex" @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.Title" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -131,21 +131,22 @@
 }
 else
 {
-    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row cleanup-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+    <MudDataGrid @ref="_grid" @key="@ViewMode" Class="@(Selecting ? "cleanup-grid selecting" : "cleanup-grid")" RowClass="cursor-pointer match-row cleanup-row" RowClick="ClickAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="false" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  MultiSelection="true" SelectOnRowClick="false" SelectedItems="Selected" SelectedItemsChanged="SelectedChanged"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
             <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            @* Always here, because a column that comes later is put last. The style sheet hides it. *@
             <SelectColumn T="MatchedMediaEntry" Size="Size.Small" ShowInFooter="false" DisabledFunc="e => !CleanupTotals.CanSelect(e)" AriaLabelFunc="@(e => $"Select {TitleRow.NameOf(e)}")" />
             <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
-                            @TitleRow.NameOf(context.Item)
+                            @FormattingHelper.KeepLastTogether(TitleRow.NameOf(context.Item))
                         </MudText>
-                        <span @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.Title" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
+                        <span class="d-none d-sm-flex" @onclick:stopPropagation="true"><OpenAppButton App="@context.Item.Title" Apps="@(_links?.For(context.Item) ?? [])" Size="Size.Small" /></span>
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
@@ -188,12 +189,12 @@ else
                     {
                         @* One line, to keep the rows low. The tooltip and the details have the rest. *@
                         <MudTooltip Text="@($"{(best.Position is { } position ? $"{position} · " : "")}{(watched.Viewers.Count > 1 ? $"{watched.Viewers.Count} people" : best.Name)} · {FormattingHelper.FormatDate(watched.LastWatched!.Value)}")">
-                            <MudText Typo="Typo.body2" Style="white-space:nowrap" Color="@(context.Item.IsDropped ? Color.Warning : Color.Default)">@best.Text@(best.Position != null ? $" · {best.StoppedAt}" : "")</MudText>
+                            <MudText Typo="Typo.body2" Style="white-space:nowrap" Color="@(context.Item.IsDropped ? Color.Warning : Color.Default)">@best.Text@if (context.Item.PlexEpisode != null) { <span class="d-sm-none"> watched</span> }@(best.Position != null ? $" · {best.StoppedAt}" : "")</MudText>
                         </MudTooltip>
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@(HasPlays && HasPlex(context.Item) ? "Never watched" : "—")</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">@if (HasPlays && HasPlex(context.Item)) { @("Never watched") } else { <span class="d-none d-sm-inline">—</span> @if (!HasPlex(context.Item)) { <span class="d-sm-none">Not in Plex</span> } }</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
@@ -255,7 +256,7 @@ else
         </Columns>
         <ChildRowContent>
             <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Show="@ShowOf(context.Item)"
-                            OnDetailsClick="OnShowDetails" OnHistoryClick="OnShowHistory" OnChanged="OnChanged" />
+                            Apps="@(_links?.For(context.Item) ?? [])" OnDetailsClick="OnShowDetails" OnHistoryClick="OnShowHistory" OnChanged="OnChanged" />
         </ChildRowContent>
         <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
@@ -278,6 +279,8 @@ else
     /// <summary>The titles to decide on together, in Cleanup.</summary>
     [Parameter] public HashSet<MatchedMediaEntry> Selected { get; set; } = [];
     [Parameter] public EventCallback<HashSet<MatchedMediaEntry>> SelectedChanged { get; set; }
+    /// <summary>A click on a title selects it, instead of opening it.</summary>
+    [Parameter] public bool Selecting { get; set; }
 
     [Inject] private IDialogService DialogService { get; set; } = null!;
     [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
@@ -327,6 +330,13 @@ else
 
     // A click anywhere on the row. The buttons in it keep theirs to themselves.
     private Task ToggleAsync(DataGridRowClickEventArgs<MatchedMediaEntry> click) => _grid?.ToggleHierarchyVisibilityAsync(click.Item) ?? Task.CompletedTask;
+
+    private async Task ClickAsync(DataGridRowClickEventArgs<MatchedMediaEntry> click)
+    {
+        if (!Selecting) await ToggleAsync(click);
+        else if (CleanupTotals.CanSelect(click.Item))
+            await SelectedChanged.InvokeAsync(Selected.Contains(click.Item) ? [.. Selected.Where(e => e != click.Item)] : [.. Selected, click.Item]);
+    }
 
     private bool IsOpen(MatchedMediaEntry entry) => _open.Contains(Key(entry)) || PartsOf(entry).Any(p => _open.Contains(Key(p)));
 

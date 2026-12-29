@@ -1,24 +1,24 @@
 @* One line of a dashboard card: a name and a number. A link opens a page, an arrow opens the list below, plain text does neither. *@
-<div class="d-flex justify-space-between py-2 gap-3 border-t border-solid mud-border-lines-default">
+<div class="panel-row">
     @if (Href != null)
     {
         <MudLink Href="@Href">@Label</MudLink>
     }
     else if (OnToggle.HasDelegate)
     {
-        <MudButton Variant="Variant.Text" Class="pa-0" Style="text-transform:none; text-align:start; justify-content:start" OnClick="OnToggle" aria-expanded="@(Open ? "true" : "false")" aria-controls="@Controls"
-                   StartIcon="@(Open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@Label</MudButton>
+        <MudButton Variant="Variant.Text" Class="panel-toggle" OnClick="OnToggle" aria-expanded="@(Open ? "true" : "false")" aria-controls="@Controls"
+                   EndIcon="@(Open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@Label</MudButton>
     }
     else
     {
         <span class="mud-text-secondary">@Label</span>
     }
-    <strong style="white-space:nowrap">@Value</strong>
+    @if (Value != null) { <strong>@Value</strong> }
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Label { get; set; } = "";
-    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string? Value { get; set; }
     [Parameter] public string? Href { get; set; }
     [Parameter] public bool Open { get; set; }
     [Parameter] public string? Controls { get; set; }

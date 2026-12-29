@@ -27,7 +27,7 @@ public sealed partial record TitleRow(MatchedMediaEntry Entry, List<MatchedMedia
         : RetentionPolicyService.IsMovieKey(key) && size > 0 ? (key, policy == RetentionPolicyType.Delete, isProtected, level != DeletionPriority.None)
         : row;
 
-    /// <summary>The title and what the row stands for, such as "Friends · 10 seasons" or "1917 (2019) · 2 versions".</summary>
+    /// <summary>The title and what the row stands for, such as "Friends · 10 seasons" or "1917 · 2 versions".</summary>
     public static string NameOf(MatchedMediaEntry entry) => entry.Title + (
         entry.Seasons > 0 ? $" · {entry.Seasons} season{(entry.Seasons == 1 ? "" : "s")}"
         : entry.Versions > 0 ? $" · {entry.Versions} versions"
@@ -66,7 +66,8 @@ public sealed partial record TitleRow(MatchedMediaEntry Entry, List<MatchedMedia
         var main = parts.MaxBy(p => p.TotalSize)!;
         return Total(new MatchedMediaEntry
         {
-            FileName = main.Title,
+            FileName = main.FullTitle,
+            ShowsYear = main.ShowsYear,
             // Makes the size and the date those of all files.
             IsTorrentGroup = true,
             Versions = parts.Count,

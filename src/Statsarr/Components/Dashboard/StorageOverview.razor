@@ -2,7 +2,7 @@
 @using Statsarr.Data
 @using Statsarr.Models
 
-<MudPaper Class="pa-4 mb-4" id="storage">
+<MudPaper Class="pa-4 mb-4 panel-card" id="storage">
     <div class="storage-head">
         <div>
             <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-1">Storage</MudText>
@@ -24,27 +24,28 @@
         {
             <div>
                 <span class="storage-key @s.Css" aria-hidden="true"></span>
-                @if (CanOpen(s)) { <button type="button" class="link-button" aria-controls="storage-details" @onclick="() => Open(s)">@s.Name</button> } else { <span>@s.Name</span> }
-                <div><strong>@FormattingHelper.FormatSize(s.Size)</strong></div>
-                @if (s.Detail != null) { <MudText Typo="Typo.caption" Class="mud-text-secondary">@s.Detail</MudText> }
+                <span class="storage-name">@if (CanOpen(s)) { <button type="button" class="link-button" aria-controls="storage-details" @onclick="() => Open(s)">@s.Name</button> } else { @s.Name }</span>
+                <strong class="storage-size">@FormattingHelper.FormatSize(s.Size)</strong>
+                @if (s.Detail != null) { <span class="storage-detail mud-text-secondary">@s.Detail</span> }
             </div>
         }
     </div>
 
     @if (Breakdown?.ExceedsUsed == true)
     {
-        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">Split hidden: file sizes are out of date.</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-3">Split hidden: file sizes are out of date.</MudText>
     }
     else if (Disk.Volume.EstimatedDaysRemaining != null)
     {
-        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">@FormattingHelper.DescribeForecast(Disk.Volume)</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-3">@FormattingHelper.DescribeForecast(Disk.Volume)</MudText>
     }
 
+    <div class="mt-1 mt-sm-3"><PanelRow Label="Largest titles and disks" Open="_open" Controls="storage-details" OnToggle="Toggle" /></div>
     <MudCollapse Expanded="_open" id="storage-details">
         @* Loaded the first time it opens. *@
         @if (_view != null && Files is not { Count: 0 })
         {
-            <div class="pt-6">
+            <div class="pt-2">
                 <StorageMap DiskName="@Disk.Volume.Label" Files="Files" Breakdown="Breakdown" Matches="Matches" View="_view" />
             </div>
         }
@@ -55,11 +56,6 @@
             }
         </MudGrid>
     </MudCollapse>
-
-    <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-3" OnClick="Toggle" aria-controls="storage-details"
-               aria-expanded="@(_open ? "true" : "false")" EndIcon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">
-        Largest titles and disks
-    </MudButton>
 </MudPaper>
 
 @code {

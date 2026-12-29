@@ -566,8 +566,8 @@ public class DeletionRuleServiceTests
         {
             var item = Assert.Single(items); // One line for the whole show.
             Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
-            Assert.StartsWith("Season 3: 0 of 2 watched · ", item.Summary);
-            Assert.EndsWith(daysAgo == 0 ? "never played" : " ago", item.Summary);
+            Assert.Equal("Season 3: 0 of 2 watched", item.Progress);
+            Assert.EndsWith(daysAgo == 0 ? "never played" : " ago", item.LastPlayed);
             Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · show last played ", item.Reason);
         }
         if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));

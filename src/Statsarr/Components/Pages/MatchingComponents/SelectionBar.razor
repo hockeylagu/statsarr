@@ -5,29 +5,26 @@
 @inject IDialogService Dialogs
 @inject Decisions Choices
 @* What to do with the selected titles. It stays in view under the table, which can be long. *@
-@if (Selected.Count > 0)
-{
-    <MudPaper Elevation="8" Class="selection-bar pa-3" role="region" aria-label="Selected titles">
-        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
-            <MudText Typo="Typo.subtitle2" Class="mr-auto" aria-live="polite">@($"{Selected.Count:N0} selected{(_bytes > 0 ? $" · {FormattingHelper.FormatSize(_bytes)}" : "")}")</MudText>
-            @if (_open.Count > 0)
-            {
-                <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.MarkIcon" Disabled="_busy" OnClick="MarkAsync">Mark @_open.Count.ToString("N0") for deletion</MudButton>
-                <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.KeepIcon" Disabled="_busy" OnClick="KeepAsync">Keep @_open.Count.ToString("N0")</MudButton>
-            }
-            @if (_marked.Count > 0)
-            {
-                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="UnmarkAsync">Unmark @_marked.Count.ToString("N0")</MudButton>
-            }
-            <MudButton Variant="Variant.Text" Disabled="_busy" OnClick="OnClear">Clear selection</MudButton>
-        </MudStack>
-    </MudPaper>
-}
+<MudPaper Elevation="8" Class="selection-bar pa-3" role="region" aria-label="Selected titles">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+        <MudText Typo="Typo.subtitle2" Class="mr-auto" aria-live="polite">@(Selected.Count == 0 ? "Select titles" : $"{Selected.Count:N0} selected{(_bytes > 0 ? $" · {FormattingHelper.FormatSize(_bytes)}" : "")}")</MudText>
+        @if (_open.Count > 0)
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.MarkIcon" Disabled="_busy" OnClick="MarkAsync">Mark @_open.Count.ToString("N0") for deletion</MudButton>
+            <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.KeepIcon" Disabled="_busy" OnClick="KeepAsync">Keep @_open.Count.ToString("N0")</MudButton>
+        }
+        @if (_marked.Count > 0)
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="UnmarkAsync">Unmark @_marked.Count.ToString("N0")</MudButton>
+        }
+        <MudButton Class="selection-cancel" Variant="Variant.Text" Disabled="_busy" OnClick="OnCancel">Cancel</MudButton>
+    </MudStack>
+</MudPaper>
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Selected { get; set; } = [];
     [Parameter, EditorRequired] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
-    [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
     /// <summary>The selected titles were marked, unmarked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 

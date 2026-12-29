@@ -128,11 +128,13 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             .ToListAsync(ct);
         var radarr = await db.RadarrMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
         var plex = await db.PlexMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
+        var names = await MovieNames.LoadAsync(db, ct);
         // The same names as MatchedMediaEntry.Title.
         foreach (var row in rows)
         {
-            if (row.RadarrMovieId is { } r && radarr.TryGetValue(r, out var movie)) row.Title = MatchedMediaEntry.MovieTitle(movie.Title, movie.Year);
-            else if (row.PlexMovieId is { } p && plex.TryGetValue(p, out var item)) row.Title = MatchedMediaEntry.MovieTitle(item.Title, item.Year);
+            if (row.RadarrMovieId is { } r && radarr.TryGetValue(r, out var movie)) row.Title = names.Of(movie.Title, movie.Year);
+            else if (row.PlexMovieId is { } p && plex.TryGetValue(p, out var item)) row.Title = names.Of(item.Title, item.Year);
+            else if (row.Status == MatchStatus.QbitOnly) row.Title = names.Shorten(row.Title);
         }
         return rows;
     }
@@ -140,12 +142,14 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     public async Task<List<MatchedMediaEntry>> LoadHydratedAsync(CancellationToken ct = default)
     {
         List<MatchedMediaRecord> rows;
+        MovieNames names;
         using (var db = await factory.CreateDbContextAsync(ct))
         {
             rows = await db.MatchedMediaRecords
                 .AsNoTracking()
                 .OrderBy(m => m.SortOrder)
                 .ToListAsync(ct);
+            names = await MovieNames.LoadAsync(db, ct);
         }
 
         if (rows.Count == 0) return [];
@@ -236,6 +240,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 MatchReasons = DeserializeList<MatchReason>(row.MatchReasonsJson),
                 DeletionReasons = DeserializeList<DeletionReason>(row.DeletionReasonsJson)
             };
+
+            entry.ShowsYear = names.Shorten(entry.FullTitle) == entry.FullTitle;
 
             entriesById[row.Id] = entry;
             if (row.ParentId == null)

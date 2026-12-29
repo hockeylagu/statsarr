@@ -14,7 +14,7 @@
 
 @if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
 {
-    <MudPaper Class="pa-4">
+    <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
             <MudText Typo="Typo.h6" HtmlTag="h2">Free up space</MudText>
             @if (_recommended.Count == 0 && _paused > 0)
@@ -35,7 +35,7 @@
         @if (_recommended.Count > 1)
         {
             var shown = _recommended.Take(Shown).ToList();
-            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="pb-2">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="panel-more">
                 @if (_recommended.Count > Shown)
                 {
                     <MudLink Typo="Typo.body2" Href="matching?group=recommended">See all @_recommended.Count.ToString("N0")</MudLink>
@@ -64,8 +64,8 @@
             @foreach (var item in _marked.Take(Shown))
             {
                 var entry = item.Row;
-                <div class="d-flex align-start justify-space-between py-1" @key="entry.Id">
-                    <div style="overflow-wrap:anywhere">
+                <div class="panel-item" @key="entry.Id">
+                    <div>
                         <MudLink Href="@TitleLink.Cleanup(entry.FileName, entry.StableKey)">@item.Name</MudLink>
                         @* Something changed since it was marked, such as a new play. *@
                         @if (item.HeldBy is { } heldBy)
@@ -152,17 +152,17 @@
     private static RenderFragment More(int count, string href) => @<text>
         @if (count > Shown)
         {
-            <div class="pb-2"><MudLink Typo="Typo.body2" Href="@href">See all @count.ToString("N0")</MudLink></div>
+            <div class="panel-more"><MudLink Typo="Typo.body2" Href="@href">See all @count.ToString("N0")</MudLink></div>
         }
     </text>;
 
     private RenderFragment Suggestion(CleanupItem item) =>
-        @<div class="d-flex align-start justify-space-between py-2" @key="item.Row.Id">
-          <div style="overflow-wrap:anywhere">
-            <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@item.Name</MudLink>
+        @<div class="panel-item" @key="item.Row.Id">
+          <div>
+            <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@FormattingHelper.KeepLastTogether(item.Name)</MudLink>
             @* The title opens in Library, which has the rest. *@
-            <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@($"{Seasons(item)}{item.Reason}")">
-                <MudText Inline="true" Typo="Typo.body2" Color="@Verdict.ColorOf(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "") · @item.ShortReason
+            <MudText Typo="Typo.body2" Class="mud-text-secondary panel-facts" title="@($"{Seasons(item)}{item.Reason}")">
+                <span><MudText Inline="true" Typo="Typo.body2" Color="@Verdict.ColorOf(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "")</span><span class="fact-dot"> · </span><span>@item.ShortReason</span>
             </MudText>
           </div>
           <div class="row-actions">

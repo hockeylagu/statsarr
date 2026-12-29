@@ -5,7 +5,7 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-/// <summary>Where a file belongs. Season is null for a movie.</summary>
+/// <summary>Where a file belongs. Season is null for a movie, and the year when the title says enough.</summary>
 public record MediaPlace(string Key, string Title, int? Year, int? Season, StorageService? Service = null);
 
 /// <summary>Arranges the media on the disk by title, season and file, with the same totals as the storage bar.</summary>
@@ -19,7 +19,7 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
             .Select(f => new { f.FilePath, f.Movie!.PlexKey, f.Movie.Title, f.Movie.Year, f.Movie.TmdbId }).ToListAsync();
         var episodes = await (from f in db.PlexEpisodeFileRecords
             join show in db.PlexShowRecords on f.Episode!.ShowPlexKey equals show.PlexKey
-            select new { f.FilePath, show.PlexKey, show.Title, show.Year, show.TvdbId, f.Episode!.SeasonNumber }).ToListAsync();
+            select new { f.FilePath, show.PlexKey, show.Title, show.TvdbId, f.Episode!.SeasonNumber }).ToListAsync();
         var radarr = await db.RadarrInstances.OrderBy(i => i.Id).Select(i => new { i.Id, i.Name }).ToListAsync();
         var sonarr = await db.SonarrInstances.OrderBy(i => i.Id).Select(i => new { i.Id, i.Name }).ToListAsync();
         var radarrFiles = await db.RadarrMovieRecords.Where(m => m.FilePath != null)
@@ -28,6 +28,7 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
             .Select(e => new { Path = e.FilePath!, e.Series!.SonarrInstanceId }).ToListAsync();
         var radarrFolders = await db.RadarrMovieRecords.Select(m => new { m.Path, m.RadarrInstanceId }).ToListAsync();
         var sonarrFolders = await db.SonarrSeriesRecords.Select(s => new { s.Path, s.SonarrInstanceId }).ToListAsync();
+        var names = await MovieNames.LoadAsync(db);
         return await Task.Run(() =>
         {
             var movieService = ServiceOf(radarrFiles.Select(f => (f.Path, f.RadarrInstanceId)), radarrFolders.Select(f => (f.Path, f.RadarrInstanceId)),
@@ -37,9 +38,9 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
             // The same title can sit in several Plex libraries.
             var places = new Dictionary<(string, bool), MediaPlace>();
             foreach (var m in movies)
-                places.TryAdd((m.FilePath, true), new(m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : m.PlexKey, m.Title, m.Year, null, movieService(m.FilePath)));
+                places.TryAdd((m.FilePath, true), new(m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : m.PlexKey, m.Title, names.AreShared(m.Title) ? m.Year : null, null, movieService(m.FilePath)));
             foreach (var e in episodes)
-                places.TryAdd((e.FilePath, false), new(e.TvdbId > 0 ? $"tvdb:{e.TvdbId}" : e.PlexKey, e.Title, e.Year, e.SeasonNumber, showService(e.FilePath)));
+                places.TryAdd((e.FilePath, false), new(e.TvdbId > 0 ? $"tvdb:{e.TvdbId}" : e.PlexKey, e.Title, null, e.SeasonNumber, showService(e.FilePath)));
             var unlinked = matches.Where(m => DashboardFilter.Includes(m, "torrent-only")).Select(m => (m.Title, m.FileName, m.TotalSize));
             return Build(rootName, files, f => places.GetValueOrDefault((f.Path, f.IsMovie)), unlinked,
                 breakdown is { ExceedsUsed: false } b ? b.Other : 0);

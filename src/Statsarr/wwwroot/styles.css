@@ -30,6 +30,141 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
 }
 
+/* Whole pixels, so that the text is in the middle of each button. With MudBlazor's 1.75 it sits almost a pixel too high. */
+.mud-button-root.mud-button {
+    line-height: 25px;
+}
+
+.mud-button-root.mud-button:is(.mud-button-text-size-small, .mud-button-outlined-size-small, .mud-button-filled-size-small) {
+    line-height: 23px;
+}
+
+/* An icon in text leaves room for the tails of letters below it, which lifts it above the rest of the row. */
+.match-status > .mud-tooltip-root {
+    display: flex;
+}
+
+.match-name.match-name {
+    line-height: 20px;
+}
+
+.mud-button-root.mud-toggle-item-size-small {
+    padding-inline: 8px !important;
+}
+
+/* Chips start where the cards do. */
+.chip-row .mud-chip {
+    margin: 0;
+}
+
+/* The cards of the dashboard are lists of the same two rows: a name with a number, and a title with its buttons. */
+.panel-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 37px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.panel-row > strong {
+    flex: none;
+}
+
+/* Reads like the other names. The arrow says that it opens. */
+.mud-button-root.panel-toggle {
+    min-width: 0;
+    padding: 4px 0;
+    justify-content: start;
+    font-weight: 400;
+    line-height: 20px;
+    letter-spacing: normal;
+    text-align: start;
+    text-transform: none;
+}
+
+.panel-toggle .mud-button-icon-end {
+    margin-inline: 4px 0;
+}
+
+.panel-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block: 8px;
+}
+
+.panel-item > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.panel-more {
+    display: flex;
+    align-items: center;
+    min-height: 37px;
+}
+
+/* As high as the other small buttons, and centred between the lines. */
+.panel-more:has(.mud-button-root) {
+    min-height: 44px;
+}
+
+.panel-more .mud-button-root.row-action {
+    position: relative;
+    min-height: 32px;
+    overflow: visible;
+}
+
+/* A finger can still hit the whole row. */
+.panel-more .mud-button-root.row-action::before {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+}
+
+.activity-detail {
+    white-space: nowrap;
+}
+
+.library-gaps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+}
+
+.library-gaps .panel-row {
+    gap: 8px;
+    min-height: 0;
+    border: 0;
+}
+
+.activity-toggle {
+    margin-top: 16px;
+}
+
+/* The text of a small toggle sits a little above the middle otherwise. */
+.mud-toggle-item-size-small .mud-toggle-item-content {
+    display: flex;
+    align-items: center;
+    line-height: 1;
+}
+
+.mud-toggle-group:has(> .mud-toggle-item-size-small) {
+    height: 32px;
+}
+
+/* A button in a line of text looks like that text. */
+.mud-button-root.inline-action {
+    min-width: 0;
+    font-size: inherit;
+    line-height: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
 .seer-slot {
     width: 20px;
     height: 20px;
@@ -150,6 +285,20 @@
     }
 }
 
+/* Beside a heading, without making its line higher. */
+.heading-action {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    margin-inline-start: 4px;
+}
+
+@media (pointer: coarse), (max-width: 599.98px) {
+    .heading-action {
+        margin-inline-start: -4px;
+    }
+}
+
 /* Stays at the bottom of the window while the table above it is longer. */
 .selection-bar {
     position: sticky;
@@ -243,10 +392,20 @@ main:focus {
     background-image: linear-gradient(var(--mud-palette-table-hover), var(--mud-palette-table-hover));
 }
 
+/* The boxes to select titles are only there while selecting. */
+.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-head .mud-table-cell:nth-child(2),
+.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-row.cleanup-row > .mud-table-cell:nth-child(2) {
+    display: none !important;
+}
+
 /* An app that does not know the title. */
 .match-missing {
     opacity: 0.6;
     filter: grayscale(100%) brightness(1.25);
+}
+
+.mud-data-grid .mud-table-cell .column-header .mud-sort-index {
+    transform: none;
 }
 
 .mud-data-grid .mud-sort-index.mud-text-disabled {
@@ -288,6 +447,104 @@ h1:focus {
         top: calc(var(--mud-appbar-height) - 8px);
     }
 
+    /* Cards end with a row that has room of its own. */
+    .mud-paper.panel-card {
+        padding-bottom: 8px !important;
+    }
+
+    .panel-row,
+    .panel-more,
+    .library-gaps .panel-row {
+        min-height: 44px;
+    }
+
+    .panel-toggle {
+        min-height: 44px;
+    }
+
+    /* The icons end where the numbers above and below them do. */
+    .panel-item .row-actions {
+        gap: 0;
+        margin-inline-end: -12px;
+    }
+
+    /* Two short lines that end between two facts, not in the middle of one. */
+    .panel-facts > span:not(.fact-dot) {
+        display: block;
+    }
+
+    .panel-facts > .fact-dot {
+        display: none;
+    }
+
+    .library-gaps {
+        display: block;
+    }
+
+    .library-gaps .panel-row {
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .library-gaps > .mud-typography-h6,
+    .panel-card > .mud-stack:first-child {
+        margin-bottom: 8px !important;
+    }
+
+    .mud-toggle-item-size-small.mud-toggle-item {
+        min-width: 40px;
+    }
+
+    .activity-stats.mud-grid {
+        display: block;
+        width: 100%;
+        margin: 0 !important;
+    }
+
+    .activity-stats > .mud-grid-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 44px;
+        max-width: none;
+        padding: 0 !important;
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .activity-stats .mud-typography-h6 {
+        font-size: 0.875rem;
+        font-weight: 700;
+        line-height: 1.43;
+        white-space: nowrap;
+    }
+
+    /* Always the title, then the rest below it. */
+    .activity-row {
+        display: block !important;
+        padding-block: 8px !important;
+    }
+
+    .activity-detail {
+        white-space: normal;
+    }
+
+    .activity-toggle {
+        margin-top: 0;
+    }
+
+    /* A message is as wide as the cards. MudBlazor only leaves room on one side. */
+    #mud-snackbar-container {
+        right: 16px;
+        left: 16px;
+        width: auto;
+    }
+
+    #mud-snackbar-container .mud-snackbar {
+        min-width: 0;
+        max-width: none;
+        opacity: 1 !important;
+    }
+
     :is(.mud-xs-table, .mud-sm-table) :is(.mud-table-root, .mud-table-body, .mud-table-row) {
         display: block;
         width: 100%;
@@ -309,13 +566,24 @@ h1:focus {
         min-width: 0;
     }
 
-    /* Matching: the title and its buttons on one line, what decides on the next. The open row has the rest. */
+    /* What an opened row shows has no label, and lines up with the rest of the card. */
+    .mud-data-grid .mud-table-row > .mud-table-cell.mud-table-child-content {
+        display: block;
+        padding-inline: 8px !important;
+    }
+
+    .mud-data-grid .mud-table-row > .mud-table-cell.mud-table-child-content::before {
+        content: none;
+    }
+
+    /* Library: the title and the answer on one line, what decides on the next. The buttons are in the opened row. */
     .mud-data-grid .mud-table-row.match-row {
         display: grid;
-        grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
         align-items: center;
-        column-gap: 8px;
-        padding: 6px 8px 6px 4px;
+        gap: 2px 4px;
+        min-height: 48px;
+        padding: 10px 8px;
         border-bottom: 1px solid var(--mud-palette-table-lines);
     }
 
@@ -330,65 +598,157 @@ h1:focus {
         content: none;
     }
 
-    .mud-data-grid .match-row > .mud-table-cell:nth-child(1) {
+    .mud-data-grid .files-row > .mud-table-cell.mud-table-cell:nth-child(3) {
+        align-self: center;
+    }
+
+    /* The details line up with the title's buttons. A label stays beside the first line of a long value. */
+    .match-detail .mud-xs-table .mud-table-cell.mud-table-cell {
+        align-items: start;
+        padding-inline: 0;
+    }
+
+    .match-detail .mud-xs-table .mud-table-cell.mud-table-cell:has(.mud-chip) {
+        align-items: center;
+    }
+
+    /* The arrow, or the box to select a title in its place. */
+    .mud-data-grid .match-row > .mud-table-cell:nth-child(1),
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(2) {
         display: block !important;
         grid-area: 1 / 1 / 3 / 2;
     }
 
-    .mud-data-grid .files-row > .mud-table-cell:nth-child(2),
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(3) {
-        display: block !important;
-        grid-area: 1 / 2 / 2 / 5;
-    }
-
-    /* The box to select a title is under the arrow that opens it. */
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(1) {
+    .mud-data-grid .files-row > .mud-table-cell:nth-child(1) {
         grid-area: 1 / 1;
     }
 
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(2) {
+    .mud-data-grid.selecting .mud-table-row.cleanup-row > .mud-table-cell:nth-child(1) {
+        display: none !important;
+    }
+
+    /* The title. */
+    .mud-data-grid .files-row > .mud-table-cell:nth-child(2),
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(3) {
         display: block !important;
-        grid-area: 2 / 1;
-    }
-
-    .mud-data-grid .match-row > .mud-table-cell:last-child {
-        display: block !important;
-        grid-area: 1 / 5;
-    }
-
-    .mud-data-grid .files-row > .mud-table-cell:nth-child(3) {
-        display: block !important;
-        grid-area: 2 / 2 / 3 / 6;
-    }
-
-    .mud-data-grid .cleanup-row > .mud-table-cell:is(:nth-child(5), :nth-child(6), :nth-child(7)) {
-        display: block !important;
-        grid-row: 2;
-    }
-
-    .cleanup-row > .mud-table-cell:nth-child(6) {
-        grid-column: 2;
-    }
-
-    .cleanup-row > .mud-table-cell:nth-child(7) {
-        grid-column: 3;
-    }
-
-    .cleanup-row > .mud-table-cell:nth-child(5) {
-        grid-column: 4 / 6;
+        grid-area: 1 / 2 / 2 / 4;
     }
 
     .match-row .file-name {
         flex: 1 1 auto;
+        margin: 0 !important;
+        font-size: 1rem;
+        font-weight: 500;
+        line-height: 1.35;
     }
 
-    .match-row .mud-table-cell:nth-child(1) .mud-button-root {
+    /* The status or the answer. */
+    .mud-data-grid .files-row > .mud-table-cell:nth-child(3),
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(7) {
+        display: block !important;
+        grid-area: 1 / 4;
+        align-self: start;
+    }
+
+    .match-row .mud-chip {
         margin: 0;
+    }
+
+    /* The size, then how much of it was watched. */
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(6) {
+        display: block !important;
+        grid-area: 2 / 2;
+        color: var(--mud-palette-text-secondary);
+    }
+
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(5) {
+        display: block !important;
+        grid-area: 2 / 3 / 3 / 5;
+    }
+
+    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(5) .mud-typography::before {
+        content: "· ";
+        color: var(--mud-palette-text-secondary);
+    }
+
+    /* As wide as the box to select a title. It wins over the margin that the arrow has in a table. */
+    .match-row .mud-table-cell:nth-child(1) .mud-button-root {
+        margin: 0 -6px !important;
         padding: 0;
     }
 
-    .cleanup-row .details-button {
-        display: none;
+    /* The parts of an opened title are sections, and not boxes in a box. */
+    .match-detail > .mud-grid > .mud-grid-item > .mud-paper-outlined {
+        padding: 12px 0 0 !important;
+        border-width: 1px 0 0;
+        border-radius: 0;
+    }
+
+    .match-detail .row-actions {
+        gap: 0;
+    }
+
+    .match-detail .row-actions .mud-icon-button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    /* The search and the filters on one line, the view and Select on the next. */
+    .library-toolbar > :first-child {
+        flex: 1 1 200px !important;
+    }
+
+    .library-toolbar > .mud-toggle-group {
+        flex: 1 1 160px;
+        width: auto !important;
+    }
+
+    .library-toolbar .mud-toggle-item {
+        padding-inline: 4px;
+    }
+
+    .library-toolbar > .mud-button[aria-controls] {
+        min-width: 48px;
+        padding-inline: 12px;
+    }
+
+    .library-toolbar > .mud-button[aria-controls] .mud-button-icon-start {
+        margin-inline: 0;
+    }
+
+    .library-toolbar > .mud-button[aria-controls] .d-sm-none {
+        margin-inline-start: 6px;
+    }
+
+    /* One line that scrolls to the side. What needs a look comes first. */
+    .status-chips {
+        flex-wrap: nowrap !important;
+        margin-inline: -16px;
+        padding-inline: 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .status-chips .mud-chip {
+        flex-shrink: 0;
+        height: 32px;
+        margin: 0;
+    }
+
+    .status-chips .in-one-app {
+        order: -1;
+    }
+
+    /* The number and Cancel, then what to do with them. */
+    .selection-bar .mud-button-root {
+        flex: 1 1 auto;
+        order: 2;
+        padding-inline: 8px;
+    }
+
+    .selection-bar .selection-cancel {
+        flex: none;
+        order: 1;
     }
 
     /* Small tables that keep their columns. */
@@ -399,6 +759,48 @@ h1:focus {
 
 /* The details fill the drawer, and only what is below their title scrolls. */
 .details-focus, .details-focus > :has(> .details-panel), .details-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+
+/* The menu is muted, but what a panel says is not. */
+.details-panel {
+    color: var(--mud-palette-text-primary);
+}
+
+/* In the middle of the title's first line. */
+.details-panel .panel-action {
+    flex: none;
+    margin-top: 3px;
+}
+
+/* All cards of a panel look the same and start their text at the same place. */
+.details-panel .mud-paper-outlined {
+    border: 0;
+}
+
+.details-panel .mud-expand-panel .mud-expand-panel-header,
+.details-panel .mud-expand-panel .mud-expand-panel-content {
+    padding-inline: 16px;
+}
+
+.details-panel .mud-expansion-panels .mud-expand-panel.mud-panel-expanded {
+    margin-block: 12px;
+}
+
+.details-panel .mud-expansion-panels .mud-expand-panel.mud-panel-expanded:first-child {
+    margin-top: 0;
+}
+
+/* The icon starts where the text above it does. */
+.details-panel .mud-expand-panel-content .mud-button-text {
+    margin-inline-start: -4px;
+}
+
+.property-table.property-table .mud-table-cell {
+    vertical-align: top;
+}
+
+.property-table.property-table .mud-table-cell:first-child {
+    padding-inline-start: 0;
+}
 
 /* File names are long, so they wrap instead of widening the menu. */
 .fix-match-files { max-width: min(560px, 90vw); }

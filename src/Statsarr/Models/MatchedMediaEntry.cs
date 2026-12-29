@@ -88,8 +88,13 @@ public class MatchedMediaEntry
     }
 
     /// <summary>The name to show. Movies are named by Radarr, or else Plex, like shows are by Sonarr. A download that no service knows is named from its file name.</summary>
-    public string Title => RadarrMovie is { } radarr ? MovieTitle(radarr.Title, radarr.Year) : PlexMovie is { } plex ? MovieTitle(plex.Title, plex.Year)
-        : IsSeasonGroup || SonarrSeries != null || SonarrEpisode != null || PlexEpisode != null ? FileName : ReleaseName.TitleOf(FileName);
+    public string Title => ShowsYear || IsShow ? FullTitle : MovieNames.WithoutYear(FullTitle);
+    /// <summary>Another movie or a show has the same name. <see cref="MovieNames"/> finds out.</summary>
+    public bool ShowsYear { get; set; } = true;
+    private bool IsShow => RadarrMovie == null && PlexMovie == null && (IsSeasonGroup || SonarrSeries != null || SonarrEpisode != null || PlexEpisode != null);
+    /// <summary>The title of a movie always with its year, to search for.</summary>
+    public string FullTitle => RadarrMovie is { } radarr ? MovieTitle(radarr.Title, radarr.Year) : PlexMovie is { } plex ? MovieTitle(plex.Title, plex.Year)
+        : IsShow ? FileName : ReleaseName.TitleOf(FileName);
     public static string MovieTitle(string title, int? year) => year > 0 && !title.EndsWith($"({year})") ? $"{title} ({year})" : title;
 
     public string PlexTitle => PlexMovie?.Title ?? (IsSeasonGroup ? FileName : PlexEpisode?.Title ?? string.Empty);

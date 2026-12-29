@@ -93,6 +93,23 @@ public class TitleRowTests
         Assert.Equal("Unknown.mkv", TitleRow.NameOf(new() { FileName = "Unknown.mkv" }));
     }
 
+    [Fact]
+    public void OnlyAMovieThatSharesItsNameShowsItsYear()
+    {
+        var names = new MovieNames([("Aladdin", 1992), ("Aladdin", 2019), ("The Boys", 1998), ("Ocean's Eleven", 2001), ("Oceans Eleven", 1960), ("1917", 2019), ("1917", 2019)], ["The Boys"]);
+        Assert.Equal(["Aladdin (1992)", "The Boys (1998)", "Ocean's Eleven (2001)", "1917"],
+            [names.Of("Aladdin", 1992), names.Of("The Boys", 1998), names.Of("Ocean's Eleven", 2001), names.Of("1917", 2019)]);
+        Assert.Equal(["Aladdin (2019) · 4K", "1917 · 4K", "Wonder Woman 1984 · 1080p", "Unknown.mkv", "Show - Season 01 · 1080p"],
+            new[] { "Aladdin (2019) · 4K", "1917 (2019) · 4K", "Wonder Woman 1984 (2020) · 1080p", "Unknown.mkv", "Show - Season 01 · 1080p" }.Select(names.Shorten));
+
+        var movie = File("1917.mkv", 1);
+        movie.RadarrMovie = new() { Title = "1917", Year = 2019 };
+        movie.ShowsYear = false;
+        Assert.Equal(("1917", "1917 (2019)"), (movie.Title, movie.FullTitle));
+        // Sonarr decides for shows.
+        Assert.Equal("Matlock (2024)", new MatchedMediaEntry { FileName = "Matlock (2024)", IsSeasonGroup = true, ShowsYear = false }.Title);
+    }
+
     [Theory]
     [InlineData("Uncharted.2022.2160p.WEB-DL.DD5.1.HEVC-CMRG.mkv", "Uncharted (2022) · 4K")]
     [InlineData("True.Detective.S01.1080p.HMAX.WEB-DL-X", "True Detective - Season 01 · 1080p")]

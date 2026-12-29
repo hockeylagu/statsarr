@@ -94,7 +94,7 @@ public class PlexTrashTests : IDisposable
 
         var gone = await CheckAsync();
 
-        Assert.Equal([("Heat (2000)", "4K"), ("Show", "S01E02E03")], gone.Select(g => (g.Title, g.What)));
+        Assert.Equal([("Heat", "4K"), ("Show", "S01E02E03")], gone.Select(g => (g.Title, g.What)));
         Assert.Equal("1 movie · 2 episodes", GoneFile.Summary(gone));
 
         // It came back.

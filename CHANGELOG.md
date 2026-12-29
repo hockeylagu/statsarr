@@ -4,6 +4,22 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- The cards of the **Dashboard** have the same rows: one text size, names on the left, numbers on the right. On phones each fact stays on one line, and the buttons line up with the numbers. **Activity** starts with what needs you.
+- A movie only shows its year when another movie or a show has the same name, like shows do. Searching with the year still works.
+- **Library** is easier to read on phones: the whole width for the title, with the answer beside it, and the size and what was watched below. The buttons of a title are at the top of its details, now also **All details**. The search and the filters take less room.
+- Every play is behind the clock beside **Watched by**, instead of a link on the words.
+- **All details** of a movie has the name of the movie as its title, not of its file. An episode that was not finished says so below its name in the watch history.
+- The boxes to select titles in **Library** are hidden until you press **Select**. Then a click on a title selects it.
+
+### Fixed
+
+- Texts and icons in buttons and rows of the **Dashboard** and **Library** sat a little too high.
+- On phones, a message such as **Marked for deletion** touched the left side of the screen.
+- On phones, an opened title on the Plex, Radarr, Sonarr and qBittorrent pages was squeezed into a narrow strip, with a long empty space.
+- On phones, the arrow of a title in **Library** was over the edge of its card, and the details had a wide empty margin on the left.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added

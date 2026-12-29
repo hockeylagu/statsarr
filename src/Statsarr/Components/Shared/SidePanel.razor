@@ -8,8 +8,8 @@
             <div class="details-panel" role="dialog" aria-modal="true" aria-labelledby="@Id" @onkeydown="CloseOnEscape">
                 <MudDrawerHeader Style="height:auto; min-height:unset;" Class="pa-4 align-start gap-2">
                     <MudText id="@Id" Typo="Typo.h6" HtmlTag="h2" Class="break-any flex-grow-1">@Title</MudText>
-                    <div class="mt-1 flex-none">@Actions</div>
-                    <MudIconButton aria-label="@($"Close {Name}")" Icon="@Icons.Material.Filled.Close" Size="Size.Small" Class="mt-1" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
+                    <div class="panel-action">@Actions</div>
+                    <MudIconButton aria-label="@($"Close {Name}")" Icon="@Icons.Material.Filled.Close" Size="Size.Small" Class="panel-action" OnClick="@(() => OpenChanged.InvokeAsync(false))" />
                 </MudDrawerHeader>
                 @* A divider takes all the height that is left, unless told not to. *@
                 <MudDivider Class="flex-grow-0" />

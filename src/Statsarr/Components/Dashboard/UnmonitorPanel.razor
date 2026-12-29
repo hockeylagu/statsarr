@@ -11,7 +11,7 @@
 
 @if (_count > 0 || _start.Count > 0 || _blocked.Count > 0 || _failed)
 {
-    <MudPaper Class="pa-4">
+    <MudPaper Class="pa-4 panel-card">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
         @if (_count > 0)
         {
@@ -29,11 +29,11 @@
         {
             @foreach (var item in _stop.Take(Shown))
             {
-                @Row(item.Title, Link(item.Title, item.Series), item.Size > 0 ? $"{FormattingHelper.FormatSize(item.Size)} · {item.Summary}" : item.Summary, item.Reason, item.Series, KeepDialog.KeepMonitored)
+                @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.Size > 0 ? $"{item.LastPlayed}{(item.LastPlayed != null ? " · " : "")}{FormattingHelper.FormatSize(item.Size)}" : item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepMonitored)
             }
             @if (_stop.Count > Shown)
             {
-                <div class="pb-2"><MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink></div>
+                <div class="panel-more"><MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink></div>
             }
         }
         @if (_start.Count > 0)
@@ -43,7 +43,7 @@
             <MudCollapse Expanded="_showStart" id="shows-to-start">
                 @foreach (var item in _start.Take(_everyStart ? int.MaxValue : Shown))
                 {
-                    @Row(item.Title, Link(item.Title, item.Series), item.Summary, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
+                    @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
                 @ShowAll(_start.Count, _everyStart, () => _everyStart = !_everyStart)
             </MudCollapse>
@@ -55,7 +55,7 @@
             <MudCollapse Expanded="_showBlocked" id="blocked-shows">
                 @foreach (var show in _blocked.Take(_everyBlocked ? int.MaxValue : Shown))
                 {
-                    @Row(show.Title, Link(show.Title, show), null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
+                    @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
                 }
                 @ShowAll(_blocked.Count, _everyBlocked, () => _everyBlocked = !_everyBlocked)
             </MudCollapse>
@@ -83,18 +83,18 @@
     private RenderFragment ShowAll(int count, bool all, Action toggle) => @<text>
         @if (count > Shown)
         {
-            <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"Show all {count:N0}")</MudButton>
+            <div class="panel-more"><button type="button" class="link-button" @onclick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"See all {count:N0}")</button></div>
         }
     </text>;
 
     private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
 
-    private RenderFragment Row(string title, string? href, string? summary, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="d-flex align-start justify-space-between py-2">
-        <div style="overflow-wrap:anywhere">
+    private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="panel-item">
+        <div>
             <MudLink Href="@href">@title</MudLink>
-            @if (summary != null)
+            @if (progress != null)
             {
-                <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@more">@summary</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary panel-facts" title="@more"><span>@progress</span>@if (when != null) { <span class="fact-dot"> · </span><span>@when</span> }</MudText>
             }
         </div>
         <div class="row-actions">

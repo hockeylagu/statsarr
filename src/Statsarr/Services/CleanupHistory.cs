@@ -120,7 +120,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
                 {
                     StableKey = key, Season = season, FileName = entry.FileName, MarkedAt = DateTime.UtcNow,
                     Title = RetentionPolicyService.IsShowKey(key)
-                        ? (entry.SonarrSeries ?? entry.SonarrEpisode?.Series)?.Title ?? SeasonSuffix().Replace(entry.FileName, "") : entry.Title
+                        ? (entry.SonarrSeries ?? entry.SonarrEpisode?.Series)?.Title ?? SeasonSuffix().Replace(entry.FileName, "") : entry.FullTitle
                 });
                 open.Add(record);
             }
@@ -138,10 +138,11 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
         var records = await db.CleanupRecords.AsNoTracking().Where(r => r.GoneAt != null).ToListAsync(ct);
         if (records.Count == 0) return [];
         var scannedAt = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.FileScannerLastSync).FirstOrDefaultAsync(ct);
+        var names = await MovieNames.LoadAsync(db, ct);
         return records
             .GroupBy(r => (Key: RetentionPolicyService.IsShowKey(r.StableKey) ? r.StableKey : r.Id.ToString(),
                 State: r.FreedAt != null ? CleanedState.Freed : r.GoneAt > scannedAt ? CleanedState.WaitingForScan : CleanedState.StillOnDisk, Day: r.FreedAt?.Date))
-            .Select(g => new CleanedTitle(g.First().Title, g.Select(r => r.Season).OfType<int>().Distinct().Count(),
+            .Select(g => new CleanedTitle(RetentionPolicyService.IsShowKey(g.First().StableKey) ? g.First().Title : names.Shorten(g.First().Title), g.Select(r => r.Season).OfType<int>().Distinct().Count(),
                 g.Select(r => r.Reason).OfType<string>().FirstOrDefault(), g.Max(r => r.FreedAt ?? r.GoneAt)!.Value,
                 g.Key.State == CleanedState.Freed ? g.Sum(r => r.FreedBytes) : g.SelectMany(Read).Sum(f => f.Allocated), g.Key.State))
             .OrderByDescending(t => t.Date).ThenByDescending(t => t.Bytes).ToList();

@@ -9,6 +9,16 @@
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
         <MudText Typo="Typo.subtitle1" Class="mr-auto"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
         <div class="row-actions">
+            @* The row has no room for these on phones. *@
+            <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
+            @if (Rows.Count == 1 && Entry.Seasons == 0 && Entry.Versions == 0)
+            {
+                <span class="d-sm-none"><RowAction Text="All details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {Entry.Title}")" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))" /></span>
+            }
+            @if (_inRow)
+            {
+                <span class="row-actions d-sm-none"><DecisionActions Entry="Entry" Rows="Rows" Compact="true" OnChanged="OnChanged" /></span>
+            }
             <DecisionActions Entry="Entry" Rows="Rows" Show="Show" Compact="!_inRow" BesideRow="_inRow" OnChanged="OnChanged" />
             @* The row of a title without seasons or versions has this button. *@
             @if (Rows.Count == 1 && (Entry.Seasons > 0 || Entry.Versions > 0))
@@ -143,6 +153,8 @@
     [Parameter] public EventCallback<MatchedMediaEntry> OnHistoryClick { get; set; }
     /// <summary>The title was marked, unmarked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>Where to open the title.</summary>
+    [Parameter] public IReadOnlyCollection<AppLink> Apps { get; set; } = [];
     /// <summary>A match was fixed, so everything has to sync.</summary>
 
     /// <summary>Files that Plex still lists, so that nobody looks for them here.</summary>

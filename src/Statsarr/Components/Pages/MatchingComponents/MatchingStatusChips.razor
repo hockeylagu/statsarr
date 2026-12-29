@@ -2,12 +2,12 @@
 
 @if (Matches.Any())
 {
-    <MudStack Row="true" Spacing="1" Class="mb-4" Wrap="Wrap.Wrap">
+    <MudStack Row="true" Spacing="2" Class="chip-row status-chips mb-4" Wrap="Wrap.Wrap">
         @foreach (var preset in _presets.Where(p => _counts.ContainsKey(p.Status)))
         {
             var list = Statsarr.Services.DashboardFilter.ListOf(preset.Status);
             var active = Active == list;
-            <MudChip T="string" @key="list" Size="Size.Small" Color="@(active ? Color.Primary : InOneApp(preset.Status) ? Color.Warning : Color.Default)"
+            <MudChip T="string" @key="list" Class="@(InOneApp(preset.Status) ? "in-one-app" : null)" Size="Size.Small" Color="@(active ? Color.Primary : InOneApp(preset.Status) ? Color.Warning : Color.Default)"
                      Variant="@(active ? Variant.Filled : Variant.Text)" aria-pressed="@(active ? "true" : "false")"
                      OnClick="@(() => OnChanged.InvokeAsync(active ? null : list))">
                 @preset.Label: @_counts[preset.Status].ToString("N0")

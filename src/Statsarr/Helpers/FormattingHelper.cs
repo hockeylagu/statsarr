@@ -2,6 +2,13 @@ namespace Statsarr.Helpers;
 
 public static class FormattingHelper
 {
+    /// <summary>Lines only break after the last dot, not inside what follows it, such as "10 seasons".</summary>
+    public static string KeepLastTogether(string text)
+    {
+        var dot = text.LastIndexOf(" · ", StringComparison.Ordinal);
+        return dot < 0 ? text : $"{text[..dot]}\u00a0· {text[(dot + 3)..].Replace(' ', '\u00a0')}";
+    }
+
     /// <summary>Binary units (1 TiB = 1024^4 bytes), as in qBittorrent, Radarr and Sonarr.</summary>
     public static string FormatSize(long bytes)
     {

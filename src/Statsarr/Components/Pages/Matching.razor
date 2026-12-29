@@ -21,6 +21,11 @@
         <MudToggleItem Value="MatchViewMode.Cleanup" Text="Cleanup" role="radio" />
         <MudToggleItem Value="MatchViewMode.Matches" Text="Matches" role="radio" />
     </MudToggleGroup>
+    @if (ViewMode == MatchViewMode.Cleanup)
+    {
+        <MudButton Variant="@(_selecting ? Variant.Filled : Variant.Outlined)" Color="@(_selecting ? Color.Primary : Color.Default)" StartIcon="@Icons.Material.Filled.Checklist"
+                   aria-pressed="@(_selecting ? "true" : "false")" OnClick="() => Select(!_selecting)">Select</MudButton>
+    }
 </MatchingFilterHeader>
 
 @if (ViewMode == MatchViewMode.Matches)
@@ -29,7 +34,7 @@
 }
 else if (_totals.Any(t => t.Titles > 0))
 {
-    <MudStack Row="true" Spacing="1" Class="mb-4" Wrap="Wrap.Wrap">
+    <MudStack Row="true" Spacing="2" Class="chip-row mb-4" Wrap="Wrap.Wrap">
         @foreach (var total in _totals.Where(t => t.Titles > 0 || t.Group == Group))
         {
             var active = Group == total.Group;
@@ -64,7 +69,7 @@ else if (_matches.Any())
         <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
                           OnShowDetails="ShowAllDetails" OnShowHistory="ShowHistory" OnRefresh="SyncAll"
                           Open="@Open" PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()"
-                          @bind-Selected="_selected">
+                          @bind-Selected="_selected" Selecting="_selecting">
             <Empty>
                 <div class="d-flex flex-column align-center gap-2 py-4">
                     <MudText Typo="Typo.body2">@NothingFits</MudText>
@@ -76,9 +81,9 @@ else if (_matches.Any())
             </Empty>
         </MatchingDataGrid>
     </MudPaper>
-    @if (ViewMode == MatchViewMode.Cleanup)
+    @if (ViewMode == MatchViewMode.Cleanup && _selecting)
     {
-        <SelectionBar Selected="_selected" PartsOf="PartsOf" OnClear="() => _selected = []" OnChanged="OnSelectionChanged" />
+        <SelectionBar Selected="_selected" PartsOf="PartsOf" OnCancel="() => Select(false)" OnChanged="OnSelectionChanged" />
     }
 }
 
@@ -92,6 +97,8 @@ else if (_matches.Any())
     private readonly JustMarked _justMarked = new();
     private List<CleanupTotals> _totals = [];
     private HashSet<MatchedMediaEntry> _selected = [];
+    /// <summary>The boxes to select titles are shown.</summary>
+    private bool _selecting;
     private object? _filters;
     private bool _isLoading;
     private bool _hasPlays;
@@ -219,7 +226,7 @@ else if (_matches.Any())
         bool Contains(string? value) => value?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
         return PartsOf(row).Any(Matches);
 
-        bool Matches(MatchedMediaEntry x) => Contains(x.FileName) || Contains(x.Title) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
+        bool Matches(MatchedMediaEntry x) => Contains(x.FileName) || Contains(x.FullTitle) || Contains(x.PlexMovie?.Title) || Contains(x.PlexEpisode?.Title)
             || Contains(x.RadarrMovie?.Title) || Contains(x.SonarrSeries?.Title) || Contains(x.SonarrEpisode?.Title)
             || Contains(x.Torrent?.Name) || Contains(x.SeerRequest?.RequestedByUsername) || Contains(x.SeerRequest?.Title);
     }
@@ -261,7 +268,7 @@ else if (_matches.Any())
 
     private Task OnSelectionChanged()
     {
-        _selected = [];
+        Select(false);
         return LoadMatches();
     }
 
@@ -338,9 +345,18 @@ else if (_matches.Any())
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?>
             { ["q"] = string.IsNullOrWhiteSpace(value) ? null : value, ["open"] = null }), replace: true);
 
-    private void ChangeView(MatchViewMode mode) =>
+    private void Select(bool selecting)
+    {
+        _selecting = selecting;
+        _selected = [];
+    }
+
+    private void ChangeView(MatchViewMode mode)
+    {
+        Select(false);
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("view",
             mode == MatchViewMode.Matches ? "matches" : null));
+    }
 
     private void ChangeGroup(string? group) =>
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { ["group"] = group, ["open"] = null }));
@@ -378,7 +394,7 @@ else if (_matches.Any())
     {
         _selectedEntry = entry;
         _seasons = SeasonsOf(entry);
-        _detailsTitle = entry.FileName;
+        _detailsTitle = entry.Title;
         _detailsOpen = true;
     }
 }
