@@ -7,6 +7,7 @@ namespace Statsarr.Models;
 /// </summary>
 /// <param name="Season">The latest season that people had time to start.</param>
 /// <param name="Completed">Its episodes watched by whoever watched the most of them.</param>
+/// <param name="LastWatched">The last play of any season, by anyone.</param>
 public sealed record SeasonInterest(int Season, int Completed, int Total, string? User, DateTime? LastWatched)
 {
     /// <summary>A season does not count before its last episode is this old, and a play this recent means that someone still watches.</summary>

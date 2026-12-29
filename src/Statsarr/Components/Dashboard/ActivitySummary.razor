@@ -7,10 +7,13 @@
     <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
             <MudText Typo="Typo.h6" HtmlTag="h2">Activity</MudText>
-            <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true">
+            <MudToggleGroup T="int" Value="Days" ValueChanged="DaysChanged" Color="Color.Primary" Size="Size.Small" Outlined="true" Delimiters="true" role="radiogroup" aria-label="Period">
                 @foreach (var days in DashboardInsights.Periods)
                 {
-                    <MudToggleItem Value="days" Class="px-0 px-sm-3" Style="white-space:nowrap" Text="@FormattingHelper.FormatDays(days)" />
+                    <MudToggleItem Value="days" Style="white-space:nowrap" role="radio" aria-label="@FormattingHelper.FormatDays(days)">
+                        <span class="d-none d-sm-inline">@FormattingHelper.FormatDays(days)</span>
+                        <span class="d-sm-none">@(days >= 60 ? $"{days / 30}m" : $"{days}d")</span>
+                    </MudToggleItem>
                 }
             </MudToggleGroup>
         </MudStack>
@@ -78,7 +81,7 @@
 
         <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-3" OnClick="ToggleAsync" aria-controls="activity-details"
                    aria-expanded="@(_open ? "true" : "false")" EndIcon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">
-            @(_open ? "Less" : "More")
+            Titles, viewers and requests
         </MudButton>
     </MudPaper>
 }

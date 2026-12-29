@@ -5,9 +5,11 @@
     <MudStack Row="true" Spacing="1" Class="mb-4" Wrap="Wrap.Wrap">
         @foreach (var preset in _presets.Where(p => _counts.ContainsKey(p.Status)))
         {
-            <MudChip T="string" Size="Size.Small" Color="@(Active == preset.Status ? Color.Primary : InOneApp(preset.Status) ? Color.Warning : Color.Default)"
-                     Variant="@(Active == preset.Status ? Variant.Filled : Variant.Text)"
-                     OnClick="@(() => OnApplyPreset.InvokeAsync(preset.Status))">
+            var list = Statsarr.Services.DashboardFilter.ListOf(preset.Status);
+            var active = Active == list;
+            <MudChip T="string" @key="list" Size="Size.Small" Color="@(active ? Color.Primary : InOneApp(preset.Status) ? Color.Warning : Color.Default)"
+                     Variant="@(active ? Variant.Filled : Variant.Text)" aria-pressed="@(active ? "true" : "false")"
+                     OnClick="@(() => OnChanged.InvokeAsync(active ? null : list))">
                 @preset.Label: @_counts[preset.Status].ToString("N0")
             </MudChip>
         }
@@ -19,9 +21,9 @@
 
 @code {
     [Parameter] public List<MatchedMediaEntry> Matches { get; set; } = new();
-    /// <summary>The one that is filtered on now.</summary>
-    [Parameter] public MatchStatus? Active { get; set; }
-    [Parameter] public EventCallback<MatchStatus> OnApplyPreset { get; set; }
+    /// <summary>The list that is on now. Each status has its own.</summary>
+    [Parameter] public string? Active { get; set; }
+    [Parameter] public EventCallback<string?> OnChanged { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
 
     private List<MatchedMediaEntry>? _previous;
@@ -46,7 +48,7 @@
         (MatchStatus.PlexOnly, "Plex only"),
         (MatchStatus.RadarrOnly, "Radarr only"),
         (MatchStatus.SonarrOnly, "Sonarr only"),
-        (MatchStatus.QbitOnly, "qBit only")
+        (MatchStatus.QbitOnly, "Downloads not in library")
     };
 
     /// <summary>Nothing to match it with: only one app knows the title.</summary>

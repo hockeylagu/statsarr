@@ -11,7 +11,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 - **Storage:** shows disk use as a treemap, by service and title.
 - **Suggestions:** scores titles by watch history, requests, age and seeding, with the reasons for each score.
 - **Missing hardlinks:** finds videos stored twice on the same disk that could be one file. Statsarr never changes your files.
-- **Matching:** links each Plex title to its Radarr or Sonarr entry and its torrent, including cross-seeds and hardlinks.
+- **Library:** suggests what to delete in **Cleanup**, and in **Matches** links each Plex title to its Radarr or Sonarr entry and its torrent, including cross-seeds and hardlinks.
 - **Gaps:** lists downloads that aren't linked to anything, and titles Radarr and Sonarr don't manage.
 
 Radarr, Sonarr and qBittorrent can each have several instances.
@@ -87,7 +87,7 @@ When an update changes the database, Statsarr first saves a copy in `/config/bac
 
 ## Configuration
 
-Your services are set up in the app. The suggestion rules can be changed with environment variables on the container:
+Your services are set up in the app. You can change the suggestion rules with environment variables on the container:
 
 ```
 Deletion__AddedGraceDays=45

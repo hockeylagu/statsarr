@@ -14,28 +14,77 @@
         </MudTooltip>
         <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(Volume.FreeBytes) free / @FormattingHelper.FormatSize(Volume.TotalBytes)</MudText>
     </MudStack>
-    <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" />
+    <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" aria-label="@($"Used space on {Volume.Label}")" />
     <MudText Typo="Typo.caption" Class="mud-text-secondary">
-        @FormattingHelper.FormatDate(Volume.CapturedAt) · @FormattingHelper.DescribeForecast(Volume)
+        @FormattingHelper.FormatDate(Volume.CapturedAt)@(FormattingHelper.DescribeForecast(Volume) is { } forecast ? $" · {forecast}" : "")
     </MudText>
     @if (Volume.History.Count > 0)
     {
         var start = DateTime.UtcNow.Date.AddDays(1 - Days);
-        var peak = Math.Max(1L, Volume.History.Values.Max());
-        <svg viewBox="@($"0 0 {Days} 32")" preserveAspectRatio="none" role="img"
-             aria-label="Daily used space. Grey ticks indicate missing readings."
-             style="width:100%;height:32px;display:block" class="mt-auto pt-1">
-            @for (var n = 0; n < Days; n++)
+        var window = Volume.History
+            .Where(kv => kv.Key >= start)
+            .OrderBy(kv => kv.Key)
+            .ToList();
+        var min = window.Count > 0 ? window.Min(kv => kv.Value) : 0L;
+        var max = window.Count > 0 ? window.Max(kv => kv.Value) : 0L;
+        var span = max - min;
+        var netDelta = window.Count >= 2 ? window[^1].Value - window[0].Value : (long?)null;
+        long? prevKnown = null;
+
+        <div class="mt-auto pt-1">
+            <svg viewBox="@($"0 0 {Days} 32")" preserveAspectRatio="none" role="img"
+                 aria-label="Daily used space trend zoomed to the visible range. Grey ticks indicate missing readings."
+                 style="width:100%;height:32px;display:block">
+                @for (var n = 0; n < Days; n++)
+                {
+                    var day = start.AddDays(n);
+                    var known = Volume.History.TryGetValue(day, out var used);
+                    int height;
+                    if (!known)
+                    {
+                        height = 2;
+                    }
+                    else if (span > 0)
+                    {
+                        height = 6 + (int)Math.Round((used - min) * 24d / span);
+                    }
+                    else
+                    {
+                        height = 16;
+                    }
+
+                    string tooltip;
+                    if (known)
+                    {
+                        var deltaText = prevKnown.HasValue
+                            ? $" ({FormatSignedDelta(used - prevKnown.Value)})"
+                            : "";
+                        tooltip = $"{day:MMM d} · {FormattingHelper.FormatSize(used)}{deltaText}";
+                        prevKnown = used;
+                    }
+                    else
+                    {
+                        tooltip = $"{day:MMM d} · Missing";
+                    }
+
+                    var color = known ? "var(--mud-palette-info)" : "var(--mud-palette-text-disabled)";
+                    <rect x="@n" y="@(32 - height)" width="0.92" height="@height" fill="@color">
+                        <title>@tooltip</title>
+                    </rect>
+                }
+            </svg>
+            @if (window.Count >= 2)
             {
-                var day = start.AddDays(n);
-                var known = Volume.History.TryGetValue(day, out var used);
-                var height = known ? Math.Max(2, (int)Math.Round(used * 32d / peak)) : 2;
-                var color = known ? "var(--mud-palette-info)" : "var(--mud-palette-text-disabled)";
-                <rect x="@n" y="@(32 - height)" width="0.92" height="@height" fill="@color">
-                    <title>@($"{day:MMM d} · {(known ? FormattingHelper.FormatSize(used) : "Missing")}")</title>
-                </rect>
+                <MudStack Row="true" Justify="Justify.SpaceBetween" Spacing="1" Class="mt-1">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @FormatSignedDelta(netDelta!.Value) over @window.Count readings
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @FormattingHelper.FormatSize(min) – @FormattingHelper.FormatSize(max)
+                    </MudText>
+                </MudStack>
             }
-        </svg>
+        </div>
     }
 </div>
 
@@ -46,4 +95,11 @@
 
     private string ReportedMounts =>
         $"Reported as {string.Join(", ", Disk.Mounts.GroupBy(m => m.VolumePath).Select(g => $"{g.Key} by {string.Join(", ", g.Select(m => m.Source))}"))}";
+
+    private static string FormatSignedDelta(long bytes) => bytes switch
+    {
+        > 0 => $"+{FormattingHelper.FormatSize(bytes)}",
+        < 0 => $"-{FormattingHelper.FormatSize(Math.Abs(bytes))}",
+        _ => "0 B"
+    };
 }

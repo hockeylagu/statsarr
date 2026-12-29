@@ -5,6 +5,7 @@
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject Decisions Choices
 @inject ILogger<CleanupPanel> Logger
 @inject AppLinkService Links
 @inject IMediaMatchingService MatchingService
@@ -13,7 +14,7 @@
 
 @if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
 {
-    <MudPaper Class="pa-4 mud-height-full">
+    <MudPaper Class="pa-4">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
             <MudText Typo="Typo.h6" HtmlTag="h2">Free up space</MudText>
             @if (_recommended.Count == 0 && _paused > 0)
@@ -31,7 +32,18 @@
             }
         }
 
-        @More(_recommended.Count, "matching?group=recommended&sort=size")
+        @if (_recommended.Count > 1)
+        {
+            var shown = _recommended.Take(Shown).ToList();
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="pb-2">
+                @if (_recommended.Count > Shown)
+                {
+                    <MudLink Typo="Typo.body2" Href="matching?group=recommended">See all @_recommended.Count.ToString("N0")</MudLink>
+                }
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@DecisionActions.MarkIcon" Class="row-action ml-auto" Disabled="_marking"
+                           OnClick="() => MarkAsync(shown, true)">Mark @(shown.Count == 2 ? "both" : $"these {shown.Count}")</MudButton>
+            </MudStack>
+        }
 
         @if (_listWeaker)
         {
@@ -40,7 +52,7 @@
             {
                 @Suggestion(item)
             }
-            @More(_weakerItems.Count, "matching?group=weaker&sort=size")
+            @More(_weakerItems.Count, "matching?group=weaker")
         }
 
         @if (_marked.Count > 0)
@@ -65,19 +77,13 @@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@Seasons(item)@FormattingHelper.FormatSize(item.Size)</MudText>
                         }
                     </div>
-                    <div class="d-flex flex-shrink-0">
-                        <MudTooltip Text="Delete">
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="_deleting" OnClick="() => DeleteAsync(item)"
-                                           aria-label="@($"Delete {item.Name}")" />
-                        </MudTooltip>
-                        <MudTooltip Text="Unmark">
-                            <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" OnClick="() => MarkAsync(item, false)"
-                                           aria-label="@($"Unmark {item.Name}")" />
-                        </MudTooltip>
+                    <div class="row-actions">
+                        <RowAction Text="Where to delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="_deleting" Label="@($"Where to delete {item.Name}")" OnClick="() => DeleteAsync(item)" />
+                        <RowAction Text="Unmark" Icon="@Icons.Material.Filled.Undo" Disabled="_marking" Label="@($"Unmark {item.Name}")" OnClick="() => MarkAsync([item], false)" />
                     </div>
                 </div>
             }
-            @More(_marked.Count, "matching?group=marked&sort=size")
+            @More(_marked.Count, "matching?group=marked")
             </MudCollapse>
         }
 
@@ -86,7 +92,7 @@
             <PanelRow Label="Copies that could be hardlinks" Value="@($"{Count(MissingHardlinks.Count, "file")} · {FormattingHelper.FormatSize(MissingHardlinks.Sum(m => m.Size))}")"
                       Open="_showHardlinks" Controls="missing-hardlinks" OnToggle="() => _showHardlinks = !_showHardlinks" />
             <MudCollapse Expanded="_showHardlinks" id="missing-hardlinks">
-            <div style="max-height:320px; overflow-y:auto">
+            <div class="long-list">
             @foreach (var item in MissingHardlinks)
             {
                 <div class="py-1 break-any" @key="item.Original">
@@ -104,15 +110,22 @@
 
         @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
         @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
-        @if (_seeding > 0) { <PanelRow Label="Not suggested: still seeding" Value="@Count(_seeding, "title")" /> }
-        @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
+        @if (_seeding > 0) { <PanelRow Label="Kept while seeding" Value="@($"{Count(_seeding, "title")}{(_seedingSize > 0 ? $" · {FormattingHelper.FormatSize(_seedingSize)}" : "")}")" Href="matching?group=seeding" /> }
+        @if (_paused > 0)
+        {
+            <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" />
+            @foreach (var (text, tab) in Pauses)
+            {
+                <div class="pb-1 break-any" @key="text"><MudLink Typo="Typo.body2" Href="@($"settings?tab={tab}")">@text</MudLink></div>
+            }
+        }
         @if (Cleaned.Count > 0)
         {
             var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
             <PanelRow Label="Cleaned up" Value="@(freed.Count > 0 ? $"{Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(c => c.Bytes))}" : $"{Cleaned.Count:N0} waiting")"
                       Open="_showCleaned" Controls="cleaned" OnToggle="() => _showCleaned = !_showCleaned" />
             <MudCollapse Expanded="_showCleaned" id="cleaned">
-            <div style="max-height:320px; overflow-y:auto">
+            <div class="long-list">
             @foreach (var item in Cleaned)
             {
                 <div class="py-1" style="overflow-wrap:anywhere">
@@ -136,6 +149,8 @@
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
     [Parameter] public List<MissingHardlink> MissingHardlinks { get; set; } = [];
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
+    /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
+    [Parameter] public List<(string Text, string Tab)> Pauses { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
     /// <summary>The dashboard only shows the start of each list. Matching has the rest, in the same order.</summary>
@@ -152,19 +167,14 @@
         @<div class="d-flex align-start justify-space-between py-2" @key="item.Row.Id">
           <div style="overflow-wrap:anywhere">
             <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@item.Name</MudLink>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                @(item.Size > 0 ? FormattingHelper.FormatSize(item.Size) : "Size unverified") · @Seasons(item)@item.Reason
+            @* The title opens in Library, which has the rest. *@
+            <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@($"{Seasons(item)}{item.Reason}")">
+                <MudText Inline="true" Typo="Typo.body2" Color="@Verdict.ColorOf(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "") · @item.ShortReason
             </MudText>
           </div>
-          <div class="d-flex flex-shrink-0">
-              <MudTooltip Text="Mark for deletion">
-                  <MudIconButton Icon="@Icons.Material.Filled.Check" Size="Size.Small" OnClick="() => MarkAsync(item, true)"
-                                 aria-label="@($"Mark {item.Name} for deletion")" />
-              </MudTooltip>
-              <MudTooltip Text="Remove from list">
-                  <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => KeepAsync(item)"
-                                 aria-label="@($"Remove {item.Name} from list")" />
-              </MudTooltip>
+          <div class="row-actions">
+              <RowAction Text="Mark for deletion" Icon="@DecisionActions.MarkIcon" Disabled="_marking" Label="@($"Mark {item.Name} for deletion")" OnClick="() => MarkAsync([item], true)" />
+              <RowAction Text="Keep" Icon="@DecisionActions.KeepIcon" Label="@($"Keep {item.Name}")" OnClick="() => KeepAsync(item)" />
           </div>
         </div>;
 
@@ -173,7 +183,7 @@
 
     private List<MatchedMediaRecord>? _source;
     private List<CleanupItem> _recommended = [], _marked = [], _weakerItems = [];
-    private bool _showHardlinks, _showCleaned, _deleting;
+    private bool _showHardlinks, _showCleaned, _deleting, _marking;
     /// <summary>What was chosen here, if anything.</summary>
     private bool? _showMarked;
     /// <summary>Weaker titles are listed once nothing is suggested or marked. They stay when one of them is marked, so that the next one can be.</summary>
@@ -182,7 +192,7 @@
     // Without suggestions left, deleting the marked titles is what there is to do.
     private bool MarkedOpen => _showMarked ?? (_recommended.Count == 0 && !_listWeaker);
 
-    private long _savings;
+    private long _savings, _seedingSize;
     private int _paused, _seeding, _weaker, _favorites;
 
     protected override void OnParametersSet()
@@ -199,7 +209,7 @@
     private void Summarize()
     {
         List<MatchedMediaRecord> recommended = [], weakerRows = [];
-        long savings = 0;
+        long savings = 0, seedingSize = 0;
         // Counted like the rows of the page that each line opens: a show is one title.
         HashSet<object> weaker = [], paused = [], seeding = [], favorites = [];
 
@@ -213,7 +223,11 @@
                 if (!m.IsPolicyProtected && !m.IsSeeding) savings += m.VerifiedBytes ?? 0;
             }
             if (m.IsDeletionPausedDueToStaleSync) paused.Add(title);
-            if (m.DeletionRule == DeletionRuleService.SeedingRule) seeding.Add(title);
+            if (DashboardFilter.Includes(m, "seeding"))
+            {
+                seeding.Add(title);
+                seedingSize += m.TotalSize;
+            }
             if (DashboardFilter.Includes(m, "weaker"))
             {
                 weaker.Add(title);
@@ -227,6 +241,7 @@
         _weakerItems = CleanupItem.Group(weakerRows, Matches);
         _listWeaker = _recommended.Count == 0 && _weakerItems.Count > 0 && (_listWeaker || _marked.Count == 0);
         _savings = savings;
+        _seedingSize = seedingSize;
         _paused = paused.Count;
         _seeding = seeding.Count;
         _weaker = weaker.Count;
@@ -236,28 +251,27 @@
     private static object Title(MatchedMediaRecord m) =>
         TitleRow.KeyOf(m.StableKey, m.RetentionPolicy, m.IsPolicyProtected, m.DeletionLevel, m.TotalSize, m);
 
-    private async Task MarkAsync(CleanupItem item, bool delete)
+    private async Task MarkAsync(List<CleanupItem> items, bool delete)
     {
-        var entry = item.Row;
+        var what = items.Count == 1 ? items[0].Name : $"{items.Count} titles";
+        _marking = true;
         try
         {
-            if (delete)
-            {
-                foreach (var row in item.MarkRows) await Policies.MarkForDeletionAsync(row);
-            }
-            else await Policies.UnmarkAsync(item.Parts);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not change the deletion mark of {Title}", entry.FileName);
-            Snackbar.Add($"Could not change {item.Name}. Try again.", Severity.Error);
-            return;
-        }
+            if (!await Choices.ChangeAsync(what, delete ? $"Marked {what} for deletion" : $"Unmarked {what}", async () =>
+                {
+                    if (!delete) await Policies.UnmarkAsync(items.SelectMany(i => i.Parts).ToList());
+                    else foreach (var row in items.SelectMany(i => i.MarkRows)) await Policies.MarkForDeletionAsync(row);
+                })) return;
 
-        // Shown at once, while the suggestions are calculated again.
-        foreach (var part in item.Parts) part.RetentionPolicy = delete ? RetentionPolicyType.Delete : RetentionPolicyType.Standard;
-        Summarize();
-        await OnChanged.InvokeAsync();
+            // Shown at once, while the suggestions are calculated again.
+            foreach (var part in items.SelectMany(i => i.Parts)) part.RetentionPolicy = delete ? RetentionPolicyType.Delete : RetentionPolicyType.Standard;
+            Summarize();
+            await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _marking = false;
+        }
     }
 
     // Lists where to delete it, and reads the apps and files again once that is done.
@@ -267,7 +281,7 @@
         try
         {
             var places = await Links.WhereToDeleteAsync(item, await MatchingService.GetMatchedMediaAsync());
-            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, places)) await SyncService.SyncAllAsync(scanFiles: true);
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, places)) await SyncService.SyncAllAsync(scanFiles: true);
         }
         catch (Exception ex)
         {
@@ -282,41 +296,16 @@
 
     private async Task KeepAsync(CleanupItem item)
     {
-        var entry = item.Row;
-        var dialog = await Dialogs.ShowAsync<KeepDialog>("Remove from list", new DialogParameters<KeepDialog> { { d => d.Name, item.Name } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
-        if (await dialog.Result is not { Canceled: false, Data: KeepDialog.Choice choice }) return;
+        if (await KeepDialog.ShowAsync(Dialogs, item.Name) is not { } choice) return;
 
         var ids = item.Parts.Select(p => (p.StableKey, p.FileName)).ToList();
-        List<string> keys = [];
-        try
-        {
-            foreach (var row in item.KeepRows) keys.Add(await Policies.KeepAsync(row, choice.Reason, choice.Until));
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not remove {Title} from the suggestions", entry.FileName);
-            Snackbar.Add($"Could not remove {item.Name}. Try again.", Severity.Error);
-            return;
-        }
+        if (!await Choices.ChangeAsync(item.Name, $"Kept {item.Name}", async () =>
+            {
+                foreach (var row in item.KeepRows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
+            }, () => _removed.ExceptWith(ids))) return;
 
         _removed.UnionWith(ids);
         Summarize();
-        Snackbar.Add($"Removed {item.Name}", Severity.Success, options =>
-        {
-            options.Action = "Undo";
-            options.OnClick = _ => InvokeAsync(() => UndoAsync(ids, keys));
-            // A message with a button otherwise stays until it is closed.
-            options.RequireInteraction = false;
-            options.VisibleStateDuration = 10_000;
-        });
-        await OnChanged.InvokeAsync();
-    }
-
-    private async Task UndoAsync(List<(string, string)> ids, List<string> keys)
-    {
-        foreach (var key in keys) await Policies.DeletePolicyAsync(key);
-        _removed.ExceptWith(ids);
         await OnChanged.InvokeAsync();
     }
 }

@@ -10,6 +10,7 @@
 @inject IStorageVolumeService Volumes
 @inject ISynchronizationService SyncService
 @inject SyncMonitor Monitor
+@inject Decisions Choices
 @inject DashboardInsights Insights
 @inject CleanupHistory Cleanups
 @implements IDisposable
@@ -46,15 +47,15 @@
 @if (_sources.Ready && (_health == null || _health.Items.All(i => i.SettingsTab == "general")))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
-        <MudLink Href="settings">Connect a service</MudLink>
+        <MudLink Href="settings?tab=plex">Set up your services</MudLink>
     </MudAlert>
 }
 
 @if (_mediaDisk is { } media)
 {
-    <StorageOverview Disk="media.Disk" Disks="_disks" Breakdown="_breakdown" MovieCount="_library.Ready ? _movieCount : null"
-                     ShowCount="_library.Ready ? _showCount : null" UnlinkedCount="_matchesLoaded ? _unlinkedCount : null"
-                     Files="@(_library.Ready ? media.Files : _library.Error != null ? [] : null)"
+    <StorageOverview Disk="media.Disk" Disks="_disks" Breakdown="_breakdown" MovieCount="_library.Loaded ? _movieCount : null"
+                     ShowCount="_library.Loaded ? _showCount : null" UnlinkedCount="_matchesLoaded ? _unlinkedCount : null"
+                     Files="@(_library.Loaded ? media.Files : _library.Error != null ? [] : null)"
                      Matches="@(_matchesLoaded || _matching.Error != null ? _matches : null)" />
 }
 else if (_storage.Busy || _library.Busy)
@@ -74,7 +75,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
+        <CleanupPanel Pauses="_health?.Pauses ?? []" Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
         <UnmonitorPanel Matches="_matches" OnChanged="ReloadMatches" />
     </div>
 }
@@ -130,8 +131,9 @@ else if (_activity.Busy)
             {
                 foreach (var i in _health.Items.Where(i => i.LastError == ServiceHealthItem.SignInRequired))
                     list.Add(($"{i.Name}: {i.LastError}", $"settings?tab={i.SettingsTab}"));
-                AddSources(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected
-                    && i.LastError != ServiceHealthItem.SignInRequired, "failed");
+                // Each has its own reason and its own tab.
+                foreach (var i in _health.Items.Where(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected && i.LastError != ServiceHealthItem.SignInRequired))
+                    list.Add(($"{i.Name}: {i.Problem}", $"settings?tab={i.SettingsTab}"));
                 AddSources(i => i.State is SourceHealthState.Overdue, "out of date");
                 AddSources(i => i.State is SourceHealthState.NeverSynced, "never synced");
             }
@@ -150,6 +152,7 @@ else if (_activity.Busy)
     protected override void OnInitialized()
     {
         Monitor.RunsChanged += OnRunsChanged;
+        Choices.Undone += OnUndone;
         _panels = [
             _sources = new("service health", async () => _health = await ServiceHealthService.GetHealthSummaryAsync()),
             _storage = new("disk space", async () => _volumes = await Volumes.GetVolumesAsync(_live)),
@@ -194,7 +197,7 @@ else if (_activity.Busy)
             }
         }
         _unlinkedCount = unlinkedCount;
-        _breakdown = _library.Ready && _mediaDisk is { } media
+        _breakdown = _library.Loaded && _mediaDisk is { } media
             ? StorageBreakdown.Create(media.Disk.Volume.TotalBytes, media.Disk.Volume.FreeBytes,
                 media.Files.Where(f => f.IsMovie).Sum(f => f.Size), media.Files.Where(f => !f.IsMovie).Sum(f => f.Size),
                 _matchesLoaded ? unlinkedBytes : null)
@@ -267,5 +270,11 @@ else if (_activity.Busy)
         StateHasChanged();
     });
 
-    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
+    private Task OnUndone() => InvokeAsync(ReloadMatches);
+
+    public void Dispose()
+    {
+        Monitor.RunsChanged -= OnRunsChanged;
+        Choices.Undone -= OnUndone;
+    }
 }

@@ -16,7 +16,7 @@
 }
 else if (_seriesRecords == null)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else if (!_instances.Any())
 {
@@ -152,7 +152,7 @@ else
         @<MudDataGrid Items="@items" T="SonarrSeriesRecord" Hover="true" Dense="true" Elevation="0"
                       QuickFilter="@QuickFilterSeries" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
             <Columns>
-                <HierarchyColumn T="SonarrSeriesRecord" />
+                <HierarchyColumn T="SonarrSeriesRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
                 <PropertyColumn Property="x => x.Title" Title="Title">
                     <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Sonarr(context.Item)" App="Sonarr" /></CellTemplate>
                 </PropertyColumn>

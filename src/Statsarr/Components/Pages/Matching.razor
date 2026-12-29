@@ -5,26 +5,40 @@
 @inject Statsarr.Services.ISynchronizationService SyncService
 @inject Statsarr.Services.SyncMonitor Monitor
 @inject NavigationManager NavigationManager
+@inject Statsarr.Services.Decisions Choices
 @implements IDisposable
 @using Statsarr.Models
 @using Statsarr.Data
 @using Statsarr.Components.Shared
 @rendermode InteractiveServer
 
-<PageHeader Title="Matching" OnAction="SyncAll" ActionText="Sync all" OnRefreshed="Refreshed" Busy="@(_isLoading || _isSyncing || Monitor.IsRunning)" BusyText="@(_isSyncing || Monitor.IsRunning ? "Syncing..." : "Loading...")" />
+<PageHeader Title="Library" OnAction="SyncAll" ActionText="Sync all" OnRefreshed="Refreshed" Busy="@(_isLoading || _isSyncing || Monitor.IsRunning)" BusyText="@(_isSyncing || Monitor.IsRunning ? "Syncing..." : "Loading...")" />
 
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
                       OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnGroupChanged="ChangeGroup" OnClearAll="ClearAllToggles">
     <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
-                    Size="Size.Medium" Style="width: 220px;">
-        <MudToggleItem Value="MatchViewMode.Cleanup" Text="Cleanup" />
-        <MudToggleItem Value="MatchViewMode.Matches" Text="Matches" />
+                    Size="Size.Medium" Style="width: 220px;" role="radiogroup" aria-label="View">
+        <MudToggleItem Value="MatchViewMode.Cleanup" Text="Cleanup" role="radio" />
+        <MudToggleItem Value="MatchViewMode.Matches" Text="Matches" role="radio" />
     </MudToggleGroup>
 </MatchingFilterHeader>
 
 @if (ViewMode == MatchViewMode.Matches)
 {
-    <MatchingStatusChips Matches="@_matches" Active="ActiveStatus" OnApplyPreset="ApplyStatusPreset" OnClear="ClearAllToggles" />
+    <MatchingStatusChips Matches="@_matches" Active="@Group" OnChanged="ChangeGroup" OnClear="ClearAllToggles" />
+}
+else if (_totals.Any(t => t.Titles > 0))
+{
+    <MudStack Row="true" Spacing="1" Class="mb-4" Wrap="Wrap.Wrap">
+        @foreach (var total in _totals.Where(t => t.Titles > 0 || t.Group == Group))
+        {
+            var active = Group == total.Group;
+            <MudChip T="string" @key="total.Group" Size="Size.Small" Color="@(active ? Color.Primary : Color.Default)" Variant="@(active ? Variant.Filled : Variant.Text)"
+                     aria-pressed="@(active ? "true" : "false")" OnClick="@(() => ChangeGroup(active ? null : total.Group))">
+                @($"{total.Titles:N0} {(total.Group == "marked" ? "marked" : "suggested")}{(total.Bytes > 0 ? $" · {FormattingHelper.FormatSize(total.Bytes)}" : "")}")
+            </MudChip>
+        }
+    </MudStack>
 }
 
 @if (_loadFailed)
@@ -36,30 +50,47 @@
 
 @if (_isLoading && !_matches.Any())
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else if (!_matches.Any() && !_loadFailed)
 {
     <MudAlert Severity="Severity.Info">
-        No media to match yet. <MudLink Href="settings">Configure your services</MudLink>, then select Sync all.
+        No media to match yet. <MudLink Href="settings?tab=plex">Set up your services</MudLink>, then sync them.
     </MudAlert>
 }
 else if (_matches.Any())
 {
     <MudPaper Class="mb-4">
-        <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" SortBySize="@(Sort == "size")"
+        <MatchingDataGrid FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
                           OnShowDetails="ShowAllDetails" OnRefresh="SyncAll"
-                          Open="@Open" PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()" />
+                          Open="@Open" PartsOf="PartsOf" ShowOf="SeasonsOf" HasPlays="_hasPlays" OnChanged="() => LoadMatches()"
+                          @bind-Selected="_selected">
+            <Empty>
+                <div class="d-flex flex-column align-center gap-2 py-4">
+                    <MudText Typo="Typo.body2">@NothingFits</MudText>
+                    @if (HasFilters)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ClearAllToggles">Clear all</MudButton>
+                    }
+                </div>
+            </Empty>
+        </MatchingDataGrid>
     </MudPaper>
+    @if (ViewMode == MatchViewMode.Cleanup)
+    {
+        <SelectionBar Selected="_selected" PartsOf="PartsOf" OnClear="() => _selected = []" OnChanged="OnSelectionChanged" />
+    }
 }
 
-<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Seasons="_seasons" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches()" />
+<ModelViewerPanel @bind-Open="_detailsOpen" Entry="_selectedEntry" Seasons="_seasons" Title="@_detailsTitle" OnPolicyChanged="() => LoadMatches()" CanFix="ViewMode == MatchViewMode.Matches" OnFixed="SyncAll" />
 
 @code {
     private List<MatchedMediaEntry> _matches = new();
     private List<TitleRow> _titles = [];
     private Dictionary<MatchedMediaEntry, List<MatchedMediaEntry>> _parts = [];
     private readonly JustMarked _justMarked = new();
+    private List<CleanupTotals> _totals = [];
+    private HashSet<MatchedMediaEntry> _selected = [];
     private object? _filters;
     private bool _isLoading;
     private bool _hasPlays;
@@ -68,7 +99,6 @@ else if (_matches.Any())
     /// <summary>The title that a link opened, see <see cref="TitleLink.Cleanup"/>.</summary>
     [SupplyParameterFromQuery] public string? Open { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
-    [SupplyParameterFromQuery] public string? Sort { get; set; }
     // "analysis" is its earlier name.
     private MatchViewMode ViewMode => View is "matches" or "analysis" ? MatchViewMode.Matches : MatchViewMode.Cleanup;
 
@@ -86,7 +116,13 @@ else if (_matches.Any())
     [Parameter, SupplyParameterFromQuery] public bool? Incomplete { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Downloaded { get; set; }
     [Parameter, SupplyParameterFromQuery] public bool? Dropped { get; set; }
+    /// <summary>In GB.</summary>
+    [SupplyParameterFromQuery] public int? Larger { get; set; }
+    [SupplyParameterFromQuery] public string? Watched { get; set; }
+    /// <summary>At least this many months ago.</summary>
+    [SupplyParameterFromQuery] public int? Added { get; set; }
     [SupplyParameterFromQuery] public string? Group { get; set; }
+    private RowFilter RowFilter => new(Larger, Watched, Added);
     // Cleanup starts with the highest score. Matches keeps the order by name.
     // A show is listed when any of its seasons fits.
     private IEnumerable<MatchedMediaEntry> FilteredMatches
@@ -98,9 +134,27 @@ else if (_matches.Any())
             if (ViewMode == MatchViewMode.Cleanup)
             {
                 var kept = rows.ToHashSet();
-                return _titles.Where(t => t.Parts.Any(kept.Contains)).Select(t => t.Entry).OrderBy(m => m.CleanupRank);
+                // The size and the plays that count are those of the whole show, like in the table.
+                return _titles.Where(t => t.Parts.Any(kept.Contains)).Select(t => t.Entry).Where(FitsRow).OrderBy(m => m.CleanupRank);
             }
+            rows = rows.Where(FitsRow);
             return Candidates == true || Group is "recommended" or "weaker" or "marked" or "unmonitor" ? rows.OrderBy(m => m.CleanupRank) : rows;
+        }
+    }
+
+    private bool FitsRow(MatchedMediaEntry row) => RowFilter.Fits(row, _hasPlays, DateTime.UtcNow);
+
+    private bool HasFilters => !string.IsNullOrWhiteSpace(Search) || !string.IsNullOrWhiteSpace(Group) || Filters.Any(f => f.Value != null);
+
+    /// <summary>Names what leaves the table empty.</summary>
+    private string NothingFits
+    {
+        get
+        {
+            var filters = Filters.Where(f => f.Value != null).Select(f => f.Text).ToList();
+            if (!string.IsNullOrWhiteSpace(Group)) filters.Insert(0, $"List: {MatchingFilterHeader.FormatGroupLabel(Group)}");
+            var search = string.IsNullOrWhiteSpace(Search) ? "" : $" for “{Search.Trim()}”";
+            return filters.Count == 0 ? $"Nothing found{search}." : $"Nothing found{search} with {string.Join(", ", filters)}.";
         }
     }
 
@@ -120,8 +174,13 @@ else if (_matches.Any())
 
     protected override void OnParametersSet()
     {
-        var filters = (Group, Search, Candidates, Dropped, Incomplete, Downloaded, (Plex, Radarr, Sonarr, Qbit));
-        if (!filters.Equals(_filters)) _justMarked.Clear();
+        var filters = (Group, Search, Candidates, Dropped, Incomplete, Downloaded, RowFilter, (Plex, Radarr, Sonarr, Qbit));
+        if (!filters.Equals(_filters))
+        {
+            _justMarked.Clear();
+            // Nobody should decide on titles that are out of sight.
+            _selected = [];
+        }
         _filters = filters;
     }
 
@@ -164,6 +223,7 @@ else if (_matches.Any())
     protected override async Task OnInitializedAsync()
     {
         Monitor.RunsChanged += OnRunsChanged;
+        Choices.Undone += OnUndone;
         await LoadMatches();
     }
 
@@ -188,9 +248,24 @@ else if (_matches.Any())
         StateHasChanged();
     });
 
+    private static (string, string, bool) SelectionKey(MatchedMediaEntry e) =>
+        (Statsarr.Services.RetentionPolicyService.Keys(e).First(), e.FileName, e.RetentionPolicy == RetentionPolicyType.Delete);
+
     private Task Refreshed(bool changed) => changed ? LoadMatches() : Task.CompletedTask;
 
-    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
+    private Task OnUndone() => InvokeAsync(LoadMatches);
+
+    private Task OnSelectionChanged()
+    {
+        _selected = [];
+        return LoadMatches();
+    }
+
+    public void Dispose()
+    {
+        Monitor.RunsChanged -= OnRunsChanged;
+        Choices.Undone -= OnUndone;
+    }
 
     private async Task LoadMatches()
     {
@@ -212,6 +287,10 @@ else if (_matches.Any())
             _hasPlays = _matches.Any(m => m.TautulliHistory.Count > 0 || m.GroupedEntries.Any(e => e.TautulliHistory.Count > 0));
             _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
+            _totals = [CleanupTotals.For("recommended", _titles), CleanupTotals.For("marked", _titles)];
+            // The same titles, as they are now.
+            var keys = _selected.Select(SelectionKey).ToHashSet();
+            _selected = keys.Count == 0 ? [] : _titles.Select(t => t.Entry).Where(e => CleanupTotals.CanSelect(e) && keys.Contains(SelectionKey(e))).ToHashSet();
             if (_selectedEntry is { } selected)
                 _selectedEntry = _matches.FirstOrDefault(m => m.FileName == selected.FileName &&
                     Statsarr.Services.RetentionPolicyService.Keys(m).First() == Statsarr.Services.RetentionPolicyService.Keys(selected).First());
@@ -229,20 +308,26 @@ else if (_matches.Any())
         }
     }
 
-    // Matches has the counts above its table for the apps.
-    private MatchingFilterHeader.Filter[] Filters =>
+    /// <summary>Those for this view, and any other that a link turned on.</summary>
+    private MatchingFilterHeader.Filter[] Filters => [.. AllFilters.Where(f => f.Value != null || f.Key is not ("candidates" or "dropped")
+        && (ViewMode == MatchViewMode.Matches || f.Key is "larger" or "watched" or "added" or "incomplete"))];
+
+    private MatchingFilterHeader.Filter[] AllFilters =>
     [
-        new("plex", "Plex", Plex, InPanel: ViewMode == MatchViewMode.Cleanup),
-        new("radarr", "Radarr", Radarr, InPanel: ViewMode == MatchViewMode.Cleanup),
-        new("sonarr", "Sonarr", Sonarr, InPanel: ViewMode == MatchViewMode.Cleanup),
-        new("qbit", "qBittorrent", Qbit, InPanel: ViewMode == MatchViewMode.Cleanup),
-        new("candidates", "Deletion candidate", Candidates, "Yes", "No"),
-        new("dropped", "Tried, then dropped", Dropped, "Yes", "No"),
-        new("incomplete", "Incomplete season", Incomplete, "Yes", "No"),
-        new("downloaded", "Downloaded", Downloaded, "Yes", "No")
+        new("larger", "Larger than", Larger?.ToString(), [.. RowFilter.Sizes.Select(s => ($"{s}", $"{s} GB"))]),
+        new("watched", "Watched", string.IsNullOrEmpty(Watched) ? null : Watched, [(RowFilter.Never, "Never"), (RowFilter.Started, "Started, not finished"), (RowFilter.Finished, "To the end"), (RowFilter.Dropped, "Tried, then dropped")]),
+        new("added", "Added", Added?.ToString(), [.. RowFilter.Months.Select(m => ($"{m}", $"Over {(m < 12 ? $"{m} months" : m == 12 ? "a year" : $"{m / 12} years")} ago"))]),
+        MatchingFilterHeader.Filter.YesNo("plex", "Plex", Plex, "Present", "Missing"),
+        MatchingFilterHeader.Filter.YesNo("radarr", "Radarr", Radarr, "Present", "Missing"),
+        MatchingFilterHeader.Filter.YesNo("sonarr", "Sonarr", Sonarr, "Present", "Missing"),
+        MatchingFilterHeader.Filter.YesNo("qbit", "qBittorrent", Qbit, "Present", "Missing"),
+        MatchingFilterHeader.Filter.YesNo("candidates", "Deletion candidate", Candidates),
+        MatchingFilterHeader.Filter.YesNo("dropped", "Tried, then dropped", Dropped),
+        MatchingFilterHeader.Filter.YesNo("incomplete", "Incomplete season", Incomplete),
+        MatchingFilterHeader.Filter.YesNo("downloaded", "Downloaded", Downloaded)
     ];
 
-    private void ChangeFilter((string Key, bool? Value) change) =>
+    private void ChangeFilter((string Key, string? Value) change) =>
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { [change.Key] = change.Value, ["open"] = null }));
 
     private void ChangeSearch(string? value) =>
@@ -263,39 +348,6 @@ else if (_matches.Any())
         cleared["group"] = null;
         cleared["open"] = null;
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(cleared));
-    }
-
-    private static (bool Plex, bool Radarr, bool Sonarr, bool Qbit) Apps(MatchStatus status) => status switch
-    {
-        MatchStatus.AllThreeRadarr => (true, true, false, true),
-        MatchStatus.AllThreeSonarr => (true, false, true, true),
-        MatchStatus.PlexAndRadarr => (true, true, false, false),
-        MatchStatus.PlexAndSonarr => (true, false, true, false),
-        MatchStatus.PlexAndQbit => (true, false, false, true),
-        MatchStatus.RadarrAndQbit => (false, true, false, true),
-        MatchStatus.SonarrAndQbit => (false, false, true, true),
-        MatchStatus.PlexOnly => (true, false, false, false),
-        MatchStatus.RadarrOnly => (false, true, false, false),
-        MatchStatus.SonarrOnly => (false, false, true, false),
-        MatchStatus.QbitOnly => (false, false, false, true),
-        _ => throw new ArgumentOutOfRangeException(nameof(status))
-    };
-
-    private MatchStatus? ActiveStatus => (Plex, Radarr, Sonarr, Qbit) is (bool plex, bool radarr, bool sonarr, bool qbit)
-        ? Enum.GetValues<MatchStatus>().Cast<MatchStatus?>().FirstOrDefault(s => Apps(s!.Value) == (plex, radarr, sonarr, qbit)) : null;
-
-    private void ApplyStatusPreset(MatchStatus status)
-    {
-        var (plex, radarr, sonarr, qbit) = Apps(status);
-        var values = new Dictionary<string, object?>
-        {
-            ["group"] = null,
-            ["plex"] = plex,
-            ["radarr"] = radarr,
-            ["sonarr"] = sonarr,
-            ["qbit"] = qbit
-        };
-        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(values));
     }
 
     /// <summary>Every row of the same show, because how far someone got only makes sense for the whole show.</summary>

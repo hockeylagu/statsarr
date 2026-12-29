@@ -120,13 +120,11 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
     }
 
-    public Task<string> KeepAsync(MatchedMediaRecord row, string reason, DateOnly? until = null, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        return SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever, reason.Trim(), until, ct);
-    }
+    public Task<string> KeepAsync(MatchedMediaRecord row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
+        SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever,
+            string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), until, ct);
 
-    public Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string reason, DateOnly? until = null, CancellationToken ct = default) =>
+    public Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
         KeepAsync(new MatchedMediaRecord { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }, reason, until, ct);
 
     // The prefix keeps this choice apart from the ones about deleting the show.
@@ -207,6 +205,65 @@ public class RetentionPolicyService : IRetentionPolicyService
         await db.SaveChangesAsync(ct);
         LogRemoved(marks);
         if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+    }
+
+    public async Task<Func<Task>> ChangeTogetherAsync(Func<Task> change)
+    {
+        var before = await GetPoliciesAsync();
+        try
+        {
+            await change();
+        }
+        catch
+        {
+            await RestoreAsync(before, await GetPoliciesAsync());
+            throw;
+        }
+        var after = await GetPoliciesAsync();
+        return () => RestoreAsync(before, after);
+    }
+
+    /// <summary>Takes back what changed between the two, except where something changed again since.</summary>
+    private async Task RestoreAsync(List<RetentionPolicyRecord> before, List<RetentionPolicyRecord> after)
+    {
+        static (RetentionPolicyType, DateOnly?, string?, DateTime)? State(RetentionPolicyRecord? record) =>
+            record == null ? null : (record.Policy, record.KeepUntilDate, record.Notes, record.UpdatedAt);
+
+        var (old, made) = (before.ToDictionary(p => p.StableKey), after.ToDictionary(p => p.StableKey));
+        var changed = old.Keys.Union(made.Keys).Where(k => State(old.GetValueOrDefault(k)) != State(made.GetValueOrDefault(k))).ToList();
+        if (changed.Count == 0) return;
+
+        using var db = await _dbContextFactory.CreateDbContextAsync();
+        var now = (await db.RetentionPolicies.ToListAsync()).ToDictionary(p => p.StableKey);
+        List<string> skipped = [];
+        List<RetentionPolicyRecord> removed = [];
+        List<(RetentionPolicyRecord Record, string Before)> restored = [];
+        foreach (var key in changed)
+        {
+            var current = now.GetValueOrDefault(key);
+            if (State(current) != State(made.GetValueOrDefault(key)))
+            {
+                skipped.Add((current ?? made.GetValueOrDefault(key) ?? old[key]).Title);
+                continue;
+            }
+            if (!old.TryGetValue(key, out var record))
+            {
+                db.RetentionPolicies.Remove(current!);
+                removed.Add(current!);
+                continue;
+            }
+            var was = current == null ? "" : Choice(current);
+            if (current == null) db.RetentionPolicies.Add(current = new RetentionPolicyRecord { StableKey = key });
+            (current.Aliases, current.MediaType, current.Title) = (record.Aliases, record.MediaType, record.Title);
+            (current.Policy, current.KeepUntilDate, current.Notes, current.UpdatedAt) = (record.Policy, record.KeepUntilDate, record.Notes, record.UpdatedAt);
+            restored.Add((current, was));
+        }
+        await db.SaveChangesAsync();
+        LogRemoved(removed);
+        foreach (var (record, was) in restored) LogSet(record, was);
+        if (_matchStore != null && removed.Count + restored.Count > 0) await _matchStore.MarkStaleAsync();
+        if (skipped.Count > 0)
+            throw new InvalidOperationException($"{(skipped.Count == 1 ? skipped[0] : $"{skipped.Count} titles")} changed again since, so nothing was undone there.");
     }
 
     public async Task DeletePolicyAsync(string stableKey, CancellationToken ct = default)

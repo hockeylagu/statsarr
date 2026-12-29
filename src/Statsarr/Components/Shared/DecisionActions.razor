@@ -3,6 +3,7 @@
 @using Statsarr.Models
 @using Statsarr.Services
 @inject IRetentionPolicyService Policies
+@inject Decisions Choices
 @inject IDialogService Dialogs
 @inject AppLinkService Links
 @inject ISynchronizationService SyncService
@@ -13,24 +14,29 @@
 {
     if (!OnlyMark)
     {
-        @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}")
+        if (!BesideRow) { @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}") }
         if (!Compact)
         {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Delete</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
         }
     }
 }
+else if (BesideRow) { }
 else if (Decided is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate)
 {
     if (!OnlyMark && !Entry.IsKeptByTag) { @Button("Stop keeping", Icons.Material.Filled.Undo, UnkeepAsync, $"Stop keeping {Name}") }
 }
 else if (Entry.IsDownloaded)
 {
-    @Button(MarkText ?? $"Mark {(Scoped ? "" : _isShow ? "show " : Rows.Count > 1 ? "movie " : Entry.IsVersion ? "this version " : "")}for deletion", Icons.Material.Filled.Check, MarkAsync, $"Mark {Name} for deletion")
-    if (!OnlyMark) { @Button(Scoped ? "Keep" : _isShow ? "Keep show" : Entry.IsVersion && Rows.Count == 1 ? "Keep this version" : "Keep", Icons.Material.Filled.BookmarkAdd, KeepAsync, $"Keep {Name}") }
+    @Button(MarkText ?? $"Mark {(Scoped ? "" : _isShow ? "show " : Rows.Count > 1 ? "movie " : Entry.IsVersion ? "this version " : "")}for deletion", MarkIcon, MarkAsync, $"Mark {Name} for deletion")
+    if (!OnlyMark) { @Button(Scoped ? "Keep" : _isShow ? "Keep show" : Entry.IsVersion && Rows.Count == 1 ? "Keep this version" : "Keep", KeepIcon, KeepAsync, $"Keep {Name}") }
 }
 
 @code {
+    // The same everywhere. What monitors a title in Radarr and Sonarr has the bookmark.
+    public const string MarkIcon = Icons.Material.Outlined.Delete;
+    public const string KeepIcon = Icons.Material.Outlined.Shield;
+
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
     /// <summary>The seasons of a show, the files of a movie, or the title alone.</summary>
     [Parameter, EditorRequired] public List<MatchedMediaEntry> Rows { get; set; } = [];
@@ -40,6 +46,8 @@ else if (Entry.IsDownloaded)
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
     [Parameter] public string? MarkText { get; set; }
+    /// <summary>The row above has the icons, so only what is not there shows.</summary>
+    [Parameter] public bool BesideRow { get; set; }
     /// <summary>Decides on these rows alone, and not on their whole show.</summary>
     [Parameter] public bool OnlyThis { get; set; }
     /// <summary>A heading says what the buttons are about, so they don't repeat it.</summary>
@@ -48,38 +56,27 @@ else if (Entry.IsDownloaded)
     [Parameter] public RetentionPolicyType? Choice { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
+    /// <summary>Whether the row of a title has its icons in Cleanup. The others have them once they are open.</summary>
+    public static bool InRow(MatchedMediaEntry entry) => entry.DeletionLevel != DeletionPriority.None || entry.RetentionPolicy == RetentionPolicyType.Delete;
+
     private bool _isShow, _busy;
 
-    protected override void OnParametersSet() => _isShow = !OnlyThis && RetentionPolicyService.IsShowKey(Policies.ResolveStableKey(Entry));
+    protected override void OnParametersSet() => _isShow = Decisions.IsShow(Entry, OnlyThis);
 
     private RetentionPolicyType Decided => Choice ?? Entry.RetentionPolicy;
 
-    private string Name => _isShow ? Row.FileName : OnlyThis && Entry.IsSeasonGroup ? Entry.FileName : Rows.Count > 1 && Entry.Versions == 0 ? Entry.Title : TitleRow.NameOf(Entry);
+    private string Name => _isShow ? Decisions.Whole(Entry, Rows).FileName : OnlyThis && Entry.IsSeasonGroup ? Entry.FileName : Rows.Count > 1 && Entry.Versions == 0 ? Entry.Title : TitleRow.NameOf(Entry);
 
     private RenderFragment Button(string text, string icon, Func<Task> action, string label) => Compact
-        ? @<MudTooltip Text="@text"><MudIconButton Icon="@icon" Size="Size.Small" Disabled="_busy" aria-label="@label" OnClick="action" /></MudTooltip>
+        ? @<RowAction Text="@text" Icon="@icon" Label="@label" Disabled="_busy" OnClick="action" />
         : @<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@icon" Disabled="_busy" OnClick="action">@text</MudButton>;
 
-    // A show is decided as a whole, like on the dashboard.
-    private MatchedMediaRecord Row => new()
+    private Task MarkAsync() => ChangeAsync($"Marked {Name} for deletion", async () =>
     {
-        FileName = _isShow ? System.Text.RegularExpressions.Regex.Replace(Entry.FileName, @" - Season \d+$", "") : Rows.Count > 1 ? Entry.Title : Entry.FileName,
-        StableKey = Policies.ResolveStableKey(Entry),
-        IsWholeShow = _isShow
-    };
-
-    private MatchedMediaRecord Record(MatchedMediaEntry part) => new()
-    {
-        FileName = part.FileName, StableKey = Policies.ResolveStableKey(part), IsSeasonGroup = part.IsSeasonGroup, SeasonNumber = part.SeasonNumber, IsVersion = part.IsVersion
-    };
-
-    // Each file of a movie has its own mark, so that a file added later is not marked with them.
-    private Task MarkAsync() => ChangeAsync(async () =>
-    {
-        foreach (var row in _isShow ? [Row] : Rows.Select(Record)) await Policies.MarkForDeletionAsync(row);
+        foreach (var row in Decisions.MarkRows(Entry, Rows, OnlyThis)) await Policies.MarkForDeletionAsync(row);
     });
 
-    private Task UnmarkAsync() => ChangeAsync(() => Policies.UnmarkAsync(Rows.Select(Record).ToList(), OnlyThis));
+    private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis));
 
     // Lists where to delete it, and reads the apps and files again once that is done.
     private async Task DeleteAsync()
@@ -90,7 +87,7 @@ else if (Entry.IsDownloaded)
             var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
             var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
             var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole);
-            if (await DeleteDialog.ShowAsync(Dialogs, Name, places)) await SyncService.SyncAllAsync(scanFiles: true);
+            if (await DeleteDialog.ShowAsync(Dialogs, Name, Rows.Sum(r => r.VerifiedBytes ?? 0), places)) await SyncService.SyncAllAsync(scanFiles: true);
         }
         catch (Exception ex)
         {
@@ -103,34 +100,24 @@ else if (Entry.IsDownloaded)
         }
     }
 
-    private Task UnkeepAsync() => ChangeAsync(() => Policies.UnkeepAsync(Rows.Select(Record).ToList(), OnlyThis));
+    private Task UnkeepAsync() => ChangeAsync($"Stopped keeping {Name}", () => Policies.UnkeepAsync(Decisions.Records(Rows), OnlyThis));
 
-    // All files: keep the movie, and with it a better file that comes later.
-    private Task KeepAsync() => KeepAsync(_isShow || Rows.Count == Rows[0].VersionCount ? [Row] : Rows.Select(Record).ToList(), Name);
-
-    private async Task KeepAsync(List<MatchedMediaRecord> rows, string name)
+    private async Task KeepAsync()
     {
-        var dialog = await Dialogs.ShowAsync<KeepDialog>("Keep", new DialogParameters<KeepDialog> { { d => d.Name, name }, { d => d.Action, "Keep" } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
-        if (await dialog.Result is { Canceled: false, Data: KeepDialog.Choice choice })
-            await ChangeAsync(async () =>
+        var (name, rows) = (Name, Decisions.KeepRows(Entry, Rows, OnlyThis));
+        if (await KeepDialog.ShowAsync(Dialogs, name) is { } choice)
+            await ChangeAsync($"Kept {name}", async () =>
             {
-                foreach (var kept in rows) await Policies.KeepAsync(kept, choice.Reason, choice.Until);
+                foreach (var row in rows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
             });
     }
 
-    private async Task ChangeAsync(Func<Task> change)
+    private async Task ChangeAsync(string done, Func<Task> change)
     {
         _busy = true;
         try
         {
-            await change();
-            await OnChanged.InvokeAsync();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not change {Title}", Entry.FileName);
-            Snackbar.Add($"Could not change {Entry.Title}. Try again.", Severity.Error);
+            if (await Choices.ChangeAsync(Name, done, change)) await OnChanged.InvokeAsync();
         }
         finally
         {

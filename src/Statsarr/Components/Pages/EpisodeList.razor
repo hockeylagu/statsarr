@@ -4,13 +4,13 @@
 
 @if (_episodes == null)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else
 {
     <MudDataGrid Items="@_episodes" T="SonarrEpisodeRecord" Dense="true" Hover="true" Elevation="0">
         <Columns>
-            <HierarchyColumn T="SonarrEpisodeRecord" />
+            <HierarchyColumn T="SonarrEpisodeRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
             <PropertyColumn Property="x => x.SeasonNumber * 10000 + x.EpisodeNumber" Title="Episode">
                 <CellTemplate>S@(context.Item.SeasonNumber.ToString("D2"))E@(context.Item.EpisodeNumber.ToString("D2"))</CellTemplate>
             </PropertyColumn>

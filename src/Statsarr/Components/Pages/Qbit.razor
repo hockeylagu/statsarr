@@ -15,7 +15,7 @@
 }
 else if (_isLoading && !_instances.Any())
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else if (!_instances.Any())
 {
@@ -44,7 +44,7 @@ else
                 <MudDataGrid Items="@TorrentsOf(instance)" T="TorrentRecord" Hover="true" Dense="true" Elevation="0"
                              QuickFilter="@QuickFilterTorrents" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
-                        <HierarchyColumn T="TorrentRecord" />
+                        <HierarchyColumn T="TorrentRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Name" /></CellTemplate></HierarchyColumn>
                         <PropertyColumn Property="x => x.Name" Title="Name">
                             <CellTemplate><div class="break-any file-name">@context.Item.Name <OpenInApp Href="@_links?.Qbittorrent(context.Item)" App="qBittorrent" /></div></CellTemplate>
                         </PropertyColumn>
@@ -95,7 +95,7 @@ else
                             }
                             else
                             {
-                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
                             }
                         </div>
                     </ChildRowContent>

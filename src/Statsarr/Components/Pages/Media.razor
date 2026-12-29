@@ -17,7 +17,7 @@
 }
 else if (_isLoading && !_libraries.Any())
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else if (!_libraries.Any())
 {
@@ -58,7 +58,7 @@ else
         <MudTabPanel Text="Movies">
             <MudDataGrid Items="@FilteredMovies" T="PlexMovieRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
-                    <HierarchyColumn T="PlexMovieRecord" />
+                    <HierarchyColumn T="PlexMovieRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
                     <PropertyColumn Property="x => x.Title" Title="Title">
                         <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Plex(context.Item.PlexKey)" App="Plex" /></CellTemplate>
                     </PropertyColumn>
@@ -102,7 +102,7 @@ else
         <MudTabPanel Text="Shows">
             <MudDataGrid Items="@FilteredShows" T="PlexShowRecord" Hover="true" Dense="true" Elevation="0" QuickFilter="@QuickFilterShows" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
-                    <HierarchyColumn T="PlexShowRecord" />
+                    <HierarchyColumn T="PlexShowRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
                     <PropertyColumn Property="x => x.Title" Title="Title">
                         <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Plex(context.Item.PlexKey)" App="Plex" /></CellTemplate>
                     </PropertyColumn>
@@ -122,7 +122,7 @@ else
                     <div class="px-4 py-2">
                             @if (!_showEpisodes.ContainsKey(showKey))
                             {
-                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
                             }
                             else
                             {

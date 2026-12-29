@@ -42,7 +42,7 @@ public class FormattingHelperTests
 
         Assert.Equal("Reading overdue, forecast paused", FormattingHelper.DescribeForecast(Volume(true, 30, 1024, 10)));
         Assert.Contains("Full in about 12 days at 1.00\u00A0GiB per day", FormattingHelper.DescribeForecast(Volume(false, 30, 1L << 30, 12)));
-        Assert.Equal("Forecast available after 10 more daily readings", FormattingHelper.DescribeForecast(Volume(false, 20, null, null)));
+        Assert.Null(FormattingHelper.DescribeForecast(Volume(false, 20, null, null)));
         Assert.Equal("No growth over the last 30 readings", FormattingHelper.DescribeForecast(Volume(false, 30, 0, null)));
     }
 

@@ -36,10 +36,20 @@ else if (_current.Size > 0)
         <span class="map-muted map-total">@FormattingHelper.FormatSize(_current.Size) </span>
         @if (_current.Search is { } search) { <MudLink Href="@Matching(search)">Open in Cleanup</MudLink> }
     </div>
+    @if (_services.Count > 1)
+    {
+        @* The bar has one colour for movies and one for shows. Here each instance has its own. *@
+        <div class="map-path map-muted">
+            @foreach (var service in _services)
+            {
+                <span><span class="map-key" style="@($"--kind:{service.Color}")" aria-hidden="true"></span> @service.Name</span>
+            }
+        </div>
+    }
     <div class="map">
         @* The list next to it holds the same items for the keyboard and screen readers. *@
         <div class="map-tiles" aria-hidden="true">@Tiles(_tiles)</div>
-        <div class="map-list">
+        <div class="map-list @(_all ? null : "map-short")">
             @if (_current.Parent == null) { <MudText Typo="Typo.subtitle2" HtmlTag="h3">Largest titles</MudText> }
             @foreach (var node in _rows.Take(Listed))
             {
@@ -51,12 +61,19 @@ else if (_current.Size > 0)
                         else { @node.Name }
                     </span>
                     <span class="map-size">@FormattingHelper.FormatSize(node.Size)</span>
-                    <span class="map-size map-muted">@Percent(node)</span>
+                    @* Of a whole disk, almost every title is less than 1%. *@
+                    @if (_current.Parent != null) { <span class="map-size map-muted">@Percent(node)</span> }
                 </div>
             }
             @if (_current.Parent != null && _rows.Count > Listed)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">and @((_rows.Count - Listed).ToString("N0")) more</MudText>
+                <MudText Typo="Typo.caption" Class="@($"mud-text-secondary {(_all ? "" : "map-after-short")}")">and @((_rows.Count - Listed).ToString("N0")) more</MudText>
+            }
+            @* On a small screen the list has no scrollbar of its own, so it starts short. *@
+            @if (_rows.Count > Short)
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" Class="map-more" OnClick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")"
+                           EndIcon="@(_all ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@(_all ? "Less" : $"{Math.Min(_rows.Count, Listed) - Short:N0} more")</MudButton>
             }
         </div>
     </div>
@@ -77,13 +94,15 @@ else if (_current.Size > 0)
 
     // Sizes the layout is calculated for. The tiles themselves are placed in percentages, so they follow the real width.
     private const double MapWidth = 600, MapHeight = 480, Header = 20, Edge = 1, LineHeight = 16;
-    private const int Listed = 200;
+    private const int Listed = 200, Short = 10; // The style sheet has the 10 too.
+    private bool _all;
 
     private (List<MediaFile>?, StorageBreakdown?, List<MatchedMediaRecord>?) _source;
     private StorageNode? _current;
     private Target? _view;
     private List<Tile> _tiles = [];
     private List<StorageNode> _rows = [];
+    private List<StorageService> _services = [];
     private bool _failed;
 
     protected override Task OnParametersSetAsync()
@@ -130,9 +149,11 @@ else if (_current.Size > 0)
         // A file opens what it belongs to.
         if (node.Children.Count == 0 && node.Parent != null) node = node.Parent;
         _current = node;
+        _all = false;
         // The storage bar already lists the categories, so start with the titles in them.
         _rows = node.Parent != null ? node.Children : node.Children.SelectMany(c => c.Children).OrderByDescending(c => c.Size).Take(50).ToList();
         _tiles = Arrange(node, MapWidth, MapHeight);
+        _services = node.Services().ToList();
     }
 
     private static List<Tile> Arrange(StorageNode folder, double width, double height)

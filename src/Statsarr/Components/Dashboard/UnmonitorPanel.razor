@@ -6,16 +6,16 @@
 @inject DashboardInsights Insights
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
-@inject ISnackbar Snackbar
+@inject Decisions Choices
 @inject ILogger<UnmonitorPanel> Logger
 
 @if (_count > 0 || _start.Count > 0 || _blocked.Count > 0 || _failed)
 {
-    <MudPaper Class="pa-4 mud-height-full">
+    <MudPaper Class="pa-4">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
         @if (_count > 0)
         {
-            <PanelRow Label="Unmonitor: nobody finished the latest one" Value="@Count(_count)" />
+            <PanelRow Label="Nobody finished the latest season" Value="@Count(_count)" />
         }
         @if (_failed)
         {
@@ -29,7 +29,7 @@
         {
             @foreach (var item in _stop.Take(Shown))
             {
-                @Row(item.Title, Link(item.Title, item.Series), $"{FormattingHelper.FormatSize(item.Size)} · {item.Reason}", item.Series?.MonitoringSteps is var steps && steps != SonarrSeriesRecord.OnlyNextSeasons ? steps : null, item.Series, KeepDialog.KeepMonitored)
+                @Row(item.Title, Link(item.Title, item.Series), item.Size > 0 ? $"{FormattingHelper.FormatSize(item.Size)} · {item.Summary}" : item.Summary, item.Reason, item.Series, KeepDialog.KeepMonitored)
             }
             @if (_stop.Count > Shown)
             {
@@ -38,24 +38,26 @@
         }
         @if (_start.Count > 0)
         {
-            <PanelRow Label="Watched, but the next one isn't monitored" Value="@Count(_start.Count)"
+            <PanelRow Label="Watched, next one not monitored" Value="@Count(_start.Count)"
                       Open="_showStart" Controls="shows-to-start" OnToggle="() => _showStart = !_showStart" />
             <MudCollapse Expanded="_showStart" id="shows-to-start">
-                @foreach (var item in _start)
+                @foreach (var item in _start.Take(_everyStart ? int.MaxValue : Shown))
                 {
-                    @Row(item.Title, Link(item.Title, item.Series), item.Reason, null, item.Series, KeepDialog.KeepUnmonitored, true)
+                    @Row(item.Title, Link(item.Title, item.Series), item.Summary, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
+                @ShowAll(_start.Count, _everyStart, () => _everyStart = !_everyStart)
             </MudCollapse>
         }
         @if (_blocked.Count > 0)
         {
-            <PanelRow Label="Not monitored, but can't be requested in Seer" Value="@Count(_blocked.Count)"
+            <PanelRow Label="Can't be requested in Seer" Value="@Count(_blocked.Count)"
                       Open="_showBlocked" Controls="blocked-shows" OnToggle="() => _showBlocked = !_showBlocked" />
             <MudCollapse Expanded="_showBlocked" id="blocked-shows">
-                @foreach (var show in _blocked)
+                @foreach (var show in _blocked.Take(_everyBlocked ? int.MaxValue : Shown))
                 {
-                    @Row(show.Title, Link(show.Title, show), null, show.MonitoringSteps, show, KeepDialog.KeepUnmonitored, unblock: true)
+                    @Row(show.Title, Link(show.Title, show), null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
                 }
+                @ShowAll(_blocked.Count, _everyBlocked, () => _everyBlocked = !_everyBlocked)
             </MudCollapse>
         }
     </MudPaper>
@@ -73,35 +75,37 @@
     private List<MonitoringItem> _allToStart = [], _start = [];
     private List<SonarrSeriesRecord> _allBlocked = [], _blocked = [];
     private HashSet<string> _skipped = [];
-    private bool _showStart, _showBlocked;
+    private bool _showStart, _showBlocked, _everyStart, _everyBlocked;
     private int _count;
     private bool _failed;
 
+    // These two have no list of their own in Library.
+    private RenderFragment ShowAll(int count, bool all, Action toggle) => @<text>
+        @if (count > Shown)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"Show all {count:N0}")</MudButton>
+        }
+    </text>;
+
     private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
 
-    private RenderFragment Row(string title, string? href, string? reason, string? steps, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="d-flex align-start justify-space-between py-2">
+    private RenderFragment Row(string title, string? href, string? summary, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="d-flex align-start justify-space-between py-2">
         <div style="overflow-wrap:anywhere">
             <MudLink Href="@href">@title</MudLink>
-            @if (!string.IsNullOrEmpty(reason))
+            @if (summary != null)
             {
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">@reason</MudText>
-            }
-            @if (!string.IsNullOrEmpty(steps))
-            {
-                <MudText Typo="Typo.body2">@steps</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@more">@summary</MudText>
             }
         </div>
-        <div class="d-flex flex-shrink-0">
+        <div class="row-actions">
             @if (series != null)
             {
                 if (monitor || series.CanUnmonitorNext)
                 {
                     <MonitorButton Series="series" Monitor="monitor" Unblock="unblock" Compact="true" OnChanged="OnChanged" />
                 }
-                <MudTooltip Text="Remove from list">
-                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => SkipAsync(series, reasons)"
-                                   aria-label="@($"Remove {title} from next seasons")" />
-                </MudTooltip>
+                var keep = unblock ? "Leave as it is" : monitor ? "Keep unmonitored" : "Keep monitored";
+                <RowAction Text="@keep" Icon="@DecisionActions.KeepIcon" Label="@($"{keep}: {title}")" OnClick="() => SkipAsync(series, keep, reasons)" />
             }
         </div>
     </div>;
@@ -124,42 +128,14 @@
         _blocked = _allBlocked.Where(Shows).ToList();
     }
 
-    private async Task SkipAsync(SonarrSeriesRecord series, string[] reasons)
+    private async Task SkipAsync(SonarrSeriesRecord series, string action, string[] reasons)
     {
-        var dialog = await Dialogs.ShowAsync<KeepDialog>("Remove from next seasons",
-            new DialogParameters<KeepDialog> { { d => d.Name, series.Title }, { d => d.Reasons, reasons } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
-        if (await dialog.Result is not { Canceled: false, Data: KeepDialog.Choice choice }) return;
+        if (await KeepDialog.ShowAsync(Dialogs, series.Title, action, reasons) is not { } choice) return;
 
-        string key;
-        try
-        {
-            key = await Policies.SkipNextSeasonsAsync(series, choice.Reason, choice.Until);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not remove {Title} from next seasons", series.Title);
-            Snackbar.Add($"Could not remove {series.Title}. Try again.", Severity.Error);
-            return;
-        }
-
+        var key = RetentionPolicyService.SkipKey(series);
+        if (!await Choices.ChangeAsync(series.Title, $"{series.Title} stays as it is",
+            () => Policies.SkipNextSeasonsAsync(series, choice.Reason, choice.Until), () => _skipped.Remove(key))) return;
         _skipped.Add(key);
-        Summarize();
-        Snackbar.Add($"Removed {series.Title}", Severity.Success, options =>
-        {
-            options.Action = "Undo";
-            options.OnClick = _ => InvokeAsync(() => UndoAsync(key));
-            // A message with a button otherwise stays until it is closed.
-            options.RequireInteraction = false;
-            options.VisibleStateDuration = 10_000;
-        });
-        await OnChanged.InvokeAsync();
-    }
-
-    private async Task UndoAsync(string key)
-    {
-        await Policies.DeletePolicyAsync(key);
-        _skipped.Remove(key);
         Summarize();
         await OnChanged.InvokeAsync();
     }

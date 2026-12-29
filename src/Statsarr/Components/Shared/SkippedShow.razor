@@ -7,7 +7,7 @@
 @if (_choice is { } choice)
 {
     <div class="d-flex align-center flex-wrap gap-2 @Class">
-        <MudText Typo="Typo.body2">Removed from Next seasons: @choice.Notes@(choice.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
+        <MudText Typo="Typo.body2">Removed from Next seasons@(string.IsNullOrWhiteSpace(choice.Notes) ? "" : $": {choice.Notes}")@(choice.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="PutBackAsync">Put back</MudButton>
     </div>
 }

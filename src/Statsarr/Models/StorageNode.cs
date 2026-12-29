@@ -6,7 +6,7 @@ public enum StorageKind { Movies, Shows, Unlinked, Other }
 public record StorageService(string Name, string Color);
 
 /// <summary>A category, title, season or file, with the space it takes.</summary>
-/// <param name="search">Finds the title in Matching.</param>
+/// <param name="search">Finds the title in Library.</param>
 public class StorageNode(string name, StorageKind kind, StorageNode? parent = null, string? search = null, StorageService? service = null)
 {
     public string Name { get; } = name;
@@ -18,6 +18,10 @@ public class StorageNode(string name, StorageKind kind, StorageNode? parent = nu
 
     /// <summary>For more than one file, the service of the largest.</summary>
     public StorageService? Service => Children.Count > 0 ? Children[0].Service : service;
+
+    /// <summary>Every service that has a file in it.</summary>
+    public IEnumerable<StorageService> Services() =>
+        (Children.Count > 0 ? Children.SelectMany(c => c.Services()) : service is null ? [] : [service]).Distinct().OrderBy(s => s.Color.Contains("other")).ThenBy(s => s.Color);
 
     public StorageNode Add(string name, long size = 0, StorageKind? kind = null, string? search = null, StorageService? service = null)
     {

@@ -1,0 +1,34 @@
+@using Statsarr.Models
+@inject IDialogService Dialogs
+@* A match by hand belongs to one file, so a title with several files asks which one. *@
+@if (_files.Count == 1)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => FixAsync(_files[0]))">Fix match</MudButton>
+}
+else if (_files.Count > 1)
+{
+    <MudMenu Label="Fix match" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Build" EndIcon="@Icons.Material.Filled.ArrowDropDown"
+             AriaLabel="Fix match, choose a file" Dense="true" MaxHeight="320" AnchorOrigin="Origin.BottomLeft" ListClass="fix-match-files">
+        @foreach (var file in _files)
+        {
+            <MudMenuItem @key="file" OnClick="@(() => FixAsync(file))"><span class="break-any">@file.FileName</span></MudMenuItem>
+        }
+    </MudMenu>
+}
+
+@code {
+    /// <summary>The rows of the title. Their files are what gets matched.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<MatchedMediaEntry> Rows { get; set; } = [];
+    /// <summary>A match was saved or removed, so every app has to be read again.</summary>
+    [Parameter] public EventCallback OnFixed { get; set; }
+
+    private List<MatchedMediaEntry> _files = [];
+
+    protected override void OnParametersSet() =>
+        _files = Rows.SelectMany(r => r.GroupedEntries.Count > 0 ? r.GroupedEntries : [r]).OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private async Task FixAsync(MatchedMediaEntry file)
+    {
+        if (await FixMatchDialog.ShowAsync(Dialogs, file)) await OnFixed.InvokeAsync();
+    }
+}

@@ -8,11 +8,14 @@
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
         <MudText Typo="Typo.subtitle1" Class="mr-auto"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
-        @if (Rows.Count == 1)
-        {
-            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
-        }
-        <DecisionActions Entry="Entry" Rows="Rows" Show="Show" OnChanged="OnChanged" />
+        <div class="row-actions">
+            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" Compact="!_inRow" BesideRow="_inRow" OnChanged="OnChanged" />
+            @* The row of a title without seasons or versions has this button. *@
+            @if (Rows.Count == 1 && (Entry.Seasons > 0 || Entry.Versions > 0))
+            {
+                <RowAction Text="All details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {Entry.Title}")" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))" />
+            }
+        </div>
     </div>
 
     @* Every title has the same boxes and lines in the same place, so rows can be compared at a glance. *@
@@ -100,6 +103,22 @@
             </MudPaper>
             </MudItem>
         }
+        else if (_files is { } files)
+        {
+            <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">@(files.Count > 1 ? $"{files.Count:N0} files" : "File")</MudText>
+                @if (files.Quality != null)
+                {
+                    <div class="d-flex justify-space-between gap-4 py-1">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Quality</MudText>
+                        <MudText Typo="Typo.body2">@files.Quality</MudText>
+                    </div>
+                }
+                <MudText Typo="Typo.body2" Class="break-any py-1">@files.Path</MudText>
+            </MudPaper>
+            </MudItem>
+        }
     </MudGrid>
 </div>
 
@@ -115,6 +134,7 @@
     [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
     /// <summary>The title was marked, unmarked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>A match was fixed, so everything has to sync.</summary>
 
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
@@ -122,6 +142,8 @@
     /// <summary>A line has one link at most: the page in Statsarr, or the button to unmonitor it.</summary>
     private List<(string Label, string Value, string? Page, bool CanUnmonitor)> _facts = [];
     private int _seasons;
+    private bool _inRow;
+    private MediaFiles? _files;
     private NextSeason? _next;
     private SonarrSeriesRecord? _series;
     private List<RadarrMovieRecord> _monitoredMovies = [];
@@ -137,7 +159,9 @@
         if (ReferenceEquals(_shown, Entry)) return;
         _shown = Entry;
         _verdict = Verdict.For(Entry);
+        _inRow = DecisionActions.InRow(Entry);
         _progress = WatchProgress.For(Rows);
+        _files = MediaFiles.Of(Entry);
         _seasons = Rows.Any(r => TitleRow.SeasonOf(r) != null) ? TitleRow.SeasonsOnDisk(Rows) : 0;
         _plex = TitleLink.Plex(Entry.Title, Rows);
         _monitoredMovies = Rows.Select(r => r.RadarrMovie).OfType<RadarrMovieRecord>().Where(m => m.Monitored).DistinctBy(m => m.Id).ToList();
@@ -157,9 +181,7 @@
     private List<(string, string, string?, bool)> Facts()
     {
         var facts = new List<(string, string, string?, bool)>();
-        var size = Rows.Sum(r => r.TotalSize);
         var frees = Rows.Sum(r => r.VerifiedBytes ?? 0);
-        facts.Add(("Size", FormattingHelper.FormatSize(size), null, false));
         facts.Add(("Frees", frees > 0 ? FormattingHelper.FormatSize(frees) : "—", null, false));
 
         var torrents = Rows.SelectMany(r => r.GroupedEntries.Append(r)).SelectMany(r => r.LinkedTorrents.Prepend(r.Torrent)).OfType<TorrentRecord>()
@@ -185,7 +207,9 @@
             // The line about the next season says the rest.
             if (_next == null || again)
                 facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
-                    TitleLink.Sonarr(series), again || series.WillDownloadMore));
+                    TitleLink.Sonarr(series),
+                    // Next to the button for the next seasons, this one only matters when the show can go.
+                    (again || series.WillDownloadMore) && (_next == null || _inRow)));
         }
         else facts.Add(("Radarr, Sonarr", "In neither", null, false));
         facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null, false));

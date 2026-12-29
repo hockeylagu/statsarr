@@ -78,8 +78,15 @@ public class StorageMapService(IDbContextFactory<AppDbContext> factory)
         var downloads = unlinked.ToList();
         if (downloads.Count > 0)
         {
-            var group = root.Add("Unlinked downloads", kind: StorageKind.Unlinked);
-            foreach (var (name, file, size) in downloads) group.Add(name, size, search: file);
+            var group = root.Add("Downloads not in library", kind: StorageKind.Unlinked);
+            foreach (var same in downloads.GroupBy(d => d.Name))
+            {
+                // Two releases of one title would look like the same download twice.
+                var groups = same.Select(d => ReleaseName.GroupOf(d.File)).ToList();
+                var telling = groups.All(g => g != null) && groups.Distinct().Count() == groups.Count;
+                foreach (var ((name, file, size), by) in same.Zip(groups))
+                    group.Add(groups.Count == 1 ? name : telling ? $"{name} · {by}" : file, size, search: file);
+            }
         }
         if (other > 0) root.Add("Other (estimate)", other);
         root.Sort();

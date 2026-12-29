@@ -5,24 +5,21 @@
 @* Every place to delete a title in. Statsarr deletes nothing itself, so each line opens the title in its own app. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-3 break-any"><strong>@Name</strong></MudText>
+        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 ? $" · {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
         @if (Places.Count == 0)
         {
-            <MudText Typo="Typo.body2">Not found in any app</MudText>
+            <MudText Typo="Typo.body2">Not found in any app. Delete its files on the disk.</MudText>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">Statsarr deletes nothing itself.</MudText>
         }
         @foreach (var place in Places)
         {
             <div class="d-flex align-center gap-3 py-2">
                 <MudIcon Icon="@IconOf(place.App)" Size="Size.Small" Class="flex-none" />
                 <div class="mr-auto break-any">
-                    @if (place.Url != null)
-                    {
-                        <MudLink Href="@place.Url" Target="_blank" rel="noopener noreferrer" Typo="Typo.body2">@place.Name</MudLink>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2">@place.Name</MudText>
-                    }
+                    <MudText Typo="Typo.body2">@place.Name</MudText>
                     @if (place.Detail != "")
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@place.Detail</MudText>
@@ -32,25 +29,32 @@
                         <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons that aren't marked</MudText>
                     }
                 </div>
+                @if (place.Url != null)
+                {
+                    <MudButton Href="@place.Url" Target="_blank" rel="noopener noreferrer" Variant="Variant.Outlined" Size="Size.Small" Class="flex-none"
+                               EndIcon="@Icons.Material.Filled.OpenInNew" aria-label="@($"Open in {place.App}: {place.Name}")">Open in @place.App</MudButton>
+                }
             </div>
         }
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Refresh" Disabled="Monitor.IsRunning"
-                   OnClick="() => Dialog.Close()">@(Monitor.IsRunning ? "Syncing" : "Refresh")</MudButton>
+                   OnClick="() => Dialog.Close()">@(Monitor.IsRunning ? "Syncing" : "Check again")</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>What it frees, when that is known.</summary>
+    [Parameter] public long Bytes { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<DeletePlace> Places { get; set; } = [];
 
     /// <summary>Shows the list, and says whether to read the apps and files again.</summary>
-    public static async Task<bool> ShowAsync(IDialogService dialogs, string name, IReadOnlyList<DeletePlace> places)
+    public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, IReadOnlyList<DeletePlace> places)
     {
-        var dialog = await dialogs.ShowAsync<DeleteDialog>("Delete", new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Places, places } },
+        var dialog = await dialogs.ShowAsync<DeleteDialog>("Where to delete", new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Places, places } },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
         return await dialog.Result is { Canceled: false };
     }

@@ -44,12 +44,12 @@ public static class FormattingHelper
         var t => $"{FormatDays(t.TotalDays)} ago"
     };
 
-    public static string DescribeForecast(Statsarr.Models.VolumeSpaceInfo volume) => volume switch
+    public static string? DescribeForecast(Statsarr.Models.VolumeSpaceInfo volume) => volume switch
     {
         { IsStale: true } => "Reading overdue, forecast paused",
         { EstimatedDaysRemaining: int days, DailyGrowthBytes: double growth } =>
             $"Full in about {FormatDays(days)} at {FormatSize((long)growth)} per day",
-        { SnapshotDaysCount: < 30 } => $"Forecast available after {30 - volume.SnapshotDaysCount} more daily readings",
+        { SnapshotDaysCount: < 30 } => null, // too early to tell
         _ => "No growth over the last 30 readings"
     };
 }

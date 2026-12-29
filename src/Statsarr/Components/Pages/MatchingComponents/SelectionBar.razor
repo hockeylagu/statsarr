@@ -1,0 +1,84 @@
+@namespace Statsarr.Components.Pages.MatchingComponents
+@using Statsarr.Components.Dashboard
+@using Statsarr.Services
+@inject IRetentionPolicyService Policies
+@inject IDialogService Dialogs
+@inject Decisions Choices
+@* What to do with the selected titles. It stays in view under the table, which can be long. *@
+@if (Selected.Count > 0)
+{
+    <MudPaper Elevation="8" Class="selection-bar pa-3" role="region" aria-label="Selected titles">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+            <MudText Typo="Typo.subtitle2" Class="mr-auto" aria-live="polite">@($"{Selected.Count:N0} selected{(_bytes > 0 ? $" · {FormattingHelper.FormatSize(_bytes)}" : "")}")</MudText>
+            @if (_open.Count > 0)
+            {
+                <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.MarkIcon" Disabled="_busy" OnClick="MarkAsync">Mark @_open.Count.ToString("N0") for deletion</MudButton>
+                <MudButton Variant="Variant.Outlined" StartIcon="@DecisionActions.KeepIcon" Disabled="_busy" OnClick="KeepAsync">Keep @_open.Count.ToString("N0")</MudButton>
+            }
+            @if (_marked.Count > 0)
+            {
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo" Disabled="_busy" OnClick="UnmarkAsync">Unmark @_marked.Count.ToString("N0")</MudButton>
+            }
+            <MudButton Variant="Variant.Text" Disabled="_busy" OnClick="OnClear">Clear selection</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Selected { get; set; } = [];
+    [Parameter, EditorRequired] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
+    [Parameter] public EventCallback OnClear { get; set; }
+    /// <summary>The selected titles were marked, unmarked or kept.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private List<MatchedMediaEntry> _open = [], _marked = [];
+    private long _bytes;
+    private bool _busy;
+
+    protected override void OnParametersSet()
+    {
+        _open = Selected.Where(CleanupTotals.CanDecide).ToList();
+        _marked = Selected.Where(e => e.RetentionPolicy == RetentionPolicyType.Delete).ToList();
+        _bytes = Selected.Sum(e => e.VerifiedBytes ?? 0);
+    }
+
+    private static string Name(List<MatchedMediaEntry> titles) => titles.Count == 1 ? TitleRow.NameOf(titles[0]) : $"{titles.Count:N0} titles";
+
+    private Task MarkAsync()
+    {
+        var titles = _open;
+        return ChangeAsync(Name(titles), $"Marked {Name(titles)} for deletion", async () =>
+        {
+            foreach (var row in titles.SelectMany(t => Decisions.MarkRows(t, PartsOf(t)))) await Policies.MarkForDeletionAsync(row);
+        });
+    }
+
+    private Task UnmarkAsync()
+    {
+        var titles = _marked;
+        return ChangeAsync(Name(titles), $"Unmarked {Name(titles)}", () => Policies.UnmarkAsync(Decisions.Records(titles.SelectMany(PartsOf))));
+    }
+
+    private async Task KeepAsync()
+    {
+        var titles = _open;
+        if (await KeepDialog.ShowAsync(Dialogs, Name(titles)) is not { } choice) return;
+        await ChangeAsync(Name(titles), $"Kept {Name(titles)}", async () =>
+        {
+            foreach (var row in titles.SelectMany(t => Decisions.KeepRows(t, PartsOf(t)))) await Policies.KeepAsync(row, choice.Reason, choice.Until);
+        });
+    }
+
+    private async Task ChangeAsync(string what, string done, Func<Task> change)
+    {
+        _busy = true;
+        try
+        {
+            if (await Choices.ChangeAsync(what, done, change)) await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

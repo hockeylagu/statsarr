@@ -372,10 +372,69 @@ public class RetentionPolicyServiceTests
     }
 
     [Fact]
-    public async Task KeepingNeedsAReason()
+    public async Task KeepingNeedsNoReason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        await Assert.ThrowsAsync<ArgumentException>(() => new RetentionPolicyService(factory).KeepAsync(Row(CreateMovie()), " "));
+        var policies = new RetentionPolicyService(factory);
+        await policies.KeepAsync(Row(CreateMovie()), " ");
+        Assert.Null(Assert.Single(await policies.GetPoliciesAsync()).Notes);
+    }
+
+    [Fact]
+    public async Task UndoTakesBackAllChoicesThatWereMadeTogether()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        await policies.KeepAsync(Row(CreateSeason(1)), "Favorite", new DateOnly(2030, 1, 2));
+        await policies.MarkForDeletionAsync(Row(CreateSeason(2)));
+        var before = await State();
+
+        var undo = await policies.ChangeTogetherAsync(async () =>
+        {
+            await policies.MarkForDeletionAsync(Row(CreateSeason(1))); // Replaces the choice to keep it.
+            await policies.UnmarkAsync([Row(CreateSeason(2))]);
+            await policies.MarkForDeletionAsync(Row(CreateSeason(3)));
+        });
+        Assert.NotEqual(before, await State());
+
+        await undo();
+        Assert.Equal(before, await State());
+
+        async Task<List<(string, RetentionPolicyType, DateOnly?, string?, DateTime)>> State() =>
+            [.. (await policies.GetPoliciesAsync()).OrderBy(p => p.StableKey).Select(p => (p.StableKey, p.Policy, p.KeepUntilDate, p.Notes, p.UpdatedAt))];
+    }
+
+    [Fact]
+    public async Task UndoLeavesWhatWasChangedAgainAndSaysSo()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var (first, second) = (Row(CreateSeason(1)), Row(CreateSeason(2)));
+        var undo = await policies.ChangeTogetherAsync(async () =>
+        {
+            await policies.MarkForDeletionAsync(first);
+            await policies.MarkForDeletionAsync(second);
+        });
+        await policies.KeepAsync(second, "Favorite");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(undo);
+
+        Assert.StartsWith(second.FileName, error.Message);
+        Assert.Equal((RetentionPolicyService.ItemKey(second), RetentionPolicyType.KeepForever),
+            Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Policy))));
+    }
+
+    [Fact]
+    public async Task NothingIsMarkedWhenOneOfSeveralFails()
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        await Assert.ThrowsAsync<TimeoutException>(() => policies.ChangeTogetherAsync(async () =>
+        {
+            await policies.MarkForDeletionAsync(Row(CreateSeason(1)));
+            throw new TimeoutException();
+        }));
+        Assert.Empty(await policies.GetPoliciesAsync());
     }
 
     [Fact]
@@ -401,6 +460,27 @@ public class RetentionPolicyServiceTests
         await engine.PopulateDeletionPrioritiesAsync([second]);
         Assert.True(second.IsPolicyProtected);
         Assert.False(DashboardFilter.Includes(second, "marked"));
+    }
+
+    [Theory]
+    [InlineData("Never watched, added 3 years ago", "Never watched, added 3 years ago")]
+    [InlineData("Tried, then dropped 23 months ago · monitored, may download again", "Tried, then dropped 23 months ago")]
+    [InlineData("Started but not finished, last played 7 months ago", "Started but not finished, 7 months ago")]
+    [InlineData("4 of 234 episodes watched, 1 started, last played 13 months ago", "4 of 234 episodes watched, 13 months ago")]
+    [InlineData("Leftover download", "Leftover download")]
+    [InlineData("Not watched in 2 years, added before that · monitored, may download again", "Not watched in 2 years")]
+    public void ShortReason_KeepsWhen(string reason, string expected)
+    {
+        var row = new MatchedMediaRecord { TopDeletionReason = reason };
+        Assert.Equal(expected, new CleanupItem(row, [row]).ShortReason);
+    }
+
+    [Fact]
+    public void TheHighestScoreComesFirstThenTheMostSpace()
+    {
+        MatchedMediaRecord Movie(int id, int score, long bytes) => new() { StableKey = $"tmdb:{id}", FileName = $"{id}", TotalSize = bytes, VerifiedBytes = bytes, DeletionScore = score };
+        List<MatchedMediaRecord> rows = [Movie(1, 65, 900), Movie(2, 83, 100), Movie(3, 83, 200)];
+        Assert.Equal(["3", "2", "1"], CleanupItem.Group(rows, rows).Select(i => i.Row.FileName));
     }
 
     private static List<CleanupItem> Items(List<MatchedMediaEntry> entries, string filter)

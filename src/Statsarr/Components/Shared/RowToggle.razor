@@ -1,0 +1,9 @@
+@typeparam T
+@* The arrow that opens a row of a table. MudBlazor's own has the same name on every row, and doesn't say if the row is open. *@
+<MudIconButton Class="ma-n3 pa-1" Icon="@(Row.Open ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" OnClick="Row.Actions.ToggleHierarchyVisibilityForItemAsync"
+               aria-label="@($"Details of {Name}")" aria-expanded="@(Row.Open ? "true" : "false")" />
+
+@code {
+    [Parameter, EditorRequired] public CellContext<T> Row { get; set; } = default!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

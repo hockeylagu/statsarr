@@ -16,6 +16,8 @@ public class SeerRequestRecord
 
     public int Status { get; set; }
 
+    public static string StatusText(int status) => status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", 4 => "Failed", 5 => "Completed", _ => "Unknown" };
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }

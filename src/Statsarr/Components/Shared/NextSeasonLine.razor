@@ -13,13 +13,22 @@
 }
 else if (Advice != null && _checked)
 {
-    <div class="d-flex align-center flex-wrap gap-2 @Class">
+    <div class="d-flex align-center gap-2 @(Stacked ? "flex-wrap" : "") @Class">
         <MudText Typo="Typo.subtitle1" Class="@(Stacked ? "mud-width-full" : "mr-auto")"><MudText Inline="true" Typo="Typo.subtitle1" Color="@(Advice.Stop || Advice.Unblock ? Color.Warning : Color.Info)"><strong>@Advice.Answer</strong></MudText>@(Advice.Why is { } why ? $" · {why}" : "")</MudText>
+        <div class="@(Stacked ? "d-flex flex-wrap gap-2" : "row-actions")">
         @if (Series != null && (!Advice.Stop || Series.CanUnmonitorNext))
         {
-            <MonitorButton Series="Series" Monitor="@(!Advice.Stop && !Advice.Unblock)" Unblock="Advice.Unblock" OnChanged="OnChanged" />
+            <MonitorButton Series="Series" Monitor="@(!Advice.Stop && !Advice.Unblock)" Unblock="Advice.Unblock" Compact="!Stacked" OnChanged="OnChanged" />
         }
+        @if (!Stacked)
+        {
+            <RowAction Text="@Action" Icon="@DecisionActions.KeepIcon" Label="@($"{Action}: {Series?.Title}")" Disabled="_busy" OnClick="SkipAsync" />
+        }
+        else
+        {
         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@(Advice.Unblock ? Icons.Material.Filled.Close : Advice.Stop ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)" Disabled="_busy" OnClick="SkipAsync">@Action</MudButton>
+        }
+        </div>
     </div>
 }
 
@@ -27,7 +36,7 @@ else if (Advice != null && _checked)
     [Parameter, EditorRequired] public NextSeason? Advice { get; set; }
     [Parameter, EditorRequired] public SonarrSeriesRecord? Series { get; set; }
     [Parameter] public string Class { get; set; } = "";
-    /// <summary>With the buttons under the text.</summary>
+    /// <summary>With the buttons under the text, with their names.</summary>
     [Parameter] public bool Stacked { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -48,10 +57,7 @@ else if (Advice != null && _checked)
 
     private async Task SkipAsync()
     {
-        var dialog = await Dialogs.ShowAsync<KeepDialog>(Action, new DialogParameters<KeepDialog>
-            { { d => d.Name, Series!.Title }, { d => d.Action, Action }, { d => d.Reasons, Advice!.Stop ? KeepDialog.KeepMonitored : KeepDialog.KeepUnmonitored } },
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
-        if (await dialog.Result is not { Canceled: false, Data: KeepDialog.Choice choice }) return;
+        if (await KeepDialog.ShowAsync(Dialogs, Series!.Title, Action, Advice!.Stop ? KeepDialog.KeepMonitored : KeepDialog.KeepUnmonitored) is not { } choice) return;
         _busy = true;
         try
         {

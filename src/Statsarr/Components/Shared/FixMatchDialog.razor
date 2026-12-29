@@ -9,146 +9,110 @@
 @inject IQbittorrentService QbitService
 @inject IManualMatchService ManualMatchService
 @inject ISnackbar Snackbar
+@inject ILogger<FixMatchDialog> Logger
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">
-            <MudIcon Icon="@Icons.Material.Filled.Build" Class="mr-3 mb-1" />
-            Fix match: @Entry.FileName
-        </MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">Fix match</MudText>
     </TitleContent>
     <DialogContent>
-        <MudGrid>
-            <!-- Radarr -->
-            <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-                        <MudIcon Icon="@ServiceIcons.Radarr" Color="Color.Primary" />
-                        <MudText Typo="Typo.subtitle1">Radarr movie</MudText>
-                    </MudStack>
-                    <MudAutocomplete T="RadarrMovieRecord"
-                                     Label="Movie"
-                                     Value="_selectedMovie"
-                                     ValueChanged="OnMovieChanged"
-                                     SearchFunc="@SearchMovies"
-                                     ToStringFunc="@(m => m == null ? "" : $"{m.Title} ({m.Year})")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     MaxItems="50"
-                                     Placeholder="Type to search movies..."
-                                     AdornmentIcon="@Icons.Material.Filled.Search">
-                        <ItemTemplate Context="movie">
-                            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                                <MudText>@movie.Title (@movie.Year)</MudText>
-                            </MudStack>
-                        </ItemTemplate>
+        @* What there is to go by. *@
+        <MudText Typo="Typo.body1" Class="break-any">@Path</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+            @string.Join(" · ", new[] { Entry.TotalSize > 0 ? FormattingHelper.FormatSize(Entry.TotalSize) : null, _existing != null ? "Matched by hand" : null }.OfType<string>())
+        </MudText>
+        @if (_loadFailed)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">Could not load the titles. Close this and try again.</MudAlert>
+        }
+        else if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" aria-label="Loading" />
+        }
+        else
+        {
+            <MudToggleGroup T="bool" Value="_isMovie" ValueChanged="ChangeKind" Color="Color.Primary" Outlined="true" Delimiters="true" Size="Size.Small" Style="width: 220px;" Class="mb-4" role="radiogroup" aria-label="What the file is">
+                <MudToggleItem Value="true" Text="Movie" />
+                <MudToggleItem Value="false" Text="Episode" />
+            </MudToggleGroup>
+            <div class="d-flex flex-column gap-4">
+                @if (_isMovie)
+                {
+                    <MudAutocomplete T="RadarrMovieRecord" Label="Radarr movie" Value="_selectedMovie" ValueChanged="OnMovieChanged" SearchFunc="SearchMovies"
+                                     ToStringFunc="MovieName" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="50" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <NoItemsTemplate>@None("movie", "Radarr")</NoItemsTemplate>
                     </MudAutocomplete>
-                </MudPaper>
-            </MudItem>
-
-            <!-- Sonarr -->
-            <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-                        <MudIcon Icon="@ServiceIcons.Sonarr" Color="Color.Tertiary" />
-                        <MudText Typo="Typo.subtitle1">Sonarr episode</MudText>
-                    </MudStack>
-                     <MudAutocomplete T="SonarrSeriesRecord"
-                                     Label="Series"
-                                     Value="_selectedSeries"
-                                     ValueChanged="OnSeriesChanged"
-                                     SearchFunc="@SearchSeries"
-                                     ToStringFunc="@(s => s?.Title ?? "")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     MaxItems="50"
-                                     Class="mb-2"/>
-                    
-                    <MudAutocomplete T="SonarrEpisodeRecord"
-                                     Label="Episode"
-                                     Value="_selectedEpisode"
-                                     ValueChanged="OnEpisodeChanged"
-                                     SearchFunc="@SearchEpisodes"
-                                     ToStringFunc="@(e => e == null ? "" : $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     MaxItems="100"
-                                     Disabled="@(_selectedSeries == null)"/>
-                    
-                    <MudAutocomplete T="SonarrEpisodeRecord"
-                                     Label="Second episode (double episodes)"
-                                     Value="_selectedEpisode2"
-                                     ValueChanged="OnEpisode2Changed"
-                                     SearchFunc="@SearchEpisodes"
-                                     ToStringFunc="@(e => e == null ? "" : $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     MaxItems="100"
-                                     Disabled="@(_selectedSeries == null)"/>
-                </MudPaper>
-            </MudItem>
-
-            <!-- Plex -->
-            <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-                        <MudIcon Icon="@ServiceIcons.Plex" Color="Color.Info" />
-                        <MudText Typo="Typo.subtitle1">Plex media</MudText>
-                    </MudStack>
-                    <MudAutocomplete T="PlexItem"
-                                     Label="Movie or episode"
-                                     Value="_selectedPlexItem"
-                                     ValueChanged="OnPlexItemChanged"
-                                     SearchFunc="@SearchPlex"
-                                     ToStringFunc="@(p => p == null ? "" : $"{p.Title} ({(p.IsMovie ? "Movie" : "Episode")})")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     Placeholder="Type to search movies or episodes...">
-                        <ItemTemplate Context="plex">
-                             <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                                <MudText>@plex.Title</MudText>
-                                <MudChip T="string" Size="Size.Small" Color="@(plex.IsMovie ? Color.Primary : Color.Tertiary)">@(plex.IsMovie ? "Movie" : "Episode")</MudChip>
-                            </MudStack>
-                        </ItemTemplate>
+                }
+                else
+                {
+                    <MudAutocomplete T="SonarrSeriesRecord" Label="Sonarr series" Value="_selectedSeries" ValueChanged="OnSeriesChanged" SearchFunc="SearchSeries"
+                                     ToStringFunc="SeriesName" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="50" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <NoItemsTemplate>@None("series", "Sonarr")</NoItemsTemplate>
                     </MudAutocomplete>
-                </MudPaper>
-            </MudItem>
-
-            <!-- qBittorrent -->
-            <MudItem xs="12" md="6">
-                <MudPaper Outlined="true" Class="pa-4">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
-                        <MudIcon Icon="@ServiceIcons.QBittorrent" Color="Color.Default" />
-                        <MudText Typo="Typo.subtitle1">Torrent</MudText>
-                    </MudStack>
-                    <MudAutocomplete T="TorrentRecord"
-                                     Label="Torrent"
-                                     Value="_selectedTorrent"
-                                     ValueChanged="OnTorrentChanged"
-                                     SearchFunc="@SearchTorrents"
-                                     ToStringFunc="@(t => t?.Name ?? "")"
-                                     Clearable="true"
-                                     Dense="true"
-                                     Placeholder="Type to search torrents...">
-                        <ItemTemplate Context="torrent">
-                            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                                <MudText Class="text-truncate" Style="max-width: 250px;">@torrent.Name</MudText>
-                            </MudStack>
-                        </ItemTemplate>
-                    </MudAutocomplete>
-                </MudPaper>
-            </MudItem>
-        </MudGrid>
+                    <MudGrid Spacing="4">
+                        <MudItem xs="12" sm="6">
+                            <MudAutocomplete T="SonarrEpisodeRecord" Label="Episode" Value="_selectedEpisode" ValueChanged="OnEpisodeChanged" SearchFunc="SearchEpisodes"
+                                             ToStringFunc="EpisodeName" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="100" Disabled="@(_selectedSeries == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <NoItemsTemplate>@None("episode", "this series")</NoItemsTemplate>
+                            </MudAutocomplete>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudAutocomplete T="SonarrEpisodeRecord" Label="Second episode, if it has two" Value="_selectedEpisode2" ValueChanged="OnEpisode2Changed" SearchFunc="SearchEpisodes"
+                                             ToStringFunc="EpisodeName" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="100" Disabled="@(_selectedSeries == null)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <NoItemsTemplate>@None("episode", "this series")</NoItemsTemplate>
+                            </MudAutocomplete>
+                        </MudItem>
+                    </MudGrid>
+                }
+                <MudAutocomplete T="PlexItem" Label="@(_isMovie ? "Plex movie" : "Plex episode")" @key="_isMovie" Value="_selectedPlexItem" ValueChanged="OnPlexItemChanged" SearchFunc="SearchPlex"
+                                 ToStringFunc="@(p => p?.Title ?? "")" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="50" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <NoItemsTemplate>@None(_isMovie ? "movie" : "episode", "Plex")</NoItemsTemplate>
+                </MudAutocomplete>
+                <MudAutocomplete T="TorrentRecord" Label="Torrent" Value="_selectedTorrent" ValueChanged="OnTorrentChanged" SearchFunc="SearchTorrents"
+                                 ToStringFunc="@(t => t?.Name ?? "")" Clearable="true" Dense="true" OpenChanged="ListChanged" MaxItems="50" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <ItemTemplate Context="torrent"><span class="break-any">@torrent.Name</span></ItemTemplate>
+                    <NoItemsTemplate>@None("torrent", "qBittorrent")</NoItemsTemplate>
+                </MudAutocomplete>
+            </div>
+        }
     </DialogContent>
     <DialogActions>
+        @if (_existing != null)
+        {
+            <MudButton OnClick="UseAutomaticMatch" Disabled="_busy" StartIcon="@Icons.Material.Filled.Undo">Use automatic match</MudButton>
+            <MudSpacer />
+        }
         <MudButton OnClick="Cancel">Cancel</MudButton>
-        <MudButton Color="Color.Primary" OnClick="Submit" Variant="Variant.Filled">Save match</MudButton>
+        <MudButton Color="Color.Primary" OnClick="Submit" Variant="Variant.Filled" Disabled="@(_busy || !_changed)">Save and sync</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
     [Parameter] public MatchedMediaEntry Entry { get; set; } = null!;
+
+    /// <summary>What was saved by hand for this file, if anything.</summary>
+    private ManualMatch? _existing;
+    private bool _changed, _busy, _loadFailed, _loading = true;
+    /// <summary>A file is one or the other, so only half of the fields show.</summary>
+    private bool _isMovie;
+    /// <summary>What the name of the file, or else of its torrent, says. The likely titles come first.</summary>
+    private (string? Title, int? Year, int? Season, int? Episode) _guess;
+
+    /// <summary>Whether something was saved.</summary>
+    public static async Task<bool> ShowAsync(IDialogService dialogs, MatchedMediaEntry entry)
+    {
+        var dialog = await dialogs.ShowAsync<FixMatchDialog>("Fix match", new DialogParameters<FixMatchDialog> { { d => d.Entry, entry } },
+            new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Small, FullWidth = true });
+        return await dialog.Result is { Canceled: false };
+    }
+
+    private string Path => Entry.PlexFile?.FilePath ?? Entry.PlexEpisodeFile?.FilePath ?? (Entry.TorrentFile != null && !string.IsNullOrEmpty(Entry.Torrent?.SavePath)
+        ? $"{Entry.Torrent.SavePath.TrimEnd('/', '\\')}/{Entry.TorrentFile.Name}" : Entry.FileName);
+
+    private static string EpisodeName(SonarrEpisodeRecord? e) => e == null ? "" : $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}";
+
+    private static RenderFragment None(string what, string where) => @<MudText Typo="Typo.body2" Class="px-4 py-2">No @what like that in @where</MudText>;
 
     private RadarrMovieRecord? _selectedMovie;
     private SonarrSeriesRecord? _selectedSeries;
@@ -164,19 +128,54 @@
     private List<PlexEpisodeRecord> _plexEpisodes = new();
     private List<PlexShowRecord> _plexShows = new();
     private List<TorrentRecord> _allTorrents = new();
+    private List<PlexItem> _plexItems = [];
+    private Dictionary<int, string> _radarrs = [], _sonarrs = [];
+
+    // The same title can be in more than one Radarr or Sonarr.
+    private static string In(Dictionary<int, string> instances, int id) => instances.Count > 1 && instances.TryGetValue(id, out var name) ? $" · {name}" : "";
+    private string MovieName(RadarrMovieRecord? m) => m == null ? "" : $"{MatchedMediaEntry.MovieTitle(m.Title, m.Year)}{In(_radarrs, m.RadarrInstanceId)}";
+    private string SeriesName(SonarrSeriesRecord? s) => s == null ? "" : $"{s.Title}{In(_sonarrs, s.SonarrInstanceId)}";
 
     protected override async Task OnInitializedAsync()
     {
+        try
+        {
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the titles to match {File} with", Entry.FileName);
+            _loadFailed = true;
+        }
+        _loading = false;
+    }
+
+    private async Task LoadAsync()
+    {
         _allMovies = await RadarrService.GetMovieRecordsAsync();
+        _radarrs = (await RadarrService.GetInstancesAsync()).ToDictionary(i => i.Id, i => i.Name);
+        _sonarrs = (await SonarrService.GetInstancesAsync()).ToDictionary(i => i.Id, i => i.Name);
         _allSeries = await SonarrService.GetSeriesRecordsAsync();
         _allEpisodes = await SonarrService.GetEpisodeRecordsAsync();
         _plexMovies = await PlexService.GetMovieRecordsAsync();
         _plexEpisodes = await PlexService.GetEpisodeRecordsAsync();
         _plexShows = await PlexService.GetShowRecordsAsync();
         _allTorrents = await QbitService.GetTorrentsAsync();
+        var shows = _plexShows.GroupBy(s => s.PlexKey).ToDictionary(g => g.Key, g => g.First().Title);
+        _plexItems =
+        [
+            .. _plexMovies.Select(m => new PlexItem(MatchedMediaEntry.MovieTitle(m.Title, m.Year), m.Title, m.PlexKey, true, m.Year)),
+            .. _plexEpisodes.Select(e => new PlexItem($"{shows.GetValueOrDefault(e.ShowPlexKey, "Unknown show")} - S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}",
+                shows.GetValueOrDefault(e.ShowPlexKey, ""), e.PlexKey, false, Season: e.SeasonNumber, Episode: e.EpisodeNumber))
+        ];
+
+        _guess = ReleaseName.Read(Entry.FileName);
+        if (_guess.Title == null && Entry.Torrent is { } from && ReleaseName.Read(from.Name) is { Title: not null } torrent)
+            _guess = (torrent.Title, torrent.Year, _guess.Season ?? torrent.Season, _guess.Episode ?? torrent.Episode);
 
         var manualMatches = await ManualMatchService.GetManualMatchesAsync();
-        var existing = manualMatches.FirstOrDefault(m => m.FileName == Entry.FileName);
+        var existing = manualMatches.FirstOrDefault(m => m.FileName.Equals(Entry.FileName, StringComparison.OrdinalIgnoreCase));
+        _existing = existing;
         
         if (existing != null)
         {
@@ -194,20 +193,9 @@
             
             if (!string.IsNullOrEmpty(existing.PlexKey))
             {
-                var pm = _plexMovies.FirstOrDefault(m => m.PlexKey == existing.PlexKey);
-                if (pm != null) _selectedPlexItem = new PlexItem { Title = pm.Title, PlexKey = pm.PlexKey, IsMovie = true };
-                else
-                {
-                    var pe = _plexEpisodes.FirstOrDefault(e => e.PlexKey == existing.PlexKey);
-                    if (pe != null)
-                    {
-                        var show = _plexShows.FirstOrDefault(s => s.PlexKey == pe.ShowPlexKey);
-                        var title = $"{(show?.Title ?? "Unknown")} - S{pe.SeasonNumber:D2}E{pe.EpisodeNumber:D2} - {pe.Title}";
-                        _selectedPlexItem = new PlexItem { Title = title, PlexKey = pe.PlexKey, IsMovie = false };
-                    }
-                }
+                _selectedPlexItem = _plexItems.FirstOrDefault(p => p.PlexKey == existing.PlexKey);
             }
-            
+
             if (!string.IsNullOrEmpty(existing.TorrentHash))
                 _selectedTorrent = _allTorrents.FirstOrDefault(t => t.Hash.Equals(existing.TorrentHash, StringComparison.OrdinalIgnoreCase));
         }
@@ -216,81 +204,65 @@
             _selectedMovie = Entry.RadarrMovie;
             _selectedSeries = Entry.SonarrSeries;
             _selectedEpisode = Entry.SonarrEpisode;
+            _selectedEpisode2 = Entry.SonarrEpisode2;
             
-            if (Entry.PlexMovie != null) 
-                _selectedPlexItem = new PlexItem { Title = Entry.PlexMovie.Title, PlexKey = Entry.PlexMovie.PlexKey, IsMovie = true };
-            else if (Entry.PlexEpisode != null)
-                _selectedPlexItem = new PlexItem { Title = Entry.PlexEpisode.Title, PlexKey = Entry.PlexEpisode.PlexKey, IsMovie = false };
-                
+            if ((Entry.PlexMovie?.PlexKey ?? Entry.PlexEpisode?.PlexKey) is { } key) _selectedPlexItem = _plexItems.FirstOrDefault(p => p.PlexKey == key);
             _selectedTorrent = Entry.Torrent;
         }
+        _isMovie = _selectedMovie != null || _selectedPlexItem?.IsMovie == true || _selectedSeries == null && _selectedPlexItem == null && _guess.Season == null;
     }
 
-    private Task<IEnumerable<RadarrMovieRecord>> SearchMovies(string value, CancellationToken ct)
+    // What belongs to the other kind goes, so that nothing out of sight is saved.
+    private void ChangeKind(bool isMovie)
     {
-        IEnumerable<RadarrMovieRecord> results;
-        if (string.IsNullOrEmpty(value)) results = _allMovies.Take(10);
-        else results = _allMovies.Where(m => m.Title.Contains(value, StringComparison.OrdinalIgnoreCase)).Take(20);
-        return Task.FromResult(results);
+        if (_isMovie == isMovie) return;
+        _isMovie = isMovie;
+        if (_selectedMovie != null || _selectedSeries != null || _selectedPlexItem != null) _changed = true;
+        (_selectedMovie, _selectedSeries, _selectedEpisode, _selectedEpisode2, _selectedPlexItem) = (null, null, null, null, null);
     }
 
-    private Task<IEnumerable<SonarrSeriesRecord>> SearchSeries(string value, CancellationToken ct)
+    private Task<IEnumerable<RadarrMovieRecord>> SearchMovies(string? value, CancellationToken ct) => Found(TitleSearch.Find(_allMovies, value, _guess.Title,
+        m => $"{MovieName(m)} {m.OtherTitles}", m => [m.Title, .. m.OtherTitles?.Split('\n') ?? []], m => m.Year == _guess.Year));
+
+    private Task<IEnumerable<SonarrSeriesRecord>> SearchSeries(string? value, CancellationToken ct) => Found(TitleSearch.Find(_allSeries, value, _guess.Title,
+        s => $"{SeriesName(s)} {s.OtherTitles}", s => [s.Title, .. s.OtherTitles?.Split('\n') ?? []]));
+
+    private Task<IEnumerable<SonarrEpisodeRecord>> SearchEpisodes(string? value, CancellationToken ct) => Found(_allEpisodes
+        .Where(e => e.SonarrSeriesRecordId == _selectedSeries?.Id && (string.IsNullOrWhiteSpace(value) || TitleSearch.Fits(TitleSearch.Plain(EpisodeName(e)), value)))
+        .OrderByDescending(IsGuess).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber), 100);
+
+    private bool IsGuess(SonarrEpisodeRecord e) => e.SeasonNumber == _guess.Season && e.EpisodeNumber == _guess.Episode;
+
+    private Task<IEnumerable<PlexItem>> SearchPlex(string? value, CancellationToken ct) => Found(TitleSearch.Find(_plexItems.Where(p => p.IsMovie == _isMovie), value, _guess.Title,
+        p => p.Title, p => [p.Name], p => p.IsMovie ? p.Year == _guess.Year : p.Season == _guess.Season && p.Episode == _guess.Episode));
+
+    private Task<IEnumerable<TorrentRecord>> SearchTorrents(string? value, CancellationToken ct) => Found(TitleSearch.Find(_allTorrents, value, _guess.Title,
+        t => t.Name, t => [ReleaseName.Read(t.Name).Title ?? t.Name]));
+
+    private static Task<IEnumerable<T>> Found<T>(IEnumerable<T> items, int most = 50) => Task.FromResult<IEnumerable<T>>(items.Take(most).ToList());
+
+    private void OnMovieChanged(RadarrMovieRecord? movie) => (_selectedMovie, _changed) = (movie, true);
+    private void OnSeriesChanged(SonarrSeriesRecord? series) { _selectedSeries = series; _selectedEpisode = _allEpisodes.FirstOrDefault(e => e.SonarrSeriesRecordId == series?.Id && IsGuess(e)); _selectedEpisode2 = null; _changed = true; }
+    private void OnEpisodeChanged(SonarrEpisodeRecord? episode) => (_selectedEpisode, _changed) = (episode, true);
+    private void OnEpisode2Changed(SonarrEpisodeRecord? episode) => (_selectedEpisode2, _changed) = (episode, true);
+    private void OnPlexItemChanged(PlexItem? item) => (_selectedPlexItem, _changed) = (item, true);
+    private void OnTorrentChanged(TorrentRecord? torrent) => (_selectedTorrent, _changed) = (torrent, true);
+
+    private int _lists;
+
+    // Escape closes an open list first, and only the next one closes the dialog with what was chosen in it.
+    private void ListChanged(bool open) => _ = InvokeAsync(async () =>
     {
-        IEnumerable<SonarrSeriesRecord> results;
-        if (string.IsNullOrEmpty(value)) results = _allSeries.Take(10);
-        else results = _allSeries.Where(s => s.Title.Contains(value, StringComparison.OrdinalIgnoreCase)).Take(20);
-        return Task.FromResult(results);
-    }
+        var change = ++_lists;
+        if (!open) await Task.Delay(300);
+        if (change == _lists) await MudDialog.SetOptionsAsync(MudDialog.Options with { CloseOnEscapeKey = !open });
+    });
 
-    private Task<IEnumerable<SonarrEpisodeRecord>> SearchEpisodes(string value, CancellationToken ct)
-    {
-        if (_selectedSeries == null) return Task.FromResult(Enumerable.Empty<SonarrEpisodeRecord>());
-        var episodes = _allEpisodes.Where(e => e.SonarrSeriesRecordId == _selectedSeries.Id);
-        IEnumerable<SonarrEpisodeRecord> results;
-        if (string.IsNullOrEmpty(value)) results = episodes.Take(100);
-        else results = episodes.Where(e => e.Title.Contains(value, StringComparison.OrdinalIgnoreCase) || 
-                                          $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}".Contains(value, StringComparison.OrdinalIgnoreCase)).Take(100);
-        return Task.FromResult(results);
-    }
-
-    private Task<IEnumerable<PlexItem>> SearchPlex(string value, CancellationToken ct)
-    {
-        var shows = _plexShows.ToDictionary(s => s.PlexKey, s => s.Title);
-        
-        var movies = _plexMovies.Select(m => new PlexItem { Title = m.Title, PlexKey = m.PlexKey, IsMovie = true });
-        var episodes = _plexEpisodes.Select(e => new PlexItem { 
-            Title = $"{(shows.TryGetValue(e.ShowPlexKey, out var showTitle) ? showTitle : "Unknown")} - S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}", 
-            PlexKey = e.PlexKey, 
-            IsMovie = false 
-        });
-        var combined = movies.Concat(episodes);
-        
-        IEnumerable<PlexItem> results;
-        if (string.IsNullOrEmpty(value)) results = combined.Take(10);
-        else results = combined.Where(p => p.Title.Contains(value, StringComparison.OrdinalIgnoreCase)).Take(20);
-        return Task.FromResult(results);
-    }
-
-    private Task<IEnumerable<TorrentRecord>> SearchTorrents(string value, CancellationToken ct)
-    {
-        IEnumerable<TorrentRecord> results;
-        if (string.IsNullOrEmpty(value)) results = _allTorrents.Take(10);
-        else results = _allTorrents.Where(t => t.Name.Contains(value, StringComparison.OrdinalIgnoreCase)).Take(20);
-        return Task.FromResult(results);
-    }
-
-    private void OnMovieChanged(RadarrMovieRecord? movie) => _selectedMovie = movie;
-    private void OnSeriesChanged(SonarrSeriesRecord? series) { _selectedSeries = series; _selectedEpisode = null; _selectedEpisode2 = null; }
-    private void OnEpisodeChanged(SonarrEpisodeRecord? episode) => _selectedEpisode = episode;
-    private void OnEpisode2Changed(SonarrEpisodeRecord? episode) => _selectedEpisode2 = episode;
-    private void OnPlexItemChanged(PlexItem? item) => _selectedPlexItem = item;
-    private void OnTorrentChanged(TorrentRecord? torrent) => _selectedTorrent = torrent;
-
-    private async Task Submit()
+    private Task Submit()
     {
         var match = new ManualMatch
         {
-            FileName = Entry.FileName,
+            FileName = _existing?.FileName ?? Entry.FileName,
             RadarrMovieId = _selectedMovie?.RadarrMovieId,
             RadarrInstanceId = _selectedMovie?.RadarrInstanceId,
             SonarrSeriesId = _selectedSeries?.SonarrSeriesId,
@@ -301,17 +273,35 @@
             TorrentHash = _selectedTorrent?.Hash
         };
 
-        await ManualMatchService.SaveManualMatchAsync(match);
-        Snackbar.Add("Manual match saved successfully", Severity.Success);
+        return SaveAsync(() => ManualMatchService.SaveManualMatchAsync(match), "Match saved");
+    }
+
+    private Task UseAutomaticMatch() => SaveAsync(() => ManualMatchService.DeleteManualMatchAsync(_existing!.Id), "Back to the automatic match");
+
+    private async Task SaveAsync(Func<Task> save, string done)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await save();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not save the match of {File}", Entry.FileName);
+            Snackbar.Add("Could not save the match. Try again.", Severity.Error);
+            return;
+        }
+        finally
+        {
+            _busy = false;
+        }
+        Snackbar.Add(done, Severity.Success);
         MudDialog.Close(DialogResult.Ok(true));
     }
 
     private void Cancel() => MudDialog.Cancel();
 
-    public class PlexItem
-    {
-        public string Title { get; set; } = "";
-        public string PlexKey { get; set; } = "";
-        public bool IsMovie { get; set; }
-    }
+    /// <param name="Name">The movie or the show alone, to compare with the name of the file.</param>
+    private sealed record PlexItem(string Title, string Name, string PlexKey, bool IsMovie, int? Year = null, int? Season = null, int? Episode = null);
 }

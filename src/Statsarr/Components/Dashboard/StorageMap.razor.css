@@ -26,9 +26,13 @@
     overflow-y: auto;
 }
 
+.map-list ::deep .map-more { display: none; }
+
 @media (max-width: 960px) {
+    .map-list ::deep .map-more { display: inline-flex; }
     .map { grid-template-columns: minmax(0, 1fr); }
-    .map-list { max-height: 320px; }
+    .map-list { max-height: none; }
+    .map-short .map-row:nth-of-type(n+11), .map-short ::deep .map-after-short { display: none; }
 }
 
 @media (max-width: 600px) {
@@ -114,6 +118,7 @@
 .map-row:first-child { border-top: 0; }
 
 .map-key {
+    display: inline-block;
     flex: none;
     width: 10px;
     height: 10px;

@@ -1,4 +1,5 @@
 using Statsarr.Data;
+using Statsarr.Helpers;
 
 namespace Statsarr.Models;
 
@@ -38,7 +39,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
         if (entry.RetentionPolicy == RetentionPolicyType.Delete)
             return new(VerdictKind.Marked, "Marked for deletion", entry.DeletionLevel == DeletionPriority.None ? why : null);
         if (entry.IsPolicyProtected) return new(VerdictKind.No, "Keep it", why);
-        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.Check, "Can't tell yet", why);
+        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.Check, "Can't tell yet", rule.Replace("Paused: ", ""));
         if (rule.StartsWith("Review required")) return new(VerdictKind.Check, "Check it first", why);
         if (entry.DeletionLevel != DeletionPriority.None)
             return entry.DeletionLevel switch
@@ -64,10 +65,34 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     /// <summary>The same answer in one word, for a list.</summary>
     public static string Label(DeletionPriority level) => level switch
     {
-        DeletionPriority.Critical => "Delete",
+        DeletionPriority.Critical => "Yes",
         DeletionPriority.Important => "Probably",
         _ => "Maybe"
     };
+
+    public static MudBlazor.Color ColorOf(DeletionPriority level) => level switch
+    {
+        DeletionPriority.Critical => MudBlazor.Color.Error,
+        DeletionPriority.Important => MudBlazor.Color.Warning,
+        _ => MudBlazor.Color.Default
+    };
+
+    /// <summary>What speaks most for deleting it, and the space that frees.</summary>
+    public static string MainReason(MatchedMediaEntry entry)
+    {
+        var frees = entry.HasVerifiedSavings ? $"Frees {FormattingHelper.FormatSize(entry.VerifiedBytes!.Value)}" : null;
+        var reason = entry.DeletionReasons.Where(r => r.Code != "SIZE" && r.ScoreDelta > 0).MaxBy(r => r.ScoreDelta)?.Description;
+        return string.Join(" · ", new[] { reason, reason != null && frees != null ? Lower(frees) : frees }.OfType<string>());
+    }
+
+    /// <summary>The answer for the "Delete it?" column. Null when there is nothing to say.</summary>
+    public static string? InList(MatchedMediaEntry entry)
+    {
+        if (entry.RetentionPolicy == RetentionPolicyType.Delete) return "Marked";
+        if (entry.IsPolicyProtected) return "Kept";
+        if (entry.DeletionLevel != DeletionPriority.None) return $"{Label(entry.DeletionLevel)} · {entry.DeletionScore}";
+        return entry.IsScoredOnly ? $"{(entry.IsSeeding ? "Seeding" : For(entry).Answer)} · {entry.ShownScore}" : null;
+    }
 
     private static bool IsNew(string reason) => reason.StartsWith("Added within") || reason.StartsWith("Requested within");
 

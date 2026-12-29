@@ -5,7 +5,7 @@
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.FilterList"
                aria-expanded="@(_expanded ? "true" : "false")" aria-controls="matching-filters"
                OnClick="@(() => _expanded = !_expanded)">
-        Filters (@(Filters.Count(f => f.Value.HasValue) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
+        Filters (@(Filters.Count(f => f.Value != null) + (string.IsNullOrWhiteSpace(ActiveGroup) ? 0 : 1)))
     </MudButton>
     @ChildContent
 </MudStack>
@@ -17,27 +17,31 @@
                        Value="@(string.IsNullOrWhiteSpace(ActiveGroup) ? "Any" : ActiveGroup)"
                        ValueChanged="@(value => OnGroupChanged.InvokeAsync(value == "Any" ? null : value))">
                 <MudSelectItem Value="@("Any")">Any</MudSelectItem>
-                @foreach (var (key, label) in Lists)
+                @* A list for one status is chosen above the table, so it is only here while it is on. *@
+                @foreach (var (key, label) in Lists.Concat(StatusLists.Where(l => l.Key == ActiveGroup)))
                 {
                     <MudSelectItem Value="@key">@label</MudSelectItem>
                 }
             </MudSelect>
         </div>
-        @foreach (var filter in Filters.Where(f => f.InPanel))
+        @foreach (var filter in Filters)
         {
             <div @key="filter.Key">
-                <MudSelect T="string" Label="@filter.Label" Variant="Variant.Outlined" Margin="Margin.Dense"
-                           Value="@filter.Display" ValueChanged="value => SetFilter(filter, value)">
-                    <MudSelectItem Value="@("Any")">Any</MudSelectItem>
-                    <MudSelectItem Value="@filter.Positive">@filter.Positive</MudSelectItem>
-                    <MudSelectItem Value="@filter.Negative">@filter.Negative</MudSelectItem>
+                <MudSelect T="string" Label="@filter.Label" Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="filter.LabelOf"
+                           Value="@(filter.Value ?? "")" ValueChanged="value => SetFilter(filter, value)">
+                    <MudSelectItem Value="@("")">Any</MudSelectItem>
+                    @foreach (var (value, label) in filter.Options)
+                    {
+                        <MudSelectItem Value="@value">@label</MudSelectItem>
+                    }
                 </MudSelect>
             </div>
         }
     </div>
 </MudCollapse>
 
-@if (Filters.Any(f => f.Value.HasValue) || !string.IsNullOrWhiteSpace(SearchQuery) || !string.IsNullOrWhiteSpace(ActiveGroup))
+@* The search has its own button to clear it. *@
+@if (Filters.Any(f => f.Value != null) || !string.IsNullOrWhiteSpace(ActiveGroup))
 {
     <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mb-4">
         @if (!string.IsNullOrWhiteSpace(ActiveGroup))
@@ -46,11 +50,11 @@
                 List: @FormatGroupLabel(ActiveGroup)
             </MudChip>
         }
-        @foreach (var filter in Filters.Where(f => f.Value.HasValue))
+        @foreach (var filter in Filters.Where(f => f.Value != null))
         {
             <MudChip T="string" @key="filter.Key" Color="Color.Primary" Variant="Variant.Outlined"
-                     OnClose="@(() => SetFilter(filter, "Any"))">
-                @filter.Label: @filter.Display
+                     OnClose="@(() => SetFilter(filter, ""))">
+                @filter.Text
             </MudChip>
         }
         <MudButton Size="Size.Small" OnClick="OnClearAll">Clear all</MudButton>
@@ -58,13 +62,18 @@
 }
 
 @code {
-    public record Filter(string Key, string Label, bool? Value, string Positive = "Present", string Negative = "Missing", bool InPanel = true)
+    /// <param name="Value">What is in the address, or null when the filter is off.</param>
+    public record Filter(string Key, string Label, string? Value, (string Value, string Label)[] Options)
     {
-        public string Display => Value switch { true => Positive, false => Negative, null => "Any" };
+        public static Filter YesNo(string key, string label, bool? value, string yes = "Yes", string no = "No") =>
+            new(key, label, value switch { true => "true", false => "false", null => null }, [("true", yes), ("false", no)]);
+
+        public string LabelOf(string? value) => string.IsNullOrEmpty(value) ? "Any" : Options.FirstOrDefault(o => o.Value == value).Label ?? value;
+        public string Text => $"{Label}: {LabelOf(Value)}";
     }
 
     [Parameter, EditorRequired] public IReadOnlyList<Filter> Filters { get; set; } = [];
-    [Parameter] public EventCallback<(string Key, bool? Value)> OnFilterChanged { get; set; }
+    [Parameter] public EventCallback<(string Key, string? Value)> OnFilterChanged { get; set; }
     [Parameter] public string? SearchQuery { get; set; }
     [Parameter] public EventCallback<string> OnSearchChanged { get; set; }
     [Parameter] public string? ActiveGroup { get; set; }
@@ -74,7 +83,7 @@
     private bool _expanded;
 
     private Task SetFilter(Filter filter, string value) =>
-        OnFilterChanged.InvokeAsync((filter.Key, value == "Any" ? null : value == filter.Positive));
+        OnFilterChanged.InvokeAsync((filter.Key, string.IsNullOrEmpty(value) ? null : value));
 
     /// <summary>In the order of the list: what to clean up first, then what is missing somewhere.</summary>
     private static readonly (string Key, string Label)[] Lists =
@@ -84,6 +93,7 @@
         ("marked", "Marked for deletion"),
         ("unmonitor", "Latest season not finished, still monitored"),
         ("protected", "Kept by you"),
+        ("seeding", "Kept while seeding"),
         ("favorites", "Rewatched, consider keeping"),
         ("matched", "Fully matched"),
         ("missing-plex", "Not in Plex"),
@@ -93,9 +103,22 @@
         ("unmanaged", "In Plex, not in Radarr or Sonarr"),
         ("plex-only", "Plex only"),
         ("arr-only", "In Radarr or Sonarr, not in Plex"),
-        ("torrent-only", "Downloads not in Plex, Radarr or Sonarr")
+        ("torrent-only", "Downloads not in library")
     ];
 
-    private static string FormatGroupLabel(string? group) =>
-        Lists.FirstOrDefault(v => v.Key == group).Label ?? group ?? "Any";
+    /// <summary>One for each status that has no list above.</summary>
+    private static readonly (string Key, string Label)[] StatusLists =
+    [
+        ("plex-radarr-qbit", "Plex + Radarr + qBit"),
+        ("plex-sonarr-qbit", "Plex + Sonarr + qBit"),
+        ("plex-radarr", "Plex + Radarr"),
+        ("plex-sonarr", "Plex + Sonarr"),
+        ("radarr-qbit", "Radarr + qBit"),
+        ("sonarr-qbit", "Sonarr + qBit"),
+        ("radarr-only", "Radarr only"),
+        ("sonarr-only", "Sonarr only")
+    ];
+
+    public static string FormatGroupLabel(string? group) =>
+        Lists.Concat(StatusLists).FirstOrDefault(v => v.Key == group).Label ?? group ?? "Any";
 }

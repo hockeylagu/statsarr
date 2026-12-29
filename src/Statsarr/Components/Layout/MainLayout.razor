@@ -1,27 +1,34 @@
 @using Microsoft.AspNetCore.Components.Sections
 @inherits LayoutComponentBase
 @inject IConfiguration Configuration
+@inject IBrowserViewportService Viewport
 
 @((MarkupString)$"<style>{_colors.ToCss()}</style>")
 @((MarkupString)Statsarr.Helpers.ServiceIcons.Gradients)
 <MudThemeProvider Theme="_theme" @rendermode="InteractiveServer" IsDarkMode="true" />
-<MudDialogProvider @rendermode="InteractiveServer" />
+<MudDialogProvider CloseOnEscapeKey="true" @rendermode="InteractiveServer" />
 <MudSnackbarProvider @rendermode="InteractiveServer" />
 <MudPopoverProvider @rendermode="InteractiveServer" />
 <ReconnectModal />
 
 <MudLayout>
     <MudAppBar Elevation="1">
-        <MudIconButton aria-label="Toggle navigation" aria-expanded="@(_drawerOpen ? "true" : "false")" Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" />
+        <MudIconButton @ref="_toggle" aria-label="Toggle navigation" aria-expanded="@(_drawerOpen ? "true" : "false")" Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@((e) => DrawerToggle())" @onkeydown="CloseOnEscape" />
         <SectionOutlet SectionName="page-header" />
+        @* A new page starts at its title, so this is what comes before the menu. *@
+        <button type="button" class="skip-link" @onclick="() => _main.FocusAsync()">Skip to content</button>
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="2" ClipMode="DrawerClipMode.Always">
-        <NavMenu />
+        <div @onkeydown="CloseOnEscape">
+            <NavMenu />
+        </div>
     </MudDrawer>
     <MudMainContent>
         <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-4">
-            <Statsarr.Components.Shared.SyncStatus />
-            @Body
+            <main @ref="_main" tabindex="-1">
+                <Statsarr.Components.Shared.SyncStatus />
+                @Body
+            </main>
         </MudContainer>
     </MudMainContent>
 </MudLayout>
@@ -37,6 +44,16 @@
     }
 
     private bool _drawerOpen = true;
+    private MudIconButton? _toggle;
+    private ElementReference _main;
+
+    // On a small screen the menu lies over the page. On a large one it is a part of it, so it stays.
+    private async Task CloseOnEscape(KeyboardEventArgs key)
+    {
+        if (key.Key != "Escape" || !_drawerOpen || !await Viewport.IsBreakpointWithinWindowSizeAsync(Breakpoint.SmAndDown)) return;
+        _drawerOpen = false;
+        if (_toggle != null) await _toggle.FocusAsync();
+    }
 
     private void DrawerToggle()
     {

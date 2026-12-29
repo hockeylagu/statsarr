@@ -58,7 +58,7 @@
 
     <MudButton Variant="Variant.Text" Size="Size.Small" Class="mt-3" OnClick="Toggle" aria-controls="storage-details"
                aria-expanded="@(_open ? "true" : "false")" EndIcon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">
-        @(_open ? "Less" : "More")
+        Largest titles and disks
     </MudButton>
 </MudPaper>
 
@@ -106,7 +106,7 @@
                 new("Shows", b.Shows, "seg-shows", ShowCount is { } s ? $"{s:N0} titles" : null, StorageKind.Shows)
             };
             if (b.Unlinked is { } unlinked)
-                list.Add(new("Unlinked downloads", unlinked, "seg-unlinked", $"{UnlinkedCount:N0} downloads", StorageKind.Unlinked));
+                list.Add(new("Downloads not in library", unlinked, "seg-unlinked", $"{UnlinkedCount:N0} downloads", StorageKind.Unlinked));
             list.Add(new("Other (estimate)", b.Other, "seg-other"));
             list.Add(free);
             return list;

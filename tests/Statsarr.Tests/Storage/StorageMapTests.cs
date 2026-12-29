@@ -23,7 +23,7 @@ public class StorageMapTests
 
         var root = StorageMapService.Build("/data", files, f => places.GetValueOrDefault(f.Path), [("Left Over", "Left.Over", 20)], 15);
 
-        Assert.Equal([("Movies", 56), ("Unlinked downloads", 20), ("Other (estimate)", 15), ("Shows", 9)], Names(root));
+        Assert.Equal([("Movies", 56), ("Downloads not in library", 20), ("Other (estimate)", 15), ("Shows", 9)], Names(root));
         Assert.Equal(100, root.Size);
         Assert.Equal([("Heat (1995)", 50), ("Up (2009)", 5), ("Unknown.mkv", 1)], Names(root.Children[0]));
         Assert.Equal([("Heat.2160p.mkv", 40), ("Heat.1080p.mkv", 10)], Names(root.Children[0].Children[0]));
@@ -97,6 +97,15 @@ public class StorageMapTests
         Assert.Equal("1 smaller title", rest.Rest(2).Name);
         Assert.Equal(["/data", "Movies", "3.mkv"], rest.Children[0].Path().Select(n => n.Name));
         Assert.Equal(15, movies.Size);
+    }
+
+    [Fact]
+    public void DownloadsWithTheSameNameTellTheirRelease()
+    {
+        var downloads = StorageMapService.Build("/data", [], _ => null,
+            [("Heat (1995) · 4K", "Heat.1995.2160p-AAA.mkv", 5), ("Heat (1995) · 4K", "Heat.1995.2160p-BBB", 4), ("Up", "Up.one", 3), ("Up", "Up.two", 2), ("Solo", "Solo-CCC", 1)], 0).Children[0];
+
+        Assert.Equal([("Heat (1995) · 4K · AAA", 5), ("Heat (1995) · 4K · BBB", 4), ("Up.one", 3), ("Up.two", 2), ("Solo", 1)], Names(downloads));
     }
 
     private static IEnumerable<(string, long)> Names(StorageNode node) => node.Children.Select(c => (c.Name, c.Size));

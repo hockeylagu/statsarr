@@ -440,7 +440,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync(seasons);
 
-        Assert.All(seasons, s => Assert.Equal(abandoned, s.DeletionReasons.Any(r => r.Description.StartsWith($"{watched} of 20 episodes played"))));
+        Assert.All(seasons, s => Assert.Equal(abandoned, s.DeletionReasons.Any(r => r.Description.StartsWith($"{watched} of 20 episodes watched, last played "))));
         // Below a quarter it was dropped, not watched, however long ago.
         Assert.All(seasons, s => Assert.Equal(watched == 5, s.DeletionReasons.Any(r => r.Code == "AGE_INACTIVE")));
     }
@@ -543,7 +543,9 @@ public class DeletionRuleServiceTests
         {
             var item = Assert.Single(items); // One line for the whole show.
             Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
-            Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · last played ", item.Reason);
+            Assert.StartsWith("Season 3: 0 of 2 watched · ", item.Summary);
+            Assert.EndsWith(daysAgo == 0 ? "never played" : " ago", item.Summary);
+            Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · show last played ", item.Reason);
         }
         if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));
         else Assert.All(seasons, s => Assert.DoesNotContain("continuing", s.DeletionRule));
@@ -685,6 +687,33 @@ public class DeletionRuleServiceTests
         Assert.Equal(first.DeletionReasons, second.DeletionReasons);
         Assert.All(new[] { first, second }, s => Assert.Equal((0, DeletionPriority.None), (s.DeletionScore, s.DeletionLevel)));
         Assert.Equal(first.ShownScore, Assert.Single(TitleRow.Group([first, second])).Entry.ShownScore);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]   // One season still seeds
+    [InlineData(false, false)] // Only the first season is marked
+    public async Task AMarkedShowKeepsTheScoreOfTheWholeShow(bool wholeShow, bool seeds)
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = new RetentionPolicyService(factory);
+        var seasons = Enumerable.Range(1, 10).Select(CreateSeason).ToList(); // 20 episodes
+        Watch(seasons[0].GroupedEntries[0], "Alice", 391);
+        if (seeds) seasons[0].GroupedEntries[0].Torrent = new() { Hash = "h1", State = "stalledUP" };
+        var service = CreateService(retentionPolicyService: policies);
+
+        await service.PopulateDeletionPrioritiesAsync(seasons);
+        var before = Assert.Single(TitleRow.Group(seasons)).Entry;
+        Assert.Contains(before.DeletionReasons, r => r.Description.StartsWith("1 of 20 episodes watched"));
+
+        foreach (var row in Decisions.MarkRows(wholeShow ? before : seasons[0], wholeShow ? seasons : [seasons[0]], onlyThis: !wholeShow)) await policies.MarkForDeletionAsync(row);
+        await service.PopulateDeletionPrioritiesAsync(seasons);
+
+        var rows = TitleRow.Group(seasons);
+        Assert.Equal(wholeShow ? 1 : 2, rows.Count);
+        var marked = Assert.Single(rows, r => r.Entry.RetentionPolicy == RetentionPolicyType.Delete).Entry;
+        Assert.Equal(wholeShow, marked.DeletionReasons.Any(r => r.Description.StartsWith("1 of 20 episodes watched")));
+        if (wholeShow) Assert.Equal((before.ShownScore, before.DeletionScore), (marked.ShownScore, marked.DeletionScore));
     }
 
     [Fact]

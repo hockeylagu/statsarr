@@ -6,12 +6,77 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Added
 
+- Select several titles in **Library** to mark, keep or unmark them at once, and **Mark these 5 for deletion** on the dashboard.
+- **Undo** after marking, unmarking and keeping, everywhere. It puts back what was there before.
+- **Library** shows how many titles are suggested and marked, and their size. Select one to list only those.
+- **Use automatic match** in **Fix match** removes a match that was made by hand.
+- **Settings** says which tabs have unsaved changes, can discard them, and asks before you leave. What you typed stays when you look at another tab.
+- The sign-in with Plex can be cancelled.
+- **Larger than**, **Watched** and **Added** in the filters of **Library**. They replace the filters in the column headers, which **Clear all** did not clear.
+- **Fix match** in the details of a title in **Matches**, for each file.
+- **Kept while seeding** on the dashboard opens the list of those titles, and shows their size.
+- **Settings** shows when and why the last sync of an app failed, with a mark on its tab.
+- **Sort by** in **Library** on phones.
+- **Users** in **Settings** suggests the names that were synced, and lists who asked for titles but is not found in Tautulli.
+- **Skip to content** for the keyboard, before the menu.
 - **Removed** in **Activity**: titles that are gone from Radarr or Sonarr, and requests that are gone from Seer, with the date a sync noticed it. It starts empty, and lists what you delete from now on.
 
 ### Changed
 
+- **Matching** is now called **Library**. Its address and your links to it stay the same.
+- **Mark** and **Keep** have the same icons on the dashboard and in **Library**, with their name on hover, and are larger on phones. On the dashboard, **Keep** was a cross named **Remove from list**.
+- **Priority** in **Library** is now **Delete it?**, with **Yes**, **Probably** or **Maybe**, and says **Marked** or **Kept** once you decided. The dashboard shows the same answer and score.
+- **Free up space** on the dashboard starts with the highest score, then what frees the most space, like **Cleanup**.
+- **Delete** is now **Where to delete**. It says that Statsarr deletes nothing, shows the size, and has a button to open each app.
+- A reason to keep a title is optional.
+- **Never watched, added 3 years ago** replaces **Unwatched for 3 years**. When the title is older than the viewing history, it says so.
+- Titles on the dashboard take one short line under their name. Hover over it for the rest, or open the title.
 - Statsarr syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync runs in the background and reads only what changed in Plex, Sonarr and Tautulli. It doesn't scan the files. The scheduled sync and **Sync all** still read everything, and so does opening Statsarr when that is more than 36 hours ago.
 - The dashboard says how long ago the data was updated.
+- **Save** in **Settings** saves only the fields of its own card. It used to save what was typed on other tabs too, without checking it.
+- **Sync now** and **Scan now** in **Settings** wait until the changes are saved, because they use the saved details.
+- **Fix match** on a season or a torrent is now on each of its files.
+- **Fix match** shows where the file is and how large it is, asks if it is a movie or an episode, and lists the titles that look like the file first. The search finds words in any order, with the year, other languages and without accents.
+- The dashboard names each app that failed to sync with the reason, and says what pauses the suggestions.
+- **Test connection** says what is wrong: the app can't be reached, it refused the key, or it is another app.
+- Each count above **Matches** is one filter now, instead of four. An empty table says which filters are on.
+- Downloads that are not in Plex, Radarr or Sonarr have one name everywhere: **Downloads not in library**.
+- The header of the table in **Library** and **Logs** stays in view while the rows scroll.
+- All tabs of **Settings** fit on a large screen. On a smaller one, a list replaces them.
+- **Edit** in **Settings** goes to the form, which names what you edit.
+- **Plex** in **Settings** works like the other services: it checks the address, says whether you are signed in, and has **Sign in again** instead of the token.
+- Before it clears or removes something, **Settings** says what happens here, that nothing changes in the app, and starts on **Cancel**. The button to clear data is away from **Save**.
+- **Remote path** and **Local path** are behind a question that says when you need them, and **Full sync** is **Read all history again (slower)**.
+- Examples in **Settings** are below the fields, so they stay when you type. Enter saves the form, except in **Users**.
+- Unlinking a user can be undone.
+- An open title in **Library** shows where its file is and its quality.
+- **All details** opens with only the match. Open an app to see its record, now without internal numbers, and with sizes and states in words.
+- **How it was matched**, **Certain**, **Not monitored in Sonarr** and similar words replace technical ones.
+- The tip on **Delete it?** gives the main reason and the space it frees, not the whole calculation.
+- **Clear all** in **Library** shows only when a filter is on. **Cleanup** has fewer filters: those on apps and downloads are in **Matches**, and **Tried, then dropped** is a choice of **Watched**.
+- An open title in **Library** no longer repeats the buttons and the size of its row.
+- The two **More** buttons on the dashboard say what they open.
+- The storage map lists the color of each Radarr and Sonarr instance, and tells two releases of the same title apart.
+- Long lists of shows on the dashboard start with 5.
+- Messages in **Settings** are shorter, and the result of a sync shows once.
+- Phones show how old the data is, and the list of largest titles starts with 10.
+
+### Fixed
+
+- A show that was marked for deletion had the score of one of its seasons, not of the whole show.
+- The storage bar lost its parts for a moment while the dashboard refreshed.
+- **Mark** and **Keep** in **Library** were cut off on small laptops and tablets.
+- The keyboard focus was hardly visible on buttons and links.
+- Screen readers hear which title an arrow opens, whether it is open, and what the choices of period, view and reason are.
+- Escape closes dialogs, the details of a title and the menu on phones, and the keyboard goes back to where it was.
+- The dashboard counted an episode that was only started as played, so it showed another number than **Library**.
+- **Library** said **Kept** for titles that only wait for something else.
+- An **Undo** that fails says so.
+- **Fix match** on a whole season said that it was saved, but did nothing.
+- **Fix match** dropped the second episode of a file with two episodes.
+- Seer and Tautulli said that a sync was completed when there were no saved details to sync with.
+- Linking a Seer name twice says that it is linked already.
+- A setting that could not be saved closed the connection to the page, and lost what was typed.
 
 ## [0.2.3] - 2026-12-28
 

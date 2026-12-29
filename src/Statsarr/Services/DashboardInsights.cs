@@ -435,12 +435,29 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 public static class DashboardFilter
 {
     public static bool Includes(MatchedMediaEntry m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
 
     public static bool Includes(MatchedMediaRecord m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
 
-    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, bool shouldUnmonitor, DeletionPriority level, string? filter) => filter switch
+    /// <summary>The list with every title of one status, such as "plex-only".</summary>
+    public static string ListOf(MatchStatus status) => status switch
+    {
+        MatchStatus.AllThreeRadarr => "plex-radarr-qbit",
+        MatchStatus.AllThreeSonarr => "plex-sonarr-qbit",
+        MatchStatus.PlexAndRadarr => "plex-radarr",
+        MatchStatus.PlexAndSonarr => "plex-sonarr",
+        MatchStatus.PlexAndQbit => "missing-arr",
+        MatchStatus.RadarrAndQbit => "radarr-qbit",
+        MatchStatus.SonarrAndQbit => "sonarr-qbit",
+        MatchStatus.PlexOnly => "plex-only",
+        MatchStatus.RadarrOnly => "radarr-only",
+        MatchStatus.SonarrOnly => "sonarr-only",
+        MatchStatus.QbitOnly => "torrent-only",
+        _ => throw new ArgumentOutOfRangeException(nameof(status))
+    };
+
+    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, bool shouldUnmonitor, DeletionPriority level, string rule, string? filter) => filter switch
     {
         "matched" => status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
         "missing-plex" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
@@ -452,10 +469,19 @@ public static class DashboardFilter
         // Without a file it is only wanted or not released yet, which is for Radarr and Sonarr to follow.
         "arr-only" => status is (MatchStatus.RadarrOnly or MatchStatus.SonarrOnly) && isDownloaded,
         "torrent-only" => status == MatchStatus.QbitOnly,
+        "plex-radarr-qbit" => status == MatchStatus.AllThreeRadarr,
+        "plex-sonarr-qbit" => status == MatchStatus.AllThreeSonarr,
+        "plex-radarr" => status == MatchStatus.PlexAndRadarr,
+        "plex-sonarr" => status == MatchStatus.PlexAndSonarr,
+        "radarr-qbit" => status == MatchStatus.RadarrAndQbit,
+        "sonarr-qbit" => status == MatchStatus.SonarrAndQbit,
+        "radarr-only" => status == MatchStatus.RadarrOnly,
+        "sonarr-only" => status == MatchStatus.SonarrOnly,
         "recommended" => deletionScore >= 60 && !isMarked,
         "weaker" => level != DeletionPriority.None && deletionScore < 60 && !isMarked,
         "marked" => isMarked,
         "unmonitor" => shouldUnmonitor,
+        "seeding" => rule == DeletionRuleService.SeedingRule,
         "protected" => isPolicyProtected,
         "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true
@@ -471,6 +497,8 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
 {
     public long Size => Parts.Sum(p => p.VerifiedBytes ?? 0);
     public int Score => Parts.Max(p => p.DeletionScore);
+    /// <summary>How sure the suggestion is.</summary>
+    public DeletionPriority Level => Parts.MaxBy(p => p.DeletionScore)!.DeletionLevel;
     /// <summary>What to mark: files that come later are not part of it, unlike the seasons of a show.</summary>
     public List<MatchedMediaRecord> MarkRows => Row.IsWholeShow ? [Row] : Parts;
     /// <summary>What to keep: the title when all of it is here, so that a better file later is kept too.</summary>
@@ -481,6 +509,9 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
     public int Seasons => Row.IsWholeShow ? Parts.Where(p => p.IsSeasonGroup).Select(p => p.SeasonNumber).Distinct().Count() : 0;
     /// <summary>The longest one also warns that the title may be downloaded again.</summary>
     public string? Reason => Parts.Select(p => p.TopDeletionReason).MaxBy(r => r?.Length ?? 0);
+    /// <summary>The reason without its asides. It always keeps when it was, without saying that this is the last play.</summary>
+    public string? ShortReason => Reason is { } reason
+        ? System.Text.RegularExpressions.Regex.Replace(reason.Split(" · ", 2)[0], @", (?:\d+ started|added before that)(?=,|$)", "").Replace(", last played ", ", ") : null;
     /// <summary>What protects it now, if anything does.</summary>
     public string? HeldBy => Parts.FirstOrDefault(p => p.DeletionScore == 0 && p.DeletionRule != "")?.DeletionRule;
 
@@ -495,7 +526,7 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
                 ? [Show(g.ToList())]
                 : files.TryGetValue(g.Key, out var versions) ? [Movie(g.ToList(), versions)]
                 : g.Select(m => new CleanupItem(m, [m])))
-            .OrderByDescending(i => i.Size).ThenByDescending(i => i.Score).ToList();
+            .OrderByDescending(i => i.Score).ThenByDescending(i => i.Size).ToList();
     }
 
     /// <summary>Ranks rows for the Cleanup table: by score, then by the space the whole title frees. The rows of a title stay together.</summary>
@@ -535,10 +566,14 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
 /// <summary>A continuing show, and how much of its latest season someone watched.</summary>
 public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long Size)
 {
+    /// <summary>How much of the latest season was watched, and when someone last played the show.</summary>
+    public string Summary => Interest == null ? "Never played"
+        : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched · {(Interest.LastWatched is { } last ? FormattingHelper.FormatAgo(last) : "never played")}";
+
     public string Reason => string.Join(" · ", new[]
     {
         Interest == null ? null : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched{(Interest.User != null ? $" by {Interest.User}" : "")}",
-        Interest?.LastWatched is { } last ? $"last played {FormattingHelper.FormatAgo(last)}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
+        Interest?.LastWatched is { } last ? $"show last played {FormattingHelper.FormatAgo(last)}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
     }.OfType<string>());
 
     /// <summary>Shows to stop: nobody finished the latest season. The largest first, because their next season is likely large too.</summary>
@@ -572,6 +607,8 @@ public sealed class DashboardPanel(string name, Func<Task> load)
 {
     public string Name => name;
     public bool Ready { get; private set; }
+    /// <summary>It loaded once, so there is something to show while it refreshes.</summary>
+    public bool Loaded { get; private set; }
     public bool Busy { get; private set; }
     public Exception? Error { get; private set; }
     public async Task RefreshAsync()
@@ -580,7 +617,7 @@ public sealed class DashboardPanel(string name, Func<Task> load)
         Busy = true;
         Error = null;
         Ready = false;
-        try { await load(); Ready = true; }
+        try { await load(); Ready = Loaded = true; }
         catch (Exception ex) { Error = ex; }
         finally { Busy = false; }
     }

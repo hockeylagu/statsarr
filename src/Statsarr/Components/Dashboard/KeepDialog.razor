@@ -5,10 +5,11 @@
             @foreach (var reason in Reasons)
             {
                 <MudChip T="string" Size="Size.Small" Color="@(_reason == reason ? Color.Primary : Color.Default)"
-                         Variant="@(_reason == reason ? Variant.Filled : Variant.Outlined)" OnClick="() => _reason = reason">@reason</MudChip>
+                         Variant="@(_reason == reason ? Variant.Filled : Variant.Outlined)" Icon="@(_reason == reason ? Icons.Material.Filled.Check : null)"
+                         aria-pressed="@(_reason == reason ? "true" : "false")" OnClick="@(() => _reason = _reason == reason ? "" : reason)">@reason</MudChip>
             }
         </MudStack>
-        <MudTextField @bind-Value="_reason" Label="Reason" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" Class="mb-3" />
+        <MudTextField @bind-Value="_reason" Label="Reason (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" MaxLength="200" Class="mb-3" />
         <MudSelect @bind-Value="_months" Label="For" Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem Value="0">Always</MudSelectItem>
             <MudSelectItem Value="3">3 months</MudSelectItem>
@@ -23,7 +24,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(string.IsNullOrWhiteSpace(_reason) || _months == UntilDate && _until == null)" OnClick="Save">@Action</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_months == UntilDate && _until == null)" OnClick="Save">@Action</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -39,8 +40,18 @@
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
 
-    [Parameter] public string Action { get; set; } = "Remove";
+    [Parameter] public string Action { get; set; } = "Keep";
     [Parameter] public string[] Reasons { get; set; } = ["Want to watch", "Favorite", "Someone asked for it", "Hard to find again"];
+
+    /// <summary>Asks why and for how long. Null when it was cancelled.</summary>
+    /// <param name="action">What it does, for the title and the button.</param>
+    public static async Task<Choice?> ShowAsync(IDialogService dialogs, string name, string action = "Keep", string[]? reasons = null)
+    {
+        var parameters = new DialogParameters<KeepDialog> { { d => d.Name, name }, { d => d.Action, action } };
+        if (reasons != null) parameters.Add(d => d.Reasons, reasons);
+        var dialog = await dialogs.ShowAsync<KeepDialog>(action, parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        return await dialog.Result is { Canceled: false, Data: Choice choice } ? choice : null;
+    }
 
     private string _reason = "";
     private int _months;

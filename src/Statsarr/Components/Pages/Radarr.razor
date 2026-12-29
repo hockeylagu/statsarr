@@ -16,7 +16,7 @@
 }
 else if (_isLoading && !_instances.Any())
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
 else if (!_instances.Any())
 {
@@ -52,7 +52,7 @@ else
             <MudDataGrid Items="@_combinedMovies" T="CombinedMovie" Hover="true" Dense="true" Elevation="0"
                          QuickFilter="@QuickFilterCombinedMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                 <Columns>
-                    <HierarchyColumn T="CombinedMovie" />
+                    <HierarchyColumn T="CombinedMovie"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
                     <PropertyColumn Property="x => x.Title" Title="Title" />
                     <PropertyColumn Property="x => x.Year" Title="Year" />
                     <PropertyColumn Property="x => x.TmdbId" Title="TMDB ID" />
@@ -94,7 +94,7 @@ else
                 <MudDataGrid Items="@_moviesByInstance.GetValueOrDefault(instance.Id, [])" T="RadarrMovieRecord" Hover="true" Dense="true" Elevation="0"
                              QuickFilter="@QuickFilterMovies" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" RowsPerPage="25">
                     <Columns>
-                        <HierarchyColumn T="RadarrMovieRecord" />
+                        <HierarchyColumn T="RadarrMovieRecord"><CellTemplate><RowToggle Row="context" Name="@context.Item.Title" /></CellTemplate></HierarchyColumn>
                         <PropertyColumn Property="x => x.Title" Title="Title">
                             <CellTemplate>@context.Item.Title <OpenInApp Href="@_links?.Radarr(context.Item)" App="Radarr" /></CellTemplate>
                         </PropertyColumn>
@@ -119,7 +119,7 @@ else
                             }
                             else
                             {
-                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
                             }
                         </div>
                     </ChildRowContent>

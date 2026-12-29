@@ -6,7 +6,10 @@
 @* Refreshes old data when a page opens. The dashboard also does it while it is open. *@
 @if (Repeat && (_updating || _syncedAt != null))
 {
-    <MudText Typo="Typo.body2" Class="mud-text-secondary d-none d-sm-flex">@(_updating ? "Updating..." : $"Updated {FormattingHelper.FormatSince(_syncedAt!.Value)}")</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="white-space:nowrap">
+        @if (_updating) { @("Updating...") }
+        else { <span class="d-none d-sm-inline">Updated </span>@FormattingHelper.FormatSince(_syncedAt!.Value) }
+    </MudText>
 }
 
 @code {

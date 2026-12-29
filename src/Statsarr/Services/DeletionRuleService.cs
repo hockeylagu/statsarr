@@ -262,7 +262,7 @@ public class DeletionRuleService : IDeletionRuleService
 
             if (_options.ProtectMonitored && entry.IsMonitored)
             {
-                entry.DeletionRule = "Protected: Monitored in Arr";
+                entry.DeletionRule = $"Protected: Monitored in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}";
                 return false;
             }
 
@@ -284,7 +284,11 @@ public class DeletionRuleService : IDeletionRuleService
                 int tried = plays.Select(h => h.PlexKey).Distinct().Count(), episodes = EpisodeKeys(entry).Count;
                 double idleDays = (now - plays.Max(h => h.WatchedAt)).TotalDays;
                 if (tried * 100 < episodes * _options.AbandonedMaxPercent && idleDays > _options.AbandonedAfterDays)
-                    abandoned = $"{tried} of {episodes} episodes played, last {FormattingHelper.FormatDays(idleDays)} ago";
+                {
+                    // Counted like in the list, where an episode that was only started is not watched.
+                    var watched = completedWatches.Select(h => h.PlexKey).Distinct().Count();
+                    abandoned = $"{watched} of {episodes} episodes watched{(tried > watched ? $", {tried - watched} started" : "")}, last played {FormattingHelper.FormatDays(idleDays)} ago";
+                }
             }
 
             // Check repeat / seasonal favorite signals (even if later protected, so owner sees Suggested Favorites!)
@@ -308,7 +312,13 @@ public class DeletionRuleService : IDeletionRuleService
                 (hasPlexIdentity && historySource.Any(h => h.PercentComplete == 0 && h.Duration == 0)))
             {
                 entry.IsDeletionPausedDueToStaleSync = true;
-                entry.DeletionRule = blocker != null ? $"Paused: {blocker.Name} is {blocker.State}" : "Paused: Tautulli viewing history is incomplete or stale";
+                entry.DeletionRule = blocker != null ? $"Paused: {blocker.Name} {blocker.State switch
+                {
+                    SourceHealthState.Failed => "did not sync",
+                    SourceHealthState.NeverSynced => "never synced",
+                    SourceHealthState.Disconnected => "is not connected",
+                    _ => "is out of date"
+                }}" : "Paused: Tautulli viewing history is incomplete or stale";
                 return false;
             }
 
@@ -429,7 +439,10 @@ public class DeletionRuleService : IDeletionRuleService
                                 ? $"Tried, then dropped {FormattingHelper.FormatDays((now - dropped.Value).TotalDays)} ago"
                                 : inProgressWatches.Count > 0
                                 ? $"Started but not finished, last played {FormattingHelper.FormatDays((now - lastPartial).TotalDays)} ago"
-                                : $"Unwatched for {FormattingHelper.FormatDays(daysUnwatched)}"), agePoints));
+                                : entry.AddedDate.Value < historyStart
+                                // Nobody can say if it was watched before that.
+                                ? $"Not watched in {FormattingHelper.FormatDays(daysUnwatched)}, added before that"
+                                : $"Never watched, added {FormattingHelper.FormatDays(daysUnwatched)} ago"), agePoints));
                             rawScore += agePoints;
                         }
                     }
@@ -506,14 +519,15 @@ public class DeletionRuleService : IDeletionRuleService
             bool hasArr = entry.RadarrMovie != null || entry.SonarrSeries != null || entry.SonarrEpisode != null;
             if (hasArr)
             {
+                var arr = entry.RadarrMovie != null ? "Radarr" : "Sonarr";
                 if (entry.IsMonitored)
                 {
-                    reasons.Add(new DeletionReason("MONITORED", entry.MayDownloadAgain ? "Monitored, may download again" : "Monitored in Arr", -10));
+                    reasons.Add(new DeletionReason("MONITORED", entry.MayDownloadAgain ? "Monitored, may download again" : $"Monitored in {arr}", -10));
                     rawScore -= 10;
                 }
                 else
                 {
-                    reasons.Add(new DeletionReason("UNMONITORED", "Unmonitored in Arr", 10));
+                    reasons.Add(new DeletionReason("UNMONITORED", $"Not monitored in {arr}", 10));
                     rawScore += 10;
                 }
             }
@@ -636,8 +650,9 @@ public class DeletionRuleService : IDeletionRuleService
         if (parts.Count == 1) return;
         if (held.Any(IsKeptForSeeding)) ScoreSeedingShow(show, parts, held, evaluate);
 
-        // A season marked by hand stands on its own.
+        // A season marked by hand stands on its own, unless the whole show is marked.
         var open = parts.Except(held).Where(p => p.RetentionPolicy != RetentionPolicyType.Delete).ToList();
+        if (held.Count == 0 && open.Count == 0) open = parts;
         if (open.Count == 0) return;
 
         if (held.Count > 0)
@@ -680,7 +695,7 @@ public class DeletionRuleService : IDeletionRuleService
             show.DeletionReasons = wanted.IsDeletionPausedDueToStaleSync ? [] : [new DeletionReason("WANTED", wanted.DeletionRule.Replace("Protected: ", ""), 0)];
         else
             evaluate(show);
-        foreach (var part in parts.Where(p => IsKeptForSeeding(p) && p.RetentionPolicy != RetentionPolicyType.Delete)) part.DeletionReasons = show.DeletionReasons;
+        foreach (var part in parts.Where(p => IsKeptForSeeding(p) && (p.RetentionPolicy != RetentionPolicyType.Delete || parts.All(o => o.RetentionPolicy == RetentionPolicyType.Delete)))) part.DeletionReasons = show.DeletionReasons;
     }
 
     private bool IsCompletedWatch(TautulliHistoryRecord h)

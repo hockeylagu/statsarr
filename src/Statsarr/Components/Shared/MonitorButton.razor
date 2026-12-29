@@ -6,9 +6,8 @@
 @* Changes what Radarr or Sonarr monitors, with a way back. *@
 @if (Compact)
 {
-    <MudTooltip Text="@Text">
-        <MudIconButton Icon="@Icon" Size="Size.Small" Disabled="_busy" aria-label="@($"{Text}: {Name}")" OnClick="ChangeAsync" />
-    </MudTooltip>
+    <RowAction Text="@Hint"
+               Icon="@Icon" Disabled="_busy" Label="@($"{Text}: {Name}")" OnClick="ChangeAsync" />
 }
 else if (Inline)
 {
@@ -38,6 +37,9 @@ else
 
     private string What => Series == null ? "movie" : WholeShow ? "show" : "next seasons";
     private string Text => Unblock ? "Fix" : $"{(Monitor ? "Monitor" : "Unmonitor")} {What}";
+    // Names the seasons, when Sonarr monitors some that have no files.
+    private string Hint => Series?.MonitoringSteps is { Length: > 0 } steps && !Monitor ? Unblock ? $"{steps} in Sonarr, so it can be requested in Seer" : steps
+        : Unblock ? "Unmonitor its seasons in Sonarr so it can be requested in Seer" : Text;
     private string Icon => Unblock ? Icons.Material.Filled.Build : Monitor ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
     private string Name => Series?.Title ?? Movies[0].Title;
     private string App => Series != null ? "Sonarr" : "Radarr";

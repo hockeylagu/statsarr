@@ -433,8 +433,8 @@ public class MediaMatchingService : IMediaMatchingService
                         "Plex↔Radarr",
                         method,
                         method == MatchMethod.HistoryBridge
-                            ? "Matched via Radarr import/rename history bridge"
-                            : "Matched by exact filename"));
+                            ? "Matched by the import history of Radarr"
+                            : "Matched by the same file name"));
                 }
             }
 
@@ -453,8 +453,8 @@ public class MediaMatchingService : IMediaMatchingService
                         "Plex↔Sonarr",
                         method,
                         method == MatchMethod.HistoryBridge
-                            ? "Matched via Sonarr import/rename history bridge"
-                            : "Matched by exact filename"));
+                            ? "Matched by the import history of Sonarr"
+                            : "Matched by the same file name"));
                 }
 
                 // Collect additional episodes from history
@@ -499,15 +499,15 @@ public class MediaMatchingService : IMediaMatchingService
                     var linkName = inRadarr ? "qBit↔Radarr" : (inSonarr ? "qBit↔Sonarr" : "qBit↔Plex");
                     if (primary.ViaDownloadHash)
                     {
-                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.DownloadHash, "Matched via Arr download hash (DownloadId)"));
+                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.DownloadHash, $"Matched by the download ID in {(inRadarr ? "Radarr" : "Sonarr")}"));
                     }
                     else if (primary.ViaBridge)
                     {
-                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.HistoryBridge, "Matched via Arr import/rename history bridge"));
+                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.HistoryBridge, $"Matched by the import history of {(inRadarr ? "Radarr" : "Sonarr")}"));
                     }
                     else
                     {
-                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.ExactFilename, "Matched by exact filename"));
+                        entry.MatchReasons.Add(new MatchReason(linkName, MatchMethod.ExactFilename, "Matched by the same file name"));
                     }
 
                     if (distinctTorrents.Count > 1)
@@ -825,7 +825,7 @@ public class MediaMatchingService : IMediaMatchingService
                 {
                     matchedMovie = byTmdb;
                     method = MatchMethod.ExternalId;
-                    detail = $"Matched via TMDB ID {tmdbId.Value}";
+                    detail = $"Matched by TMDB ID {tmdbId.Value}";
                 }
                 else
                 {
@@ -835,7 +835,7 @@ public class MediaMatchingService : IMediaMatchingService
                     {
                         matchedMovie = byFolder;
                         method = MatchMethod.FolderPath;
-                        detail = $"Matched via parent folder '{parentFolder}'";
+                        detail = $"Matched by parent folder '{parentFolder}'";
                     }
                 }
 
@@ -867,7 +867,7 @@ public class MediaMatchingService : IMediaMatchingService
                 {
                     matchedSeries = byTvdb;
                     method = MatchMethod.ExternalId;
-                    detail = $"Matched via TVDB ID {tvdbId.Value} + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
+                    detail = $"Matched by TVDB ID {tvdbId.Value} + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
                 }
                 else if (!string.IsNullOrEmpty(entry.PlexEpisodeFile?.FilePath))
                 {
@@ -879,7 +879,7 @@ public class MediaMatchingService : IMediaMatchingService
                         {
                             matchedSeries = byFolder;
                             method = MatchMethod.FolderPath;
-                            detail = $"Matched via series folder '{segments[i]}' + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
+                            detail = $"Matched by series folder '{segments[i]}' + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
                             break;
                         }
                     }
@@ -1090,7 +1090,7 @@ public class MediaMatchingService : IMediaMatchingService
             target.MatchReasons.Add(new MatchReason(
                 "qBit↔Plex",
                 MatchMethod.ExactSize,
-                $"Matched by exact file size ({FormattingHelper.FormatSize(size)})"));
+                $"Matched by the same file size ({FormattingHelper.FormatSize(size)})"));
             if (target.LinkedTorrents.Count > 1 && !target.MatchReasons.Any(r => r.Method == MatchMethod.CrossSeed))
             {
                 target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.CrossSeed, $"Linked {target.LinkedTorrents.Count} torrents (including cross-seeds)"));

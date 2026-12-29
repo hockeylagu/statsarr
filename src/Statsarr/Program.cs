@@ -79,6 +79,7 @@ try
     builder.Services.AddScoped<IManualMatchService, ManualMatchService>();
     builder.Services.AddScoped<IUserMappingService, UserMappingService>();
     builder.Services.AddScoped<IRetentionPolicyService, RetentionPolicyService>();
+    builder.Services.AddScoped<Decisions>();
     builder.Services.AddScoped<AllocationVerifier>();
     builder.Services.AddScoped<CleanupHistory>();
     builder.Services.AddScoped<MonitoringService>();

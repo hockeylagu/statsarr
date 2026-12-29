@@ -3,6 +3,15 @@
 @using Statsarr.Helpers
 @using Statsarr.Components.Shared
 
+@* On phones the rows are stacked, without the headers that sort them. *@
+<div class="d-sm-none pa-2">
+    <MudSelect T="SortChoice" Label="Sort by" Value="_sort ?? Sorts[0]" ValueChanged="SortAsync" ToStringFunc="s => s?.Label" Variant="Variant.Outlined" Margin="Margin.Dense">
+        @foreach (var sort in Sorts)
+        {
+            <MudSelectItem Value="sort">@sort.Label</MudSelectItem>
+        }
+    </MudSelect>
+</div>
 @if (ViewMode == MatchViewMode.Matches)
 {
     <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row files-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
@@ -10,7 +19,7 @@
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" />
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
             <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" InitialDirection="SortDirection.Ascending">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
@@ -114,7 +123,7 @@
                                      OnDetailsClick="OnShowDetails" 
                                      OnFixMatchClick="OpenFixMatchDialog" />
         </ChildRowContent>
-        <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
+        <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
         </PagerContent>
@@ -123,12 +132,14 @@
 else
 {
     <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row cleanup-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
-                 QuickFilter="@QuickFilter" Filterable="true" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
+                 QuickFilter="@QuickFilter" Filterable="false" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
+                 MultiSelection="true" SelectOnRowClick="false" SelectedItems="Selected" SelectedItemsChanged="SelectedChanged"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" />
-            <PropertyColumn Property="x => x.Title" Title="Title" Filterable="false" Resizable="true">
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            <SelectColumn T="MatchedMediaEntry" Size="Size.Small" ShowInFooter="false" DisabledFunc="e => !CleanupTotals.CanSelect(e)" AriaLabelFunc="@(e => $"Select {TitleRow.NameOf(e)}")" />
+            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
@@ -139,40 +150,34 @@ else
                 </CellTemplate>
             </PropertyColumn>
 
-            <TemplateColumn Title="Matches" Resizable="true">
+            <TemplateColumn Title="Matches" Resizable="true" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
                     <span class="match-status d-flex align-center gap-2" role="img" aria-label="@DescribeMatch(context.Item)">
                         <MudTooltip Text="@(HasFile(context.Item) ? "File present" : "File missing")">
                             <MudIcon Icon="@Icons.Material.Filled.FilePresent"
                                      Color="@(HasFile(context.Item) ? Color.Success : Color.Default)"
-                                     Style="@(HasFile(context.Item) ? "opacity: 1;" : "opacity: 0.3;")" Size="Size.Small"
-                                     Class="match-icon" />
+                                     Size="Size.Small" Class="@MatchIcon(HasFile(context.Item))" />
                         </MudTooltip>
                         <MudTooltip Text="@(HasPlex(context.Item) ? "Plex present" : "Plex missing")">
                             <MudIcon Icon="@ServiceIcons.Plex"
-                                     Style="@(HasPlex(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
-                                     Size="Size.Small" Class="match-icon" />
+                                     Size="Size.Small" Class="@MatchIcon(HasPlex(context.Item))" />
                         </MudTooltip>
                         <MudTooltip Text="@(IsTv(context.Item) ? "Sonarr" : "Radarr")">
                             <MudIcon Icon="@(IsTv(context.Item) ? ServiceIcons.Sonarr : ServiceIcons.Radarr)"
-                                     Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
-                                     Size="Size.Small" Class="match-icon" />
+                                     Size="Size.Small" Class="@MatchIcon(HasArrs(context.Item))" />
                         </MudTooltip>
                         <MudTooltip Text="@(context.Item.IsMonitored ? "Monitored" : "Not monitored")">
                             <MudIcon
                             Icon="@(context.Item.IsMonitored ? Icons.Material.Filled.Bookmark : Icons.Material.Filled.BookmarkBorder)"
-                            Color="Color.Default" Style="@(HasArrs(context.Item) ? "opacity: 1;" : "opacity: 0.3;")"
-                            Size="Size.Small" Class="match-icon" />
+                            Color="Color.Default" Size="Size.Small" Class="@MatchIcon(HasArrs(context.Item))" />
                         </MudTooltip>
                         <MudTooltip Text="@(HasQbit(context.Item) ? "Torrent present" : "Torrent missing")">
                             <MudIcon Icon="@ServiceIcons.QBittorrent"
-                                     Style="@(HasQbit(context.Item) ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
-                                     Size="Size.Small" Class="match-icon" />
+                                     Size="Size.Small" Class="@MatchIcon(HasQbit(context.Item))" />
                         </MudTooltip>
                         <MudTooltip Text="@(context.Item.SeerRequest != null ? "Requested" : "No request")">
                             <MudIcon Icon="@ServiceIcons.Seer"
-                                     Style="@(context.Item.SeerRequest != null ? "opacity: 1;" : "opacity: 0.3; filter: grayscale(100%);")"
-                                     Size="Size.Small" Class="match-icon" />
+                                     Size="Size.Small" Class="@MatchIcon(context.Item.SeerRequest != null)" />
                         </MudTooltip>
                     </span>
                 </CellTemplate>
@@ -192,26 +197,32 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.TotalSize" Title="Size" InitialDirection="@(SortBySize ? SortDirection.Descending : SortDirection.None)" Resizable="true" CellStyle="white-space:nowrap">
+            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellStyle="white-space:nowrap">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.DeletionLevel" Title="Priority" Filterable="false" Resizable="true" SortBy="x => -x.CleanupRank" InitialDirection="@(SortBySize ? SortDirection.None : SortDirection.Descending)">
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Delete it?" HeaderStyle="white-space:nowrap" Resizable="true" SortBy="x => -x.CleanupRank" InitialDirection="SortDirection.Descending">
                 <CellTemplate>
-                    @if (context.Item.DeletionLevel != DeletionPriority.None)
+                    @if (Verdict.InList(context.Item) is not { } answer)
                     {
-                        <MudTooltip Text="@(context.Item.HasVerifiedSavings ? $"{context.Item.DeletionRule} · frees {FormattingHelper.FormatSize(context.Item.VerifiedBytes!.Value)}" : context.Item.DeletionRule)">
-                            <MudChip T="string" Size="Size.Small" Color="@GetDeletionColor(context.Item.DeletionLevel)"
-                                     Variant="Variant.Text">
-                                @Verdict.Label(context.Item.DeletionLevel) · @context.Item.DeletionScore
-                            </MudChip>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
+                    }
+                    else if (context.Item.RetentionPolicy == RetentionPolicyType.Delete || context.Item.IsPolicyProtected)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(context.Item.IsPolicyProtected ? Color.Success : Color.Error)"
+                                 Icon="@(context.Item.IsPolicyProtected ? DecisionActions.KeepIcon : DecisionActions.MarkIcon)">@answer</MudChip>
+                    }
+                    else if (context.Item.DeletionLevel != DeletionPriority.None)
+                    {
+                        <MudTooltip Text="@Verdict.MainReason(context.Item)">
+                            <MudChip T="string" Size="Size.Small" Color="@Verdict.ColorOf(context.Item.DeletionLevel)" Variant="Variant.Text">@answer</MudChip>
                         </MudTooltip>
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(context.Item.IsScoredOnly ? $"{(context.Item.IsSeeding ? "Seeding" : "Kept")} · {context.Item.ShownScore}" : "—")</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@answer</MudText>
                     }
                 </CellTemplate>
             </PropertyColumn>
@@ -220,10 +231,10 @@ else
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDay(added) : "—")</MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <TemplateColumn Title="Actions" Resizable="true">
+            <TemplateColumn Title="Actions" Resizable="true" StickyRight="true">
                 <CellTemplate>
-                    <div class="d-flex justify-end" @onclick:stopPropagation="true">
-                        @if (context.Item.DeletionLevel != DeletionPriority.None || context.Item.RetentionPolicy == Statsarr.Data.RetentionPolicyType.Delete)
+                    <div class="row-actions justify-end" @onclick:stopPropagation="true">
+                        @if (DecisionActions.InRow(context.Item))
                         {
                             <DecisionActions Entry="@context.Item" Rows="@PartsOf(context.Item)" Compact="true" OnChanged="OnChanged" />
                         }
@@ -246,7 +257,7 @@ else
             <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Show="@ShowOf(context.Item)"
                             OnDetailsClick="OnShowDetails" OnChanged="OnChanged" />
         </ChildRowContent>
-        <NoRecordsContent>Nothing matches. Try a different search or clear the filters.</NoRecordsContent>
+        <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
             <MudDataGridPager T="MatchedMediaEntry" />
         </PagerContent>
@@ -256,13 +267,16 @@ else
 @code {
     [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
+    /// <summary>What to show when no title fits.</summary>
+    [Parameter] public RenderFragment? Empty { get; set; }
     [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Cleanup;
-    /// <summary>Opens Cleanup with the largest first, like the dashboard. Otherwise the highest score comes first.</summary>
-    [Parameter] public bool SortBySize { get; set; }
     /// <summary>Tautulli has plays, so a title in Plex without any was never watched.</summary>
     [Parameter] public bool HasPlays { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowDetails { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
+    /// <summary>The titles to decide on together, in Cleanup.</summary>
+    [Parameter] public HashSet<MatchedMediaEntry> Selected { get; set; } = [];
+    [Parameter] public EventCallback<HashSet<MatchedMediaEntry>> SelectedChanged { get; set; }
 
     [Inject] private IDialogService DialogService { get; set; } = null!;
     [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
@@ -279,6 +293,33 @@ else
 
     // The two views are two tables. A row that is open in one is open in the other, and an open season opens its show.
     private readonly HashSet<(string, string)> _open = [];
+
+    private sealed record SortChoice(string Label, string Column = "", SortDirection Direction = SortDirection.None, Func<MatchedMediaEntry, object>? By = null);
+    private static readonly SortChoice[] CleanupSorts =
+    [
+        new("Delete it?", "Delete it?", SortDirection.Descending, x => -x.CleanupRank),
+        new("Largest", "Size", SortDirection.Descending, x => x.TotalSize),
+        new("Oldest", "Added", SortDirection.Ascending, x => x.AddedDate ?? DateTime.MaxValue),
+        new("Least watched", "Watched", SortDirection.Ascending, x => x.WatchedPercent),
+        new("Title", "Title", SortDirection.Ascending, x => x.Title)
+    ];
+    private static readonly SortChoice[] MatchesSorts =
+    [
+        new("Title", "Title", SortDirection.Ascending, x => x.Title),
+        new("Status", "Status", SortDirection.Ascending, x => x.Status)
+    ];
+    private SortChoice[] Sorts => ViewMode == MatchViewMode.Matches ? MatchesSorts : CleanupSorts;
+    private SortChoice? _sort;
+    private MatchViewMode? _sortedView;
+
+    private async Task SortAsync(SortChoice sort)
+    {
+        _sort = sort;
+        if (_grid?.RenderedColumns.FirstOrDefault(c => c.Title == sort.Column) is { PropertyName: { } name })
+            await _grid.SetSortAsync(name, sort.Direction, sort.By!);
+    }
+
+    private static string MatchIcon(bool present) => present ? "match-icon" : "match-icon match-missing";
 
     private static (string, string) Key(MatchedMediaEntry entry) => (Statsarr.Services.RetentionPolicyService.Keys(entry).First(), entry.FileName);
     private MudDataGrid<MatchedMediaEntry>? _grid;
@@ -298,6 +339,12 @@ else
 
     protected override void OnParametersSet()
     {
+        if (_sortedView != ViewMode)
+        {
+            // The other view is another table, which starts with its own order.
+            _sortedView = ViewMode;
+            _sort = null;
+        }
         if (Open == _opened) return;
         _opened = Open;
         if (!string.IsNullOrEmpty(Open) && ViewMode == MatchViewMode.Cleanup && FilteredMatches.Take(6).ToList() is { Count: <= 5 } rows)
@@ -308,15 +355,7 @@ else
 
     private async Task OpenFixMatchDialog(MatchedMediaEntry entry)
     {
-        var parameters = new DialogParameters { ["Entry"] = entry };
-        var options = new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Medium, FullWidth = true };
-        var dialog = await DialogService.ShowAsync<FixMatchDialog>("Fix match", parameters, options);
-        var result = await dialog.Result;
-        
-        if (result != null && !result.Canceled)
-        {
-            await OnRefresh.InvokeAsync();
-        }
+        if (await FixMatchDialog.ShowAsync(DialogService, entry)) await OnRefresh.InvokeAsync();
     }
 
     private string DescribeMatch(MatchedMediaEntry item) => string.Join(", ",
@@ -339,13 +378,6 @@ entry.PlexEpisode != null;
     // Orange stands out: only one app knows the title.
     private static Color GetStatusColor(MatchStatus status) => MatchingStatusChips.InOneApp(status) ? Color.Warning : Color.Default;
 
-    private Color GetDeletionColor(DeletionPriority priority) => priority switch
-    {
-        DeletionPriority.Important => Color.Warning,
-        DeletionPriority.Critical => Color.Error,
-        _ => Color.Default
-    };
-
     private string GetStatusLabel(MatchStatus status) => status switch
     {
         MatchStatus.AllThreeRadarr => "All 3",
@@ -358,7 +390,7 @@ entry.PlexEpisode != null;
         MatchStatus.PlexOnly => "Plex only",
         MatchStatus.RadarrOnly => "Radarr only",
         MatchStatus.SonarrOnly => "Sonarr only",
-        MatchStatus.QbitOnly => "qBit only",
+        MatchStatus.QbitOnly => "Not in library",
         _ => status.ToString()
     };
 }

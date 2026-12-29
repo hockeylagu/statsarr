@@ -5,8 +5,11 @@
 
 <div class="match-detail py-2">
         <MudStack Row="true" Class="mb-2">
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
-                       StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">Fix match</MudButton>
+            @if (!IsGroup)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Build" OnClick="@(() => OnFixMatchClick.InvokeAsync(Entry))">Fix match</MudButton>
+            }
             <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
         </MudStack>
@@ -21,7 +24,15 @@
             </HeaderContent>
             <GroupHeaderTemplate>
                 <MudTh colspan="4" Style="background-color: var(--mud-palette-background-grey); font-weight: bold;">
-                    @row.Key
+                    <div class="d-flex flex-wrap align-center gap-3">
+                        <span class="break-any">@row.Key</span>
+                        @* A match by hand belongs to one file, so a season or a torrent has one button for each. *@
+                        @if (Entry.GroupedEntries.FirstOrDefault(e => e.FileName == row.Key as string) is { } file)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Build"
+                                       aria-label="@($"Fix match of {file.FileName}")" OnClick="@(() => OnFixMatchClick.InvokeAsync(file))">Fix match</MudButton>
+                        }
+                    </div>
                 </MudTh>
             </GroupHeaderTemplate>
             <RowTemplate>
@@ -50,6 +61,8 @@
     [Parameter] public EventCallback<MatchedMediaEntry> OnDetailsClick { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnFixMatchClick { get; set; }
 
+    private bool IsGroup => Entry.IsSeasonGroup || Entry.IsTorrentGroup;
+
     private Statsarr.Services.AppLinks? _links;
     private List<DetailRow> _rows = new();
     private TableGroupDefinition<DetailRow>? _groupDefinition;
@@ -65,7 +78,7 @@
     private void BuildRows()
     {
         _rows.Clear();
-        if (Entry.IsSeasonGroup || Entry.IsTorrentGroup)
+        if (IsGroup)
         {
             foreach (var subEntry in Entry.GroupedEntries)
             {
@@ -128,7 +141,7 @@
                 entry.RadarrMovie?.Title ?? "Unknown",
                 entry.RadarrHistory != null 
                     ? $"Imported: {entry.RadarrHistory.ImportedPath}\nSource: {entry.RadarrHistory.SourcePath}"
-                    : (entry.IsManualMatch ? "Manual match" : "Not in history"),
+                    : (entry.IsManualMatch ? "Manual match" : "No import in its history"),
                 "—",
                 ServiceIcons.Radarr,
                 _links?.Radarr(entry.RadarrMovie)
@@ -149,7 +162,7 @@
                 details,
                 entry.SonarrHistory != null 
                     ? $"Imported: {entry.SonarrHistory.ImportedPath}\nSource: {entry.SonarrHistory.SourcePath}"
-                    : (entry.IsManualMatch ? "Manual match" : "Not in history"),
+                    : (entry.IsManualMatch ? "Manual match" : "No import in its history"),
                 "—",
                 ServiceIcons.Sonarr,
                 _links?.Sonarr(entry.SonarrSeries ?? entry.SonarrEpisode?.Series ?? Entry.SonarrSeries)
@@ -176,7 +189,7 @@
             _rows.Add(new DetailRow(
                 entry.FileName,
                 "Seer",
-                entry.SeerRequest.Status switch { 1 => "Pending", 2 => "Approved", 3 => "Declined", 4 => "Failed", 5 => "Completed", _ => "Unknown" },
+                SeerRequestRecord.StatusText(entry.SeerRequest.Status),
                 $"Requested by: {entry.SeerRequest.RequestedByUsername}\nDate: {FormattingHelper.FormatDate(entry.SeerRequest.CreatedAt)}",
                 "—",
                 ServiceIcons.Seer,
