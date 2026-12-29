@@ -28,7 +28,7 @@ else if (!_rootItems.Any())
 else
 {
     <MudPaper Class="pa-2">
-        <MudTreeView Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
+        <MudTreeView Class="file-tree" Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
             <ItemTemplate>
                 <MudTreeViewItem Value="@context.Value" 
                                 Items="@context.Children"
@@ -36,21 +36,22 @@ else
                                 ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
                                 Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
                     <Content>
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Class="w-100">
+                        <div class="file-tree-row">
                             <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
                             <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
-                                     Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" Class="mr-2" />
-                            <MudText Typo="Typo.body2" Class="break-any">@context.Text</MudText>
-                            <MudSpacer />
+                                     Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" />
+                            <MudText Typo="Typo.body2" Class="file-tree-name">@context.Text</MudText>
                             @if (context.Value?.IsDirectory == false)
                             {
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary mr-2" Style="white-space:nowrap">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
-                                @if (context.Value.HardlinkCount > 1)
-                                {
-                                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Style="flex:none">@context.Value.HardlinkCount links</MudChip>
-                                }
+                                <div class="file-tree-facts">
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
+                                    @if (context.Value.HardlinkCount > 1)
+                                    {
+                                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Class="ma-0">@context.Value.HardlinkCount links</MudChip>
+                                    }
+                                </div>
                             }
-                        </MudStack>
+                        </div>
                     </Content>
                 </MudTreeViewItem>
             </ItemTemplate>

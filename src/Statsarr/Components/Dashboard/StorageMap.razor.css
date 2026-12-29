@@ -35,10 +35,6 @@
     .map-short .map-row:nth-of-type(n+11), .map-short ::deep .map-after-short { display: none; }
 }
 
-@media (max-width: 600px) {
-    .map-tile { font-size: 0.6875rem; }
-}
-
 .map-movies { --kind: var(--app-service-radarr); }
 .map-shows { --kind: var(--app-service-sonarr); }
 .map-unlinked { --kind: var(--app-unlinked); }
@@ -135,4 +131,10 @@
 .map-size {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+
+/* The names do not fit in the tiles of a phone. The list has the same titles. */
+@media (max-width: 599.98px) {
+    .map-tiles { display: none; }
+    .map-row { padding-right: 0; }
 }

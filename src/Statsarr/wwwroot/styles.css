@@ -823,3 +823,101 @@ h1:focus {
 .torrent-menu {
     max-width: calc(100vw - 48px);
 }
+
+.file-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.file-tree-row > .mud-icon-root {
+    flex: none;
+}
+
+.file-tree-name {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.file-tree-facts {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+}
+
+.log-level {
+    flex: 0 1 260px;
+}
+
+@media (max-width: 599.98px) {
+    /* The size goes below the name, which needs the whole width. */
+    .file-tree-row {
+        flex-wrap: wrap;
+        gap: 0 8px;
+        padding-block: 4px;
+    }
+
+    .file-tree-row > .mud-treeview-item-arrow {
+        margin: 0;
+    }
+
+    .file-tree-facts {
+        flex-basis: 100%;
+        padding-inline-start: 72px;
+    }
+
+    .file-tree .mud-treeview-group {
+        margin-inline-start: 12px;
+    }
+
+    .log-level {
+        flex-basis: 100%;
+    }
+
+    /* When, how bad and where on one line, and the message below. */
+    .log-table .mud-table-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        padding: 8px 16px;
+        border-bottom: 1px solid var(--mud-palette-table-lines);
+    }
+
+    .log-table .mud-table-row .mud-table-cell.mud-table-cell {
+        display: block;
+        padding: 0;
+        border: 0;
+        font-size: 0.75rem;
+        text-align: start;
+    }
+
+    .log-table .mud-table-row .mud-table-cell.mud-table-cell::before {
+        content: none;
+    }
+
+    .log-table .mud-table-row .mud-table-cell.mud-table-cell:last-child {
+        flex-basis: 100%;
+        font-size: 0.875rem;
+    }
+
+    .log-table .mud-chip {
+        margin: 0;
+    }
+
+    /* The title and the button share a line, and what to sync is below them. */
+    .settings-panels .mud-card-header-actions:has(> .sync-options),
+    .sync-options {
+        display: contents !important;
+    }
+
+    .sync-options > .mud-input-control {
+        flex-basis: 100%;
+        order: 1;
+        margin-inline-start: -7px;
+    }
+}

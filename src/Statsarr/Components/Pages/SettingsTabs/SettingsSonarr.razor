@@ -10,7 +10,7 @@
             <MudText Typo="Typo.h6" HtmlTag="h2">Sonarr</MudText>
         </CardHeaderContent>
         <CardHeaderActions>
-            <MudStack Row Breakpoint="Breakpoint.Xs" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+            <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="sync-options">
                 <MudCheckBox T="bool" @bind-Value="_forceFullSync" Label="Read all history again (slower)" Dense="true" />
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="SyncAll" Disabled="@(_syncLoading || !_instances.Any())" StartIcon="@Icons.Material.Filled.Sync">
                     @(_syncLoading ? "Syncing..." : "Sync now")
@@ -29,7 +29,7 @@
             <MudList T="SonarrInstance" Class="mb-4">
                 @foreach (var instance in _instances)
                 {
-                    <MudListItem>
+                    <MudListItem Gutters="false">
                         <div class="d-flex justify-space-between align-center w-100">
                             <div>
                                 <MudText Typo="Typo.body1"><strong>@instance.Name</strong>@if (_isEditing && _original.Id == instance.Id) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Primary" Class="ml-2">Editing</MudText> }</MudText>
@@ -37,7 +37,7 @@
                                 <Statsarr.Components.Shared.MissingLinks Url="@instance.Url" WebUrl="@instance.WebUrl" />
                                 <SyncState Last="instance.LastSync" Attempt="instance.LastSyncAttempt" Error="@instance.LastSyncError" />
                             </div>
-                            <div>
+                            <div class="flex-none mr-n3">
                                 <MudIconButton aria-label="@($"Edit {instance.Name}")" Icon="@Icons.Material.Filled.Edit" Color="Color.Info" OnClick="@(() => EditInstance(instance))" />
                                 <MudIconButton aria-label="@($"Remove {instance.Name}")" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" OnClick="@(() => RemoveInstance(instance))" />
                             </div>

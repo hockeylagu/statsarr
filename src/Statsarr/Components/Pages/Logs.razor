@@ -9,7 +9,7 @@
 </PageHeader>
 
 <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="toolbar-row mb-4">
-    <div style="flex: 0 1 260px;">
+    <div class="log-level">
         <MudSelect T="string" Value="_selectedLevel" ValueChanged="OnLevelChanged" Label="Minimum level"
                    Variant="Variant.Outlined" Margin="Margin.Dense">
             <MudSelectItem T="string" Value="@("Verbose")">All levels</MudSelectItem>
@@ -21,7 +21,7 @@
     </div>
 </MudStack>
 
-<MudTable Items="@FilteredLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="1" FixedHeader="true" Height="calc(100vh - 260px)">
+<MudTable Items="@FilteredLogs" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Elevation="1" FixedHeader="true" Class="log-table">
     <HeaderContent>
         <MudTh>Time</MudTh>
         <MudTh>Level</MudTh>

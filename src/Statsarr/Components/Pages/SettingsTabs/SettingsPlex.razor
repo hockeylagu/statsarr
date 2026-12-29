@@ -33,26 +33,26 @@
             <Fields>
                 <MudTextField @bind-Value="Config.PlexUrl" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" HelperText="Example: http://192.168.1.10:32400" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="Config.PlexWebUrl" Label="Address for links (optional)" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                @if (Rejected)
-                {
-                    <MudAlert Severity="Severity.Error" Dense="true">Plex rejected the saved sign-in. Sign in again.</MudAlert>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Color="@(HasToken ? Color.Success : Color.Default)">@(HasToken ? "Signed in to Plex" : "Not signed in to Plex")</MudText>
-                }
+                <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-3">
+                    @if (Rejected)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">Plex rejected the saved sign-in. Sign in again.</MudAlert>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Color="@(HasToken ? Color.Success : Color.Default)">@(HasToken ? "Signed in to Plex" : "Not signed in to Plex")</MudText>
+                    }
+                    @if (_pinLoading)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="true">Waiting for Plex...</MudButton>
+                        <MudButton Variant="Variant.Text" OnClick="() => _plexCts?.Cancel()">Cancel</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoginWithPlex">@(HasToken ? "Sign in again" : "Sign in with Plex")</MudButton>
+                    }
+                </div>
             </Fields>
-            <Actions>
-                @if (_pinLoading)
-                {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="true">Waiting for Plex...</MudButton>
-                    <MudButton Variant="Variant.Text" OnClick="() => _plexCts?.Cancel()">Cancel</MudButton>
-                }
-                else
-                {
-                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoginWithPlex">@(HasToken ? "Sign in again" : "Sign in with Plex")</MudButton>
-                }
-            </Actions>
             <Save>
                 <UnsavedChanges Tab="plex" IsDirty="IsDirty" OnDiscard="() => Draft.Discard(Fields)" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveConfig">Save</MudButton>

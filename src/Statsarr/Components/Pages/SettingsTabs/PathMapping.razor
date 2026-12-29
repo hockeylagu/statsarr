@@ -1,5 +1,5 @@
 @* For a file that Radarr or Sonarr names by another path than Statsarr. *@
-<MudExpansionPanels Elevation="0" Outlined="true" Class="mb-4">
+<MudExpansionPanels Elevation="0" Outlined="true" Gutters="false" Class="mb-4">
     <MudExpansionPanel Text="@($"Does {App} see your files in another folder?")" Expanded="@(Remote != "" || Local != "")" Dense="true">
         <MudText Typo="Typo.body2" Class="mb-3">Leave empty when both use the same paths.</MudText>
         <MudTextField T="string" Value="Remote" ValueChanged="RemoteChanged" Label="@($"Folder in {App}")" HelperText="Example: /downloads/" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />

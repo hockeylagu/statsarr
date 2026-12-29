@@ -8,9 +8,8 @@
     <MudButton Variant="Variant.Outlined" Color="Color.Info" OnClick="Check" Disabled="_busy">
         @(_busy ? "Testing…" : "Test connection")
     </MudButton>
-    @Actions
-    <MudSpacer />
-    @Save
+    @* On the right, also when it needs a line of its own. *@
+    <div class="d-flex flex-wrap align-center justify-end gap-3 ml-auto">@Save</div>
 </MudStack>
 @if (_tested)
 {
@@ -21,7 +20,6 @@
 
 @code {
     [Parameter, EditorRequired] public RenderFragment Fields { get; set; } = default!;
-    [Parameter] public RenderFragment? Actions { get; set; }
     /// <summary>The button that saves, on the right.</summary>
     [Parameter] public RenderFragment? Save { get; set; }
     /// <summary>Gives what is wrong, or null when it works.</summary>

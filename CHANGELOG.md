@@ -13,6 +13,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The cards of the **Dashboard** have the same rows: one text size, names on the left, numbers on the right. On phones each fact stays on one line, and the buttons line up with the numbers. **Activity** starts with what needs you.
 - A movie only shows its year when another movie or a show has the same name, like shows do. Searching with the year still works.
 - **Library** is easier to read on phones: the whole width for the title, with the answer beside it, and the size and what was watched below. The buttons of a title are at the top of its details, now also **All details**. The search and the filters take less room.
+- **Files**, **Logs** and **Settings** are easier to read on phones: file names and log messages have the whole width, and the buttons and fields of **Settings** line up. The storage map only shows on larger screens, because its names do not fit on a phone. The **Largest titles** below it stay.
 - An open title in **Matches**, **All details** and the search include every torrent of a title. They only knew one per file, so cross-seeds were left out.
 - Every play is behind the clock beside **Watched by**, instead of a link on the words.
 - **All details** of a movie has the name of the movie as its title, not of its file. An episode that was not finished says so below its name in the watch history.
