@@ -11,17 +11,10 @@
         <div class="row-actions">
             @* The row has no room for these on phones. *@
             <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
-            @if (Rows.Count == 1 && Entry.Seasons == 0 && Entry.Versions == 0)
-            {
-                <span class="d-sm-none"><RowAction Text="All details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {Entry.Title}")" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))" /></span>
-            }
-            @if (_inRow)
-            {
-                <span class="row-actions d-sm-none"><DecisionActions Entry="Entry" Rows="Rows" Compact="true" OnChanged="OnChanged" /></span>
-            }
-            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" Compact="!_inRow" BesideRow="_inRow" OnChanged="OnChanged" />
-            @* The row of a title without seasons or versions has this button. *@
-            @if (Rows.Count == 1 && (Entry.Seasons > 0 || Entry.Versions > 0))
+            <span class="row-actions d-sm-none"><DecisionActions Entry="Entry" Rows="Rows" Compact="true" OnChanged="OnChanged" /></span>
+            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" BesideRow="true" OnChanged="OnChanged" />
+            @* With several seasons or versions, each one has its own in the list below. *@
+            @if (Rows.Count == 1)
             {
                 <RowAction Text="All details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {Entry.Title}")" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))" />
             }
@@ -217,7 +210,6 @@
         if (ReferenceEquals(_shown, Entry)) return;
         _shown = Entry;
         _verdict = Verdict.For(Entry);
-        _inRow = DecisionActions.InRow(Entry);
         _progress = WatchProgress.For(Rows);
         _people = WatchHistory.For(Rows);
         _files = MediaFiles.Of(Entry);

@@ -235,10 +235,6 @@
         .match-status.gap-2 {
             gap: 2px !important;
         }
-
-        .details-button {
-            display: none;
-        }
     }
 
     @container (max-width: 700px) {

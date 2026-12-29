@@ -61,9 +61,6 @@ else if (Entry.IsDownloaded)
     [Parameter] public RetentionPolicyType? Choice { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
-    /// <summary>Whether the row of a title has its icons in Cleanup. The others have them once they are open.</summary>
-    public static bool InRow(MatchedMediaEntry entry) => entry.DeletionLevel != DeletionPriority.None || entry.RetentionPolicy == RetentionPolicyType.Delete;
-
     private bool _isShow, _busy;
 
     protected override void OnParametersSet() => _isShow = Decisions.IsShow(Entry, OnlyThis);

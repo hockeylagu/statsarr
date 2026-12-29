@@ -235,21 +235,8 @@ else
             <TemplateColumn Title="Actions" Resizable="true" StickyRight="true">
                 <CellTemplate>
                     <div class="row-actions justify-end" @onclick:stopPropagation="true">
-                        @if (DecisionActions.InRow(context.Item))
-                        {
-                            <DecisionActions Entry="@context.Item" Rows="@PartsOf(context.Item)" Compact="true" OnChanged="OnChanged" />
-                        }
-                        @* The matches of a show or a movie are those of its seasons or files, which the open row lists. *@
-                        @if (context.Item.Seasons == 0 && context.Item.Versions == 0)
-                        {
-                            <MudIconButton Class="details-button" aria-label="@($"View details for {context.Item.Title}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
-                                           OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
-                        }
-                        else
-                        {
-                            @* Takes the place of the button, so that the others line up. *@
-                            <MudIconButton Class="details-button" Style="visibility:hidden" Icon="@Icons.Material.Filled.Info" Size="Size.Small" Disabled="true" aria-hidden="true" />
-                        }
+                        @* The row decides, for every title and at every width. What comes after that is in the open row. *@
+                        <DecisionActions Entry="@context.Item" Rows="@PartsOf(context.Item)" Compact="true" OnChanged="OnChanged" />
                     </div>
                 </CellTemplate>
             </TemplateColumn>

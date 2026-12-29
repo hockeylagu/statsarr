@@ -40,7 +40,9 @@ try
         .AddInteractiveServerComponents(options =>
         {
             options.DetailedErrors = builder.Environment.IsDevelopment();
-        });
+        })
+        // A page that misses three of these knows that the connection is lost. See connection.js.
+        .AddHubOptions(options => options.KeepAliveInterval = TimeSpan.FromSeconds(5));
 
     builder.Services.AddMudServices();
 

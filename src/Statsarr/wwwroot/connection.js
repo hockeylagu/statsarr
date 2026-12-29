@@ -1,4 +1,4 @@
-// A phone lets the connection of a page in the background die, and Blazor only notices after 30 seconds.
+// A phone lets the connection of a page in the background die, and Blazor only notices after 15 seconds.
 // Until then nothing on the page answers. So check it when someone comes back, and rejoin at once.
 (() => {
     let connection;
@@ -7,8 +7,15 @@
     Blazor.start({
         circuit: {
             configureSignalR(builder) {
+                // The server says every 5 seconds that it is there.
+                builder.withServerTimeout(15000);
                 const build = builder.build;
                 builder.build = () => connection = build.call(builder);
+            },
+            // Never give up: at once a few times, then every 5 seconds.
+            reconnectionOptions: {
+                maxRetries: Number.MAX_SAFE_INTEGER,
+                retryIntervalMilliseconds: attempt => attempt < 3 ? attempt * 500 : 5000
             }
         }
     });

@@ -20,6 +20,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - After following a link to another app on a phone, buttons such as the one that opens the links did nothing for up to 30 seconds, or a menu stayed open.
+- When the connection to Statsarr was lost, the page stopped answering without a word, and stayed that way after a restart of Statsarr. Now it says **Connection lost** within 15 seconds and reconnects by itself.
 
 ## [0.4.0] - 2026-12-29
 

@@ -19,6 +19,8 @@
 
 <body>
     <Routes @rendermode="InteractiveServer" />
+    @* Outside the interactive part, which Blazor renders again once connected. The script would lose the dialog. *@
+    <Statsarr.Components.Layout.ReconnectModal />
     <script src="@Assets["back-button.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
     <script src="@Assets["connection.js"]"></script>
