@@ -181,7 +181,8 @@
     /// <summary>A line has one link at most: the app it is about, or the button to unmonitor it.</summary>
     private List<(string Label, string Value, string? App, bool CanUnmonitor)> _facts = [];
     private int _seasons;
-    private bool _inRow;
+    /// <summary>Suggested to delete, or marked.</summary>
+    private bool CanGo => Entry.DeletionLevel != DeletionPriority.None || Entry.RetentionPolicy == RetentionPolicyType.Delete;
     private MediaFiles? _files;
     private NextSeason? _next;
     /// <summary>Whether later seasons download matters. An ended show has none.</summary>
@@ -272,7 +273,7 @@
                 facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
                     "Sonarr",
                     // Next to the button for the next seasons, this one only matters when the show can go.
-                    (again || series.WillDownloadMore) && (_next == null || _inRow && !_next.Finished)));
+                    (again || series.WillDownloadMore) && (_next == null || CanGo && !_next.Finished)));
         }
         else facts.Add(("Radarr, Sonarr", "In neither", null, false));
         facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null, false));

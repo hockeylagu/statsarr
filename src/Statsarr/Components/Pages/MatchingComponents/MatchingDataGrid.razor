@@ -70,7 +70,7 @@
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.ArrTitle" Title="Radarr / Sonarr" Resizable="true">
+            <PropertyColumn Property="x => x.ArrTitle" Title="Radarr / Sonarr" Resizable="true" HeaderClass="hide-below-small" CellClass="hide-below-small">
                 <CellTemplate>
                     @if (context.Item.RadarrMovie != null)
                     {
@@ -92,7 +92,7 @@
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.QbitName" Title="qBittorrent" Resizable="true">
+            <PropertyColumn Property="x => x.QbitName" Title="qBittorrent" Resizable="true" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
                     @if (context.Item.Torrent != null)
                     {
@@ -109,14 +109,6 @@
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <TemplateColumn Title="Details" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow" CellStyle="text-align: center;" Resizable="true">
-                <CellTemplate>
-                    <span @onclick:stopPropagation="true">
-                    <MudIconButton aria-label="@($"View details for {context.Item.FileName}")" Icon="@Icons.Material.Filled.Info" Size="Size.Small"
-                                   OnClick="@(() => OnShowDetails.InvokeAsync(context.Item))" />
-                    </span>
-                </CellTemplate>
-            </TemplateColumn>
         </Columns>
         <ChildRowContent>
             <MatchedMediaEntryDetail Entry="@context.Item" 
@@ -183,7 +175,7 @@ else
                     </span>
                 </CellTemplate>
             </TemplateColumn>
-            <PropertyColumn Property="x => x.WatchedPercent" Title="Watched" Resizable="true">
+            <PropertyColumn Property="x => x.WatchedPercent" Title="Watched" Resizable="true" HeaderClass="hide-below-small" CellClass="hide-below-small">
                 <CellTemplate>
                     @if (context.Item.Watched is { Best: { } best } watched)
                     {
@@ -227,7 +219,7 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
+            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDay(added) : "—")</MudText>
                 </CellTemplate>

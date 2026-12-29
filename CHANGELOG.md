@@ -16,11 +16,13 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The menu that opens a title in another app shows the icon of each app. On phones, the choices of a menu are further apart.
 - In a menu with several torrents, each one starts with what tells it apart, such as the episode or the category, instead of the same long name. They come after the apps, and the menu stays on the screen of a phone. **All details** still has the full names.
 - A torrent that seeds says **Seeding**, without **(idle)**. That changes too fast to mean anything here.
+- The buttons of a title in **Library** are always in the same place: the row has the decision (mark, keep or undo) for every title, and the open row has what comes next (**Where to delete** and **All details**). On phones the open row has them all.
 
 ### Fixed
 
 - After following a link to another app on a phone, buttons such as the one that opens the links did nothing for up to 30 seconds, or a menu stayed open.
 - When the connection to Statsarr was lost, the page stopped answering without a word, and stayed that way after a restart of Statsarr. Now it says **Connection lost** within 15 seconds and reconnects by itself.
+- In a window of medium width, **All details** was missing in **Cleanup**, and columns of **Library** were cut off or hidden behind the buttons, even **Delete it?**.
 
 ## [0.4.0] - 2026-12-29
 

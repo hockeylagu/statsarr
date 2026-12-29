@@ -212,7 +212,7 @@
         display: none;
     }
 
-    /* Less important columns step aside when the table itself is narrow, with or without the navigation menu. */
+    /* Less important columns step aside when the table itself is narrow, with or without the navigation menu. The open row has what they show. */
     .mud-data-grid > .mud-table-container {
         container-type: inline-size;
     }
@@ -227,6 +227,12 @@
         }
     }
 
+    @container (max-width: 1000px) {
+        .hide-below-wide {
+            display: none;
+        }
+    }
+
     @container (max-width: 900px) {
         .hide-below-narrow {
             display: none;
@@ -238,6 +244,10 @@
     }
 
     @container (max-width: 700px) {
+        .hide-below-small {
+            display: none;
+        }
+
         .file-name {
             min-width: 72px;
         }
