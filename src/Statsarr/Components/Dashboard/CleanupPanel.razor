@@ -9,7 +9,6 @@
 @inject ILogger<CleanupPanel> Logger
 @inject AppLinkService Links
 @inject IMediaMatchingService MatchingService
-@inject ISynchronizationService SyncService
 @using Statsarr.Components.Shared
 
 @if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
@@ -266,18 +265,18 @@
         }
     }
 
-    // Lists where to delete it, and reads the apps and files again once that is done.
+    // Lists where to delete it, and loads the lists again once some of that is done.
     private async Task DeleteAsync(CleanupItem item)
     {
         _deleting = true;
         try
         {
             var places = await Links.WhereToDeleteAsync(item, await MatchingService.GetMatchedMediaAsync());
-            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, places)) await SyncService.SyncAllAsync(scanFiles: true);
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, places)) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Could not list where to delete {Title}, or refresh it", item.Row.FileName);
+            Logger.LogError(ex, "Could not list where to delete {Title}, or reload it", item.Row.FileName);
             Snackbar.Add($"Could not refresh {item.Name}. Try again.", Severity.Error);
         }
         finally

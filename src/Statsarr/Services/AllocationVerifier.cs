@@ -55,6 +55,25 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     private async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(CancellationToken ct)
     {
         using var db = await factory.CreateDbContextAsync(ct);
+        return await LoadScanAsync(db, ct);
+    }
+
+    /// <summary>Every known path of the files of these rows, also as a download, and what Plex calls them. Not those that another row uses too.</summary>
+    public static async Task<(List<string> Paths, List<string> InPlex)> PathsAsync(AppDbContext db, IEnumerable<MatchedMediaEntry> rows, IEnumerable<MatchedMediaEntry> others, CancellationToken ct)
+    {
+        var (scanned, _) = await LoadScanAsync(db, ct);
+        if (scanned.Count == 0) return ([], []);
+        var index = new ScanIndex(scanned);
+        List<(MatchedMediaEntry Leaf, string Identity)> Locate(IEnumerable<MatchedMediaEntry> entries) =>
+            entries.SelectMany(Leaves).Select(l => (l, LocateFile(l, index)?.Identity!)).Where(x => x.Item2 != null).ToList();
+        var kept = Locate(others).Select(x => x.Identity).ToHashSet();
+        var own = Locate(rows).Where(x => !kept.Contains(x.Identity)).ToList();
+        return (own.Select(x => x.Identity).Distinct().SelectMany(index.Paths).Select(f => f.FilePath).Order().ToList(),
+            own.Select(x => x.Leaf.PlexFile?.FilePath ?? x.Leaf.PlexEpisodeFile?.FilePath).OfType<string>().Distinct().Order().ToList());
+    }
+
+    private static async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(AppDbContext db, CancellationToken ct)
+    {
         var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
         if (config?.FileScannerLastSync is not { } scannedAt || string.IsNullOrWhiteSpace(config.RootScanFolder)) return ([], default);
         var files = await db.FileRecords.AsNoTracking()

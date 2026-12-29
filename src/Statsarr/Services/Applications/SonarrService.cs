@@ -109,12 +109,7 @@ public class SonarrService : ISonarrService
             var goneIds = gone.Select(s => s.Id).ToList();
             var withFiles = goneIds.Count == 0 ? [] : (await db.SonarrEpisodeRecords.Where(e => goneIds.Contains(e.SonarrSeriesRecordId) && e.FilePath != null)
                 .Select(e => e.SonarrSeriesRecordId).Distinct().ToListAsync(ct)).ToHashSet();
-            db.RemovedTitles.AddRange(gone.Select(s => new RemovedTitleRecord
-            {
-                Key = RemovedTitleRecord.KeyOf(false, s.TvdbId), Title = s.Title, Year = s.Year > 0 ? s.Year : null,
-                App = RemovedTitleRecord.Sonarr, Instance = instance.Name, HadFiles = withFiles.Contains(s.Id),
-                LastSeenAt = instance.LastSync ?? s.LastUpdated, RemovedAt = now
-            }));
+            db.RemovedTitles.AddRange(gone.Select(s => RemovedTitleRecord.Of(s, instance, withFiles.Contains(s.Id), now)));
             // Their episodes and history are deleted with them.
             db.SonarrSeriesRecords.RemoveRange(existingSeries.Values);
             await db.SaveChangesAsync(ct);

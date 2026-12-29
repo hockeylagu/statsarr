@@ -63,6 +63,16 @@ public class PlexClient : IPlexClient
                 Folders = (d.Location ?? []).Select(l => l.Path).OfType<string>().ToList() }).ToList();
     }
 
+    public async Task<List<string>> GetFilePathsAsync(PlexServer server, string key, CancellationToken cancellationToken = default)
+    {
+        async Task<List<PlexMetadataDto>> ReadAsync(string path) => (await SendAsync<PlexRootResponse>(HttpMethod.Get,
+            $"{BaseUrl(server.Url)}/library/metadata/{Uri.EscapeDataString(key)}{path}", server.ClientIdentifier, server.Token, cancellationToken))?.MediaContainer?.Metadata ?? [];
+        var items = await ReadAsync("");
+        // A show has no files itself.
+        if (items.All(i => i.Media == null)) items = await ReadAsync("/allLeaves");
+        return items.SelectMany(i => ToMedia(i.Media)).Select(m => m.FilePath).Where(p => p.Length > 0).ToList();
+    }
+
     public async Task EmptyTrashAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default)
     {
         using var response = await RequestAsync(HttpMethod.Put, $"{BaseUrl(server.Url)}/library/sections/{Uri.EscapeDataString(libraryId)}/emptyTrash",

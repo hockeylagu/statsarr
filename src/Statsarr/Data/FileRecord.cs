@@ -21,7 +21,9 @@ public class FileRecord
     public string? CopyOf { get; set; }
     /// <summary>When the file last changed and a fingerprint of its content, so a sleeping disk isn't woken to read it again.</summary>
     public string? Fingerprint { get; set; }
+    /// <summary><see cref="Gone"/> when it was looked up after the scan and no longer there. The next scan removes it.</summary>
     public DateTime LastScanned { get; set; }
+    public static readonly DateTime Gone = DateTime.UnixEpoch;
 
     public int? DirectoryRecordId { get; set; }
     [ForeignKey("DirectoryRecordId")]

@@ -38,5 +38,17 @@ public class RemovedTitleRecord
     /// <summary>The sync that noticed. The apps don't tell when it was deleted.</summary>
     public DateTime RemovedAt { get; set; }
 
+    public static RemovedTitleRecord Of(RadarrMovieRecord movie, RadarrInstance instance, DateTime now) => new()
+    {
+        Key = KeyOf(true, movie.TmdbId), Title = movie.Title, Year = movie.Year > 0 ? movie.Year : null, IsMovie = true,
+        App = Radarr, Instance = instance.Name, HadFiles = movie.FilePath != null, LastSeenAt = instance.LastSync ?? movie.LastUpdated, RemovedAt = now
+    };
+
+    public static RemovedTitleRecord Of(SonarrSeriesRecord show, SonarrInstance instance, bool hadFiles, DateTime now) => new()
+    {
+        Key = KeyOf(false, show.TvdbId), Title = show.Title, Year = show.Year > 0 ? show.Year : null,
+        App = Sonarr, Instance = instance.Name, HadFiles = hadFiles, LastSeenAt = instance.LastSync ?? show.LastUpdated, RemovedAt = now
+    };
+
     public static string? KeyOf(bool isMovie, int? id) => id > 0 ? $"{(isMovie ? "tmdb" : "tvdb")}:{id}" : null;
 }

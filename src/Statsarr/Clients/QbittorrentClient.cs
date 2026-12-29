@@ -44,6 +44,9 @@ public class QbittorrentClient(HttpClient client, ILogger<QbittorrentClient> log
     public Task<List<QbitTorrentItem>> GetTorrentsAsync(string url, string cookie, CancellationToken cancellationToken = default) =>
         GetListAsync<QbitTorrentItem>(url, "api/v2/torrents/info?includeFiles=true", cookie, cancellationToken);
 
+    public Task<List<QbitTorrentItem>> GetTorrentsAsync(string url, string cookie, IEnumerable<string> hashes, CancellationToken cancellationToken = default) =>
+        GetListAsync<QbitTorrentItem>(url, $"api/v2/torrents/info?hashes={Uri.EscapeDataString(string.Join('|', hashes))}", cookie, cancellationToken);
+
     public Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookie, string hash, CancellationToken cancellationToken = default) =>
         GetListAsync<QbitFile>(url, $"api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", cookie, cancellationToken);
 

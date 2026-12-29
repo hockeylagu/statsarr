@@ -98,12 +98,7 @@ public class RadarrService : IRadarrService
             var listed = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
             // Without a last sync, what is stored can come from another server. Nothing was removed then.
             var gone = existingMovies.Values.Where(m => instance.LastSync != null && !listed.Contains(m.TmdbId)).ToList();
-            db.RemovedTitles.AddRange(gone.Select(m => new RemovedTitleRecord
-            {
-                Key = RemovedTitleRecord.KeyOf(true, m.TmdbId), Title = m.Title, Year = m.Year > 0 ? m.Year : null, IsMovie = true,
-                App = RemovedTitleRecord.Radarr, Instance = instance.Name, HadFiles = m.FilePath != null,
-                LastSeenAt = instance.LastSync ?? m.LastUpdated, RemovedAt = now
-            }));
+            db.RemovedTitles.AddRange(gone.Select(m => RemovedTitleRecord.Of(m, instance, now)));
             // Their history is deleted with them.
             db.RadarrMovieRecords.RemoveRange(existingMovies.Values);
             await db.SaveChangesAsync(ct);

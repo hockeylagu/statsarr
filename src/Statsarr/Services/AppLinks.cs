@@ -18,7 +18,21 @@ public record TorrentLink(string Name, string Detail, string? Url, string Label 
 
 /// <summary>Where a title has to be deleted. <paramref name="Url"/> is null when the browser can't open that app.</summary>
 /// <param name="HasOthers">Deleting it also takes away seasons that are not marked.</param>
-public record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false);
+public record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false)
+{
+    /// <summary>The app of the files on the disk, which no link opens.</summary>
+    public const string Files = "Files";
+
+    // What to ask the app to see whether it is deleted.
+    public int InstanceId { get; init; }
+    /// <summary>The movie or show as Statsarr stores it.</summary>
+    public int RecordId { get; init; }
+    /// <summary>The hash of a torrent, the key of a title in Plex, or what Plex calls the files on the disk.</summary>
+    public string Key { get; init; } = "";
+    /// <summary>One per line: the episodes in Sonarr, or the paths in Plex or on the disk.</summary>
+    public string Parts { get; init; } = "";
+    public bool IsWhole { get; init; }
+}
 
 /// <summary>Loads the addresses that links to the other apps are made of.</summary>
 public class AppLinkService(IDbContextFactory<AppDbContext> factory)
@@ -62,7 +76,7 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
             var tmdbIds = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
             movies = movies.Concat(await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).Where(m => tmdbIds.Contains(m.TmdbId)).ToListAsync(ct)).DistinctBy(m => m.Id).ToList();
         }
-        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m))));
+        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m)) { InstanceId = m.RadarrInstanceId, RecordId = m.Id }));
 
         var seriesIds = parts.Select(p => p.SonarrSeries?.Id ?? p.SonarrEpisode?.SonarrSeriesRecordId).OfType<int>().ToHashSet();
         var series = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).Where(s => seriesIds.Contains(s.Id)).ToListAsync(ct);
@@ -73,18 +87,32 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
         }
         var seasons = rows.Select(TitleRow.SeasonOf).OfType<int>().Distinct().Order().ToList();
         var which = whole ? "Whole show" : seasons.Count == 0 ? "" : $"Only {(seasons.Count == 1 ? "season" : "seasons")} {string.Join(", ", seasons)}";
-        places.AddRange(series.OrderBy(s => s.SonarrInstanceId).Select(s => new DeletePlace("Sonarr", s.SonarrInstance?.Name ?? "Sonarr", which, links.Sonarr(s))));
+        places.AddRange(series.OrderBy(s => s.SonarrInstanceId).Select(s => new DeletePlace("Sonarr", s.SonarrInstance?.Name ?? "Sonarr", which, links.Sonarr(s))
+        {
+            InstanceId = s.SonarrInstanceId, RecordId = s.Id, IsWhole = whole,
+            Parts = whole ? "" : string.Join("\n", parts.SelectMany(p => p.AdditionalSonarrEpisodes.Append(p.SonarrEpisode).Append(p.SonarrEpisode2)).OfType<SonarrEpisodeRecord>()
+                .Where(e => e.SonarrSeriesRecordId == s.Id).Select(e => e.SonarrEpisodeId).Distinct().Order())
+        }));
 
         var qbit = await db.QbittorrentInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.Name, ct);
         var kept = AppLinks.Torrents(Parts(others)).Select(t => (t.QbittorrentInstanceId, t.Hash)).ToHashSet();
         places.AddRange(AppLinks.Torrents(parts).Select(t => new DeletePlace("qBittorrent", t.Name,
             string.Join(" · ", new[] { qbit.GetValueOrDefault(t.QbittorrentInstanceId), t.Category, QbittorrentState.Label(t.State) }.Where(text => !string.IsNullOrEmpty(text))),
-            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash)))));
+            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash }));
 
         // Radarr and Sonarr delete the file that Plex shows.
         var onlyInPlex = Parts(rows.Where(r => Parts([r]).All(p => p.RadarrMovie == null && p.SonarrSeries == null && p.SonarrEpisode == null)));
         var plex = onlyInPlex.Select(p => (Key: p.PlexMovie?.PlexKey ?? p.PlexEpisode?.ShowPlexKey, IsMovie: p.PlexMovie != null)).Where(p => !string.IsNullOrEmpty(p.Key)).Distinct();
-        places.AddRange(plex.Select(p => new DeletePlace("Plex", "Plex", !p.IsMovie ? which : whole ? "" : "Only this version", links.Plex(p.Key))));
+        places.AddRange(plex.Select(p => new DeletePlace("Plex", "Plex", !p.IsMovie ? which : whole ? "" : "Only this version", links.Plex(p.Key))
+        {
+            Key = p.Key!,
+            Parts = string.Join("\n", onlyInPlex.Where(o => (o.PlexMovie?.PlexKey ?? o.PlexEpisode?.ShowPlexKey) == p.Key).Select(o => o.PlexFile?.FilePath ?? o.PlexEpisodeFile?.FilePath)
+                .Where(path => !string.IsNullOrEmpty(path)).Distinct().Order())
+        }));
+
+        // The apps above delete them. Afterwards this says whether they did.
+        var (paths, inPlex) = await AllocationVerifier.PathsAsync(db, rows, others, ct);
+        if (paths.Count > 0) places.Add(new DeletePlace(DeletePlace.Files, "Files on the disk", "", null) { Parts = string.Join("\n", paths), Key = string.Join("\n", inPlex) });
         return places;
     }
 

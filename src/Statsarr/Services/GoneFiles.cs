@@ -20,7 +20,7 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
             .ToDictionary(l => l.LibraryKey, l => l.Folders!.Split('\n'));
         var files = await db.PlexMovieFileRecords.Select(f => new PlexFile(f.Id, true, f.FilePath, f.Size, f.Movie!.LibraryKey, f.IsGone)).ToListAsync(ct);
         files.AddRange(await db.PlexEpisodeFileRecords.Select(f => new PlexFile(f.Id, false, f.FilePath, f.Size, f.Episode!.LibraryKey, f.IsGone)).ToListAsync(ct));
-        var scanned = await db.FileRecords.Select(f => new { f.FilePath, f.Size }).ToListAsync(ct);
+        var scanned = await db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone).Select(f => new { f.FilePath, f.Size }).ToListAsync(ct);
 
         // Without a scan nothing is known, so nothing is called gone.
         var (gone, seen) = Look(files, scanned.Select(f => (f.FilePath, f.Size)), folders, OnDisk, ct);
@@ -106,7 +106,7 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
         .MaxBy(folder => folder.Length);
 
     /// <summary>Only a clear answer counts: a server that is asleep or a folder without access says nothing about the file.</summary>
-    private static bool? OnDisk(string path)
+    internal static bool? OnDisk(string path)
     {
         try
         {

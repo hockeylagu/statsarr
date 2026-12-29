@@ -18,6 +18,8 @@ public interface IPlexClient
     /// <summary>The id of the server itself, used in links to its titles.</summary>
     Task<string?> GetMachineIdAsync(PlexServer server, CancellationToken cancellationToken = default);
     Task<List<PlexLibrary>> GetLibrariesAsync(PlexServer server, CancellationToken cancellationToken = default);
+    /// <summary>The files of one movie, or of every episode of one show. Fails with "not found" when Plex doesn't have it.</summary>
+    Task<List<string>> GetFilePathsAsync(PlexServer server, string key, CancellationToken cancellationToken = default);
     /// <summary>Forgets the titles and files of a library that Plex can't find any more. No file is deleted.</summary>
     Task EmptyTrashAsync(PlexServer server, string libraryId, CancellationToken cancellationToken = default);
     /// <summary>A small answer that changes when a movie or episode was added, replaced or removed.</summary>

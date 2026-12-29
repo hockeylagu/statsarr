@@ -91,6 +91,7 @@ try
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<StorageMapService>();
     builder.Services.AddScoped<AppLinkService>();
+    builder.Services.AddScoped<DeletionCheck>();
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddHostedService<ScheduledSyncWorker>();

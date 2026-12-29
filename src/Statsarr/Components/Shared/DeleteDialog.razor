@@ -1,35 +1,76 @@
 @using Statsarr.Helpers
 @using Statsarr.Services
-@inject SyncMonitor Monitor
+@inject DeletionCheck Deletion
+@inject ILogger<DeleteDialog> Logger
 @implements IDisposable
-@* Every place to delete a title in. Statsarr deletes nothing itself, so each line opens the title in its own app. *@
+@* Every place to delete a title in. Statsarr deletes nothing itself, so each line opens the title in its own app, and can be checked afterwards. *@
 <MudDialog>
     <DialogContent>
         <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 ? $" · {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
-        @if (Places.Count == 0)
+        <div role="status">
+            @if (_failed)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2">Could not check it. Try again.</MudText>
+            }
+            else if (IsDone)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Success" Class="mb-2">Deleted everywhere</MudText>
+            }
+            else if (Places.All(p => p.App == DeletePlace.Files))
+            {
+                <MudText Typo="Typo.body2" Class="mb-2">Not found in any app. Delete its files on the disk.</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mb-2">Statsarr deletes nothing itself.</MudText>
+            }
+        </div>
+        @* The apps delete the files, so those only matter once that is checked. *@
+        @foreach (var place in Places.Where(p => p.App != DeletePlace.Files || _results.Count > 0 || Places.Count == 1))
         {
-            <MudText Typo="Typo.body2">Not found in any app. Delete its files on the disk.</MudText>
-        }
-        else
-        {
-            <MudText Typo="Typo.body2" Class="mb-2">Statsarr deletes nothing itself.</MudText>
-        }
-        @foreach (var place in Places)
-        {
+            var result = _results.GetValueOrDefault(place);
             <div class="d-flex align-center gap-3 py-2">
-                <MudIcon Icon="@ServiceIcons.For(place.App)" Size="Size.Small" Class="flex-none" />
+                <MudIcon Icon="@(ServiceIcons.For(place.App) ?? Icons.Material.Filled.Folder)" Size="Size.Small" Class="flex-none" />
                 <div class="mr-auto break-any">
                     <MudText Typo="Typo.body2">@place.Name</MudText>
                     @if (place.Detail != "")
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@place.Detail</MudText>
                     }
-                    @if (place.HasOthers)
+                    @if (place.HasOthers && result?.State != PlaceState.Deleted)
                     {
                         <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons that aren't marked</MudText>
                     }
+                    @if (place.App == DeletePlace.Files && result?.State != PlaceState.Deleted)
+                    {
+                        var paths = (result?.State == PlaceState.Left ? result.Text : place.Parts).Split('\n');
+                        @foreach (var path in paths.Take(MaxPaths))
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@path</MudText>
+                        }
+                        @if (paths.Length > MaxPaths)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">and @((paths.Length - MaxPaths).ToString("N0")) more</MudText>
+                        }
+                    }
+                    @if (result is { State: PlaceState.Unknown })
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Not checked · @result.Text</MudText>
+                    }
+                    else if (result != null && result.Text != "" && place.App != DeletePlace.Files)
+                    {
+                        <MudText Typo="Typo.body2" Color="@(result.State == PlaceState.Left ? Color.Warning : Color.Default)">@result.Text</MudText>
+                    }
                 </div>
-                @if (place.Url != null)
+                @if (result?.State == PlaceState.Deleted)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Class="flex-none ma-0">Deleted</MudChip>
+                }
+                else if (result?.State == PlaceState.Left && place.App == DeletePlace.Files)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Class="flex-none ma-0">Still there</MudChip>
+                }
+                @if (place.Url != null && result?.State != PlaceState.Deleted)
                 {
                     <MudButton Href="@place.Url" Target="_blank" rel="noopener noreferrer" Variant="Variant.Outlined" Size="Size.Small" Class="flex-none"
                                EndIcon="@Icons.Material.Filled.OpenInNew" aria-label="@($"Open in {place.App}: {place.Name}")">Open</MudButton>
@@ -38,30 +79,73 @@
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="() => Dialog.Cancel()">Close</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Refresh" Disabled="Monitor.IsRunning"
-                   OnClick="() => Dialog.Close()">@(Monitor.IsRunning ? "Syncing" : "Check again")</MudButton>
+        @if (IsDone)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="() => Dialog.Close()">Close</MudButton>
+        }
+        else
+        {
+            <MudButton OnClick="() => Dialog.Close()">Close</MudButton>
+            @if (Places.Count > 0)
+            {
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_checking" OnClick="CheckAsync">@(_checking ? "Checking" : "Check again")</MudButton>
+            }
+        }
     </DialogActions>
 </MudDialog>
 
 @code {
+    private const int MaxPaths = 3;
+
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     /// <summary>What it frees, when that is known.</summary>
     [Parameter] public long Bytes { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<DeletePlace> Places { get; set; } = [];
+    /// <summary>Something is gone, so the lists behind the dialog are old.</summary>
+    [Parameter] public Action? Changed { get; set; }
 
-    /// <summary>Shows the list, and says whether to read the apps and files again.</summary>
+    private readonly CancellationTokenSource _closed = new();
+    private IReadOnlyDictionary<DeletePlace, PlaceResult> _results = new Dictionary<DeletePlace, PlaceResult>();
+    private bool _checking, _failed;
+
+    private bool IsDone => Places.Count > 0 && Places.All(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted);
+
+    /// <summary>Shows the list until it is closed, and says whether a check found something deleted.</summary>
     public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, IReadOnlyList<DeletePlace> places)
     {
-        var dialog = await dialogs.ShowAsync<DeleteDialog>("Where to delete", new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Places, places } },
+        var changed = false;
+        var dialog = await dialogs.ShowAsync<DeleteDialog>("Where to delete",
+            new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Places, places }, { d => d.Changed, () => changed = true } },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
-        return await dialog.Result is { Canceled: false };
+        await dialog.Result;
+        return changed;
     }
 
-    protected override void OnInitialized() => Monitor.RunsChanged += OnRunsChanged;
+    private async Task CheckAsync()
+    {
+        (_checking, _failed) = (true, false);
+        try
+        {
+            var (results, changed) = await Deletion.CheckAsync(Places, _closed.Token);
+            _results = results;
+            if (changed) Changed?.Invoke();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not check whether {Title} is deleted", Name);
+            _failed = true;
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
 
-    private void OnRunsChanged(SyncRun run) => _ = InvokeAsync(StateHasChanged);
-
-    public void Dispose() => Monitor.RunsChanged -= OnRunsChanged;
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
 }

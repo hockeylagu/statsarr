@@ -16,6 +16,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The menu that opens a title in another app shows the icon of each app. On phones, the choices of a menu are further apart.
 - In a menu with several torrents, each one starts with what tells it apart, such as the episode or the category, instead of the same long name. They come after the apps, and the menu stays on the screen of a phone. **All details** still has the full names.
 - A torrent that seeds says **Seeding**, without **(idle)**. That changes too fast to mean anything here.
+- **Check again** in **Where to delete** only looks up that title, in its apps and on the disk, instead of syncing everything. The window stays open and says for each one whether it is deleted, what is left, or why it could not be checked.
 - The buttons of a title in **Library** are always in the same place: the row has the decision (mark, keep or undo) for every title, and the open row has what comes next (**Where to delete** and **All details**). On phones the open row has them all.
 
 ### Fixed
