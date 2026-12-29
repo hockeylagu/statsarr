@@ -26,6 +26,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Matching** is now called **Library**. Its address and your links to it stay the same.
 - **Mark** and **Keep** have the same icons on the dashboard and in **Library**, with their name on hover, and are larger on phones. On the dashboard, **Keep** was a cross named **Remove from list**.
 - **Priority** in **Library** is now **Delete it?**, with **Yes**, **Probably** or **Maybe**, and says **Marked** or **Kept** once you decided. The dashboard shows the same answer and score.
+- **Library** sorts titles that can't be suggested yet, such as those that seed, by the score that shows, then by space.
 - **Free up space** on the dashboard starts with the highest score, then what frees the most space, like **Cleanup**.
 - **Delete** is now **Where to delete**. It says that Statsarr deletes nothing, shows the size, and has a button to open each app.
 - A reason to keep a title is optional.

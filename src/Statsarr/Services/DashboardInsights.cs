@@ -529,14 +529,14 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
             .OrderByDescending(i => i.Score).ThenByDescending(i => i.Size).ToList();
     }
 
-    /// <summary>Ranks rows for the Cleanup table: by score, then by the space the whole title frees. The rows of a title stay together.</summary>
+    /// <summary>Ranks rows for the Cleanup table: suggested titles first, then by the score that shows, then by the space the whole title frees. The rows of a title stay together.</summary>
     public static void Rank(IEnumerable<MatchedMediaEntry> entries)
     {
         var rank = 0;
         foreach (var entry in entries
             .GroupBy(e => TitleRow.KeyOf(RetentionPolicyService.Keys(e).First(), e.RetentionPolicy, e.IsPolicyProtected, e.DeletionLevel, e.TotalSize, e))
-            .OrderByDescending(g => g.Max(e => e.DeletionScore)).ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0))
-            .ThenByDescending(g => g.Max(e => e.ShownScore)).ThenByDescending(g => g.Sum(e => e.TotalSize))
+            .OrderByDescending(g => g.Max(e => e.DeletionScore)).ThenByDescending(g => g.Max(e => e.ShownScore))
+            .ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0)).ThenByDescending(g => g.Sum(e => e.TotalSize))
             .SelectMany(g => g.OrderBy(e => e.SeasonNumber ?? e.PlexEpisode?.SeasonNumber)))
             entry.CleanupRank = rank++;
     }

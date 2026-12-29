@@ -579,6 +579,22 @@ public class DeletionRuleServiceTests
     }
 
     [Fact]
+    public void SeedingRowsAreRankedByTheScoreThatShows()
+    {
+        MatchedMediaEntry Seeding(string name, int score, long? frees, long size) => new()
+        {
+            FileName = name, PlexMovie = new() { PlexKey = name, Title = name }, DeletionRule = DeletionRuleService.SeedingRule,
+            DeletionReasons = [new("X", "Never watched", score)], VerifiedBytes = frees, PlexFile = new() { FilePath = name, Size = size }
+        };
+        MatchedMediaEntry suggested = new() { FileName = "suggested", PlexMovie = new() { PlexKey = "s", Title = "s" }, DeletionScore = 60, DeletionLevel = DeletionPriority.Important };
+        List<MatchedMediaEntry> rows = [Seeding("low", 10, 900, 900), Seeding("small", 80, null, 100), Seeding("large", 80, null, 600), Seeding("frees", 80, 50, 50), suggested];
+
+        CleanupItem.Rank(rows);
+
+        Assert.Equal(["suggested", "frees", "large", "small", "low"], rows.OrderBy(r => r.CleanupRank).Select(r => r.FileName));
+    }
+
+    [Fact]
     public void WatchProgressShowsWhereEachPersonStopped()
     {
         var seasons = Enumerable.Range(1, 5).Select(CreateSeason).ToList(); // 10 episodes
