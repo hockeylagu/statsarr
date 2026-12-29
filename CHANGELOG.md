@@ -16,6 +16,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - A season that Sonarr waits for said **Not downloaded** when there was no suggestion to stop the show. It always says **Monitored** now.
+- **Free up space** on the dashboard repeated every sync error from **Needs attention**. They are listed once now, and **Needs attention** names every source that is out of date.
 
 ## [0.3.1] - 2026-12-28
 

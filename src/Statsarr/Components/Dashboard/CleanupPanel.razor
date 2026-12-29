@@ -111,14 +111,8 @@
         @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
         @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
         @if (_seeding > 0) { <PanelRow Label="Kept while seeding" Value="@($"{Count(_seeding, "title")}{(_seedingSize > 0 ? $" · {FormattingHelper.FormatSize(_seedingSize)}" : "")}")" Href="matching?group=seeding" /> }
-        @if (_paused > 0)
-        {
-            <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" />
-            @foreach (var (text, tab) in Pauses)
-            {
-                <div class="pb-1 break-any" @key="text"><MudLink Typo="Typo.body2" Href="@($"settings?tab={tab}")">@text</MudLink></div>
-            }
-        }
+        @* The reasons are in Needs attention. *@
+        @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
         @if (Cleaned.Count > 0)
         {
             var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
@@ -150,7 +144,6 @@
     [Parameter] public List<MissingHardlink> MissingHardlinks { get; set; } = [];
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
-    [Parameter] public List<(string Text, string Tab)> Pauses { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
     /// <summary>The dashboard only shows the start of each list. Matching has the rest, in the same order.</summary>

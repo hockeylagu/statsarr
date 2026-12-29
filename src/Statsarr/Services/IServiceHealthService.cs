@@ -37,14 +37,23 @@ public record ServiceHealthSummary(
     bool IsTautulliStale,
     string? TautulliWarning)
 {
-    /// <summary>What pauses suggestions, with the settings to look at. Any app that is out of date can, but not the file scan.</summary>
-    public List<(string Text, string Tab)> Pauses
+    /// <summary>What needs attention, with the settings to look at: the ones to sign in to first, then those with a reason of their own.</summary>
+    public List<(string Text, string Tab)> Alerts
     {
         get
         {
-            var pauses = Items.Where(i => i.SettingsTab != "general" && i.Problem != null).Select(i => ($"{i.Name}: {i.Problem}", i.SettingsTab)).ToList();
-            if (IsTautulliStale && TautulliWarning != null && Items.All(i => i.SettingsTab != "tautulli")) pauses.Add((TautulliWarning, "tautulli"));
-            return pauses;
+            var own = Items.Where(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected || i.State == SourceHealthState.Overdue && i.LastError != null).ToList();
+            var alerts = own.OrderBy(i => i.LastError == ServiceHealthItem.SignInRequired ? 0 : 1).Select(i => ($"{i.Name}: {i.Problem}", i.SettingsTab)).ToList();
+            Add(SourceHealthState.Overdue, "out of date");
+            Add(SourceHealthState.NeverSynced, "never synced");
+            if (IsTautulliStale && TautulliWarning != null && Items.All(i => i.SettingsTab != "tautulli")) alerts.Add((TautulliWarning, "tautulli"));
+            return alerts;
+
+            void Add(SourceHealthState state, string text)
+            {
+                var items = Items.Except(own).Where(i => i.State == state).ToList();
+                if (items.Count > 0) alerts.Add(($"{items.Count} of {TotalConfiguredCount} sources {text}: {string.Join(", ", items.Select(i => i.Name))}", items[0].SettingsTab));
+            }
         }
     }
 }

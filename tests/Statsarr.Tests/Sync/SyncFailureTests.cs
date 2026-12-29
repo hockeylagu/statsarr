@@ -60,7 +60,7 @@ public class SyncFailureTests
     }
 
     [Fact]
-    public void NamesEveryAppThatPausesSuggestionsButNotTheFileScan()
+    public void NamesEveryAppThatNeedsAttentionOnce()
     {
         var old = DateTime.UtcNow.AddDays(-9);
         var health = new ServiceHealthSummary(
@@ -68,11 +68,20 @@ public class SyncFailureTests
             new("Plex", "plex", SourceHealthState.Healthy, DateTime.UtcNow, null, null),
             new("Radarr (4K)", "radarr", SourceHealthState.Failed, old, old, "Radarr refused the API key."),
             new("Seer", "seer", SourceHealthState.Overdue, old, old, null),
-            new("Files", "general", SourceHealthState.Overdue, old, null, null)
-        ], 1, 4, true, "Viewing history unavailable.");
+            new("Files", "general", SourceHealthState.Overdue, old, null, null),
+            new("Sonarr (a)", "sonarr", SourceHealthState.Overdue, old, null, null),
+            new("Sonarr (b)", "sonarr", SourceHealthState.Overdue, old, null, null),
+            new("qBittorrent (main)", "qbittorrent", SourceHealthState.NeverSynced, null, null, null),
+            new("Radarr (old)", "radarr", SourceHealthState.Failed, old, old, ServiceHealthItem.SignInRequired)
+        ], 1, 8, true, "Viewing history unavailable.");
 
-        Assert.Equal(["radarr", "seer", "tautulli"], health.Pauses.Select(p => p.Tab));
-        Assert.Equal("Radarr (4K): Radarr refused the API key.", health.Pauses[0].Text);
-        Assert.Contains("too long ago", health.Pauses[1].Text);
+        Assert.Equal(
+        [
+            ("Radarr (old): Sign in again", "radarr"),
+            ("Radarr (4K): Radarr refused the API key.", "radarr"),
+            ("4 of 8 sources out of date: Seer, Files, Sonarr (a), Sonarr (b)", "seer"),
+            ("1 of 8 sources never synced: qBittorrent (main)", "qbittorrent"),
+            ("Viewing history unavailable.", "tautulli")
+        ], health.Alerts);
     }
 }

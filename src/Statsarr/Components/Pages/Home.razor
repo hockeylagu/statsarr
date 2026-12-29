@@ -75,7 +75,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Pauses="_health?.Pauses ?? []" Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
+        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
         <UnmonitorPanel Matches="_matches" OnChanged="ReloadMatches" />
     </div>
 }
@@ -128,24 +128,8 @@ else if (_activity.Busy)
                 list.Add(($"{v.Label} · {(v.IsStale ? "Disk reading overdue" : $"{v.UsedPercent:N1}% used")}", "#storage"));
 
             if (_sources.Ready && _health != null)
-            {
-                foreach (var i in _health.Items.Where(i => i.LastError == ServiceHealthItem.SignInRequired))
-                    list.Add(($"{i.Name}: {i.LastError}", $"settings?tab={i.SettingsTab}"));
-                // Each has its own reason and its own tab.
-                foreach (var i in _health.Items.Where(i => i.State is SourceHealthState.Failed or SourceHealthState.Disconnected && i.LastError != ServiceHealthItem.SignInRequired))
-                    list.Add(($"{i.Name}: {i.Problem}", $"settings?tab={i.SettingsTab}"));
-                AddSources(i => i.State is SourceHealthState.Overdue, "out of date");
-                AddSources(i => i.State is SourceHealthState.NeverSynced, "never synced");
-            }
+                list.AddRange(_health.Alerts.Select(a => (a.Text, $"settings?tab={a.Tab}")));
             return list;
-
-            void AddSources(Func<ServiceHealthItem, bool> filter, string state)
-            {
-                var items = _health!.Items.Where(filter).ToList();
-                if (items.Count == 0) return;
-                var names = items.Count <= 3 ? $": {string.Join(", ", items.Select(i => i.Name))}" : "";
-                list.Add(($"{items.Count} of {_health.TotalConfiguredCount} sources {state}{names}", $"settings?tab={items[0].SettingsTab}"));
-            }
         }
     }
 
