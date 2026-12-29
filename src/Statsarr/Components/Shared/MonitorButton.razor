@@ -4,7 +4,15 @@
 @inject ISnackbar Snackbar
 @inject ILogger<MonitorButton> Logger
 @* Changes what Radarr or Sonarr monitors, with a way back. *@
-@if (Compact)
+@if (Shows != null)
+{
+    @* One show has a button of its own. *@
+    if (Shows.Count > 1)
+    {
+    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icon" Class="row-action ml-auto" Disabled="_busy" OnClick="ChangeAsync">@Verb @(Shows.Count == 2 ? "both" : $"all {Shows.Count:N0}")</MudButton>
+    }
+}
+else if (Compact)
 {
     <RowAction Text="@Hint"
                Icon="@Icon" Disabled="_busy" Label="@($"{Text}: {Name}")" OnClick="ChangeAsync" />
@@ -22,6 +30,8 @@ else
     [Parameter] public SonarrSeriesRecord? Series { get; set; }
     /// <summary>The movie in each Radarr that has it, instead of a show. They can only be unmonitored.</summary>
     [Parameter] public List<RadarrMovieRecord> Movies { get; set; } = [];
+    /// <summary>Several shows to change at once, instead of one.</summary>
+    [Parameter] public List<SonarrSeriesRecord>? Shows { get; set; }
     /// <summary>Monitors the show, instead of stopping.</summary>
     [Parameter] public bool Monitor { get; set; }
     /// <summary>Stops the show itself too, and not only its next seasons.</summary>
@@ -35,27 +45,30 @@ else
 
     private bool _busy;
 
-    private string What => Series == null ? "movie" : WholeShow ? "show" : "next seasons";
-    private string Text => Unblock ? "Fix" : $"{(Monitor ? "Monitor" : "Unmonitor")} {What}";
+    private string What => Series == null && Shows == null ? "movie" : WholeShow ? "show" : "next seasons";
+    private string Verb => Unblock ? "Fix" : Monitor ? "Monitor" : "Unmonitor";
+    private string Text => Unblock ? Verb : $"{Verb} {What}";
     // Names the seasons, when Sonarr monitors some that have no files.
-    private string Hint => Series?.MonitoringSteps is { Length: > 0 } steps && !Monitor ? Unblock ? $"{steps} in Sonarr, so it can be requested in Seer" : steps
+    private string Hint => WholeShow ? Text : Series?.MonitoringSteps is { Length: > 0 } steps && !Monitor ? Unblock ? $"{steps} in Sonarr, so it can be requested in Seer" : steps
         : Unblock ? "Unmonitor its seasons in Sonarr so it can be requested in Seer" : Text;
     private string Icon => Unblock ? Icons.Material.Filled.Build : Monitor ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
-    private string Name => Series?.Title ?? Movies[0].Title;
-    private string App => Series != null ? "Sonarr" : "Radarr";
+    private string Name => Shows != null ? $"{Shows.Count:N0} shows" : Series?.Title ?? Movies[0].Title;
+    private string App => Series != null || Shows != null ? "Sonarr" : "Radarr";
 
     private async Task ChangeAsync()
     {
         // The row can show another title, or be gone, when someone selects Undo.
         var (name, app, changed) = (Name, App, OnChanged);
-        var done = Unblock ? $"{name} can be requested after Seer's next scan" : $"{(Monitor ? "Monitored" : "Unmonitored")} {(What == "next seasons" ? $"next seasons of {name}" : name)} in {app}";
+        string Done(string name) => Unblock ? $"{name} can be requested after Seer's next scan" : $"{(Monitor ? "Monitored" : "Unmonitored")} {(What == "next seasons" ? $"next seasons of {name}" : name)} in {app}";
         _busy = true;
         try
         {
-            var undo = Series == null ? await Monitoring.UnmonitorAsync(Movies)
-                : Unblock ? await Monitoring.UnblockAsync(Series!)
-                : Monitor ? await Monitoring.MonitorAsync(Series!) : await Monitoring.UnmonitorAsync(Series!, WholeShow);
-            Snackbar.Add(done, Severity.Success, options =>
+            Task<MonitoringService.Undo> Change(SonarrSeriesRecord show) =>
+                Unblock ? Monitoring.UnblockAsync(show) : Monitor ? Monitoring.MonitorAsync(show) : Monitoring.UnmonitorAsync(show, WholeShow);
+            var all = Shows != null ? await Monitoring.ForAllAsync(Shows, Change) : null;
+            var undo = all != null ? all.Undo : Series == null ? await Monitoring.UnmonitorAsync(Movies) : await Change(Series);
+            var done = all is { Left: [var why, ..] } ? $"{Done($"{all.Changed:N0} of {name}")}. {Shows!.Count - all.Changed:N0} did not change: {why}" : Done(name);
+            Snackbar.Add(done, all is { Left.Count: > 0 } ? Severity.Warning : Severity.Success, options =>
             {
                 options.Action = "Undo";
                 options.OnClick = async _ =>

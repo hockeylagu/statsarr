@@ -34,14 +34,13 @@
 
         @if (_recommended.Count > 1)
         {
-            var shown = _recommended.Take(Shown).ToList();
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="panel-more">
                 @if (_recommended.Count > Shown)
                 {
                     <MudLink Typo="Typo.body2" Href="matching?group=recommended">See all @_recommended.Count.ToString("N0")</MudLink>
                 }
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@DecisionActions.MarkIcon" Class="row-action ml-auto" Disabled="_marking"
-                           OnClick="() => MarkAsync(shown, true)">Mark @(shown.Count == 2 ? "both" : $"these {shown.Count}")</MudButton>
+                           OnClick="() => MarkAsync(_recommended, true)">Mark @(_recommended.Count == 2 ? "both" : $"all {_recommended.Count:N0}")</MudButton>
             </MudStack>
         }
 

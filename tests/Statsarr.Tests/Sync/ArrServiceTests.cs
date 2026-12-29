@@ -157,6 +157,43 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEndedShowIsFinishedWhenEveryMonitoredEpisodeHasAFile()
+    {
+        using (var db = Db())
+        {
+            db.SonarrInstances.Add(new() { Id = 2, Name = "other", Url = "http://other", ApiKey = "key" });
+            void Add(string title, int tvdb, string status = "ended", bool monitored = true, int instance = 1, params (bool Monitored, bool File)[] episodes) =>
+                db.SonarrSeriesRecords.Add(new()
+                {
+                    SonarrSeriesId = tvdb, TvdbId = tvdb, Title = title, Status = status, SonarrInstanceId = instance, Monitored = monitored, MonitorsNewSeasons = true,
+                    EpisodeRecords = [.. episodes.Select((e, i) => new SonarrEpisodeRecord { SonarrEpisodeId = tvdb * 10 + i, SeasonNumber = 1, EpisodeNumber = i, Title = "e", Monitored = e.Monitored, FilePath = e.File ? "/f" : null })]
+                });
+            Add("Done", 1, episodes: [(true, true), (true, true)]);
+            // The rest was never wanted.
+            Add("Part", 2, episodes: [(true, true), (false, false)]);
+            Add("Missing", 3, episodes: [(true, true), (true, false)]);
+            Add("Continuing", 4, "continuing", episodes: [(true, true)]);
+            Add("Stopped", 5, monitored: false, episodes: [(true, true)]);
+            Add("Nothing to replace", 6, episodes: [(false, true)]);
+            // The other Sonarr still waits for an episode.
+            Add("Both", 7, episodes: [(true, true)]);
+            Add("Both", 7, instance: 2, episodes: [(true, false)]);
+            Add("Twice", 8, episodes: [(true, true)]);
+            Add("Twice", 8, instance: 2, episodes: [(true, true)]);
+            await db.SaveChangesAsync();
+        }
+        var insights = new DashboardInsights(_factory, Mock.Of<IServiceHealthService>());
+        var finished = await insights.LoadFinishedShowsAsync();
+        Assert.Equal(["Done", "Part", "Twice"], finished.Select(s => s.Title));
+
+        // The details of the show say so too, without a later season that would download.
+        var next = await insights.LoadNextSeasonAsync([new() { SonarrSeries = finished[0] }]);
+        Assert.Equal((true, "Unmonitor show", "ended, all downloaded", false), (next!.Finished, next.Answer, next.Why, next.MonitorsLater));
+        using var stored = Db();
+        Assert.Null(await insights.LoadNextSeasonAsync([new() { SonarrSeries = stored.SonarrSeriesRecords.Single(s => s.Title == "Missing") }]));
+    }
+
+    [Fact]
     public async Task Sonarr_SavesOnlyTheEpisodesThatChanged()
     {
         SonarrEpisodeResource Episode(int series, string title = "Same") => new() { Id = series * 10, SeriesId = series, SeasonNumber = 1, EpisodeNumber = 1, Title = title };

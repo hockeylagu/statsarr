@@ -16,9 +16,9 @@ else if (Advice != null && _checked)
     <div class="d-flex align-center gap-2 @(Stacked ? "flex-wrap" : "") @Class">
         <MudText Typo="Typo.subtitle1" Class="@(Stacked ? "mud-width-full" : "mr-auto")"><MudText Inline="true" Typo="Typo.subtitle1" Color="@(Advice.Stop || Advice.Unblock ? Color.Warning : Color.Info)"><strong>@Advice.Answer</strong></MudText>@(Advice.Why is { } why ? $" · {why}" : "")</MudText>
         <div class="@(Stacked ? "d-flex flex-wrap gap-2" : "row-actions")">
-        @if (Series != null && (!Advice.Stop || Series.CanUnmonitorNext))
+        @if (Series != null && (!Advice.Stop || Advice.Finished || Series.CanUnmonitorNext))
         {
-            <MonitorButton Series="Series" Monitor="@(!Advice.Stop && !Advice.Unblock)" Unblock="Advice.Unblock" Compact="!Stacked" OnChanged="OnChanged" />
+            <MonitorButton Series="Series" Monitor="@(!Advice.Stop && !Advice.Unblock)" Unblock="Advice.Unblock" WholeShow="Advice.Finished" Compact="!Stacked" OnChanged="OnChanged" />
         }
         @if (!Stacked)
         {
@@ -57,7 +57,7 @@ else if (Advice != null && _checked)
 
     private async Task SkipAsync()
     {
-        if (await KeepDialog.ShowAsync(Dialogs, Series!.Title, Action, Advice!.Stop ? KeepDialog.KeepMonitored : KeepDialog.KeepUnmonitored) is not { } choice) return;
+        if (await KeepDialog.ShowAsync(Dialogs, Series!.Title, Action, Advice!.Finished ? KeepDialog.KeepUpgrading : Advice.Stop ? KeepDialog.KeepMonitored : KeepDialog.KeepUnmonitored) is not { } choice) return;
         _busy = true;
         try
         {

@@ -15,7 +15,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 
 - **Storage:** what movies, shows and other downloads use on your disks, with the largest titles.
 - **Free up space:** the best titles to delete, with a score and the main reason. It also lists files stored twice on the same disk that could be one hardlink.
-- **Next seasons:** shows whose latest season nobody finished, so you can stop the next one. It also finds shows you did watch whose next season isn't monitored, and shows that Seer can't request.
+- **Next seasons:** shows whose latest season nobody finished, so you can stop the next one. It also finds shows you did watch whose next season isn't monitored, shows that ended and are all downloaded, and shows that Seer can't request.
 - **Activity:** what was added, watched and requested. What needs you comes first:
   - requests to approve and requests that failed, with a link to Seer
   - released movies and aired episodes that have no file

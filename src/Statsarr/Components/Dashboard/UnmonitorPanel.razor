@@ -9,7 +9,7 @@
 @inject Decisions Choices
 @inject ILogger<UnmonitorPanel> Logger
 
-@if (_count > 0 || _start.Count > 0 || _blocked.Count > 0 || _failed)
+@if (_count > 0 || _start.Count > 0 || _finished.Count > 0 || _blocked.Count > 0 || _failed)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
@@ -31,10 +31,8 @@
             {
                 @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.Size > 0 ? $"{item.LastPlayed}{(item.LastPlayed != null ? " · " : "")}{FormattingHelper.FormatSize(item.Size)}" : item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepMonitored)
             }
-            @if (_stop.Count > Shown)
-            {
-                <div class="panel-more"><MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink></div>
-            }
+            @End(_stop.Count, @<MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink>,
+                @<MonitorButton Shows="@([.. _stop.Select(i => i.Series).OfType<SonarrSeriesRecord>().Where(s => s.CanUnmonitorNext)])" OnChanged="OnChanged" />)
         }
         @if (_start.Count > 0)
         {
@@ -45,7 +43,21 @@
                 {
                     @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
-                @ShowAll(_start.Count, _everyStart, () => _everyStart = !_everyStart)
+                @End(_start.Count, Toggle(_start.Count, _everyStart, () => _everyStart = !_everyStart),
+                    @<MonitorButton Shows="@([.. _start.Select(i => i.Series).OfType<SonarrSeriesRecord>()])" Monitor="true" OnChanged="OnChanged" />)
+            </MudCollapse>
+        }
+        @if (_finished.Count > 0)
+        {
+            <PanelRow Label="Ended, all downloaded" Value="@Count(_finished.Count)"
+                      Open="_showFinished" Controls="finished-shows" OnToggle="() => _showFinished = !_showFinished" />
+            <MudCollapse Expanded="_showFinished" id="finished-shows">
+                @foreach (var show in _finished.Take(_everyFinished ? int.MaxValue : Shown))
+                {
+                    @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUpgrading, wholeShow: true)
+                }
+                @End(_finished.Count, Toggle(_finished.Count, _everyFinished, () => _everyFinished = !_everyFinished),
+                    @<MonitorButton Shows="_finished" WholeShow="true" OnChanged="OnChanged" />)
             </MudCollapse>
         }
         @if (_blocked.Count > 0)
@@ -57,7 +69,8 @@
                 {
                     @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
                 }
-                @ShowAll(_blocked.Count, _everyBlocked, () => _everyBlocked = !_everyBlocked)
+                @End(_blocked.Count, Toggle(_blocked.Count, _everyBlocked, () => _everyBlocked = !_everyBlocked),
+                    @<MonitorButton Shows="_blocked" Unblock="true" OnChanged="OnChanged" />)
             </MudCollapse>
         }
     </MudPaper>
@@ -73,23 +86,33 @@
     private List<MatchedMediaRecord>? _source;
     private List<MonitoringItem>? _allToStop, _stop;
     private List<MonitoringItem> _allToStart = [], _start = [];
-    private List<SonarrSeriesRecord> _allBlocked = [], _blocked = [];
+    private List<SonarrSeriesRecord> _allFinished = [], _finished = [], _allBlocked = [], _blocked = [];
     private HashSet<string> _skipped = [];
-    private bool _showStart, _showBlocked, _everyStart, _everyBlocked;
+    private bool _showStart, _showFinished, _showBlocked, _everyStart, _everyFinished, _everyBlocked;
     private int _count;
     private bool _failed;
 
-    // These two have no list of their own in Library.
-    private RenderFragment ShowAll(int count, bool all, Action toggle) => @<text>
-        @if (count > Shown)
+    // What a list ends with: the way to the rest of it, and the button for all of it.
+    private static RenderFragment End(int count, RenderFragment more, RenderFragment all) => @<text>
+        @if (count > 1)
         {
-            <div class="panel-more"><button type="button" class="link-button" @onclick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"See all {count:N0}")</button></div>
+            <div class="panel-more">
+                @if (count > Shown)
+                {
+                    @more
+                }
+                @all
+            </div>
         }
     </text>;
 
+    // For the ones that have no list of their own in Library.
+    private RenderFragment Toggle(int count, bool all, Action toggle) =>
+        @<button type="button" class="link-button" @onclick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"See all {count:N0}")</button>;
+
     private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
 
-    private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false) => @<div class="panel-item">
+    private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false, bool wholeShow = false) => @<div class="panel-item">
         <div>
             <MudLink Href="@href">@title</MudLink>
             @if (progress != null)
@@ -100,9 +123,9 @@
         <div class="row-actions">
             @if (series != null)
             {
-                if (monitor || series.CanUnmonitorNext)
+                if (monitor || wholeShow || series.CanUnmonitorNext)
                 {
-                    <MonitorButton Series="series" Monitor="monitor" Unblock="unblock" Compact="true" OnChanged="OnChanged" />
+                    <MonitorButton Series="series" Monitor="monitor" Unblock="unblock" WholeShow="wholeShow" Compact="true" OnChanged="OnChanged" />
                 }
                 var keep = unblock ? "Leave as it is" : monitor ? "Keep unmonitored" : "Keep monitored";
                 <RowAction Text="@keep" Icon="@DecisionActions.KeepIcon" Label="@($"{keep}: {title}")" OnClick="() => SkipAsync(series, keep, reasons)" />
@@ -125,6 +148,7 @@
         _count = Matches.Where(m => m.ShouldUnmonitor).Select(m => m.StableKey).Distinct().Count(k => !_skipped.Contains(RetentionPolicyService.SkipKey(k)));
         _stop = _allToStop?.Where(i => Shows(i.Series)).ToList();
         _start = _allToStart.Where(i => Shows(i.Series)).ToList();
+        _finished = _allFinished.Where(Shows).ToList();
         _blocked = _allBlocked.Where(Shows).ToList();
     }
 
@@ -157,9 +181,10 @@
             // One that people watch is better monitored again than opened for requests.
             var watched = start.Select(i => i.Series?.Id).ToHashSet();
             var blocked = (await Insights.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();
+            var finished = await Insights.LoadFinishedShowsAsync();
             var skipped = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).Keys.ToHashSet();
             if (!ReferenceEquals(source, _source)) return;
-            (_allToStop, _allToStart, _allBlocked, _skipped) = (stop, start, blocked, skipped);
+            (_allToStop, _allToStart, _allFinished, _allBlocked, _skipped) = (stop, start, finished, blocked, skipped);
             Summarize();
         }
         catch (Exception ex)

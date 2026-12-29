@@ -121,6 +121,23 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .OrderBy(s => s.Title).ToListAsync();
     }
 
+    /// <summary>
+    /// Shows that ended, with a file for every episode that Sonarr monitors. All it can still do is replace them with better ones.
+    /// One that another Sonarr still waits for is left out, because a show is unmonitored in all of them.
+    /// </summary>
+    public async Task<List<SonarrSeriesRecord>> LoadFinishedShowsAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        var shows = await db.SonarrSeriesRecords.AsNoTracking().Where(s => s.Monitored)
+            .Select(s => new
+            {
+                Series = s,
+                Finished = s.Status == "ended" && s.EpisodeRecords.Any(e => e.Monitored) && !s.EpisodeRecords.Any(e => e.Monitored && e.FilePath == null)
+            }).ToListAsync();
+        return shows.GroupBy(s => RetentionPolicyService.ShowKey(s.Series)).Where(g => g.All(s => s.Finished))
+            .Select(g => g.First().Series).OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
     public async Task<DateTime?> LoadHistoryStartAsync()
     {
@@ -128,11 +145,14 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         return await db.TautulliHistoryRecords.MinAsync(h => (DateTime?)h.WatchedAt);
     }
 
-    /// <summary>What to do about the next season of a show, also when the only problem is that nobody can request it.</summary>
+    /// <summary>What to do about the next season of a show, or about one that ended, also when the only problem is that nobody can request it.</summary>
     /// <param name="show">All rows of the show.</param>
     public async Task<NextSeason?> LoadNextSeasonAsync(IReadOnlyCollection<MatchedMediaEntry> show)
     {
         if (NextSeason.For(show, DateTime.UtcNow) is { } next) return next;
+        if (MonitoringItem.SeriesOf(show).FirstOrDefault(s => s is { Monitored: true, Status: "ended" }) is { } ended
+            && (await LoadFinishedShowsAsync()).FirstOrDefault(s => RetentionPolicyService.ShowKey(s) == RetentionPolicyService.ShowKey(ended)) is { } finished)
+            return new(true, new(finished.Title, finished, null, null, 0), Finished: true);
         var ids = MonitoringItem.SeriesOf(show).Where(s => !s.Monitored && !string.IsNullOrEmpty(s.EmptySeasons)).Select(s => s.Id).ToHashSet();
         if (ids.Count == 0) return null;
         return (await LoadBlockedShowsAsync()).FirstOrDefault(s => ids.Contains(s.Id)) is { } blocked

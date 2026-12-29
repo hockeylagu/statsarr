@@ -4,8 +4,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Next seasons** lists the shows that ended and are all downloaded, so you can unmonitor them and Sonarr stops replacing their files with better ones. The details of such a show say so too. When one of them gets a new season and someone finished the last one, it is suggested to be monitored again.
+- The lists of **Next seasons** have a button that changes all of their shows at once, with one **Undo**.
+
 ### Changed
 
+- The button below **Suggested to delete** marks all of the suggestions, not only the ones shown.
 - Back in the browser closes an open side panel, or the menu on phones, instead of leaving the page.
 - The menu that opens a title in another app shows the icon of each app. On phones, the choices of a menu are further apart.
 - In a menu with several torrents, each one starts with what tells it apart, such as the episode or the category, instead of the same long name. They come after the apps, and the menu stays on the screen of a phone. **All details** still has the full names.

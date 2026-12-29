@@ -502,6 +502,23 @@ public class DeletionRuleServiceTests
     }
 
     [Theory]
+    [InlineData("ended", 3, false)]
+    [InlineData("continuing", 3, true)]
+    [InlineData("continuing", 2, false)]
+    public async Task AnUnmonitoredShowThatReturnsIsMonitoredAgainWhenItWasWatched(string status, int finished, bool suggested)
+    {
+        var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
+        // As it is left after the show was unmonitored when it ended.
+        foreach (var season in seasons) season.SonarrSeries = new() { Title = "Show", Status = status, Monitored = false, MonitorsNext = false, MonitorsNewSeasons = false };
+        foreach (var episode in seasons[2].GroupedEntries.Append(seasons[2])) episode.PlexEpisode!.AddedAt = DateTime.UtcNow.AddDays(-1000);
+        foreach (var episode in seasons.Take(finished).SelectMany(s => s.GroupedEntries)) Watch(episode, "Alice", 700);
+
+        await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+
+        Assert.Equal(suggested ? "Monitor next seasons" : null, NextSeason.For(seasons, DateTime.UtcNow)?.Answer);
+    }
+
+    [Theory]
     [InlineData(false, "", false)]
     [InlineData(true, "", true)]
     [InlineData(false, "5", true)]

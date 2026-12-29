@@ -86,7 +86,7 @@
             </MudPaper>
             </MudItem>
         }
-        else if (Rows.Count > 1 || (_next != null || _series?.OnlyAiring == true || _unmonitored.Count > 0) && Show.Count == 1)
+        else if (Rows.Count > 1 || (HasLater || _unmonitored.Count > 0) && Show.Count == 1)
         {
             <MudItem xs="12" sm="6" lg="3">
             <MudPaper Elevation="0" Outlined="true" Class="pa-3 mud-height-full">
@@ -107,7 +107,7 @@
                         </div>
                     }
                     @Unmonitored(shown, null)
-                    @if (_next != null || _series?.OnlyAiring == true)
+                    @if (HasLater)
                     {
                         var later = _next?.MonitorsLater == true;
                         <div class="d-flex justify-space-between gap-3 py-1">
@@ -191,6 +191,8 @@
     private bool _inRow;
     private MediaFiles? _files;
     private NextSeason? _next;
+    /// <summary>Whether later seasons download matters. An ended show has none.</summary>
+    private bool HasLater => _next is { Finished: false } || _series?.OnlyAiring == true;
     private SonarrSeriesRecord? _series;
     private List<RadarrMovieRecord> _monitoredMovies = [];
 
@@ -278,7 +280,7 @@
                 facts.Add(("Sonarr", again ? Monitored : series.WillDownloadMore ? "Next season monitored" : "Not monitored",
                     "Sonarr",
                     // Next to the button for the next seasons, this one only matters when the show can go.
-                    (again || series.WillDownloadMore) && (_next == null || _inRow)));
+                    (again || series.WillDownloadMore) && (_next == null || _inRow && !_next.Finished)));
         }
         else facts.Add(("Radarr, Sonarr", "In neither", null, false));
         facts.Add(("Added", Rows.Max(r => r.AddedDate) is { } added ? FormattingHelper.FormatDate(added) : "—", null, false));

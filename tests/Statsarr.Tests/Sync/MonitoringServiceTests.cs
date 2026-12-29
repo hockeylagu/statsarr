@@ -147,6 +147,34 @@ public sealed class MonitoringServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SeveralShowsStopAtOnceAndOneThatCanNotIsLeftOut()
+    {
+        // The same address in two Sonarrs, but not the same show.
+        var first = Show();
+        var second = Show(instance: 2);
+        _shows["http://s2/api/v3/series/7"]["tvdbId"] = 71;
+        using (var db = _factory.CreateDbContext()) { db.SonarrSeriesRecords.Single(s => s.Id == second.Id).TvdbId = 71; db.SaveChanges(); }
+        second = Stored(second.Id);
+
+        var all = await _service.ForAllAsync([first, second], s => _service.UnmonitorAsync(s, wholeShow: true));
+        Assert.Equal(2, all.Changed);
+        Assert.Empty(all.Left);
+        Assert.All(_shows.Values, s => Assert.Equal("false none 0,1,2", State(s)));
+        await all.Undo();
+        Assert.All(_shows.Values, s => Assert.Equal("true all 0,1,2,3", State(s)));
+
+        _failing = "http://s1";
+        var some = await _service.ForAllAsync([first, second], s => _service.UnmonitorAsync(s, wholeShow: true));
+        Assert.Equal((1, "The app could not be reached."), (some.Changed, Assert.Single(some.Left)));
+        Assert.Equal(["true all 0,1,2,3", "false none 0,1,2"], _shows.OrderBy(s => s.Key).Select(s => State(s.Value)));
+        await some.Undo();
+
+        _failing = "http://s";
+        await Assert.ThrowsAsync<HttpRequestException>(() => _service.ForAllAsync([first, second], s => _service.UnmonitorAsync(s, wholeShow: true)));
+        Assert.All(_shows.Values, s => Assert.Equal("true all 0,1,2,3", State(s)));
+    }
+
+    [Fact]
     public async Task ASeasonThatIsAiringStaysMonitored()
     {
         var show = Show(airing: "2030-01-01T00:00:00Z");
@@ -279,6 +307,10 @@ public sealed class MonitoringServiceTests : IDisposable
         Assert.Equal("Nothing was changed: Alex requested season 3 of Show in Seer.", (await Assert.ThrowsAsync<MonitoringStoppedException>(() => _service.UnmonitorAsync(show))).Message);
         _seer.Setup(s => s.GetOpenRequestsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException());
         await Assert.ThrowsAsync<MonitoringStoppedException>(() => _service.UnmonitorAsync(show));
+        // For several shows, it is only waited for once.
+        _seer.Invocations.Clear();
+        await Assert.ThrowsAsync<MonitoringStoppedException>(() => _service.ForAllAsync([show, show], s => _service.UnmonitorAsync(s)));
+        Assert.Single(_seer.Invocations);
         Assert.Empty(_sent);
 
         // Another season, another show, and one that was declined.

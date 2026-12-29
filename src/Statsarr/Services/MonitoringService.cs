@@ -9,7 +9,7 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 /// <summary>Nothing was changed, because it would not do what the person saw on the page. The message says why.</summary>
-public sealed class MonitoringStoppedException(string message) : InvalidOperationException(message);
+public sealed class MonitoringStoppedException(string message, Exception? inner = null) : InvalidOperationException(message, inner);
 
 /// <summary>
 /// Changes what Radarr and Sonarr monitor, only when someone asks for it. Nothing is searched, downloaded or deleted by it.
@@ -44,6 +44,34 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
             if (wholeShow) json["monitored"] = false;
             StopNextSeasons(json);
         }, null, ct)));
+    }
+
+    /// <param name="Changed">How many shows were changed.</param>
+    /// <param name="Left">Why the others were not.</param>
+    public sealed record Changes(Undo Undo, int Changed, List<string> Left);
+
+    /// <summary>Changes several shows. One that can't be is left as it was, and does not keep the others from it. Fails when none could.</summary>
+    public async Task<Changes> ForAllAsync(IEnumerable<SonarrSeriesRecord> shows, Func<SonarrSeriesRecord, Task<Undo>> change)
+    {
+        var undo = new List<Revert>();
+        var failed = new List<Exception>();
+        foreach (var show in shows)
+        {
+            try
+            {
+                var one = await change(show);
+                undo.Add(_ => one());
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not change {Title}", show.Title);
+                failed.Add(ex);
+                // An app that does not answer would take as long for each of the others.
+                if (ex is OperationCanceledException or MonitoringStoppedException { InnerException: not null }) break;
+            }
+        }
+        if (undo.Count == 0 && failed.Count > 0) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed[0]);
+        return new(UndoOf(RevertAll(undo)), undo.Count, [.. failed.Select(Reason)]);
     }
 
     /// <summary>
@@ -109,7 +137,7 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not check the requests for {Title}", title);
-            throw new MonitoringStoppedException(NothingChanged + "Seer can't be reached to check whether someone requested it.");
+            throw new MonitoringStoppedException(NothingChanged + "Seer can't be reached to check whether someone requested it.", ex);
         }
         foreach (var request in open.Where(r => IsOpen(r.Status)))
             if (asksFor(request) is { } what)
@@ -123,16 +151,7 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
     private static async Task<Revert> AllAsync<T>(IEnumerable<T> items, Func<T, Task<Revert>> change)
     {
         var undo = new List<Revert>();
-        Revert all = async word =>
-        {
-            // One that can't go back does not keep the others from it.
-            var failed = new List<Exception>();
-            foreach (var one in undo)
-                try { await one(word); }
-                catch (Exception ex) { failed.Add(ex); }
-            if (failed.Count == 1 && undo.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed[0]);
-            if (failed.Count > 0) throw new InvalidOperationException($"{failed.Count} of {undo.Count} could not be put back: {string.Join(" ", failed.Select(Reason))}", failed[0]);
-        };
+        var all = RevertAll(undo);
         try
         {
             foreach (var item in items) undo.Add(await change(item));
@@ -145,6 +164,17 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         }
         return all;
     }
+
+    private static Revert RevertAll(List<Revert> undo) => async word =>
+    {
+        // One that can't go back does not keep the others from it.
+        var failed = new List<Exception>();
+        foreach (var one in undo)
+            try { await one(word); }
+            catch (Exception ex) { failed.Add(ex); }
+        if (failed.Count == 1 && undo.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed[0]);
+        if (failed.Count > 0) throw new InvalidOperationException($"{failed.Count} of {undo.Count} could not be put back: {string.Join(" ", failed.Select(Reason).Distinct())}", failed[0]);
+    };
 
     private static string Reason(Exception ex) => ex is InvalidOperationException ? ex.Message.Replace(NothingChanged, "") : "The app could not be reached.";
 
