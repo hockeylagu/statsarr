@@ -11,6 +11,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - The page no longer scrolls behind an open side panel, or behind the menu on phones.
+- After coming back to the page on a phone, **Connection lost** could stay for more than a minute, until you reloaded the page. It now gives up on a stuck attempt after 5 seconds, and reloads by itself if that does not help.
 
 ## [0.4.1] - 2026-12-29
 

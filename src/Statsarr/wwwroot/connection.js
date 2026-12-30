@@ -9,6 +9,8 @@
             configureSignalR(builder) {
                 // The server says every 5 seconds that it is there.
                 builder.withServerTimeout(15000);
+                // An attempt that a phone froze halfway would hold up the next ones for 100 seconds.
+                builder.withUrl(builder.url, { timeout: 5000 });
                 const build = builder.build;
                 builder.build = () => connection = build.call(builder);
             },
@@ -24,6 +26,8 @@
 
     document.addEventListener("visibilitychange", async () => {
         if (document.visibilityState !== "visible" || checking || !connection) return;
+        // Blazor is already rejoining, and a check now would break that off.
+        if (document.getElementById("components-reconnect-modal")?.open) return;
         checking = true;
         // Still open when the server could not finish closing the menu of the link that was followed.
         const link = document.querySelector(".mud-popover-open .mud-menu-item[target=_blank]");
