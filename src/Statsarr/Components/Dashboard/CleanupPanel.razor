@@ -145,9 +145,11 @@
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>How tall the lists are, for the card beside this one.</summary>
+    [Parameter] public EventCallback<int> OnHeight { get; set; }
 
     /// <summary>The dashboard only shows the start of each list. Matching has the rest, in the same order.</summary>
-    private const int Shown = 5;
+    private const int Shown = CardHeight.Shown;
 
     private static RenderFragment More(int count, string href) => @<text>
         @if (count > Shown)
@@ -188,12 +190,24 @@
     private long _savings, _seedingSize;
     private int _paused, _seeding, _weaker, _favorites;
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        if (ReferenceEquals(_source, Matches)) return;
-        _source = Matches;
-        Summarize();
+        if (!ReferenceEquals(_source, Matches))
+        {
+            _source = Matches;
+            Summarize();
+        }
+        if (Height == _height) return;
+        _height = Height;
+        await OnHeight.InvokeAsync(_height);
     }
+
+    private int _height;
+
+    // Without what someone opens, so that the card beside this one doesn't change with it.
+    private int Height => CardHeight.List(_recommended.Count, true) + (_listWeaker ? CardHeight.List(_weakerItems.Count, false) : 0)
+        + (_marked.Count == 0 ? 0 : _recommended.Count == 0 && !_listWeaker ? CardHeight.List(_marked.Count, false) : CardHeight.Lines(1))
+        + CardHeight.Lines(new[] { Disk.Copies.Count, Disk.Unknown.Count, _listWeaker ? 0 : _weaker, _favorites, _seeding, _paused, Disk.Recycled.Count, Cleaned.Count }.Count(n => n > 0));
 
     private static string Total(List<UnknownFile> files) => $"{Count(files.Sum(f => f.Paths.Count), "file")} · {FormattingHelper.FormatSize(files.Sum(f => f.Size))}";
     private static string Count(int count, string unit) => $"{count:N0} {unit}{(count == 1 ? "" : "s")}";

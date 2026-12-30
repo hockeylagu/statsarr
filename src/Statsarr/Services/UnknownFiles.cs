@@ -150,15 +150,34 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         if (config?.FileScannerLastSync == null || config.PlexLastSync == null || string.IsNullOrWhiteSpace(config.RootScanFolder)
             || await db.QbittorrentInstances.AnyAsync(i => i.LastSync == null) || !await db.TorrentRecords.AnyAsync()) return [];
 
-        var known = await db.PlexMovieFileRecords.Select(f => f.FilePath).ToListAsync();
-        known.AddRange(await db.PlexEpisodeFileRecords.Select(f => f.FilePath).ToListAsync());
+        var plex = await db.PlexMovieFileRecords.Select(f => f.FilePath).ToListAsync();
+        plex.AddRange(await db.PlexEpisodeFileRecords.Select(f => f.FilePath).ToListAsync());
+        var known = plex.ToList();
         known.AddRange(await db.RadarrMovieRecords.Where(m => m.FilePath != null).Select(m => m.FilePath!).ToListAsync());
         known.AddRange(await db.SonarrEpisodeRecords.Where(e => e.FilePath != null).Select(e => e.FilePath!).ToListAsync());
         known.AddRange(await db.TorrentFileRecords.Select(f => f.Name).ToListAsync());
         // The folder of a torrent also covers a file that it does not list.
         foreach (var torrent in await db.TorrentRecords.Select(t => new { t.Name, t.ContentPath }).ToListAsync()) known.AddRange([torrent.Name, torrent.ContentPath]);
         known.AddRange(alsoKnown);
+        // Extras are not listed by any app, so everything in the folder of a title is known.
+        known.AddRange(await db.RadarrMovieRecords.Select(m => m.Path).ToListAsync());
+        known.AddRange(await db.SonarrSeriesRecords.Select(s => s.Path).ToListAsync());
+        var libraries = await db.PlexLibraryRecords.ToListAsync();
+        known.AddRange(TitleFolders(plex, libraries.SelectMany(FoldersOf)));
+        // Only the titles of movie and show libraries are synced, so all of another library is known.
+        known.AddRange(libraries.Where(l => l.Type.ToLowerInvariant() is not ("movie" or "show")).SelectMany(FoldersOf));
         return Find(await db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone).ToListAsync(), known, Path.GetFullPath(config.RootScanFolder));
+    }
+
+    private static string[] FoldersOf(PlexLibraryRecord library) => library.Folders?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    /// <summary>The folder right below a library, for the files that have one.</summary>
+    public static HashSet<string> TitleFolders(IEnumerable<string> files, IEnumerable<string> libraries)
+    {
+        var folders = libraries.Select(Parts).OrderByDescending(f => f.Length).ToList();
+        // One library can be inside of another.
+        return files.Select(Parts).Select(file => folders.Find(f => file.Length > f.Length && file.Take(f.Length).SequenceEqual(f, StringComparer.OrdinalIgnoreCase)) is { } folder && file.Length > folder.Length + 1 ? file[folder.Length] : null)
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <param name="known">Paths and names, as any app calls them.</param>

@@ -17,7 +17,7 @@ public record AppLink(string Name, string Url, TorrentLink? Torrent = null);
 public record TorrentLink(string Name, string Detail, string? Url, string Label = "", string Facts = "");
 
 /// <summary>Where a title has to be deleted. <paramref name="Url"/> is null when the browser can't open that app.</summary>
-/// <param name="HasOthers">Deleting it also takes away seasons that are not marked.</param>
+/// <param name="HasOthers">Deleting it also takes away seasons or other titles that are not marked.</param>
 public record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false)
 {
     /// <summary>The app of the files on the disk, which no link opens.</summary>
@@ -66,14 +66,15 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
         var title = matches.Where(m => RetentionPolicyService.Keys(m).First() == key).ToList();
         var rows = title.Where(m => names.Contains(m.FileName)).ToList();
         var others = title.Where(m => m.IsDownloaded && !rows.Contains(m)).ToList();
-        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), others.Count == 0, ct);
+        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), others.Count == 0, matches, ct);
     }
 
     /// <summary>Everywhere to delete these rows: Radarr or Sonarr, each torrent, and Plex for what the first two don't have.</summary>
     /// <param name="rows">The rows to delete.</param>
     /// <param name="others">Rows of the same title that stay.</param>
     /// <param name="whole">The whole show or movie goes, so also from an instance that has no file of it and could download it again.</param>
-    public async Task<List<DeletePlace>> WhereToDeleteAsync(IReadOnlyCollection<MatchedMediaEntry> rows, IReadOnlyCollection<MatchedMediaEntry> others, bool whole, CancellationToken ct = default)
+    /// <param name="matches">Every title, because a torrent can also hold others.</param>
+    public async Task<List<DeletePlace>> WhereToDeleteAsync(IReadOnlyCollection<MatchedMediaEntry> rows, IReadOnlyCollection<MatchedMediaEntry> others, bool whole, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default)
     {
         var links = await GetAsync(ct);
         using var db = await factory.CreateDbContextAsync(ct);
@@ -120,7 +121,9 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
         }));
 
         var qbit = await db.QbittorrentInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.Name, ct);
-        var kept = AppLinks.Torrents(Parts(others)).Select(t => (t.QbittorrentInstanceId, t.Hash)).ToHashSet();
+        var keys = rows.Select(r => RetentionPolicyService.Keys(r).First()).ToHashSet();
+        var otherTitles = matches.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete && !keys.Contains(RetentionPolicyService.Keys(m).First()));
+        var kept = AppLinks.Torrents(Parts(others.Concat(otherTitles))).Select(t => (t.QbittorrentInstanceId, t.Hash)).ToHashSet();
         var torrents = AppLinks.Torrents(parts).ToList();
         var hashes = torrents.Select(t => t.Hash).ToHashSet();
         var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.Name }).ToListAsync(ct))

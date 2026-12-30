@@ -22,7 +22,7 @@
 
 @if (_panels.Any(p => p.Busy))
 {
-    <div class="page-progress"><MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" /></div>
+    <div class="page-progress"><Statsarr.Components.Shared.LoadingBar /></div>
 }
 @foreach (var panel in _panels.Where(p => p.Error != null))
 {
@@ -76,8 +76,8 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" />
-        <UnmonitorPanel Matches="_matches" OnChanged="ReloadMatches" />
+        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" OnHeight="height => _cleanupHeight = height" />
+        <UnmonitorPanel Matches="_matches" Beside="_cleanupHeight" OnChanged="ReloadMatches" />
     </div>
 }
 else if (_matching.Busy)
@@ -263,6 +263,8 @@ else if (_activity.Busy)
     }
 
     // Also when another page or the schedule started it.
+    private int _cleanupHeight;
+
     private void OnRunsChanged(Statsarr.Services.SyncRun run) => _ = InvokeAsync(async () =>
     {
         if (!run.IsRunning)

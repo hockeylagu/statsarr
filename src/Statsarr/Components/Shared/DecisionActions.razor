@@ -6,6 +6,7 @@
 @inject Decisions Choices
 @inject IDialogService Dialogs
 @inject AppLinkService Links
+@inject IMediaMatchingService Matching
 @inject ISnackbar Snackbar
 @inject ILogger<DecisionActions> Logger
 @* Mark, unmark or keep a title. As icons in a row, as buttons when it is open. *@
@@ -79,7 +80,7 @@ else if (Entry.IsDownloaded)
         {
             var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
             var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
-            var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole);
+            var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole, await Matching.GetMatchedMediaAsync());
             if (await DeleteDialog.ShowAsync(Dialogs, Name, Rows.Sum(r => r.VerifiedBytes ?? 0), places)) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)

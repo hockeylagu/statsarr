@@ -1,0 +1,16 @@
+@using Statsarr.Services
+@inject SyncMonitor Monitor
+@implements IDisposable
+@* The sync at the top of the page has a bar of its own. *@
+@if (!Monitor.IsRunning)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
+}
+
+@code {
+    protected override void OnInitialized() => Monitor.RunsChanged += Show;
+
+    private void Show(SyncRun run) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Monitor.RunsChanged -= Show;
+}

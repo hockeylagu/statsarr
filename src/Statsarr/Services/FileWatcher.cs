@@ -23,7 +23,7 @@ public sealed class FileWatcher(IServiceScopeFactory scopes, ILogger<FileWatcher
     private readonly ConcurrentDictionary<string, Change> _changes = new();
     private FileSystemWatcher? _watcher;
     private string? _root;
-    private DateTime _since, _retryAt, _savedAt;
+    private DateTime _failedAt, _retryAt, _savedAt;
     private volatile bool _isCurrent, _compare;
     private volatile Exception? _error;
 
@@ -93,7 +93,8 @@ public sealed class FileWatcher(IServiceScopeFactory scopes, ILogger<FileWatcher
             (_isCurrent, _compare) = (false, true);
             return;
         }
-        if (_compare && scannedAt > _since) (_isCurrent, _compare) = (true, false);
+        // A scan worked, so there is no need to wait. It can have missed what changed while it ran, so the names are still compared.
+        if (_compare && !_isCurrent && scannedAt > _failedAt) _retryAt = now;
         if (_compare && now >= _retryAt)
         {
             _compare = false;
@@ -106,16 +107,23 @@ public sealed class FileWatcher(IServiceScopeFactory scopes, ILogger<FileWatcher
                 }
                 else
                 {
-                    var changed = await scanner.FindChangesAsync(ct);
-                    foreach (var path in changed) _changes.TryAdd(path, new(now));
-                    logger.LogInformation("Following the changes of the files. {Count} changed before", changed.Count);
+                    if (await scanner.FindChangesAsync(ct) is { } changed)
+                    {
+                        foreach (var path in changed) _changes.TryAdd(path, new(now));
+                        logger.LogInformation("Following the changes of the files. {Count} changed before", changed.Count);
+                    }
+                    else
+                    {
+                        logger.LogInformation("The root folder is another one now, so the files are scanned again");
+                        await scanner.ScanFromConfigAsync(cancellationToken: ct);
+                    }
                 }
                 _isCurrent = true;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogWarning("Could not compare the files with the last scan: {Reason}", ex.Message);
-                (_isCurrent, _compare, _retryAt) = (false, true, now + Retry);
+                (_isCurrent, _compare, _failedAt, _retryAt) = (false, true, now, now + Retry);
             }
         }
         if (!_isCurrent) return;
@@ -158,14 +166,14 @@ public sealed class FileWatcher(IServiceScopeFactory scopes, ILogger<FileWatcher
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning("Could not read the changed files: {Reason}", ex.Message);
-            (_isCurrent, _compare, _retryAt) = (false, true, now + Retry);
+            (_isCurrent, _compare, _failedAt, _retryAt) = (false, true, now, now + Retry);
         }
     }
 
     private void Start(string root, DateTime now)
     {
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"The folder {root} can't be reached.");
-        (_root, _since, _compare) = (root, now, true);
+        (_root, _compare) = (root, true);
         // Not the sizes: a download would tell about every part it writes.
         var watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName, InternalBufferSize = 64 * 1024 };
         watcher.Created += (_, e) => Changed(e.FullPath);

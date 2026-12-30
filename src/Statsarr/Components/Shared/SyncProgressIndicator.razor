@@ -27,12 +27,18 @@
             {
                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block text-truncate">@Progress.Detail</MudText>
             }
+            @if (Also != "")
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block text-truncate">Also: @Also</MudText>
+            }
         </MudPaper>
     }
 }
 
 @code {
     [Parameter] public SyncProgress? Progress { get; set; }
+    /// <summary>What else runs now.</summary>
+    [Parameter] public string Also { get; set; } = "";
 
     private bool _isHidden;
     private SyncProgress? _lastProgress;

@@ -221,7 +221,7 @@ public sealed class DeletionCheckTests : IDisposable
         };
         var (first, second) = (Season(1, 1, "one.mkv", 1), Season(2, 3, "three.mkv", 3));
 
-        var places = await new AppLinkService(_factory).WhereToDeleteAsync([first], [second], whole: false);
+        var places = await new AppLinkService(_factory).WhereToDeleteAsync([first], [second], whole: false, []);
         Assert.Equal(["Sonarr", "qBittorrent", "Files"], places.Select(p => p.App));
         Assert.Equal((1, 1, "1", false), (places[0].InstanceId, places[0].RecordId, places[0].Parts, places[0].IsWhole));
         Assert.Equal((1, "aa"), (places[1].InstanceId, places[1].Key));

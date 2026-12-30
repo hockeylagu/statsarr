@@ -155,6 +155,29 @@ public sealed class DiskChangesTests : IDisposable
     }
 
     [Fact]
+    public async Task ExtrasAndOtherPlexLibrariesAreKnown()
+    {
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        using (var db = factory.CreateDbContext())
+        {
+            var config = db.AppConfigs.Single();
+            (config.RootScanFolder, config.FileScannerLastSync, config.PlexLastSync) = (_root, DateTime.UtcNow, DateTime.UtcNow);
+            db.RadarrInstances.Add(new() { Id = 1, Name = "r", Url = "http://r1", ApiKey = "k" });
+            db.RadarrMovieRecords.Add(new() { RadarrInstanceId = 1, RadarrMovieId = 1, TmdbId = 1, Title = "Dune", Path = "/movies/Dune (2021)", FilePath = "/movies/Dune (2021)/Dune.mkv" });
+            db.PlexLibraryRecords.AddRange(new() { LibraryKey = "1", Title = "Movies", Type = "movie", Folders = "/plex/movies" }, new() { LibraryKey = "2", Title = "Home", Type = "photo", Folders = "/plex/home" });
+            db.PlexMovieRecords.Add(new() { PlexKey = "a", Title = "Up", LibraryKey = "1", MediaFiles = [new() { FilePath = "/plex/movies/Up (2009)/Up.mkv" }] });
+            db.TorrentRecords.Add(new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "t", SavePath = "/dl", ContentPath = "/dl/t" });
+            var id = 0;
+            foreach (var path in new[] { "media/movies/Dune (2021)/Dune.mkv", "media/movies/Dune (2021)/Featurettes/making.mkv", "media/movies/Up (2009)/Up.mkv", "media/movies/Up (2009)/Extras/scene.mkv", "media/home/2020/party.mp4", "media/movies/Left (2001)/left.mkv" })
+                db.FileRecords.Add(new() { FilePath = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar)), Identity = $"1:{++id}", HardlinkCount = 1, Size = 60L * 1024 * 1024 });
+            db.SaveChanges();
+        }
+        Assert.Equal(["left.mkv"], (await new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance).LoadAsync()).Select(f => f.Name));
+        // A file right in the library has no folder of its own.
+        Assert.Equal(["Up (2009)"], UnknownFiles.TitleFolders(["/plex/movies/Up (2009)/a/b.mkv", "/plex/movies/loose.mkv", "/else/x/y.mkv"], ["/plex", "/plex/movies"]));
+    }
+
+    [Fact]
     public async Task DeletesAnUnknownFile_ButNothingWhenInDoubt()
     {
         var known = Write("torrents/movies/known.mkv");

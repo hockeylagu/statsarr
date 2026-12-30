@@ -181,6 +181,61 @@ public sealed class FileWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task FindsWhatWasNotTold_AlsoAfterAScan()
+    {
+        Write("a.mkv");
+        await StartAsync();
+        await _scanner.ScanFromConfigAsync();
+
+        // As when too much happens at once.
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        ((FileSystemWatcher)typeof(FileWatcher).GetField("_watcher", hidden)!.GetValue(_watcher)!).EnableRaisingEvents = false;
+        Write("b.mkv", 20);
+        typeof(FileWatcher).GetField("_compare", hidden)!.SetValue(_watcher, true);
+        await UntilAsync("a.mkv 10 x1", "b.mkv 20 x1");
+    }
+
+    [Fact]
+    public void TheTopOfADriveHoldsItsFiles()
+    {
+        var top = Path.GetPathRoot(_root)!;
+        Assert.True(FileScannerService.IsUnder(top, _root));
+        Assert.True(FileScannerService.IsUnder(_root, At("a.mkv")));
+        Assert.False(FileScannerService.IsUnder(_root, _root + "-2"));
+    }
+
+    [Fact]
+    public async Task ASmallerRootFolderIsScannedAgain()
+    {
+        foreach (var name in new[] { "a", "b", "c" }) Write($"media/{name}.mkv");
+        Write("torrents/d.mkv");
+        await StartAsync();
+        void SetRoot(string root)
+        {
+            using var db = _factory.CreateDbContext();
+            db.AppConfigs.Single().RootScanFolder = root;
+            db.SaveChanges();
+        }
+        SetRoot(At("media"));
+
+        // A change that comes before that scan leaves the old files out too.
+        Write("media/e.mkv");
+        await _scanner.UpdateFilesAsync([At("media/e.mkv")]);
+        Assert.Equal(["media/a.mkv 10 x1", "media/b.mkv 10 x1", "media/c.mkv 10 x1", "media/e.mkv 10 x1"], Stored());
+
+        SetRoot(_root);
+        await _scanner.ScanFromConfigAsync();
+        SetRoot(At("media"));
+        var before = Config().FileScannerLastSync;
+        await _watcher.LookAsync(DateTime.UtcNow, default);
+        Assert.True(_watcher.IsCurrent);
+        Assert.True(Config().FileScannerLastSync > before);
+        Assert.Equal(["media"], Folders());
+        Write("media/f.mkv");
+        await UntilAsync("media/a.mkv 10 x1", "media/b.mkv 10 x1", "media/c.mkv 10 x1", "media/e.mkv 10 x1", "media/f.mkv 10 x1");
+    }
+
+    [Fact]
     public async Task ADownloadIsReadOnceItStopsGrowing()
     {
         Write("a.mkv");

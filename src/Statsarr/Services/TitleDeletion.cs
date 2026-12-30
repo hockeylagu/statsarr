@@ -1,4 +1,3 @@
-using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Clients;
 using Statsarr.Data;
@@ -41,7 +40,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
             if (failed.Count > 0) foreach (var place in torrents) failed[place] = "Not deleted, because of the problem above";
             else
                 foreach (var group in torrents.GroupBy(p => p.InstanceId))
-                    await TryAsync(title, [.. group], failed, (db, ct) => DeleteTorrentsAsync(db, group.Key, [.. group], notes, ct));
+                    await TryAsync(title, [.. group], failed, (db, ct) => DeleteTorrentsAsync(db, group.Key, [.. group], torrents, notes, ct));
         }
         finally
         {
@@ -83,9 +82,9 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     private static (List<string> Going, List<string> Staying) Split(IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen)
     {
         static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var seeded = places.Where(p => p.App == "qBittorrent" && !chosen.Contains(p)).SelectMany(p => Lines(p.Contents).Select(path => (p.InstanceId, path))).ToHashSet();
+        var seeded = places.Where(p => p.App == "qBittorrent" && !chosen.Contains(p)).SelectMany(p => Lines(p.Contents)).ToHashSet();
         // Each app has the same folders under another name, so only the end of a path is compared.
-        var going = chosen.Where(p => p.CanDelete).SelectMany(p => Lines(p.Contents).Where(path => p.App != "qBittorrent" || !seeded.Contains((p.InstanceId, path)))).ToList();
+        var going = chosen.Where(p => p.CanDelete).SelectMany(p => Lines(p.Contents).Where(path => p.App != "qBittorrent" || !seeded.Contains(path))).ToList();
         var folders = going.Where(path => path.EndsWith('/')).Select(path => $"/{End(path.TrimEnd('/'))}/").ToList();
         var files = going.Where(path => !path.EndsWith('/')).Select(End).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var onDisk = Lines(places.FirstOrDefault(p => p.App == DeletePlace.Files)?.Parts ?? "")
@@ -140,7 +139,8 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     {
         var record = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).FirstOrDefaultAsync(m => m.Id == place.RecordId, ct);
         if (record?.RadarrInstance is not { } app) return null;
-        var movie = await FindAsync(() => radarr.GetMovieAsync(app.Url, app.ApiKey, record.RadarrMovieId, ct));
+        var movie = await DeletionCheck.FindAsync(() => radarr.GetMovieAsync(app.Url, app.ApiKey, record.RadarrMovieId, ct),
+            async () => await radarr.GetSystemStatusAsync(app.Url, app.ApiKey, ct) != null, "Radarr");
         if (movie == null) return null;
         if (movie.TmdbId != record.TmdbId) throw new DeletionStoppedException("Nothing was deleted: Radarr has another movie under this number now. Sync Radarr first.");
         if (movie.MovieFile is { } now && !Numbers(place.FileIds).Contains(now.Id)) throw NewFiles("Radarr");
@@ -162,7 +162,8 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     {
         var record = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).FirstOrDefaultAsync(s => s.Id == place.RecordId, ct);
         if (record?.SonarrInstance is not { } app) return null;
-        var show = await FindAsync(() => sonarr.GetSeriesJsonAsync(app.Url, app.ApiKey, record.SonarrSeriesId, ct));
+        var show = await DeletionCheck.FindAsync(() => sonarr.GetSeriesJsonAsync(app.Url, app.ApiKey, record.SonarrSeriesId, ct),
+            async () => await sonarr.GetSystemStatusAsync(app.Url, app.ApiKey, ct) != null, "Sonarr");
         if (show == null) return null;
         if (show["tvdbId"]?.GetValue<int>() != record.TvdbId) throw new DeletionStoppedException("Nothing was deleted: Sonarr has another show under this number now. Sync Sonarr first.");
 
@@ -187,9 +188,10 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         return $"{files.Count} files";
     }
 
-    private async Task<string?> DeleteTorrentsAsync(AppDbContext db, int instanceId, List<DeletePlace> places, Dictionary<DeletePlace, string> notes, CancellationToken ct)
+    private async Task<string?> DeleteTorrentsAsync(AppDbContext db, int instanceId, List<DeletePlace> places, List<DeletePlace> chosen, Dictionary<DeletePlace, string> notes, CancellationToken ct)
     {
-        var app = await db.QbittorrentInstances.AsNoTracking().FirstAsync(i => i.Id == instanceId, ct);
+        var instances = await db.QbittorrentInstances.AsNoTracking().ToListAsync(ct);
+        var app = instances.First(i => i.Id == instanceId);
         var cookie = await qbittorrent.LoginAsync(app.Url, app.Username, app.Password, ct);
         var all = await qbittorrent.GetTorrentsAsync(app.Url, cookie, ct);
         var hashes = places.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -197,12 +199,64 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         if (going.Count == 0) return null;
 
         // qBittorrent deletes the files even when another torrent seeds them, as cross-seeds do. Then only the torrent goes.
-        var shared = going.Where(t => staying.Any(other => SharesFiles(t, other))).ToList();
+        var elsewhere = await LoadElsewhereAsync(db, instances.Where(i => i.Id != instanceId), ct);
+        var sharing = going.ToDictionary(t => t, t => staying.Where(other => SharesFiles(t, other)).Select(other => (instanceId, other.Hash)).Concat(elsewhere(t)).ToList());
+        var shared = going.Where(t => sharing[t].Count > 0).ToList();
         var own = going.Except(shared).ToList();
         if (shared.Count > 0) await qbittorrent.DeleteTorrentsAsync(app.Url, cookie, shared.Select(t => t.Hash), false, ct);
-        foreach (var place in places.Where(p => shared.Any(t => t.Hash.Equals(p.Key, StringComparison.OrdinalIgnoreCase)))) notes[place] = "Its files stay for another torrent";
+        // One in another qBittorrent that is deleted next takes the files then.
+        bool IsChosen((int InstanceId, string Hash) t) => chosen.Any(p => p.InstanceId == t.InstanceId && p.Key.Equals(t.Hash, StringComparison.OrdinalIgnoreCase));
+        foreach (var place in places.Where(p => shared.Any(t => t.Hash.Equals(p.Key, StringComparison.OrdinalIgnoreCase) && !sharing[t].All(IsChosen)))) notes[place] = "Its files stay for another torrent";
         if (own.Count > 0) await qbittorrent.DeleteTorrentsAsync(app.Url, cookie, own.Select(t => t.Hash), true, ct);
         return $"{going.Count} torrents, {own.Count} with their files";
+    }
+
+    /// <summary>Finds the torrents of the other qBittorrents that may use the same files.</summary>
+    private async Task<Func<QbitTorrentItem, IEnumerable<(int InstanceId, string Hash)>>> LoadElsewhereAsync(AppDbContext db, IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
+    {
+        static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        static string Last(string path) => Parts(path).LastOrDefault("").ToLowerInvariant();
+
+        var others = new List<(int InstanceId, QbitTorrentItem Torrent)>();
+        foreach (var other in instances)
+        {
+            try
+            {
+                var cookie = await qbittorrent.LoginAsync(other.Url, other.Username, other.Password, ct);
+                others.AddRange((await qbittorrent.GetTorrentsAsync(other.Url, cookie, ct)).Select(t => (other.Id, t)));
+            }
+            catch (Exception ex)
+            {
+                throw new DeletionStoppedException($"Nothing was deleted, because {other.Name} may use the same files. {SyncFailure.Describe(ex, "qBittorrent", other.Url)}");
+            }
+        }
+        if (others.Count == 0) return _ => [];
+
+        var files = others.SelectMany(o => (o.Torrent.Files ?? []).Select(f => (o.InstanceId, o.Torrent, File: f))).ToLookup(o => (Last(o.File.Name), o.File.Size));
+        var withoutFiles = others.Where(o => o.Torrent.Files is not { Count: > 0 }).ToList();
+        var scanned = (await db.FileRecords.AsNoTracking().Select(f => f.FilePath).ToListAsync(ct)).ToLookup(Last);
+
+        // Each qBittorrent can have the same folder under another name, or another folder under the same name. Only the scan can tell them apart.
+        HashSet<string> OnDisk(QbitTorrentItem torrent, string name)
+        {
+            HashSet<string> Ending(IEnumerable<string> parts)
+            {
+                var end = $"/{string.Join('/', parts)}";
+                return scanned[Last(name)].Where(p => $"/{string.Join('/', Parts(p))}".EndsWith(end, StringComparison.OrdinalIgnoreCase)).ToHashSet();
+            }
+            var found = Ending([.. Parts(torrent.SavePath).TakeLast(1), .. Parts(name)]);
+            return found.Count > 0 || Parts(name).Length < 2 ? found : Ending(Parts(name));
+        }
+        bool MayBeSame(QbitTorrentItem one, string name, QbitTorrentItem other, string otherName) =>
+            OnDisk(one, name) is not { Count: > 0 } here || OnDisk(other, otherName) is not { Count: > 0 } there || here.Overlaps(there);
+
+        return torrent =>
+        {
+            var sameName = others.Where(o => Last(o.Torrent.ContentPath) is var last && (last == "" || last == Last(torrent.ContentPath)));
+            if (torrent.Files is not { Count: > 0 }) return sameName.Select(o => (o.InstanceId, o.Torrent.Hash)).ToList();
+            return torrent.Files.SelectMany(f => files[(Last(f.Name), f.Size)].Where(o => MayBeSame(torrent, f.Name, o.Torrent, o.File.Name))).Select(o => (o.InstanceId, o.Torrent.Hash))
+                .Concat(sameName.Where(withoutFiles.Contains).Select(o => (o.InstanceId, o.Torrent.Hash))).Distinct().ToList();
+        };
     }
 
     private static bool SharesFiles(QbitTorrentItem one, QbitTorrentItem other)
@@ -213,12 +267,5 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         // Without the lists of files, anything in the same place counts.
         var (a, b) = (Clean(one.ContentPath), Clean(other.ContentPath));
         return a == "" || b == "" || $"{a}/".StartsWith($"{b}/", StringComparison.OrdinalIgnoreCase) || $"{b}/".StartsWith($"{a}/", StringComparison.OrdinalIgnoreCase);
-    }
-
-    // Gone already. A wrong address also answers "not found", and then the check says so.
-    private static async Task<T?> FindAsync<T>(Func<Task<T>> find) where T : class
-    {
-        try { return await find(); }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return null; }
     }
 }

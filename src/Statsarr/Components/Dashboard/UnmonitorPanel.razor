@@ -36,15 +36,18 @@
         }
         @if (_start.Count > 0)
         {
+            var fitting = Fitting;
+            var open = _showStart ?? fitting > 0;
+            var shown = fitting > 0 ? fitting : Shown;
             <PanelRow Label="Watched, next one not monitored" Value="@Count(_start.Count)"
-                      Open="_showStart" Controls="shows-to-start" OnToggle="() => _showStart = !_showStart" />
-            <MudCollapse Expanded="_showStart" id="shows-to-start">
-                @foreach (var item in _start.Take(_everyStart ? int.MaxValue : Shown))
+                      Open="open" Controls="shows-to-start" OnToggle="() => _showStart = !open" />
+            <MudCollapse Expanded="open" id="shows-to-start">
+                @foreach (var item in _start.Take(_everyStart ? int.MaxValue : shown))
                 {
                     @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
                 }
                 @End(_start.Count, Toggle(_start.Count, _everyStart, () => _everyStart = !_everyStart),
-                    @<MonitorButton Shows="@([.. _start.Select(i => i.Series).OfType<SonarrSeriesRecord>()])" Monitor="true" OnChanged="OnChanged" />)
+                    @<MonitorButton Shows="@([.. _start.Select(i => i.Series).OfType<SonarrSeriesRecord>()])" Monitor="true" OnChanged="OnChanged" />, shown)
             </MudCollapse>
         }
         @if (_finished.Count > 0)
@@ -80,24 +83,33 @@
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
     [Parameter] public EventCallback OnChanged { get; set; }
 
+    /// <summary>How tall the lists of the card beside this one are.</summary>
+    [Parameter] public int Beside { get; set; }
+
     // As many as the card beside it.
-    private const int Shown = 5;
+    private const int Shown = CardHeight.Shown;
+
+    /// <summary>How many shows to start again fill the rest of the card. Its other lists stay closed.</summary>
+    private int Fitting => _stop == null ? 0 : CardHeight.Fitting(Beside - CardHeight.List(_stop.Count, true)
+        - CardHeight.Lines(1 + (_finished.Count > 0 ? 1 : 0) + (_blocked.Count > 0 ? 1 : 0)));
 
     private List<MatchedMediaRecord>? _source;
     private List<MonitoringItem>? _allToStop, _stop;
     private List<MonitoringItem> _allToStart = [], _start = [];
     private List<SonarrSeriesRecord> _allFinished = [], _finished = [], _allBlocked = [], _blocked = [];
     private HashSet<string> _skipped = [];
-    private bool _showStart, _showFinished, _showBlocked, _everyStart, _everyFinished, _everyBlocked;
+    /// <summary>What was chosen here, if anything.</summary>
+    private bool? _showStart;
+    private bool _showFinished, _showBlocked, _everyStart, _everyFinished, _everyBlocked;
     private int _count;
     private bool _failed;
 
     // What a list ends with: the way to the rest of it, and the button for all of it.
-    private static RenderFragment End(int count, RenderFragment more, RenderFragment all) => @<text>
+    private static RenderFragment End(int count, RenderFragment more, RenderFragment all, int shown = Shown) => @<text>
         @if (count > 1)
         {
             <div class="panel-more">
-                @if (count > Shown)
+                @if (count > shown)
                 {
                     @more
                 }

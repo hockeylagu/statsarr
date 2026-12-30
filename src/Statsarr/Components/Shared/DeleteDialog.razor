@@ -75,7 +75,7 @@
                     }
                     @if (place.HasOthers && result?.State != PlaceState.Deleted)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons that aren't marked</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons or titles that aren't marked</MudText>
                     }
                     @if (place.App == DeletePlace.Files && result?.State is not (PlaceState.Deleted or PlaceState.Kept))
                     {

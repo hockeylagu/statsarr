@@ -175,7 +175,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
     }
 
     // A wrong address answers "not found" too, so then the app itself has to answer.
-    private static async Task<T?> FindAsync<T>(Func<Task<T>> find, Func<Task<bool>> isApp, string app) where T : class
+    internal static async Task<T?> FindAsync<T>(Func<Task<T>> find, Func<Task<bool>> isApp, string app) where T : class
     {
         try
         {

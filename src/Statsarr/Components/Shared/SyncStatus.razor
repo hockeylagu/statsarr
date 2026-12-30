@@ -3,9 +3,13 @@
 @inject SyncMonitor Monitor
 @implements IDisposable
 @* In the layout, so it stays when the page changes. *@
-@foreach (var run in _runs)
+@{
+    // Those that run at the same time share one bar.
+    var running = _runs.Where(r => r.IsRunning).ToList();
+}
+@foreach (var run in _runs.Where(r => r == running.FirstOrDefault() || !running.Contains(r)))
 {
-    <SyncProgressIndicator @key="run" Progress="run.Progress" />
+    <SyncProgressIndicator @key="run" Progress="run.Progress" Also="@(running.Contains(run) ? string.Join(" · ", running.Skip(1).Select(r => r.Progress.Operation)) : "")" />
 }
 
 @code {

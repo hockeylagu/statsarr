@@ -73,7 +73,7 @@ else if (_totals.Any(t => t.Titles > 0))
 }
 else if (_isLoading && !_matches.Any() || IsListLoading)
 {
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
+    <Statsarr.Components.Shared.LoadingBar />
 }
 else if (!_matches.Any() && !_loadFailed)
 {

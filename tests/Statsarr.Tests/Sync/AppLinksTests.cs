@@ -104,14 +104,14 @@ public class AppLinksTests
         var (first, second) = (Season(1, pack), Season(2, pack, single));
         var service = new AppLinkService(factory);
 
-        var all = await service.WhereToDeleteAsync([first, second], [], whole: true);
+        var all = await service.WhereToDeleteAsync([first, second], [], whole: true, []);
         Assert.Equal(["Sonarr TV", "Sonarr French", "qBittorrent Pack", "qBittorrent Single"], all.Select(p => $"{p.App} {p.Name}"));
         Assert.Equal("http://10.0.0.1:3/series/show", all[0].Url);
         // Listed all the same, because it has to be deleted there too.
         Assert.Null(all[1].Url);
         Assert.DoesNotContain(all, p => p.HasOthers);
 
-        var one = await service.WhereToDeleteAsync([second], [first], whole: false);
+        var one = await service.WhereToDeleteAsync([second], [first], whole: false, []);
         Assert.Equal(["Sonarr TV", "qBittorrent Pack", "qBittorrent Single"], one.Select(p => $"{p.App} {p.Name}"));
         Assert.Equal("Only season 2", one[0].Detail);
         Assert.Equal("Pack", Assert.Single(one, p => p.HasOthers).Name);
@@ -138,12 +138,12 @@ public class AppLinksTests
         var service = new AppLinkService(factory);
         List<MatchedMediaEntry> rows = [new() { FileName = "a.mkv", RadarrMovie = hd, PlexMovie = new() { PlexKey = "4" } }];
 
-        Assert.Equal([("HD", "")], (await service.WhereToDeleteAsync(rows, [], whole: false)).Select(p => (p.Name, p.Detail)));
-        Assert.Equal([("HD", ""), ("4K", "No file")], (await service.WhereToDeleteAsync(rows, [], whole: true)).Select(p => (p.Name, p.Detail)));
+        Assert.Equal([("HD", "")], (await service.WhereToDeleteAsync(rows, [], whole: false, [])).Select(p => (p.Name, p.Detail)));
+        Assert.Equal([("HD", ""), ("4K", "No file")], (await service.WhereToDeleteAsync(rows, [], whole: true, [])).Select(p => (p.Name, p.Detail)));
         // Another version that only Plex knows.
         rows.Add(new() { PlexMovie = new() { PlexKey = "4" } });
-        Assert.Equal(["HD", "4K", "Plex"], (await service.WhereToDeleteAsync(rows, [], whole: true)).Select(p => p.Name));
-        Assert.Equal([("Plex", "Only this version")], (await service.WhereToDeleteAsync([rows[1]], [], whole: false)).Select(p => (p.Name, p.Detail)));
+        Assert.Equal(["HD", "4K", "Plex"], (await service.WhereToDeleteAsync(rows, [], whole: true, [])).Select(p => p.Name));
+        Assert.Equal([("Plex", "Only this version")], (await service.WhereToDeleteAsync([rows[1]], [], whole: false, [])).Select(p => (p.Name, p.Detail)));
     }
 
     [Fact]

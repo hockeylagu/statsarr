@@ -52,8 +52,7 @@ public class FileScannerService : IFileScannerService
 
         // Everything stored comes from the one root folder, so what is outside it is from an earlier setting.
         var stored = await dbContext.FileRecords.ToListAsync(cancellationToken);
-        var root = directoryPath + Path.DirectorySeparatorChar;
-        var underRoot = stored.Where(f => f.FilePath.StartsWith(root, PathComparison)).ToList();
+        var underRoot = stored.Where(f => IsUnder(directoryPath, f.FilePath)).ToList();
         var found = files.Select(f => f.Path).ToHashSet(PathComparer);
         RefuseIfMostAreMissing(underRoot.Count(f => !found.Contains(f.FilePath)), underRoot.Count, files.Count);
 
@@ -141,7 +140,7 @@ public class FileScannerService : IFileScannerService
         return Directory.Exists(root) ? root : throw new DirectoryNotFoundException($"The folder {root} can't be reached.");
     }
 
-    public async Task<List<string>> FindChangesAsync(CancellationToken ct = default)
+    public async Task<List<string>?> FindChangesAsync(CancellationToken ct = default)
     {
         await ScanLock.WaitAsync(ct);
         try
@@ -150,6 +149,7 @@ public class FileScannerService : IFileScannerService
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var root = await ReadRootAsync(db, ct);
             var known = (await db.FileRecords.Select(f => f.FilePath).ToListAsync(ct)).ToHashSet(PathComparer);
+            if (known.Any(p => !IsUnder(root, p))) return null;
             var found = Directory.EnumerateFiles(root, "*", AllFiles).ToHashSet(PathComparer);
             var missing = known.Where(p => !found.Contains(p)).ToList();
             RefuseIfMostAreMissing(missing.Count, known.Count, found.Count);
@@ -170,7 +170,10 @@ public class FileScannerService : IFileScannerService
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var root = await ReadRootAsync(db, ct);
-        var stored = await db.FileRecords.ToListAsync(ct);
+        // What is outside of the root folder is from an earlier setting, as in a scan.
+        var (stored, outside) = (new List<FileRecord>(), new List<FileRecord>());
+        foreach (var record in await db.FileRecords.ToListAsync(ct)) (IsUnder(root, record.FilePath) ? stored : outside).Add(record);
+        db.FileRecords.RemoveRange(outside);
         var byPath = new Dictionary<string, FileRecord>(PathComparer);
         foreach (var record in stored) byPath.TryAdd(record.FilePath, record);
 
@@ -194,7 +197,7 @@ public class FileScannerService : IFileScannerService
 
         var missing = new HashSet<string>(PathComparer);
         var read = new HashSet<FileRecord>();
-        foreach (var path in paths.Where(p => p.StartsWith(root + Path.DirectorySeparatorChar, PathComparison)).Distinct(PathComparer))
+        foreach (var path in paths.Where(p => IsUnder(root, p)).Distinct(PathComparer))
         {
             if (GoneFiles.OnDisk(path) == false) missing.Add(path);
             else if (AllocationVerifier.Inspect(path) is { } file)
@@ -266,6 +269,10 @@ public class FileScannerService : IFileScannerService
         });
         return files.OfType<ScannedFile>().ToList();
     }
+
+    /// <summary>The top of a drive, such as D:\ or /, already ends with a separator.</summary>
+    public static bool IsUnder(string root, string path) =>
+        path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, PathComparison);
 
     private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static StringComparer PathComparer => StringComparer.FromComparison(PathComparison);
