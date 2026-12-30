@@ -54,11 +54,11 @@
         @foreach (var play in season.Plays)
         {
             <div class="d-flex justify-space-between gap-3 py-1">
-                <div>
-                    @if (play.Episode is { } episode) { <MudText Typo="Typo.body2" Class="break-any">@($"E{episode:D2} · {play.Title}")</MudText> }
-                    @if (play.Episode == null || !play.IsFinished) { <MudText Typo="Typo.body2" Class="@(play.Episode == null ? "" : "mud-text-secondary")">@(play.IsFinished ? "Watched" : $"Stopped at {play.Percent}%")</MudText> }
+                <MudText Typo="Typo.body2" Class="@(play.IsFinished ? "break-any" : "break-any mud-text-secondary")">@(play.Episode is { } episode ? $"E{episode:D2} · {play.Title}" : play.IsFinished ? "Watched" : "Stopped")</MudText>
+                <div class="d-flex gap-3 flex-none">
+                    <MudText Typo="Typo.body2" Class="@(play.IsFinished ? "mud-text-secondary" : "")">@play.Percent%</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatDate(play.At)</MudText>
                 </div>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatDate(play.At)</MudText>
             </div>
         }
     </div>;

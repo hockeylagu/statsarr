@@ -386,6 +386,9 @@ main:focus {
 
 /* The page keeps the room of its scrollbar, so nothing moves when an opened row makes it longer. */
 html { scrollbar-gutter: stable; }
+/* Only what lies over the page scrolls: a side panel, or the menu on a small screen. */
+html:has(.details-panel) { overflow: hidden; }
+@media (max-width: 959.98px) { html:has(.mud-drawer-overlay) { overflow: hidden; } }
 /* MudBlazor makes that room itself while a dialog is open, which would be twice. */
 body.scroll-locked { padding-right: 0; }
 .mud-data-grid .mud-table-cell.sticky-right {

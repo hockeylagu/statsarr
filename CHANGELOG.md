@@ -4,6 +4,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- Every play in **Watched by** says how much of it was watched, not only the ones that were stopped early.
+
+### Fixed
+
+- The page no longer scrolls behind an open side panel, or behind the menu on phones.
+
 ## [0.4.1] - 2026-12-29
 
 ### Added
