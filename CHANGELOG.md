@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-29
+
 ### Added
 
 - **Next seasons** lists the shows that ended and are all downloaded, so you can unmonitor them and Sonarr stops replacing their files with better ones. The details of such a show say so too. When one of them gets a new season and someone finished the last one, it is suggested to be monitored again.
@@ -336,7 +338,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hockeylagu/statsarr/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/hockeylagu/statsarr/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/hockeylagu/statsarr/compare/v0.3.0...v0.3.1
