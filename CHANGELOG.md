@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
 - **Delete** removes a title that you marked, without opening the other apps. It lists every place that has the title, in Radarr, Sonarr and qBittorrent. You choose the places and confirm, and Statsarr then checks that the files are gone. Nothing is deleted without that, and it can't be undone.
@@ -16,7 +18,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The **List** filter in Library has the lists of the dashboard that it did not have, also those with files.
 - Hardlinks and deleting files need **Data** to be Read/Write in Docker. Read-only stays the default, and then the files are only listed.
 - **Allowed hosts** in the Unraid template limits the addresses that Statsarr answers at. It is empty at first, which allows every address. With Docker, set `AllowedHosts`.
-- **Cleaned up** counts a title right after you delete it here, without a file scan. Files that Radarr or Sonarr moved to a recycle bin still count as on the disk.
+- **Cleaned up** no longer needs a file scan. A deleted torrent counts right away, and what Radarr or Sonarr deleted within a few minutes. On a network share, that last part still waits for a scan. Files that Radarr or Sonarr moved to a recycle bin still count as on the disk.
 - Statsarr follows the changes in the root folder. A file that is added, moved, hardlinked or deleted shows up within a few minutes, without a scan. After a restart or an update it only looks for what changed meanwhile, and scans everything again when it was off for more than 6 hours or when the root folder changed.
 
 ### Changed
@@ -376,7 +378,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/hockeylagu/statsarr/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hockeylagu/statsarr/compare/v0.3.2...v0.4.0
