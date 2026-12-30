@@ -9,7 +9,8 @@
 @inject Decisions Choices
 @inject ILogger<UnmonitorPanel> Logger
 
-@if (_count > 0 || _start.Count > 0 || _finished.Count > 0 || _blocked.Count > 0 || _failed)
+@* Also while it loads, so that the card beside it keeps its width. *@
+@if (_stop == null || _count > 0 || _start.Count > 0 || _finished.Count > 0 || _blocked.Count > 0 || _failed)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>

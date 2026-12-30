@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- **Free up space** no longer starts at the full width of the dashboard and then shrinks when **Next seasons** is loaded.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

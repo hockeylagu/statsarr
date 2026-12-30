@@ -82,7 +82,10 @@ else if (_storage.Ready)
 }
 else if (_matching.Busy)
 {
-    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="rounded-lg mb-4" />
+    <div class="panel-grid gap-4 mb-4">
+        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="rounded-lg" />
+        <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="200px" Class="rounded-lg" />
+    </div>
 }
 
 @if (_usage != null)
