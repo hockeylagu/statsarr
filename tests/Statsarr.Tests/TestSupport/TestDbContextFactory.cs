@@ -48,6 +48,16 @@ internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, ID
         return new TestDbContextFactory(options, connection);
     }
 
+    /// <summary>For code that uses the database from several threads. Each context has its own connection, as in the app.</summary>
+    public static TestDbContextFactory CreateSqliteFile(string path)
+    {
+        var source = $"DataSource={path};Pooling=False";
+        using var connection = new SqliteConnection(source);
+        connection.Open();
+        lock (Empty.Value) Empty.Value.BackupDatabase(connection);
+        return new TestDbContextFactory(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(source).Options);
+    }
+
     public AppDbContext CreateDbContext() => new(_options);
 
     public Task<AppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>

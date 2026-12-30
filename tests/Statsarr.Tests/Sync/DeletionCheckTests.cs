@@ -14,8 +14,9 @@ namespace Statsarr.Tests.Sync;
 [Collection(nameof(MonitoringServiceTests))]
 public sealed class DeletionCheckTests : IDisposable
 {
-    private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateSqlite();
     private readonly string _root = Directory.CreateTempSubdirectory("statsarr-check").FullName;
+    private readonly string _data = Directory.CreateTempSubdirectory("statsarr-check-data").FullName;
+    private readonly TestDbContextFactory _factory;
     private readonly Dictionary<string, string> _answers = new()
     {
         ["http://r1/api/v3/system/status"] = """{"version":"5"}""", ["http://s1/api/v3/system/status"] = """{"version":"4"}""",
@@ -27,6 +28,8 @@ public sealed class DeletionCheckTests : IDisposable
 
     public DeletionCheckTests()
     {
+        // The apps are asked at the same time.
+        _factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
         var http = new HttpClient(new StubHttpMessageHandler((request, _) =>
         {
             var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
@@ -56,6 +59,7 @@ public sealed class DeletionCheckTests : IDisposable
     {
         _factory.Dispose();
         Directory.Delete(_root, true);
+        Directory.Delete(_data, true);
     }
 
     private static readonly DeletePlace Movie = new("Radarr", "Movies", "", null) { InstanceId = 1, RecordId = 1 };
