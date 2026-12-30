@@ -92,6 +92,10 @@ try
     builder.Services.AddScoped<StorageMapService>();
     builder.Services.AddScoped<AppLinkService>();
     builder.Services.AddScoped<DeletionCheck>();
+    builder.Services.AddScoped<TitleDeletion>();
+    builder.Services.AddScoped<HardlinkMaker>();
+    builder.Services.AddScoped<UnknownFiles>();
+    builder.Services.AddScoped<LibraryLists>();
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddHostedService<ScheduledSyncWorker>();

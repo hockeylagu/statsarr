@@ -1,0 +1,256 @@
+using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Statsarr.Clients;
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
+using Xunit;
+
+namespace Statsarr.Tests.Sync;
+
+/// <summary>Against a stand-in that keeps what it was told to change. Nothing here reaches a real app.</summary>
+[Collection(nameof(MonitoringServiceTests))]
+public sealed class TitleDeletionTests : IDisposable
+{
+    private const string Episodes = "http://s1/api/v3/episode?seriesId=7&includeEpisodeFile=true", AllTorrents = "http://q1/api/v2/torrents/info?includeFiles=true";
+    private readonly string _root = Directory.CreateTempSubdirectory("statsarr-delete").FullName;
+    private readonly string _data = Directory.CreateTempSubdirectory("statsarr-delete-data").FullName;
+    private readonly TestDbContextFactory _factory;
+    private readonly Dictionary<string, string> _answers = new()
+    {
+        ["http://r1/api/v3/system/status"] = """{"version":"5"}""", ["http://s1/api/v3/system/status"] = """{"version":"4"}""", ["http://q1/api/v2/app/webapiVersion"] = "2.11",
+        ["http://r1/api/v3/movie/5"] = """{"id":5,"tmdbId":50,"title":"Up","monitored":true,"movieFile":{"id":9,"path":"/movies/Up/up.mkv"}}""",
+        ["http://s1/api/v3/series/7"] = """{"id":7,"tvdbId":70,"monitored":true}""",
+        [Episodes] = $"[{Episode(1, 1, 1)},{Episode(2, 1, 2)},{Episode(3, 2, 3)}]",
+        [AllTorrents] = $"[{TorrentJson("aa", "a.mkv")},{TorrentJson("bb", "b.mkv")},{TorrentJson("cc", "b.mkv")}]"
+    };
+    /// <summary>Every request that changes something, with what was sent.</summary>
+    private readonly List<string> _changes = [];
+    private readonly TitleDeletion _deletion;
+    private Action<string> _onChange = _ => { };
+
+    private static string Episode(int id, int season, int file) =>
+        $$"""{"id":{{id}},"seasonNumber":{{season}},"episodeNumber":{{id}},"monitored":true,"episodeFile":{"id":{{file}},"path":"/tv/{{file}}.mkv"} }""";
+    private static string TorrentJson(string hash, string file) => $$"""{"hash":"{{hash}}","name":"{{hash}}","save_path":"/dl","content_path":"/dl/{{file}}","files":[{"name":"{{file}}"}]}""";
+
+    public TitleDeletionTests()
+    {
+        _factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        var http = new HttpClient(new StubHttpMessageHandler(async (request, ct) =>
+        {
+            var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
+            if (request.Method != HttpMethod.Get)
+            {
+                var change = $"{request.Method} {url} {(request.Content == null ? "" : Uri.UnescapeDataString(await request.Content.ReadAsStringAsync(ct)))}".Trim();
+                lock (_changes) { _changes.Add(change); _onChange(change); }
+                return new(HttpStatusCode.OK);
+            }
+            lock (_changes)
+            {
+                if (url.StartsWith("http://q1/api/v2/torrents/info?hashes=")) return new(HttpStatusCode.OK) { Content = new StringContent("[]") };
+                return _answers.TryGetValue(url, out var answer) ? new(HttpStatusCode.OK) { Content = new StringContent(answer) } : new(HttpStatusCode.NotFound);
+            }
+        }));
+        var (radarr, sonarr, qbit) = (new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance), new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance));
+        _deletion = new(_factory, radarr, sonarr, qbit, new(_factory, radarr, sonarr, qbit, new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance),
+            NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
+        using var db = Db();
+        db.AppConfigs.Single().RootScanFolder = _root;
+        db.RadarrInstances.Add(new() { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k" });
+        db.SonarrInstances.Add(new() { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k" });
+        db.QbittorrentInstances.Add(new() { Id = 1, Name = "main", Url = "http://q1" });
+        db.RadarrMovieRecords.Add(new() { Id = 1, RadarrInstanceId = 1, RadarrMovieId = 5, TmdbId = 50, Title = "Up", FileId = 9, FilePath = "/movies/Up/up.mkv", Monitored = true });
+        db.SonarrSeriesRecords.Add(new() { Id = 1, SonarrInstanceId = 1, SonarrSeriesId = 7, TvdbId = 70, Title = "Show" });
+        db.SaveChanges();
+    }
+
+    private AppDbContext Db() => _factory.CreateDbContext();
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        Directory.Delete(_root, true);
+        Directory.Delete(_data, true);
+    }
+
+    private static readonly DeletePlace Movie = new("Radarr", "Movies", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = "9" };
+    private static readonly DeletePlace Show = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = "1\n2\n3" };
+    private static readonly DeletePlace FirstSeason = Show with { IsWhole = false, Parts = "1\n2", FileIds = "1\n2" };
+    private static DeletePlace Torrent(string hash) => new("qBittorrent", hash, "", null) { InstanceId = 1, Key = hash };
+
+    private async Task<IReadOnlyDictionary<DeletePlace, PlaceResult>> DeleteAsync(DeletePlace[] chosen, params DeletePlace[] kept) =>
+        (await _deletion.DeleteAsync("Title", [.. chosen, .. kept], chosen)).Results;
+
+    [Fact]
+    public async Task AWholeMovieGoesWithItsFolder_AndLeavesStatsarr()
+    {
+        _onChange = _ => _answers.Remove("http://r1/api/v3/movie/5");
+        Assert.Equal(PlaceState.Deleted, (await DeleteAsync([Movie]))[Movie].State);
+        Assert.Equal(["DELETE http://r1/api/v3/movie/5?deleteFiles=true&addImportExclusion=false"], _changes);
+        Assert.Empty(Db().RadarrMovieRecords);
+    }
+
+    [Fact]
+    public async Task OneVersionTakesOnlyItsFile_SoTheOthersInTheFolderStay()
+    {
+        var version = Movie with { IsWhole = false };
+        _onChange = _ => _answers["http://r1/api/v3/movie/5"] = """{"id":5,"tmdbId":50,"monitored":false}""";
+        Assert.Equal(PlaceState.Deleted, (await DeleteAsync([version]))[version].State);
+        Assert.Equal(["PUT http://r1/api/v3/movie/editor {\"movieIds\":[5],\"monitored\":false}", "DELETE http://r1/api/v3/moviefile/9"], _changes);
+    }
+
+    [Theory]
+    [InlineData("""{"id":5,"tmdbId":50,"monitored":true,"movieFile":{"id":10,"path":"/movies/Up/better.mkv"}}""", "other files")]
+    [InlineData("""{"id":5,"tmdbId":51,"monitored":true,"movieFile":{"id":9,"path":"/movies/Up/up.mkv"}}""", "another movie")]
+    public async Task WhatIsNotWhatThePersonSawStays_AndSoDoTheTorrents(string now, string why)
+    {
+        _answers["http://r1/api/v3/movie/5"] = now;
+        var results = await DeleteAsync([Movie, Torrent("aa")]);
+        Assert.Empty(_changes);
+        if (why == "other files") Assert.Contains(why, results[Movie].Text);
+    }
+
+    [Fact]
+    public async Task ASyncThatRunsStopsIt()
+    {
+        using (SyncTurn.TryTake("radarr 1")) Assert.Contains("syncing now", (await DeleteAsync([Movie, Torrent("aa")]))[Movie].Text);
+        Assert.Empty(_changes);
+    }
+
+    [Fact]
+    public async Task AnAppThatFailsKeepsTheTorrents()
+    {
+        _onChange = _ => throw new HttpRequestException(HttpRequestError.ConnectionError);
+        var results = await DeleteAsync([Movie, Torrent("aa")]);
+        Assert.Equal(PlaceState.Left, results[Movie].State);
+        Assert.StartsWith("Can't reach Radarr", results[Movie].Text);
+        Assert.DoesNotContain(_changes, c => c.Contains("torrents/delete"));
+    }
+
+    [Fact]
+    public async Task ASeasonGoesWithoutTheRestOfTheShow()
+    {
+        await DeleteAsync([FirstSeason]);
+        Assert.Equal(["PUT http://s1/api/v3/episode/monitor {\"episodeIds\":[1,2],\"monitored\":false}", "DELETE http://s1/api/v3/episodefile/bulk {\"episodeFileIds\":[1,2]}"], _changes);
+    }
+
+    [Fact]
+    public async Task AFileThatAlsoHasAnEpisodeThatStaysIsLeftAlone()
+    {
+        _answers[Episodes] = $"[{Episode(1, 1, 1)},{Episode(2, 1, 2)},{Episode(3, 2, 2)}]";
+        Assert.Contains("episodes that stay", (await DeleteAsync([FirstSeason]))[FirstSeason].Text);
+        Assert.Empty(_changes);
+    }
+
+    [Fact]
+    public async Task AWholeShowGoesOnce_ButNotWithANewEpisode()
+    {
+        await DeleteAsync([Show]);
+        Assert.Equal(["DELETE http://s1/api/v3/series/7?deleteFiles=true&addImportListExclusion=false"], _changes);
+
+        _changes.Clear();
+        _answers[Episodes] = $"[{Episode(1, 1, 1)},{Episode(4, 2, 4)}]";
+        Assert.Contains("other files", (await DeleteAsync([Show]))[Show].Text);
+        Assert.Empty(_changes);
+    }
+
+    [Fact]
+    public async Task FilesThatAnotherTorrentSeedsStay()
+    {
+        var results = await DeleteAsync([Torrent("AA"), Torrent("bb")]);
+        Assert.Equal(["POST http://q1/api/v2/torrents/delete hashes=bb&deleteFiles=false", "POST http://q1/api/v2/torrents/delete hashes=aa&deleteFiles=true"], _changes);
+        Assert.Equal("Its files stay for another torrent", results[Torrent("bb")].Text);
+
+        // Both go, so nobody needs the files.
+        _changes.Clear();
+        await DeleteAsync([Torrent("bb"), Torrent("cc")]);
+        Assert.Equal(["POST http://q1/api/v2/torrents/delete hashes=bb|cc&deleteFiles=true"], _changes);
+    }
+
+    [Fact]
+    public async Task WithoutListsOfFiles_TheSameFolderCountsAsShared()
+    {
+        _answers[AllTorrents] = """[{"hash":"aa","save_path":"/dl","content_path":"/dl/Pack"},{"hash":"bb","save_path":"/dl","content_path":"/dl/Pack/one.mkv"},{"hash":"cc","save_path":"/dl","content_path":"/dl/Pack 2"}]""";
+        await DeleteAsync([Torrent("aa")]);
+        await DeleteAsync([Torrent("cc")]);
+        Assert.Equal(["POST http://q1/api/v2/torrents/delete hashes=aa&deleteFiles=false", "POST http://q1/api/v2/torrents/delete hashes=cc&deleteFiles=true"], _changes);
+    }
+
+    [Fact]
+    public async Task FilesOfAKeptTorrentAreNotLeftOver()
+    {
+        string Put(string folder)
+        {
+            Directory.CreateDirectory(Path.Combine(_root, folder));
+            File.WriteAllText(Path.Combine(_root, folder, "up.mkv"), "x");
+            return Path.Combine(_root, folder, "up.mkv");
+        }
+        var (library, download) = (Put("Up"), Put("dl"));
+        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = $"{download}\n{library}", Key = "/data/movies/Up/up.mkv" };
+        var results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie])).Results;
+        Assert.Equal(PlaceState.Left, results[files].State);
+        Assert.DoesNotContain(Torrent("aa"), results.Keys);
+
+        File.Delete(library);
+        results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie])).Results;
+        Assert.Equal(PlaceState.Kept, results[files].State);
+        // Without a kept torrent the same file is left over.
+        results = (await _deletion.DeleteAsync("Up", [Movie, files], [Movie])).Results;
+        Assert.Equal(PlaceState.Left, results[files].State);
+        Assert.True(File.Exists(download));
+    }
+
+    [Fact]
+    public void TheQuestionListsOnlyTheFilesThatGo()
+    {
+        var movie = Movie with { Contents = "/data/movies/Up (2009)/\n/data/movies/Up (2009)/up.mkv" };
+        var (own, one, two) = (Torrent("aa") with { Contents = "/dl/own/up.mkv" }, Torrent("bb") with { Contents = "/dl/both/up.mkv" }, Torrent("cc") with { Contents = "/dl/both/up.mkv" });
+        var files = new DeletePlace(DeletePlace.Files, "Files", "", null)
+        {
+            Parts = @"D:\movies\Up (2009)\up.mkv" + "\n" + @"D:\movies\Up (2009)\extra.mkv" + "\n" + @"D:\movies-4k\Up (2009)\4k.mkv" + "\n" + @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\both\up.mkv"
+        };
+        DeletePlace[] places = [movie, own, one, two, files];
+
+        // The torrent that stays has the same file as the one that goes.
+        var (going, staying) = TitleDeletion.Split(places, [movie, own, one], []);
+        Assert.Equal([@"D:\movies\Up (2009)\up.mkv", @"D:\movies\Up (2009)\extra.mkv", @"D:\dl\own\up.mkv"], going);
+        Assert.Equal([@"D:\movies-4k\Up (2009)\4k.mkv", @"D:\dl\both\up.mkv"], staying);
+        Assert.Equal([@"D:\movies-4k\Up (2009)\4k.mkv"], TitleDeletion.Split(places, [movie, own, one, two], []).Staying);
+        // Afterwards the last torrent only takes what is still there.
+        Assert.Equal([@"D:\dl\both\up.mkv"], TitleDeletion.Split(places, [two], [movie, own, one]).Going);
+        Assert.Empty(TitleDeletion.Split(places, [], []).Going);
+
+        // A pack also takes what the scan does not have for this title.
+        var pack = Torrent("dd") with { Contents = "/dl/own/up.mkv\n/dl/pack/other.mkv" };
+        Assert.Equal([@"D:\dl\own\up.mkv", "/dl/pack/other.mkv"], TitleDeletion.Split([pack, files], [pack], []).Going);
+        Assert.Equal(["/dl/own/up.mkv", "/dl/pack/other.mkv"], TitleDeletion.Split([pack], [pack], []).Going);
+    }
+
+    [Fact]
+    public async Task AVersionThatRadarrDoesNotHaveIsNotDeletedThere_AndASeedingTorrentIsNotChosen()
+    {
+        var movie = Db().RadarrMovieRecords.Single();
+        MatchedMediaEntry Version(string file, string state) => new()
+        {
+            FileName = file, RadarrMovie = movie, PlexMovie = new() { PlexKey = "4", Title = "Up" }, PlexFile = new() { FilePath = $"/movies/Up/{file}" },
+            LinkedTorrents = [new() { QbittorrentInstanceId = 1, Hash = file, Name = file, State = state }]
+        };
+        var (own, extra) = (Version("up.mkv", "stalledUP"), Version("extra.mkv", "stoppedUP"));
+        var links = new AppLinkService(_factory);
+
+        var places = await links.WhereToDeleteAsync([extra], [own], whole: false);
+        Assert.Equal(["qBittorrent", "Plex"], places.Select(p => p.App));
+        Assert.True(places[0].IsSuggested);
+
+        places = await links.WhereToDeleteAsync([own], [extra], whole: false);
+        Assert.Equal(["Radarr", "qBittorrent"], places.Select(p => p.App));
+        Assert.Equal((false, "9", true), (places[0].IsWhole, places[0].FileIds, places[0].IsSuggested));
+        Assert.False(places[1].IsSuggested);
+
+        places = await links.WhereToDeleteAsync([own, extra], [], whole: true);
+        Assert.Equal(["Radarr", "qBittorrent", "qBittorrent"], places.Select(p => p.App));
+        Assert.True(places[0].IsWhole);
+    }
+}

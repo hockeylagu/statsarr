@@ -6,6 +6,8 @@
 @inject Statsarr.Services.SyncMonitor Monitor
 @inject NavigationManager NavigationManager
 @inject Statsarr.Services.Decisions Choices
+@inject Statsarr.Services.LibraryLists Lists
+@using Statsarr.Services
 @implements IDisposable
 @using Statsarr.Models
 @using Statsarr.Data
@@ -16,12 +18,15 @@
 
 <MatchingFilterHeader Filters="Filters" OnFilterChanged="ChangeFilter" SearchQuery="@Search"
                       OnSearchChanged="ChangeSearch" ActiveGroup="@Group" OnGroupChanged="ChangeGroup" OnClearAll="ClearAllToggles">
-    <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
-                    Size="Size.Medium" Style="width: 220px;" role="radiogroup" aria-label="View">
-        <MudToggleItem Value="MatchViewMode.Cleanup" Text="Cleanup" role="radio" />
-        <MudToggleItem Value="MatchViewMode.Matches" Text="Matches" role="radio" />
-    </MudToggleGroup>
-    @if (ViewMode == MatchViewMode.Cleanup)
+    @if (!LibraryLists.IsFiles(Group))
+    {
+        <MudToggleGroup T="MatchViewMode" Value="@ViewMode" ValueChanged="ChangeView" Color="Color.Primary" Outlined="true" Delimiters="true"
+                        Size="Size.Medium" Style="width: 220px;" role="radiogroup" aria-label="View">
+            <MudToggleItem Value="MatchViewMode.Cleanup" Text="Cleanup" role="radio" />
+            <MudToggleItem Value="MatchViewMode.Matches" Text="Matches" role="radio" />
+        </MudToggleGroup>
+    }
+    @if (ViewMode == MatchViewMode.Cleanup && !LibraryLists.IsFiles(Group))
     {
         <MudButton Variant="@(_selecting ? Variant.Filled : Variant.Outlined)" Color="@(_selecting ? Color.Primary : Color.Default)" StartIcon="@Icons.Material.Filled.Checklist"
                    aria-pressed="@(_selecting ? "true" : "false")" OnClick="() => Select(!_selecting)">Select</MudButton>
@@ -53,7 +58,20 @@ else if (_totals.Any(t => t.Titles > 0))
     </LoadError>
 }
 
-@if (_isLoading && !_matches.Any())
+@if (LibraryLists.IsFiles(Group) && _disk != null)
+{
+    <MudPaper Class="pa-4 mb-4 panel-card">
+        <DiskFileList List="@Group" Files="_disk" Full="true" Search="@Search" OnChanged="() => LoadMatches()">
+            <Empty>
+                <div class="d-flex flex-column align-center gap-2 py-4">
+                    <MudText Typo="Typo.body2">@NothingFits</MudText>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="ClearAllToggles">Clear all</MudButton>
+                </div>
+            </Empty>
+        </DiskFileList>
+    </MudPaper>
+}
+else if (_isLoading && !_matches.Any() || IsListLoading)
 {
     <MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" />
 }
@@ -100,6 +118,12 @@ else if (_matches.Any())
     /// <summary>The boxes to select titles are shown.</summary>
     private bool _selecting;
     private object? _filters;
+    /// <summary>What the chosen list has, when only a separate look can tell.</summary>
+    private DiskLists? _disk;
+    private HashSet<string>? _listed;
+    private string? _loadedList;
+    private bool _loadedOnce;
+    private bool IsListLoading => !_loadFailed && (LibraryLists.IsFiles(Group) ? _disk == null : LibraryLists.IsTitles(Group) && (_listed == null || _loadedList != Group));
     private bool _isLoading;
     private bool _hasPlays;
     private bool _loadFailed;
@@ -183,7 +207,7 @@ else if (_matches.Any())
 
     private List<MatchedMediaEntry> PartsOf(MatchedMediaEntry entry) => _parts.GetValueOrDefault(entry) ?? [entry];
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         var filters = (Group, Search, Candidates, Dropped, Incomplete, Downloaded, RowFilter, (Plex, Radarr, Sonarr, Qbit));
         if (!filters.Equals(_filters))
@@ -193,6 +217,25 @@ else if (_matches.Any())
             _selected = [];
         }
         _filters = filters;
+        // The first load of the page takes it along.
+        if (_loadedOnce && _loadedList != Group) await LoadListAsync();
+    }
+
+    private async Task LoadListAsync()
+    {
+        var list = Group;
+        try
+        {
+            var disk = LibraryLists.IsFiles(list) ? await Lists.LoadFilesAsync() : null;
+            var listed = LibraryLists.IsTitles(list) ? await Lists.LoadTitlesAsync(list!, _matches) : null;
+            // Another list was chosen meanwhile.
+            if (list == Group) (_disk, _listed, _loadedList) = (disk, listed, list);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the list {List}", list);
+            _loadFailed = true;
+        }
     }
 
     private IEnumerable<MatchedMediaEntry> Filter(IEnumerable<MatchedMediaEntry> rows)
@@ -203,6 +246,7 @@ else if (_matches.Any())
 
     private IEnumerable<MatchedMediaEntry> Fits(IEnumerable<MatchedMediaEntry> rows) => rows
             .Where(m => Statsarr.Services.DashboardFilter.Includes(m, Group))
+            .Where(m => !LibraryLists.IsTitles(Group) || _listed != null && RetentionPolicyService.Keys(m).Any(_listed.Contains))
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m => Dropped == null || m.IsDropped == Dropped)
             .Where(m => Incomplete == null || m.IncompleteSeason == Incomplete)
@@ -299,6 +343,8 @@ else if (_matches.Any())
             _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
             _totals = [CleanupTotals.For("recommended", _titles), CleanupTotals.For("marked", _titles)];
+            _loadedOnce = true;
+            await LoadListAsync();
             // The same titles, as they are now.
             var keys = _selected.Select(SelectionKey).ToHashSet();
             _selected = keys.Count == 0 ? [] : _titles.Select(t => t.Entry).Where(e => CleanupTotals.CanSelect(e) && keys.Contains(SelectionKey(e))).ToHashSet();
@@ -320,7 +366,7 @@ else if (_matches.Any())
     }
 
     /// <summary>Those for this view, and any other that a link turned on.</summary>
-    private MatchingFilterHeader.Filter[] Filters => [.. AllFilters.Where(f => f.Value != null || f.Key is not ("candidates" or "dropped")
+    private MatchingFilterHeader.Filter[] Filters => LibraryLists.IsFiles(Group) ? [] : [.. AllFilters.Where(f => f.Value != null || f.Key is not ("candidates" or "dropped")
         && (ViewMode == MatchViewMode.Matches || f.Key is "larger" or "watched" or "added" or "incomplete"))];
 
     private MatchingFilterHeader.Filter[] AllFilters =>
@@ -358,12 +404,19 @@ else if (_matches.Any())
             mode == MatchViewMode.Matches ? "matches" : null));
     }
 
-    private void ChangeGroup(string? group) =>
-        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { ["group"] = group, ["open"] = null }));
+    private void ChangeGroup(string? group)
+    {
+        // The other filters are about titles, so they would hide nothing in a list of files.
+        var changed = LibraryLists.IsFiles(group) ? AllFilters.ToDictionary(f => f.Key, _ => (object?)null) : [];
+        changed["group"] = group;
+        changed["open"] = null;
+        if (LibraryLists.IsFiles(group)) Select(false);
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameters(changed));
+    }
 
     private void ClearAllToggles()
     {
-        var cleared = Filters.ToDictionary(f => f.Key, _ => (object?)null);
+        var cleared = AllFilters.ToDictionary(f => f.Key, _ => (object?)null);
         cleared["q"] = null;
         cleared["group"] = null;
         cleared["open"] = null;

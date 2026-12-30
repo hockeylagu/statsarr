@@ -136,7 +136,7 @@ public class AppLinksTests
             db.SaveChanges();
         }
         var service = new AppLinkService(factory);
-        List<MatchedMediaEntry> rows = [new() { RadarrMovie = hd, PlexMovie = new() { PlexKey = "4" } }];
+        List<MatchedMediaEntry> rows = [new() { FileName = "a.mkv", RadarrMovie = hd, PlexMovie = new() { PlexKey = "4" } }];
 
         Assert.Equal([("HD", "")], (await service.WhereToDeleteAsync(rows, [], whole: false)).Select(p => (p.Name, p.Detail)));
         Assert.Equal([("HD", ""), ("4K", "No file")], (await service.WhereToDeleteAsync(rows, [], whole: true)).Select(p => (p.Name, p.Detail)));

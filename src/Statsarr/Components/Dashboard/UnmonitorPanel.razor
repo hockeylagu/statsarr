@@ -106,7 +106,7 @@
         }
     </text>;
 
-    // For the ones that have no list of their own in Library.
+    // Opens here, because Library has no buttons for all of them.
     private RenderFragment Toggle(int count, bool all, Action toggle) =>
         @<button type="button" class="link-button" @onclick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"See all {count:N0}")</button>;
 

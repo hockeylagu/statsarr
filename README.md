@@ -4,8 +4,11 @@
 
 A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittorrent, Tautulli and Seer together, shows what uses your disk space, suggests what you could remove, and lists what needs your attention.
 
-**Statsarr never deletes or downloads media.** You mark a suggestion or keep it, and do any cleanup yourself. It changes only two things in your apps, and only when you select the button for it:
+**Statsarr only deletes what you choose and confirm.** It never deletes on its own, and it downloads nothing. It changes these things in your apps, and only when you select the button for it:
 
+- titles you delete, through Radarr, Sonarr and qBittorrent
+- video files that none of your apps know, and files in a recycle bin, which you can delete
+- copies of the same video, which you can replace with a hardlink
 - what Radarr and Sonarr monitor
 - the trash of Plex, where Plex keeps the entries of files it can't find
 
@@ -25,7 +28,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 **Library**
 
 - **Cleanup** answers **Delete it?** for each title, from its watch history, requests, age and seeding. Open a title to see why, who watched it and what deleting it would free.
-- Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Where to delete** then links to each app that has the title.
+- Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Delete** then lists each app that has the title. Choose where to delete it, confirm, and Statsarr checks that it is gone. Torrents that still seed are left out unless you choose them. This can't be undone.
 - **Matches** links each Plex title to its Radarr or Sonarr entry, its request and its torrents, including cross-seeds and hardlinks. **Fix match** corrects one.
 
 **Files** shows the scanned folders.
@@ -34,7 +37,8 @@ Radarr, Sonarr and qBittorrent can each have several instances.
 
 ## Before you install
 
-- **There is no login.** Anyone who can open Statsarr can use it, change its settings, change what Radarr and Sonarr monitor, and empty the trash of Plex. Keep it on your home network, or behind a proxy that asks for a login.
+- **There is no login.** Anyone who can open Statsarr can use it, change its settings, delete titles and files, change what Radarr and Sonarr monitor, and empty the trash of Plex. Keep it on your home network, or behind a proxy that asks for a login.
+- **Set the allowed hosts.** Statsarr then only answers at the addresses you list, which stops a website you visit from reaching it through your browser with a name of its own. It is not a login: people on your network can still open it.
 - **Its database holds your service tokens, API keys and passwords, unencrypted.** Don't share `statsarr.db` or its backups.
 
 ## Install on Unraid
@@ -46,7 +50,7 @@ Radarr, Sonarr and qBittorrent can each have several instances.
    ```
 
 2. In the **Docker** tab, select **Add Container** and choose **statsarr** under **Template**.
-3. Check that **Data** is the folder that holds both your media and your downloads, then select **Apply**.
+3. Check that **Data** is the folder that holds both your media and your downloads, fill in **Allowed hosts** with the addresses you open Statsarr with, then select **Apply**.
 
 To update, select **Update** in the Docker tab. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
@@ -57,14 +61,16 @@ docker run -d --name statsarr \
   --user 99:100 \
   -p 8282:8080 \
   -e TZ=America/Toronto \
+  -e "AllowedHosts=192.168.1.10;tower.local" \
   -v /path/to/config:/config \
   -v /path/to/data:/data:ro \
   ghcr.io/hockeylagu/statsarr:latest
 ```
 
 - **`--user`** must be able to write to the config folder and read the data folder. `99:100` is Unraid's default. Create the config folder first and give it that owner, because Docker creates missing folders as root.
+- **`AllowedHosts`** lists every address you open Statsarr with, without `http://` or the port, separated by `;` and without spaces. Behind a proxy, add its name too. Other addresses get **Bad Request**. Leave it out to allow every address.
 - **`/config`** holds the database, its backups, the logs and the session keys. Keep it between updates.
-- **`/data`** holds both media and downloads. Mount them as one folder, or Statsarr can't match hardlinks between them. Read-only is enough.
+- **`/data`** holds both media and downloads. Mount them as one folder, or Statsarr can't match hardlinks between them. Read-only is enough for everything except replacing copies with hardlinks, and deleting files that no app knows or that are in a recycle bin. For those, remove `:ro`, and make sure that `--user` may change the files.
 
 ## First start
 

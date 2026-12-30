@@ -31,9 +31,12 @@ public class RadarrClient : IRadarrClient
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, cancellationToken);
     }
 
-    private async Task SendPutAsync(string requestUrl, string apiKey, object body, CancellationToken cancellationToken)
+    private Task SendPutAsync(string requestUrl, string apiKey, object body, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Put, requestUrl, apiKey, body, cancellationToken);
+
+    private async Task SendAsync(HttpMethod method, string requestUrl, string apiKey, object? body, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Put, requestUrl) { Content = JsonContent.Create(body) };
+        using var request = new HttpRequestMessage(method, requestUrl) { Content = body == null ? null : JsonContent.Create(body) };
         request.Headers.Add("X-Api-Key", apiKey);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -46,6 +49,12 @@ public class RadarrClient : IRadarrClient
     // Radarr leaves everything that is not sent as it is.
     public Task SetMonitoredAsync(string url, string apiKey, int movieId, bool monitored, CancellationToken cancellationToken = default) =>
         SendPutAsync($"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/movie/editor", apiKey, new { movieIds = new[] { movieId }, monitored }, cancellationToken);
+
+    public Task DeleteMovieAsync(string url, string apiKey, int movieId, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Delete, $"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/movie/{movieId}?deleteFiles=true&addImportExclusion=false", apiKey, null, cancellationToken);
+
+    public Task DeleteMovieFileAsync(string url, string apiKey, int fileId, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Delete, $"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3/moviefile/{fileId}", apiKey, null, cancellationToken);
 
     public async Task<List<RadarrMovieResource>> GetMoviesAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {

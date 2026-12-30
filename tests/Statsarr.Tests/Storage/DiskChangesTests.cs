@@ -1,0 +1,223 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Statsarr.Clients;
+using Statsarr.Data;
+using Statsarr.Models;
+using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
+using Xunit;
+
+namespace Statsarr.Tests.Storage;
+
+/// <summary>On real files in a temporary folder, because this changes and deletes files.</summary>
+public sealed class DiskChangesTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("statsarr-disk").FullName;
+    private readonly string _data = Directory.CreateTempSubdirectory("statsarr-disk-db").FullName;
+
+    public void Dispose()
+    {
+        Directory.Delete(_root, true);
+        Directory.Delete(_data, true);
+    }
+
+    private string Write(string path, string text = "same content", int daysOld = 5)
+    {
+        var full = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, text);
+        File.SetCreationTimeUtc(full, DateTime.UtcNow.AddDays(-daysOld));
+        File.SetLastWriteTimeUtc(full, DateTime.UtcNow.AddDays(-daysOld));
+        return full;
+    }
+
+    private static string? Id(string path) => AllocationVerifier.Inspect(path)?.Identity;
+    private int FileCount => Directory.GetFiles(_root, "*", SearchOption.AllDirectories).Length;
+
+    [Fact]
+    public void ACopyBecomesAHardlink_AndNothingIsLeftBehind()
+    {
+        var (original, copy) = (Write("media/a.mkv"), Write("torrents/b.mkv"));
+        Assert.NotEqual(Id(original), Id(copy));
+        HardlinkMaker.Replace(original, copy);
+        Assert.Equal(Id(original), Id(copy));
+        Assert.Equal("same content", File.ReadAllText(copy));
+        Assert.Equal(2, FileCount);
+        // Again changes nothing.
+        HardlinkMaker.Replace(original, copy);
+        Assert.Equal(2, AllocationVerifier.Inspect(copy)!.Links);
+    }
+
+    [Fact]
+    public void AFolderThatCanBeChangedIsNotReadOnly() => Assert.False(DiskChanges.IsReadOnly(_root));
+
+    [Fact]
+    public void FilesThatDifferInOneByteStay()
+    {
+        var (original, copy) = (Write("media/a.mkv", new string('x', 9_000_000) + "1"), Write("torrents/b.mkv", new string('x', 9_000_000) + "2"));
+        Assert.Contains("not the same", Assert.Throws<IOException>(() => HardlinkMaker.Replace(original, copy)).Message);
+        Assert.NotEqual(Id(original), Id(copy));
+        Assert.EndsWith("2", File.ReadAllText(copy));
+        Assert.Equal(2, FileCount);
+    }
+
+    [Fact]
+    public void AFileThatChangesWhileItIsComparedStays()
+    {
+        var text = new string('x', 9_000_000);
+        var (original, copy) = (Write("media/a.mkv", text), Write("torrents/b.mkv", text));
+        var changed = false;
+        var ex = Assert.Throws<IOException>(() => HardlinkMaker.Replace(original, copy, _ =>
+        {
+            if (changed) return;
+            changed = true;
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow);
+        }));
+        Assert.Contains("changed meanwhile", ex.Message);
+        Assert.NotEqual(Id(original), Id(copy));
+        Assert.Equal(2, FileCount);
+    }
+
+    [Fact]
+    public async Task OneThatFailsDoesNotStopTheOthers()
+    {
+        var (original, copy, other) = (Write("media/a.mkv"), Write("torrents/b.mkv"), Write("torrents/c.mkv", "other"));
+        var scanner = new Mock<IFileScannerService>();
+        var (made, problems) = await new HardlinkMaker(scanner.Object, new(NullLogger<SyncMonitor>.Instance), NullLogger<HardlinkMaker>.Instance)
+            .ReplaceAsync([new(original, [other, copy], 1)]);
+        Assert.Equal(1, made);
+        Assert.StartsWith("c.mkv", Assert.Single(problems));
+        Assert.Equal(Id(original), Id(copy));
+        scanner.Verify(s => s.UpdateFilesAsync(It.Is<IReadOnlyCollection<string>>(p => p.Count == 3), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public void OnlyVideosThatNoAppKnowsAreListed()
+    {
+        var id = 0;
+        FileRecord Scan(string path, string? identity = null, int links = 1, long size = 100) =>
+            new() { FilePath = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar)), Identity = identity ?? $"1:{++id}", HardlinkCount = links, Size = size, Allocated = size };
+        FileRecord[] files =
+        [
+            Scan("media/Up (2009)/Up.mkv"), Scan("torrents/movies/Up.mkv"), Scan("torrents/tv/Pack.S01/unlisted.mkv"), Scan("torrents/movies/new.mkv.!qB"),
+            Scan("torrents/movies/renamed.mkv", "1:x", 2), Scan("media/Known (2001)/Known.mkv", "1:x", 2),
+            Scan("torrents/movies/outside.mkv", "1:y", 2), Scan("torrents/movies/small.mkv", size: 5), Scan("torrents/movies/notes.iso"),
+            Scan("torrents/manager/.RecycleBin/old.mkv"), Scan("torrents/to-reupload/mine.mkv"), Scan("photos/holiday.mkv"), Scan("top.mkv"),
+            Scan("torrents/movies/left.mkv"), Scan("torrents/tv/Show.S01/s1.mkv"), Scan("torrents/tv/Show.S01/s2.mkv"), Scan("torrents/movies/other.mkv")
+        ];
+        var found = UnknownFiles.Find(files, ["/data/Up (2009)/Up.mkv", "Pack.S01/e1.mkv", "/dl/Pack.S01", "new.mkv", @"C:\media\Known.mkv"], _root, 50);
+        Assert.Equal(["left.mkv", "s1.mkv", "s2.mkv", "other.mkv"], found.Select(f => Path.GetFileName(f.FilePath)));
+        Assert.Equal(["old.mkv"], UnknownFiles.FindRecycled(files, _root).Select(f => Path.GetFileName(f.FilePath)));
+        // Files of one release are one line, those that only share a folder are not.
+        Assert.Equal([("Show.S01", 2), ("left.mkv", 1), ("other.mkv", 1)], UnknownFiles.Group(found).Select(g => (g.Name, g.Paths.Count)));
+    }
+
+    [Fact]
+    public async Task TheRecycleBinCanBeEmptiedSooner_ButNothingElseGoesThatWay()
+    {
+        var (recycled, note, download) = (Write("torrents/manager/.RecycleBin/tv/Show/e1.mkv"), Write("torrents/manager/.RecycleBin/a.nfo"), Write("torrents/tv/e2.mkv"));
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Single().RootScanFolder = _root;
+            foreach (var path in new[] { recycled, note, download })
+                db.FileRecords.Add(new() { FilePath = path, Identity = Id(path), HardlinkCount = 1, Size = new FileInfo(path).Length, Allocated = 1 });
+            db.SaveChanges();
+        }
+        var service = new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance);
+        Assert.Equal(["a.nfo", "e1.mkv"], (await service.LoadRecycledAsync()).Select(f => f.Name).Order());
+
+        await Assert.ThrowsAsync<DeletionStoppedException>(() => service.DeleteRecycledAsync([recycled, download]));
+        Assert.Equal(3, FileCount);
+        // The bin can empty itself meanwhile.
+        File.Delete(note);
+        await service.DeleteRecycledAsync([recycled, note]);
+        Assert.Equal([download], Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
+        Assert.True(Directory.Exists(Path.Combine(_root, "torrents", "manager", ".RecycleBin")));
+    }
+
+    [Fact]
+    public async Task ACopyThatNoAppKnowsIsOnlyListedToDelete()
+    {
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        using (var db = factory.CreateDbContext())
+        {
+            db.FileRecords.Add(new() { FilePath = "/data/b", Identity = "1:1", CopyOf = "/data/a", Allocated = 5 });
+            db.FileRecords.Add(new() { FilePath = "/data/c", Identity = "1:2", CopyOf = "/data/a", Allocated = 7 });
+            db.FileRecords.Add(new() { FilePath = "/data/y", Identity = "1:3", CopyOf = "/data/x", Allocated = 9 });
+            db.SaveChanges();
+        }
+        var insights = new DashboardInsights(factory, Mock.Of<IServiceHealthService>());
+        Assert.Equal(2, (await insights.LoadMissingHardlinksAsync()).Count);
+        var item = Assert.Single(await insights.LoadMissingHardlinksAsync(new HashSet<string> { "/data/b", "/data/x" }));
+        Assert.Equal(("/data/a", "/data/c", 7L), (item.Original, Assert.Single(item.Copies), item.Size));
+    }
+
+    [Fact]
+    public async Task DeletesAnUnknownFile_ButNothingWhenInDoubt()
+    {
+        var known = Write("torrents/movies/known.mkv");
+        var (loose, episode) = (Write("torrents/movies/loose.mkv"), Write("torrents/tv/Show.S01/e1.mkv"));
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        void Change(Action<AppDbContext> change)
+        {
+            using var db = factory.CreateDbContext();
+            change(db);
+            db.SaveChanges();
+        }
+        Change(db =>
+        {
+            var config = db.AppConfigs.Single();
+            (config.RootScanFolder, config.FileScannerLastSync, config.PlexLastSync) = (_root, DateTime.UtcNow, DateTime.UtcNow);
+            db.QbittorrentInstances.Add(new() { Id = 1, Name = "main", Url = "http://q1", LastSync = DateTime.UtcNow });
+            db.TorrentRecords.Add(new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "known.mkv", SavePath = "/dl", ContentPath = "/dl/known.mkv" });
+            foreach (var path in new[] { known, loose, episode })
+                db.FileRecords.Add(new() { FilePath = path, Identity = Id(path), HardlinkCount = 1, Size = 60L * 1024 * 1024, Allocated = 1 });
+        });
+        var torrents = new List<QbitTorrentItem>();
+        var qbit = new Mock<IQbittorrentClient>();
+        qbit.Setup(q => q.GetTorrentsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => torrents);
+        var scanner = new Mock<IFileScannerService>();
+        var service = new UnknownFiles(factory, qbit.Object, scanner.Object, NullLogger<UnknownFiles>.Instance);
+        Assert.Equal(["e1.mkv", "loose.mkv"], (await service.LoadAsync()).Select(f => f.Name).Order());
+
+        async Task Refused(string why, params string[] paths)
+        {
+            Assert.Contains(why, (await Assert.ThrowsAsync<DeletionStoppedException>(() => service.DeleteAsync(paths))).Message);
+            Assert.True(File.Exists(known) && File.Exists(loose) && File.Exists(episode));
+        }
+
+        // The scan has another size.
+        await Refused("changed", loose);
+        Change(db => { foreach (var file in db.FileRecords) file.Size = new FileInfo(file.FilePath).Length; });
+        // Such small files are never listed, so make them count.
+        foreach (var path in new[] { known, loose, episode })
+        {
+            using (var stream = File.OpenWrite(path)) stream.SetLength(51L * 1024 * 1024);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-5));
+        }
+        Change(db => { foreach (var file in db.FileRecords) file.Size = 51L * 1024 * 1024; });
+
+        await Refused("uses known.mkv now", loose, known);
+        torrents.Add(new() { Name = "loose.mkv" });
+        await Refused("uses loose.mkv now", episode, loose);
+        torrents.Clear();
+        qbit.Setup(q => q.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException(HttpRequestError.ConnectionError));
+        await Refused("Can't reach qBittorrent", loose);
+        qbit.Setup(q => q.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("");
+        Change(db => db.AppConfigs.Single().PlexLastSync = DateTime.UtcNow.AddHours(-2));
+        await Refused("Plex did not sync", loose);
+        Change(db => db.AppConfigs.Single().PlexLastSync = DateTime.UtcNow);
+        File.SetLastWriteTimeUtc(loose, DateTime.UtcNow);
+        await Refused("changed in the last day", episode, loose);
+        File.SetLastWriteTimeUtc(loose, DateTime.UtcNow.AddDays(-5));
+
+        await service.DeleteAsync([loose, episode]);
+        Assert.Equal([known], Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
+        // The empty folder of the release goes, the folder of all downloads stays.
+        Assert.False(Directory.Exists(Path.GetDirectoryName(episode)));
+        Assert.True(Directory.Exists(Path.Combine(_root, "torrents", "tv")));
+        scanner.Verify(s => s.UpdateFilesAsync(It.Is<IReadOnlyCollection<string>>(p => p.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+}

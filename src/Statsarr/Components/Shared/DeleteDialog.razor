@@ -1,28 +1,59 @@
 @using Statsarr.Helpers
 @using Statsarr.Services
 @inject DeletionCheck Deletion
+@inject TitleDeletion Titles
 @inject ILogger<DeleteDialog> Logger
 @implements IDisposable
-@* Every place to delete a title in. Statsarr deletes nothing itself, so each line opens the title in its own app, and can be checked afterwards. *@
+@* Every place a title is. The chosen ones are deleted after a second question. Each line also opens the title in its own app, and can be checked afterwards. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 ? $" · {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
+        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 && !IsDone && Disk.Staying.Count == 0 && KeptTorrents == 0 ? $" · frees {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
+        @if (_confirming)
+        {
+            <div role="status">
+                <MudText Typo="Typo.body1" Class="mb-2">Delete this? It can't be undone.</MudText>
+                @foreach (var line in Consequences)
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2 break-any">@line</MudText>
+                }
+                @if (Disk is { Going.Count: > 0 } disk)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-3">@(disk.Going.Count == 1 ? "This file goes:" : $"These {disk.Going.Count:N0} files go:")</MudText>
+                    <div class="long-list" tabindex="0" role="region" aria-label="Files that go">
+                        @foreach (var path in disk.Going)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 break-any" @key="path">@path</MudText>
+                        }
+                    </div>
+                }
+                @if (KeptTorrents is > 0 and var kept)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(kept == 1 ? "1 torrent stays, so its files still take space." : $"{kept:N0} torrents stay, so their files still take space.")</MudText>
+                }
+                else if (Disk.Staying.Count is > 0 and var staying)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(staying == 1 ? "1 file on the disk is not in these apps, so it stays." : $"{staying:N0} files on the disk are not in these apps, so they stay.")</MudText>
+                }
+            </div>
+        }
+        else
+        {
         <div role="status">
             @if (_failed)
             {
-                <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2">Could not check it. Try again.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2">Could not finish. Check again to see what is left.</MudText>
             }
             else if (IsDone)
             {
-                <MudText Typo="Typo.body2" Color="Color.Success" Class="mb-2">Deleted everywhere</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Success" Class="mb-2">@(_kept.Count > 0 ? "Deleted, except what you kept" : "Deleted everywhere")</MudText>
             }
             else if (Places.All(p => p.App == DeletePlace.Files))
             {
                 <MudText Typo="Typo.body2" Class="mb-2">Not found in any app. Delete its files on the disk.</MudText>
             }
-            else
+            else if (_results.Count == 0 && Places.Any(p => p.CanDelete))
             {
-                <MudText Typo="Typo.body2" Class="mb-2">Statsarr deletes nothing itself.</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">Choose where to delete it.</MudText>
             }
         </div>
         @* The apps delete the files, so those only matter once that is checked. *@
@@ -30,6 +61,11 @@
         {
             var result = _results.GetValueOrDefault(place);
             <div class="d-flex align-center gap-3 py-2">
+                @if (Places.Any(p => p.CanDelete))
+                {
+                    <MudCheckBox T="bool" Value="_chosen.Contains(place)" ValueChanged="on => Choose(place, on)" Size="Size.Small" Dense="true" Color="Color.Primary"
+                                 Disabled="@(_busy || !place.CanDelete || result?.State == PlaceState.Deleted)" Class="@($"flex-none{(place.CanDelete ? "" : " invisible")}")" aria-label="@($"Delete in {place.App}: {place.Name}")" />
+                }
                 <MudIcon Icon="@(ServiceIcons.For(place.App) ?? Icons.Material.Filled.Folder)" Size="Size.Small" Class="flex-none" />
                 <div class="mr-auto break-any">
                     <MudText Typo="Typo.body2">@place.Name</MudText>
@@ -41,7 +77,7 @@
                     {
                         <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons that aren't marked</MudText>
                     }
-                    @if (place.App == DeletePlace.Files && result?.State != PlaceState.Deleted)
+                    @if (place.App == DeletePlace.Files && result?.State is not (PlaceState.Deleted or PlaceState.Kept))
                     {
                         var paths = (result?.State == PlaceState.Left ? result.Text : place.Parts).Split('\n');
                         @foreach (var path in paths.Take(MaxPaths))
@@ -57,7 +93,7 @@
                     {
                         <MudText Typo="Typo.body2" Color="Color.Warning">Not checked · @result.Text</MudText>
                     }
-                    else if (result != null && result.Text != "" && place.App != DeletePlace.Files)
+                    else if (result != null && result.Text != "" && (place.App != DeletePlace.Files || result.State == PlaceState.Kept))
                     {
                         <MudText Typo="Typo.body2" Color="@(result.State == PlaceState.Left ? Color.Warning : Color.Default)">@result.Text</MudText>
                     }
@@ -66,20 +102,32 @@
                 {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Success" Icon="@Icons.Material.Filled.Check" Class="flex-none ma-0">Deleted</MudChip>
                 }
+                else if (_kept.Contains(place))
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Class="flex-none ma-0">Kept</MudChip>
+                }
                 else if (result?.State == PlaceState.Left && place.App == DeletePlace.Files)
                 {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Class="flex-none ma-0">Still there</MudChip>
                 }
                 @if (place.Url != null && result?.State != PlaceState.Deleted)
                 {
-                    <MudButton Href="@place.Url" Target="_blank" rel="noopener noreferrer" Variant="Variant.Outlined" Size="Size.Small" Class="flex-none"
-                               EndIcon="@Icons.Material.Filled.OpenInNew" aria-label="@($"Open in {place.App}: {place.Name}")">Open</MudButton>
+                    <MudTooltip Text="@($"Open in {place.App}")">
+                        <MudIconButton Href="@place.Url" Target="_blank" rel="noopener noreferrer" Size="Size.Small" Class="row-action"
+                                       Icon="@Icons.Material.Filled.OpenInNew" aria-label="@($"Open in {place.App}: {place.Name}")" />
+                    </MudTooltip>
                 }
             </div>
         }
+        }
     </DialogContent>
     <DialogActions>
-        @if (IsDone)
+        @if (_confirming)
+        {
+            <MudButton OnClick="() => _confirming = false">Back</MudButton>
+            <MudButton Color="Color.Error" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteAsync">Delete</MudButton>
+        }
+        else if (IsDone && !ToDelete.Any())
         {
             <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="() => Dialog.Close()">Close</MudButton>
         }
@@ -88,7 +136,11 @@
             <MudButton OnClick="() => Dialog.Close()">Close</MudButton>
             @if (Places.Count > 0)
             {
-                <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_checking" OnClick="CheckAsync">@(_checking ? "Checking" : "Check again")</MudButton>
+                <MudButton Color="Color.Primary" Variant="@(Places.Any(p => p.CanDelete) ? Variant.Text : Variant.Filled)" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy" OnClick="CheckAsync">@(_checking ? "Checking" : "Check again")</MudButton>
+            }
+            @if (Places.Any(p => p.CanDelete))
+            {
+                <MudButton Color="Color.Error" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Delete" Disabled="@(_busy || !ToDelete.Any())" OnClick="() => _confirming = true">@(_deleting ? "Deleting" : "Delete")</MudButton>
             }
         }
     </DialogActions>
@@ -107,19 +159,76 @@
 
     private readonly CancellationTokenSource _closed = new();
     private IReadOnlyDictionary<DeletePlace, PlaceResult> _results = new Dictionary<DeletePlace, PlaceResult>();
-    private bool _checking, _failed;
+    private readonly HashSet<DeletePlace> _chosen = [];
+    // What was left out of the last deletion.
+    private List<DeletePlace> _kept = [];
+    private bool _checking, _deleting, _confirming, _failed;
 
-    private bool IsDone => Places.Count > 0 && Places.All(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted);
+    private bool _busy => _checking || _deleting;
+
+    private bool IsDone => Places.Count > _kept.Count && Places.Except(_kept).All(p => _results.GetValueOrDefault(p)?.State is PlaceState.Deleted or PlaceState.Kept);
+
+    private IEnumerable<DeletePlace> ToDelete => Places.Where(p => _chosen.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted);
+
+    private int KeptTorrents => Places.Count(p => p.App == "qBittorrent" && !_chosen.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted);
+
+    private (List<string> Going, List<string> Staying) Disk => TitleDeletion.Split(Places, [.. ToDelete], [.. Places.Where(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted)]);
+
+    /// <summary>What the button does, in the order it happens.</summary>
+    private IEnumerable<string> Consequences
+    {
+        get
+        {
+            var going = ToDelete.ToList();
+            foreach (var place in going.Where(p => p.App != "qBittorrent"))
+                yield return $"{(place.Name == place.App ? place.App : $"{place.App} ({place.Name})")}: " + (place.IsWhole
+                    ? $"the {(place.App == "Radarr" ? "movie" : "show")} and its whole folder"
+                    : place.App == "Radarr" ? "only this file. The movie stays, unmonitored." : $"{(place.Detail == "" ? "only these episodes" : place.Detail.ToLowerInvariant())}, which Sonarr no longer monitors");
+            var torrents = going.Count(p => p.App == "qBittorrent");
+            if (torrents > 0) yield return $"qBittorrent: {torrents:N0} {(torrents == 1 ? "torrent" : "torrents")}, with the files that no other torrent uses";
+        }
+    }
+
+    protected override void OnInitialized() => _chosen.UnionWith(Places.Where(p => p.IsSuggested));
+
+    private void Choose(DeletePlace place, bool on)
+    {
+        if (on) _chosen.Add(place);
+        else _chosen.Remove(place);
+    }
 
     /// <summary>Shows the list until it is closed, and says whether a check found something deleted.</summary>
     public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, IReadOnlyList<DeletePlace> places)
     {
         var changed = false;
-        var dialog = await dialogs.ShowAsync<DeleteDialog>("Where to delete",
+        var dialog = await dialogs.ShowAsync<DeleteDialog>("Delete",
             new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Places, places }, { d => d.Changed, () => changed = true } },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
         await dialog.Result;
         return changed;
+    }
+
+    private async Task DeleteAsync()
+    {
+        var going = ToDelete.ToList();
+        (_confirming, _deleting, _failed) = (false, true, false);
+        // What went before is not kept.
+        var kept = Places.Where(p => p.CanDelete && !going.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted).ToList();
+        try
+        {
+            var (results, changed) = await Titles.DeleteAsync(Name, Places, [.. Places.Where(p => p.CanDelete).Except(kept)]);
+            (_results, _kept) = (results, kept);
+            if (changed) Changed?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not finish deleting {Title}", Name);
+            _failed = true;
+        }
+        finally
+        {
+            _deleting = false;
+        }
     }
 
     private async Task CheckAsync()
@@ -128,7 +237,9 @@
         try
         {
             var (results, changed) = await Deletion.CheckAsync(Places, _closed.Token);
-            _results = results;
+            _results = TitleDeletion.WithKept(results, _kept);
+            // Someone can have deleted it in the app meanwhile.
+            _kept.RemoveAll(p => results[p].State == PlaceState.Deleted);
             if (changed) Changed?.Invoke();
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { }

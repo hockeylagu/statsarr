@@ -50,6 +50,13 @@ public class QbittorrentClient(HttpClient client, ILogger<QbittorrentClient> log
     public Task<List<QbitFile>> GetTorrentFilesAsync(string url, string cookie, string hash, CancellationToken cancellationToken = default) =>
         GetListAsync<QbitFile>(url, $"api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", cookie, cancellationToken);
 
+    public async Task DeleteTorrentsAsync(string url, string cookie, IEnumerable<string> hashes, bool deleteFiles, CancellationToken cancellationToken = default)
+    {
+        using var form = new FormUrlEncodedContent([new("hashes", string.Join('|', hashes)), new("deleteFiles", deleteFiles ? "true" : "false")]);
+        using var response = await SendAsync(HttpMethod.Post, url, "api/v2/torrents/delete", cookie, form, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
     private async Task<List<T>> GetListAsync<T>(string url, string path, string cookie, CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, url, path, cookie, null, ct);

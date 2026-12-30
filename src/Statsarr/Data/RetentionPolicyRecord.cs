@@ -9,7 +9,7 @@ public enum RetentionPolicyType
     HighReplayValue = 2,
     KeepUntilDate = 3,
     Disposable = 4,
-    /// <summary>The owner chose to delete it. Statsarr only keeps the list; it deletes nothing.</summary>
+    /// <summary>The owner chose to delete it. This only keeps the list: deleting is another button, with a question.</summary>
     Delete = 5
 }
 

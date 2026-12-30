@@ -16,7 +16,7 @@
         @Button("Unmark", Icons.Material.Filled.Undo, UnmarkAsync, $"Unmark {Name}")
         if (!Compact)
         {
-            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Where to delete</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Delete" Disabled="_busy" OnClick="DeleteAsync">Delete</MudButton>
         }
     }
 }

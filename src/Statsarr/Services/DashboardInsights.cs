@@ -96,10 +96,12 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     public static readonly int[] Periods = [7, 30, 90, 365];
 
     /// <summary>What the last scan found, largest first.</summary>
-    public async Task<List<MissingHardlink>> LoadMissingHardlinksAsync()
+    /// <param name="without">Paths to leave out, also when others are copies of it.</param>
+    public async Task<List<MissingHardlink>> LoadMissingHardlinksAsync(IReadOnlySet<string>? without = null)
     {
         using var db = await factory.CreateDbContextAsync();
         var copies = await db.FileRecords.AsNoTracking().Where(f => f.CopyOf != null).ToListAsync();
+        if (without != null) copies.RemoveAll(f => without.Contains(f.FilePath) || without.Contains(f.CopyOf!));
         return copies.GroupBy(f => f.CopyOf!)
             .Select(g => new MissingHardlink(g.Key, g.Select(f => f.FilePath).Order(StringComparer.Ordinal).ToList(),
                 // Paths that already share their space with each other count once.

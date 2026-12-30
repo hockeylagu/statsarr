@@ -11,7 +11,7 @@
 @inject IMediaMatchingService MatchingService
 @using Statsarr.Components.Shared
 
-@if (MissingHardlinks.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
+@if (Disk.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
@@ -76,7 +76,7 @@
                         }
                     </div>
                     <div class="row-actions">
-                        <RowAction Text="Where to delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="_deleting" Label="@($"Where to delete {item.Name}")" OnClick="() => DeleteAsync(item)" />
+                        <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="_deleting" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync(item)" />
                         <RowAction Text="Unmark" Icon="@Icons.Material.Filled.Undo" Disabled="_marking" Label="@($"Unmark {item.Name}")" OnClick="() => MarkAsync([item], false)" />
                     </div>
                 </div>
@@ -85,32 +85,34 @@
             </MudCollapse>
         }
 
-        @if (MissingHardlinks.Count > 0)
+        @if (Disk.Copies.Count > 0)
         {
-            <PanelRow Label="Copies that could be hardlinks" Value="@($"{Count(MissingHardlinks.Count, "file")} · {FormattingHelper.FormatSize(MissingHardlinks.Sum(m => m.Size))}")"
+            <PanelRow Label="Copies that could be hardlinks" Value="@($"{Count(Disk.Copies.Count, "file")} · {FormattingHelper.FormatSize(Disk.Copies.Sum(m => m.Size))}")"
                       Open="_showHardlinks" Controls="missing-hardlinks" OnToggle="() => _showHardlinks = !_showHardlinks" />
             <MudCollapse Expanded="_showHardlinks" id="missing-hardlinks">
-            <div class="long-list">
-            @foreach (var item in MissingHardlinks)
-            {
-                <div class="py-1 break-any" @key="item.Original">
-                    <MudText Typo="Typo.body2">@item.Original</MudText>
-                    @foreach (var copy in item.Copies)
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@copy</MudText>
-                    }
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(item.Size)</MudText>
-                </div>
-            }
-            </div>
+                <DiskFileList List="@LibraryLists.Copies" Files="Disk" OnChanged="OnChanged" />
             </MudCollapse>
         }
-
+        @if (Disk.Unknown.Count > 0)
+        {
+            <PanelRow Label="Files no app knows" Value="@Total(Disk.Unknown)" Open="_showUnknown" Controls="unknown-files" OnToggle="() => _showUnknown = !_showUnknown" />
+            <MudCollapse Expanded="_showUnknown" id="unknown-files">
+                <DiskFileList List="@LibraryLists.Unknown" Files="Disk" OnChanged="OnChanged" />
+            </MudCollapse>
+        }
         @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
         @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
         @if (_seeding > 0) { <PanelRow Label="Kept while seeding" Value="@($"{Count(_seeding, "title")}{(_seedingSize > 0 ? $" · {FormattingHelper.FormatSize(_seedingSize)}" : "")}")" Href="matching?group=seeding" /> }
         @* The reasons are in Needs attention. *@
         @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
+        @* Not a suggestion: it empties itself. *@
+        @if (Disk.Recycled.Count > 0)
+        {
+            <PanelRow Label="Recycle bin" Value="@Total(Disk.Recycled)" Open="_showRecycled" Controls="recycled-files" OnToggle="() => _showRecycled = !_showRecycled" />
+            <MudCollapse Expanded="_showRecycled" id="recycled-files">
+                <DiskFileList List="@LibraryLists.Recycled" Files="Disk" OnChanged="OnChanged" />
+            </MudCollapse>
+        }
         @if (Cleaned.Count > 0)
         {
             var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
@@ -139,7 +141,7 @@
 
 @code {
     [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
-    [Parameter] public List<MissingHardlink> MissingHardlinks { get; set; } = [];
+    [Parameter] public DiskLists Disk { get; set; } = DiskLists.Empty;
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
@@ -174,7 +176,7 @@
 
     private List<MatchedMediaRecord>? _source;
     private List<CleanupItem> _recommended = [], _marked = [], _weakerItems = [];
-    private bool _showHardlinks, _showCleaned, _deleting, _marking;
+    private bool _showHardlinks, _showCleaned, _showUnknown, _showRecycled, _deleting, _marking;
     /// <summary>What was chosen here, if anything.</summary>
     private bool? _showMarked;
     /// <summary>Weaker titles are listed once nothing is suggested or marked. They stay when one of them is marked, so that the next one can be.</summary>
@@ -193,6 +195,7 @@
         Summarize();
     }
 
+    private static string Total(List<UnknownFile> files) => $"{Count(files.Sum(f => f.Paths.Count), "file")} · {FormattingHelper.FormatSize(files.Sum(f => f.Size))}";
     private static string Count(int count, string unit) => $"{count:N0} {unit}{(count == 1 ? "" : "s")}";
 
     private static string Seasons(CleanupItem item) => item.Seasons > 1 ? $"{item.Seasons} seasons · " : item.Versions > 1 ? $"{item.Versions} versions · " : "";

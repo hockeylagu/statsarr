@@ -7,7 +7,8 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public enum PlaceState { Deleted, Left, Unknown }
+/// <remarks><see cref="Kept"/> is for files that stay for a torrent someone chose to keep.</remarks>
+public enum PlaceState { Deleted, Left, Unknown, Kept }
 
 /// <param name="Text">What is left, or why it could not be checked.</param>
 public sealed record PlaceResult(PlaceState State, string Text = "");

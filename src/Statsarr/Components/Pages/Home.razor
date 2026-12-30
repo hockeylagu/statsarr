@@ -11,6 +11,7 @@
 @inject ISynchronizationService SyncService
 @inject SyncMonitor Monitor
 @inject Decisions Choices
+@inject LibraryLists Lists
 @inject DashboardInsights Insights
 @inject CleanupHistory Cleanups
 @implements IDisposable
@@ -75,7 +76,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" MissingHardlinks="_missingHardlinks" Cleaned="_cleaned" OnChanged="ReloadMatches" />
+        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" />
         <UnmonitorPanel Matches="_matches" OnChanged="ReloadMatches" />
     </div>
 }
@@ -108,7 +109,7 @@ else if (_activity.Busy)
     private int _movieCount, _showCount, _unlinkedCount;
     private List<MediaFile> _files = [];
     private List<MatchedMediaRecord> _matches = [];
-    private List<MissingHardlink> _missingHardlinks = [];
+    private DiskLists _disk = DiskLists.Empty;
     private List<CleanedTitle> _cleaned = [];
     private bool _matchesLoaded;
 
@@ -147,7 +148,7 @@ else if (_activity.Busy)
             }),
             _matching = new("matching and cleanup", async () =>
             {
-                _missingHardlinks = await Insights.LoadMissingHardlinksAsync();
+                _disk = await Lists.LoadFilesAsync();
                 var matches = await MatchingService.GetMatchSummaryAsync();
                 _cleaned = await Cleanups.GetAsync();
                 _matches = matches;
