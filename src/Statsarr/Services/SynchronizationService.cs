@@ -22,6 +22,8 @@ public class SynchronizationService : ISynchronizationService
     private readonly IFileScannerService? _fileScanner;
     private readonly SyncMonitor? _monitor;
     private readonly IDbContextFactory<AppDbContext>? _dbContextFactory;
+    private readonly GoneFiles? _goneFiles;
+    private readonly FileWatcher? _fileWatcher;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -36,8 +38,12 @@ public class SynchronizationService : ISynchronizationService
         IMediaMatchingService? matchingService = null,
         IFileScannerService? fileScanner = null,
         SyncMonitor? monitor = null,
-        IDbContextFactory<AppDbContext>? dbContextFactory = null)
+        IDbContextFactory<AppDbContext>? dbContextFactory = null,
+        GoneFiles? goneFiles = null,
+        FileWatcher? fileWatcher = null)
     {
+        _fileWatcher = fileWatcher;
+        _goneFiles = goneFiles;
         _plexService = plexService;
         _radarrService = radarrService;
         _sonarrService = sonarrService;
@@ -172,12 +178,24 @@ public class SynchronizationService : ISynchronizationService
         try
         {
             // First, so the titles are matched with these files at the end. A failure doesn't stop the services.
-            var scan = scanFiles && _fileScanner != null
+            var scan = scanFiles && _fileScanner != null && _fileWatcher is not { IsCurrent: true }
                 ? await RunServiceSyncAsync(Files, () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
             Task<ServiceSyncResult[]> RunAsync((string Name, Func<Task> Action)[] jobs) =>
                 Task.WhenAll(jobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)));
             results = [.. await RunAsync(serviceJobs), .. await RunAsync(lookupJobs)];
             if (scan != null) results = [scan, .. results];
+            if (scan is { Success: true } && _goneFiles != null)
+            {
+                try
+                {
+                    // The scan checked what Plex listed before this sync. The disks are still awake.
+                    await _goneFiles.CheckAsync(ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
+                }
+            }
         }
         finally
         {

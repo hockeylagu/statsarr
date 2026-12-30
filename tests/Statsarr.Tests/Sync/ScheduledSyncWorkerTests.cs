@@ -39,6 +39,35 @@ public class ScheduledSyncWorkerTests
         Assert.Equal(["scan", "sync"], calls);
     }
 
+    private sealed class Timing(DateTime at) : ScanTiming(null!, null!, null!, NullLogger<ScanTiming>.Instance)
+    {
+        public override Task<DateTime> AfterAsync(DateTime dueUtc, TimeZoneInfo? zone = null, CancellationToken ct = default) => Task.FromResult(at);
+    }
+
+    [Fact]
+    public async Task AScanWaitsForAnotherAppAndSurvivesARestart()
+    {
+        var scans = 0;
+        var due = SyncSchedule.Next("0 * * * *", Now)!.Value;
+        var settings = new AppConfig { SyncSchedule = "", ScanSchedule = "0 * * * *", RootScanFolder = "/data", FileScannerLastSync = due.AddMinutes(-30) };
+        var config = new Mock<IAppConfigService>();
+        config.Setup(c => c.GetConfigAsync(It.IsAny<CancellationToken>())).ReturnsAsync(settings);
+        var scanner = new Mock<IFileScannerService>();
+        scanner.Setup(s => s.ScanFromConfigAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).Returns(() => { scans++; return Task.CompletedTask; });
+        await using var provider = new ServiceCollection().AddScoped(_ => config.Object).AddScoped(_ => scanner.Object)
+            .AddScoped<ScanTiming>(_ => new Timing(due.AddMinutes(20))).BuildServiceProvider();
+        ScheduledSyncWorker Worker() => new(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ScheduledSyncWorker>.Instance);
+
+        var worker = Worker();
+        Assert.False(await worker.RunIfDueAsync(due.AddMinutes(-1), due, default));
+        // Restarted while it waits.
+        worker = Worker();
+        Assert.False(await worker.RunIfDueAsync(due.AddMinutes(9), due.AddMinutes(10), default));
+        Assert.True(await worker.RunIfDueAsync(due.AddMinutes(19), due.AddMinutes(20), default));
+        Assert.False(await worker.RunIfDueAsync(due.AddMinutes(20), due.AddMinutes(21), default));
+        Assert.Equal(1, scans);
+    }
+
     [Fact]
     public async Task WhenTheScanFails_StillSyncs()
     {

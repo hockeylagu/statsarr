@@ -223,9 +223,12 @@ public class PlexService : IPlexService
                         if (existing.MediaFiles.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))
                             .SequenceEqual(m.Media.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))))
                             continue;
+                        // Only a file scan finds these, so another version of the title must not lose them.
+                        var goneMovie = existing.MediaFiles.Where(f => f.IsGone).Select(f => (f.FilePath, f.Size)).ToHashSet();
                         db.PlexMovieFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = m.Media.Select(media => new PlexMovieFileRecord
                         {
+                            IsGone = goneMovie.Contains((media.FilePath, media.Size)),
                             FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
                             Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
                             AudioCodec = media.AudioCodec, Container = media.Container
@@ -364,9 +367,12 @@ public class PlexService : IPlexService
                         if (existing.MediaFiles.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))
                             .SequenceEqual(e.Media.Select(f => (f.FilePath, f.Size, f.Resolution, f.Duration, f.Bitrate, f.VideoCodec, f.AudioCodec, f.Container))))
                             continue;
+                        // Only a file scan finds these, so another version of the title must not lose them.
+                        var goneEpisode = existing.MediaFiles.Where(f => f.IsGone).Select(f => (f.FilePath, f.Size)).ToHashSet();
                         db.PlexEpisodeFileRecords.RemoveRange(existing.MediaFiles);
                         existing.MediaFiles = e.Media.Select(media => new PlexEpisodeFileRecord
                         {
+                            IsGone = goneEpisode.Contains((media.FilePath, media.Size)),
                             FilePath = media.FilePath, Size = media.Size, Resolution = media.Resolution,
                             Duration = media.Duration, Bitrate = media.Bitrate, VideoCodec = media.VideoCodec,
                             AudioCodec = media.AudioCodec, Container = media.Container

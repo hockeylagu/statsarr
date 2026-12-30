@@ -26,6 +26,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime?>("FileScannerLastSync")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("FilesWatchedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("HistoryImported")
                         .HasColumnType("INTEGER");
 

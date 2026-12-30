@@ -95,6 +95,9 @@ try
     if (builder.Configuration.GetValue("Storage:DailySnapshots", true))
         builder.Services.AddHostedService<DailyStorageWorker>();
     builder.Services.AddHostedService<ScheduledSyncWorker>();
+    builder.Services.AddScoped<ScanTiming>();
+    builder.Services.AddSingleton<FileWatcher>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<FileWatcher>());
     builder.Services.AddScoped<IStorageVolumeService, StorageVolumeService>();
     builder.Services.AddSingleton(builder.Configuration.GetSection("Deletion").Get<DeletionRuleOptions>() ?? new DeletionRuleOptions());
     builder.Services.AddScoped<IServiceHealthService, ServiceHealthService>();

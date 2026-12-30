@@ -63,6 +63,15 @@ public class PlexClient : IPlexClient
                 Folders = (d.Location ?? []).Select(l => l.Path).OfType<string>().ToList() }).ToList();
     }
 
+    public async Task<int?> GetMaintenanceHourAsync(PlexServer server, CancellationToken cancellationToken = default)
+    {
+        using var response = await RequestAsync(HttpMethod.Get, $"{BaseUrl(server.Url)}/:/prefs", server.ClientIdentifier, server.Token, cancellationToken);
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        return json.RootElement.GetProperty("MediaContainer").GetProperty("Setting").EnumerateArray()
+            .Where(s => s.GetProperty("id").GetString() == "ButlerStartHour").Select(s => (int?)s.GetProperty("value").GetInt32()).FirstOrDefault();
+    }
+
     public async Task<List<string>> GetFilePathsAsync(PlexServer server, string key, CancellationToken cancellationToken = default)
     {
         async Task<List<PlexMetadataDto>> ReadAsync(string path) => (await SendAsync<PlexRootResponse>(HttpMethod.Get,

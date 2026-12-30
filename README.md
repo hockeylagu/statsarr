@@ -83,7 +83,7 @@ qBittorrent opens the torrent itself only with VueTorrent.
 
 ## Automatic scan and sync
 
-Statsarr syncs every service each day at 6:00, and scans your files every Sunday at 6:00. Each has its own cron expression in **Settings → General**; leave one empty to turn it off. Times use the container's `TZ`.
+Statsarr syncs every service each day at 6:00, and scans all your files once a week, from Sunday at 6:00. Each has its own cron expression in **Settings → General**; leave one empty to turn it off. Times use the container's `TZ`.
 
 | Schedule | Runs |
 |---|---|
@@ -93,7 +93,16 @@ Statsarr syncs every service each day at 6:00, and scans your files every Sunday
 
 Statsarr also syncs when you open it and the data is more than 5 minutes old, and every 5 minutes while the dashboard is in view. This quick sync reads only what changed. When the last full sync is more than 36 hours old, opening Statsarr runs a full one instead.
 
-A sync only calls the services. A scan reads every folder, which can wake sleeping disks. On Unraid, the Dynamix Cache Directories plugin can avoid most of that by keeping folder listings in memory.
+### Sleeping disks
+
+A sync only calls the services, so it leaves sleeping disks alone. Between scans, Statsarr follows the changes in the root folder and reads only the files that changed.
+
+- After a restart or an update, it compares the names of the files with the ones it knows. When it was off for more than 6 hours, it scans everything again.
+- The weekly scan waits up to a day, until Radarr has refreshed its movies and looked in their folders, or for the nightly maintenance of Plex when Radarr doesn't do that. The disks are awake then.
+- **Sync all** scans your files only when their changes can't be followed, such as on a network share from Windows. **Scan now** in **Settings → General** always scans.
+- Changes made outside of the mounted folder, such as directly on `/mnt/disk1` when you mounted `/mnt/user/data`, show up after the weekly scan.
+
+On Unraid, the Dynamix Cache Directories plugin keeps folder listings in memory, so a scan wakes fewer disks.
 
 ## Go back to an earlier version
 

@@ -4,6 +4,19 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- Statsarr follows the changes in the root folder. A file that is added, moved, hardlinked or deleted shows up within a few minutes, without a scan. After a restart or an update it only looks for what changed meanwhile, and scans everything again when it was off for more than 6 hours.
+
+### Changed
+
+- **Sync all** no longer scans the files while their changes are followed. **Scan now** in **Settings → General** still does.
+- The weekly scan waits up to a day for the daily refresh of Radarr, or else the maintenance of Plex, because the disks are awake then.
+
+### Fixed
+
+- A quick sync that finds a change, the daily sync and marking a title no longer look up files on the disk, which could wake sleeping disks. Files that are gone from the disk but still in Plex are now found when they are deleted, or by a file scan.
+
 ## [0.4.2] - 2026-12-29
 
 ### Changed

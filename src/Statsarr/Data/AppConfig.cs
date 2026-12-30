@@ -44,6 +44,11 @@ public class AppConfig
     public DateTime? PlexLastSync { get; set; }
     public DateTime? SeerLastSync { get; set; }
     public DateTime? FileScannerLastSync { get; set; }
+    /// <summary>Until when the changes since that scan were followed. Null when they were not.</summary>
+    public DateTime? FilesWatchedAt { get; set; }
+    /// <summary>How recent the stored files are.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public DateTime? FilesAsOf => FilesWatchedAt > FileScannerLastSync ? FilesWatchedAt : FileScannerLastSync;
 
     /// <summary>When the last sync of every service started, quick or full.</summary>
     public DateTime? LastSyncAll { get; set; }

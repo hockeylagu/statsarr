@@ -10,9 +10,15 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
     /// Marks the files of Plex that are not on the disk. The last scan only says where to look: a newer file is missing from it too, so each one is looked up again.
     /// </summary>
     /// <returns>The libraries whose folders Statsarr can all see now. Only their trash is safe to empty.</returns>
-    public Task<HashSet<string>> CheckAsync(CancellationToken ct = default) => Task.Run(() => CheckCoreAsync(ct), ct);
+    public Task<HashSet<string>> CheckAsync(CancellationToken ct = default) => Task.Run(() => CheckCoreAsync(null, true, ct), ct);
 
-    private async Task<HashSet<string>> CheckCoreAsync(CancellationToken ct)
+    /// <summary>
+    /// Only compares with the last scan, so it wakes no sleeping disk. A file that is missing from the scan keeps what the last <see cref="CheckAsync"/> said.
+    /// </summary>
+    /// <param name="removed">Files that are known to have left the disk now.</param>
+    public Task CompareAsync(IReadOnlyCollection<string>? removed = null, CancellationToken ct = default) => Task.Run(() => CheckCoreAsync(removed, false, ct), ct);
+
+    private async Task<HashSet<string>> CheckCoreAsync(IReadOnlyCollection<string>? removed, bool lookOnDisk, CancellationToken ct)
     {
         using var db = await factory.CreateDbContextAsync(ct);
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
@@ -22,8 +28,16 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
         files.AddRange(await db.PlexEpisodeFileRecords.Select(f => new PlexFile(f.Id, false, f.FilePath, f.Size, f.Episode!.LibraryKey, f.IsGone)).ToListAsync(ct));
         var scanned = await db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone).Select(f => new { f.FilePath, f.Size }).ToListAsync(ct);
 
+        Func<string, bool?> onDisk = OnDisk;
+        if (!lookOnDisk)
+        {
+            var known = scanned.Select(f => f.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var left = (removed ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            onDisk = path => known.Contains(path) ? true : left.Contains(path) ? false : null;
+        }
+
         // Without a scan nothing is known, so nothing is called gone.
-        var (gone, seen) = Look(files, scanned.Select(f => (f.FilePath, f.Size)), folders, OnDisk, ct);
+        var (gone, seen) = Look(files, scanned.Select(f => (f.FilePath, f.Size)), folders, onDisk, ct);
         foreach (var change in files.Where(f => f.IsGone != (scanned.Count > 0 && gone.GetValueOrDefault(f, f.IsGone))).GroupBy(f => (f.IsMovie, f.IsGone)))
             foreach (var ids in change.Select(f => f.Id).Chunk(500))
             {

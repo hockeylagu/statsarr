@@ -10,5 +10,7 @@ public interface IRadarrClient
     Task<RadarrHistoryResponse> GetHistoryAsync(string url, string apiKey, int page = 1, int pageSize = 100, CancellationToken cancellationToken = default);
     Task<List<RadarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default);
     Task<RadarrSystemStatus?> GetSystemStatusAsync(string url, string apiKey, CancellationToken cancellationToken = default);
+    /// <summary>When Radarr next looks in the folders of all movies. Null when it is set not to.</summary>
+    Task<DateTime?> GetNextRescanAsync(string url, string apiKey, CancellationToken cancellationToken = default);
     Task<List<DiskSpaceResource>> GetDiskSpaceAsync(string url, string apiKey, CancellationToken cancellationToken = default);
 }

@@ -207,6 +207,25 @@ public class PlexServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Sync_KeepsWhichFilesAreGoneWhenATitleGetsAnotherVersion()
+    {
+        AddMovie(library: "1");
+        using (var db = Db())
+        {
+            db.PlexMovieFileRecords.Single().IsGone = true;
+            db.SaveChanges();
+        }
+        Libraries(new PlexLibrary { Id = "1", Title = "Movies", Type = "movie" });
+        _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), "1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PlexMovie { PlexKey = "m", Title = "Movie", Media = [new PlexMedia { FilePath = "/m.mkv", Size = 1 }, new PlexMedia { FilePath = "/m.4k.mkv", Size = 2 }] }]);
+
+        await _service.SyncPlexDataAsync();
+
+        using var check = Db();
+        Assert.Equal([("/m.4k.mkv", false), ("/m.mkv", true)], check.PlexMovieFileRecords.ToList().Select(f => (f.FilePath, f.IsGone)).Order());
+    }
+
+    [Fact]
     public async Task Sync_KeepsTheTitlesOfALibraryThatIsSuddenlyEmpty()
     {
         AddMovie(library: "1");

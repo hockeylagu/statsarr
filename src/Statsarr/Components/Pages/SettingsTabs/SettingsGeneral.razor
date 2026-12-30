@@ -5,6 +5,7 @@
 @inject IAppConfigService ConfigService
 @inject IFileScannerService FileScanner
 @inject SyncMonitor Monitor
+@inject FileWatcher Watcher
 @inject ILogger<SettingsGeneral> Logger
 @implements IDisposable
 
@@ -14,7 +15,7 @@
             <MudText Typo="Typo.h6" HtmlTag="h2">File scanner</MudText>
             @if (Config.FileScannerLastSync.HasValue)
             {
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scan @FormattingHelper.FormatDate(Config.FileScannerLastSync.Value)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last scan @FormattingHelper.FormatDate(Config.FileScannerLastSync.Value)@(Watcher.IsCurrent ? " · following changes" : "")</MudText>
             }
             @if (Draft.IsDirty(FolderFields))
             {
@@ -51,7 +52,7 @@
         <MudForm SuppressImplicitSubmission="false">
             <MudTextField @bind-Value="Config.SyncSchedule" Immediate="true" Label="Sync all services" HelperText="@NextRun(Config.SyncSchedule, SyncSchedule.Default)"
                           Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
-            <MudTextField @bind-Value="Config.ScanSchedule" Immediate="true" Label="Scan files" HelperText="@NextRun(Config.ScanSchedule, SyncSchedule.DefaultScan)"
+            <MudTextField @bind-Value="Config.ScanSchedule" Immediate="true" Label="Scan files" HelperText="@NextScan(Config.ScanSchedule)"
                           Validation="@((Func<string?, string?>)SyncSchedule.Validate)" InputType="InputType.Text" Class="cron-field mb-3" Variant="Variant.Outlined" Margin="Margin.Dense" autocomplete="off" />
             <SubmitOnEnter OnSubmit="SaveSchedule" />
         </MudForm>
@@ -74,6 +75,9 @@
 
     private static string NextRun(string? schedule, string example) =>
         SyncSchedule.Next(schedule, DateTime.UtcNow) is { } next ? $"Next run {FormattingHelper.FormatDate(next)}" : $"Off. Example: {example}";
+
+    private static string NextScan(string? schedule) => NextRun(schedule, SyncSchedule.DefaultScan) is var next && next.StartsWith("Next run ")
+        ? $"{next}, or within a day after when Radarr or Plex reads the disks" : next;
 
     private bool ValidSchedule => (SyncSchedule.Validate(Config.SyncSchedule) ?? SyncSchedule.Validate(Config.ScanSchedule)) == null;
 

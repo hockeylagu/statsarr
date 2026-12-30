@@ -58,7 +58,7 @@ public class ServiceHealthService : IServiceHealthService
         }
 
         if (!string.IsNullOrWhiteSpace(config?.RootScanFolder))
-            items.Add(BuildItem("Files", "general", config.FileScannerLastSync, null, null, now, ScanHours(config)));
+            items.Add(BuildItem("Files", "general", config.FilesAsOf, null, null, now, ScanHours(config)));
 
         foreach (var r in radarrInstances)
             items.Add(BuildItem($"Radarr ({r.Name})", "radarr", r.LastSync, r.LastSyncAttempt, r.LastSyncError, now));
@@ -82,7 +82,7 @@ public class ServiceHealthService : IServiceHealthService
     /// <summary>A scan stays current until a day after the next one on the schedule, or for two weeks without a schedule.</summary>
     private double? ScanHours(AppConfig config)
     {
-        if (_options.FreshnessHours.ContainsKey("Files") || config.FileScannerLastSync is not { } last) return null;
+        if (_options.FreshnessHours.ContainsKey("Files") || config.FilesAsOf is not { } last) return null;
         last = DateTime.SpecifyKind(last, DateTimeKind.Utc);
         return Helpers.SyncSchedule.Next(config.ScanSchedule, last) is { } next ? (next - last).TotalHours + 24 : 14 * 24;
     }

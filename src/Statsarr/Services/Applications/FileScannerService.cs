@@ -47,49 +47,6 @@ public class FileScannerService : IFileScannerService
         using var scope = _scopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        // Cache directory records by their full path to avoid excessive DB lookups
-        var dirCache = dbContext.DirectoryRecords.ToDictionary(d => d.FullPath, PathComparer);
-
-        // The scanned folder is the top of the tree. Earlier versions also stored the folders above it.
-        if (!dirCache.TryGetValue(directoryPath, out var top))
-        {
-            dirCache[directoryPath] = top = new DirectoryRecord { FullPath = directoryPath };
-            dbContext.DirectoryRecords.Add(top);
-        }
-        top.Name = directoryPath;
-        top.Parent = null;
-
-        DirectoryRecord? GetOrCreateDirectoryRecord(string? path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-
-            path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-
-            if (dirCache.TryGetValue(path, out var record))
-            {
-                // It was the top of the tree when a smaller folder was scanned.
-                if (record != top && record.Parent == null)
-                {
-                    record.Name = Path.GetFileName(path);
-                    record.Parent = GetOrCreateDirectoryRecord(Path.GetDirectoryName(path));
-                }
-                return record;
-            }
-
-            var newRecord = new DirectoryRecord
-            {
-                Name = Path.GetFileName(path),
-                FullPath = path,
-                Parent = GetOrCreateDirectoryRecord(Path.GetDirectoryName(path))
-            };
-
-            _logger.LogDebug("Creating new directory record for {FullPath}", path);
-
-            dbContext.DirectoryRecords.Add(newRecord);
-            dirCache[path] = newRecord;
-            return newRecord;
-        }
-
         progress?.Report(new SyncProgress { Operation = "Scanning directory...", Detail = "Enumerating files..." });
         var files = await Task.Run(() => ReadFiles(directoryPath, progress, cancellationToken), cancellationToken);
 
@@ -98,9 +55,7 @@ public class FileScannerService : IFileScannerService
         var root = directoryPath + Path.DirectorySeparatorChar;
         var underRoot = stored.Where(f => f.FilePath.StartsWith(root, PathComparison)).ToList();
         var found = files.Select(f => f.Path).ToHashSet(PathComparer);
-        int gone = underRoot.Count(f => !found.Contains(f.FilePath));
-        if (underRoot.Count > 0 && files.Count == 0 || underRoot.Count >= 20 && gone * 2 > underRoot.Count)
-            throw new InvalidOperationException($"{gone} of the {underRoot.Count} known files are missing. If that is right, clear the scan data and scan again.");
+        RefuseIfMostAreMissing(underRoot.Count(f => !found.Contains(f.FilePath)), underRoot.Count, files.Count);
 
         // Network shares report a link count of 1 for every file, so links are also counted by their shared identity.
         var paths = files.Where(f => f.Allocation != null).CountBy(f => f.Allocation!.Identity).ToDictionary();
@@ -109,7 +64,6 @@ public class FileScannerService : IFileScannerService
             if (!found.Contains(record.FilePath) || !storedByPath.TryAdd(record.FilePath, record)) dbContext.FileRecords.Remove(record);
 
         var now = DateTime.UtcNow;
-        var usedDirectories = new HashSet<DirectoryRecord>();
         var records = new List<FileRecord>(files.Count);
         foreach (var file in files)
         {
@@ -121,18 +75,168 @@ public class FileScannerService : IFileScannerService
             record.HardlinkCount = file.Allocation is { } a ? (int)Math.Max(a.Links, paths[a.Identity]) : 1;
             record.LastScanned = now;
             records.Add(record);
-            var directory = GetOrCreateDirectoryRecord(Path.GetDirectoryName(file.Path));
-            record.Directory = directory;
-            for (; directory != null && usedDirectories.Add(directory); directory = directory.Parent) { }
         }
-        dbContext.DirectoryRecords.RemoveRange(dirCache.Values.Where(d => !usedDirectories.Contains(d)));
+        int folderCount = PlaceInFolders(dbContext, records, directoryPath);
         int fileCount = files.Count;
 
         progress?.Report(new SyncProgress { Operation = "Looking for copies that could be hardlinks..." });
         await Task.Run(() => UnlinkedCopies.Mark(records, directoryPath, ct: cancellationToken), cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Successfully scanned {DirectoryPath}: {Count} files in {DirCount} folders.", directoryPath, fileCount, usedDirectories.Count);
+        _logger.LogInformation("Successfully scanned {DirectoryPath}: {Count} files in {DirCount} folders.", directoryPath, fileCount, folderCount);
+    }
+
+    // A drive that is not connected looks empty.
+    private static void RefuseIfMostAreMissing(int missing, int known, int found)
+    {
+        if (known > 0 && found == 0 || known >= 20 && missing * 2 > known)
+            throw new InvalidOperationException($"{missing} of the {known} known files are missing. If that is right, clear the scan data and scan again.");
+    }
+
+    /// <summary>Links each file to its folder, and removes the folders without files.</summary>
+    private static int PlaceInFolders(AppDbContext db, IEnumerable<FileRecord> files, string root)
+    {
+        var folders = db.DirectoryRecords.ToDictionary(d => d.FullPath, PathComparer);
+        // The scanned folder is the top of the tree. Earlier versions also stored the folders above it.
+        if (!folders.TryGetValue(root, out var top))
+            db.DirectoryRecords.Add(folders[root] = top = new DirectoryRecord { FullPath = root });
+        top.Name = root;
+        top.Parent = null;
+
+        DirectoryRecord Folder(string path)
+        {
+            if (!folders.TryGetValue(path, out var record)) db.DirectoryRecords.Add(folders[path] = record = new DirectoryRecord { FullPath = path });
+            // Without a folder above it, it is new, or was the top of the tree when a smaller folder was scanned.
+            if (record != top && record.Parent == null)
+            {
+                record.Name = Path.GetFileName(path);
+                record.Parent = Folder(Path.GetDirectoryName(path)!);
+            }
+            return record;
+        }
+
+        var used = new HashSet<DirectoryRecord>();
+        foreach (var file in files)
+        {
+            var folder = file.Directory = Folder(Path.GetDirectoryName(file.FilePath)!);
+            for (; folder != null && used.Add(folder); folder = folder.Parent) { }
+        }
+        db.DirectoryRecords.RemoveRange(folders.Values.Where(d => !used.Contains(d)));
+        return used.Count;
+    }
+
+    // Links to other folders would list the same files twice.
+    private static readonly EnumerationOptions AllFiles = new() { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
+
+    internal static List<string> ListFiles(string folder)
+    {
+        try { return Directory.EnumerateFiles(folder, "*", AllFiles).ToList(); }
+        // It went away again.
+        catch (DirectoryNotFoundException) { return []; }
+    }
+
+    private static async Task<string> ReadRootAsync(AppDbContext db, CancellationToken ct)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath((await db.AppConfigs.AsNoTracking().FirstAsync(c => c.Id == 1, ct)).RootScanFolder));
+        return Directory.Exists(root) ? root : throw new DirectoryNotFoundException($"The folder {root} can't be reached.");
+    }
+
+    public async Task<List<string>> FindChangesAsync(CancellationToken ct = default)
+    {
+        await ScanLock.WaitAsync(ct);
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var root = await ReadRootAsync(db, ct);
+            var known = (await db.FileRecords.Select(f => f.FilePath).ToListAsync(ct)).ToHashSet(PathComparer);
+            var found = Directory.EnumerateFiles(root, "*", AllFiles).ToHashSet(PathComparer);
+            var missing = known.Where(p => !found.Contains(p)).ToList();
+            RefuseIfMostAreMissing(missing.Count, known.Count, found.Count);
+            return [.. missing, .. found.Where(p => !known.Contains(p))];
+        }
+        finally { ScanLock.Release(); }
+    }
+
+    public async Task UpdateFilesAsync(IReadOnlyCollection<string> paths, CancellationToken ct = default)
+    {
+        await ScanLock.WaitAsync(ct);
+        try { await UpdateCoreAsync(paths, ct); }
+        finally { ScanLock.Release(); }
+    }
+
+    private async Task UpdateCoreAsync(IReadOnlyCollection<string> paths, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var root = await ReadRootAsync(db, ct);
+        var stored = await db.FileRecords.ToListAsync(ct);
+        var byPath = new Dictionary<string, FileRecord>(PathComparer);
+        foreach (var record in stored) byPath.TryAdd(record.FilePath, record);
+
+        var now = DateTime.UtcNow;
+        // The number of links of each file that was read, and what else can have changed with it.
+        var links = new Dictionary<string, long>();
+        var identities = new HashSet<string>();
+        var sizes = new HashSet<long>();
+        void Touch(FileRecord record)
+        {
+            if (record.Identity != null) identities.Add(record.Identity);
+            sizes.Add(record.Size);
+        }
+        void Set(FileRecord record, FileAllocation file)
+        {
+            Touch(record);
+            (record.Size, record.Identity, record.Allocated, record.LastScanned) = (file.Size, file.Identity, file.Allocated, now);
+            links[file.Identity] = file.Links;
+            Touch(record);
+        }
+
+        var missing = new HashSet<string>(PathComparer);
+        var read = new HashSet<FileRecord>();
+        foreach (var path in paths.Where(p => p.StartsWith(root + Path.DirectorySeparatorChar, PathComparison)).Distinct(PathComparer))
+        {
+            if (GoneFiles.OnDisk(path) == false) missing.Add(path);
+            else if (AllocationVerifier.Inspect(path) is { } file)
+            {
+                if (!byPath.TryGetValue(path, out var record)) db.FileRecords.Add(byPath[path] = record = new FileRecord { FilePath = path });
+                Set(record, file);
+                read.Add(record);
+            }
+        }
+
+        // A folder that went took its files along.
+        bool IsMissing(string? path)
+        {
+            for (; path != null && path.Length > root.Length; path = Path.GetDirectoryName(path)) if (missing.Contains(path)) return true;
+            return false;
+        }
+        var gone = missing.Count == 0 ? [] : stored.Where(f => IsMissing(f.FilePath)).ToHashSet();
+        if (read.Count == 0 && gone.Count == 0) return;
+        RefuseIfMostAreMissing(gone.Count, stored.Count, stored.Union(byPath.Values).Count() - gone.Count);
+        foreach (var record in gone) Touch(record);
+        db.FileRecords.RemoveRange(gone);
+
+        var left = stored.Union(byPath.Values).Where(f => !gone.Contains(f)).ToList();
+        // The other names of a file change with it. The number of a file can change too, such as when Unraid moves it to another disk:
+        // then some of its names are not found by it, but they have the same size.
+        var paired = left.Where(f => f.Identity != null).CountBy(f => f.Identity!).ToDictionary();
+        var apart = read.Where(f => f.Identity != null && links[f.Identity] > paired[f.Identity]).Select(f => f.Size).ToHashSet();
+        foreach (var record in left.Where(f => !read.Contains(f) && (f.Identity != null && identities.Contains(f.Identity) || apart.Contains(f.Size))).ToList())
+            if (AllocationVerifier.Inspect(record.FilePath) is { } file) Set(record, file);
+
+        // A name outside of the root folder counts too, and a share doesn't count any.
+        foreach (var file in left.Where(f => f.Identity != null && identities.Contains(f.Identity)).GroupBy(f => f.Identity!))
+        {
+            var count = (int)Math.Max(file.Count(), links.GetValueOrDefault(file.Key));
+            foreach (var record in file) record.HardlinkCount = count;
+        }
+        UnlinkedCopies.Mark(left.Where(f => sizes.Contains(f.Size)).ToList(), root, ct: ct);
+        PlaceInFolders(db, left, root);
+
+        using (_matchStore.MarkStaleWhenDone()) await db.SaveChangesAsync(ct);
+        if (gone.Count > 0 && scope.ServiceProvider.GetService<GoneFiles>() is { } goneFiles) await goneFiles.CompareAsync(gone.Select(f => f.FilePath).ToList(), ct);
+        _logger.LogInformation("Files changed on the disk: {Read} read, {Gone} gone", read.Count, gone.Count);
     }
 
     private record ScannedFile(string Path, long Size, FileAllocation? Allocation);
@@ -143,9 +247,7 @@ public class FileScannerService : IFileScannerService
                 progress?.Report(new SyncProgress { Operation = "Scanning files...", Detail = $"{count:N0} files · {Path.GetFileName(folder)}" }), cancellationToken) is { } listed)
             return listed.Select(f => new ScannedFile(f.Path, f.Allocation.Size, f.Allocation)).ToList();
 
-        // Links to other folders would list the same files twice.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
-        var paths = Directory.EnumerateFiles(root, "*", options).ToList();
+        var paths = Directory.EnumerateFiles(root, "*", AllFiles).ToList();
         var files = new ScannedFile?[paths.Count];
         int done = 0;
         // Reading details waits on the network or disk, so a few at once is much faster.
@@ -183,6 +285,18 @@ public class FileScannerService : IFileScannerService
         async Task<SyncProgress?> Scan(IProgress<SyncProgress>? run)
         {
             await ScanDirectoryAsync(config.RootScanFolder, run, cancellationToken);
+            // Now, because the scan just woke the disks.
+            if (scope.ServiceProvider.GetService<GoneFiles>() is { } gone)
+            {
+                try
+                {
+                    await gone.CheckAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
+                }
+            }
             config.FileScannerLastSync = DateTime.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
             return null;
@@ -202,7 +316,7 @@ public class FileScannerService : IFileScannerService
         // EF Core Delete
         await dbContext.FileRecords.ExecuteDeleteAsync();
         await dbContext.DirectoryRecords.ExecuteDeleteAsync();
-        await dbContext.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.FileScannerLastSync, (DateTime?)null));
+        await dbContext.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.FileScannerLastSync, (DateTime?)null).SetProperty(c => c.FilesWatchedAt, (DateTime?)null));
 
         await dbContext.SaveChangesAsync();
         _logger.LogInformation("Successfully cleared all scan data from the database.");

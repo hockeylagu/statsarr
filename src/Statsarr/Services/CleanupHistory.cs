@@ -36,7 +36,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
             var open = await db.CleanupRecords.Where(r => r.FreedAt == null).ToListAsync(ct);
             var marked = entries.Where(e => e.RetentionPolicy == RetentionPolicyType.Delete && e.IsDownloaded).ToList();
             if (open.Count == 0 && marked.Count == 0) return;
-            if (await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.FileScannerLastSync).FirstOrDefaultAsync(ct) is not { } scannedAt) return;
+            if ((await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct))?.FilesAsOf is not { } scannedAt) return;
             var scanned = await db.FileRecords.AsNoTracking().Select(f => new FileRecord
             {
                 Id = f.Id, FilePath = f.FilePath, Size = f.Size, Identity = f.Identity, Allocated = f.Allocated, HardlinkCount = f.HardlinkCount
@@ -137,7 +137,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
         using var db = await factory.CreateDbContextAsync(ct);
         var records = await db.CleanupRecords.AsNoTracking().Where(r => r.GoneAt != null).ToListAsync(ct);
         if (records.Count == 0) return [];
-        var scannedAt = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.FileScannerLastSync).FirstOrDefaultAsync(ct);
+        var scannedAt = (await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct))?.FilesAsOf;
         var names = await MovieNames.LoadAsync(db, ct);
         return records
             .GroupBy(r => (Key: RetentionPolicyService.IsShowKey(r.StableKey) ? r.StableKey : r.Id.ToString(),

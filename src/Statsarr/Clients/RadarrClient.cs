@@ -86,6 +86,18 @@ public class RadarrClient : IRadarrClient
         return await SendGetAsync<RadarrSystemStatus>(requestUrl, apiKey, cancellationToken);
     }
 
+    public async Task<DateTime?> GetNextRescanAsync(string url, string apiKey, CancellationToken cancellationToken = default)
+    {
+        var api = $"{UrlHelper.EnsureScheme(url).TrimEnd('/')}/api/v3";
+        var settings = await SendGetAsync<RadarrMediaManagement>($"{api}/config/mediamanagement", apiKey, cancellationToken);
+        if (!string.Equals(settings?.RescanAfterRefresh, "always", StringComparison.OrdinalIgnoreCase)) return null;
+        var tasks = await SendGetAsync<List<RadarrTask>>($"{api}/system/task", apiKey, cancellationToken);
+        return tasks?.FirstOrDefault(t => t.TaskName == "RefreshMovie")?.NextExecution?.ToUniversalTime();
+    }
+
+    private sealed record RadarrMediaManagement(string? RescanAfterRefresh);
+    private sealed record RadarrTask(string? TaskName, DateTime? NextExecution);
+
     public async Task<List<DiskSpaceResource>> GetDiskSpaceAsync(string url, string apiKey, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);

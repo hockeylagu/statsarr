@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Statsarr.Clients;
@@ -100,6 +101,51 @@ public class PlexTrashTests : IDisposable
         // It came back.
         OnDisk("media/movies-4k/Heat (1995)/heat.2160p.mkv", 21, scanned: false);
         Assert.Equal("Show", Assert.Single(await CheckAsync()).Title);
+    }
+
+    [Fact]
+    public async Task ComparingWithTheScanKeepsWhatTheDiskSaid()
+    {
+        Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);
+        await _gone.CompareAsync();
+        // It is missing from the scan, but only the disk can tell that it is not just new.
+        Assert.Empty(await ListAsync());
+
+        Assert.Single(await CheckAsync());
+        OnDisk("media/movies-4k/Heat (1995)/heat.2160p.mkv", 21, scanned: false);
+        await _gone.CompareAsync();
+        // Still listed, so the disk was not read.
+        Assert.Single(await ListAsync());
+
+        Scanned("media/movies-4k/Heat (1995)/heat.2160p.mkv", 21);
+        await _gone.CompareAsync();
+        Assert.Empty(await ListAsync());
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncAllLooksOnTheDiskOnlyWithAScan(bool scanFiles, int found)
+    {
+        Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);
+        await new SynchronizationService(_plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
+            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance,
+            fileScanner: Mock.Of<IFileScannerService>(), goneFiles: _gone).SyncAllAsync(scanFiles: scanFiles);
+        Assert.Equal(found, (await ListAsync()).Count);
+    }
+
+    [Fact]
+    public async Task AFileScanLooksOnTheDisk()
+    {
+        Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);
+        using (var db = Db())
+        {
+            db.AppConfigs.Single().RootScanFolder = _root;
+            db.SaveChanges();
+        }
+        using var provider = new ServiceCollection().AddScoped(_ => Db()).AddSingleton(_gone).BuildServiceProvider();
+        await new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>()).ScanFromConfigAsync();
+        Assert.Equal("Heat", Assert.Single(await ListAsync()).Title);
     }
 
     [Fact]

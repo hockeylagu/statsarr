@@ -218,7 +218,8 @@ public class MediaMatchingService : IMediaMatchingService
         {
             try
             {
-                await _goneFiles.CheckAsync(ct);
+                // This runs after quick syncs and marks too, so it must not wake the disks.
+                await _goneFiles.CompareAsync(ct: ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
