@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-29
+
 ### Changed
 
 - Every play in **Watched by** says how much of it was watched, not only the ones that were stopped early.
@@ -347,7 +349,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hockeylagu/statsarr/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/hockeylagu/statsarr/compare/v0.3.1...v0.3.2
