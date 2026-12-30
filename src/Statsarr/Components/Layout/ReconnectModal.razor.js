@@ -1,12 +1,21 @@
 const dialog = document.getElementById("components-reconnect-modal");
+const seconds = document.getElementById("reconnect-seconds");
 let lost = false;
+let triedAt = 0;
 
 dialog.addEventListener("components-reconnect-state-changed", event => {
     switch (event.detail.state) {
         case "show":
             lost = true;
+            showTrying();
             dialog.showModal();
             reloadWhenStuck();
+            break;
+        // Every second while it waits for the next attempt, and with 0 when that starts.
+        case "retrying":
+            if (event.detail.secondsToNextAttempt === 0) showTrying();
+            // An attempt can fail at once, and would only be a flash.
+            else if (Date.now() - triedAt > 800) showWaiting(event.detail.secondsToNextAttempt);
             break;
         case "hide":
             lost = false;
@@ -19,6 +28,16 @@ dialog.addEventListener("components-reconnect-state-changed", event => {
             break;
     }
 });
+
+function showTrying() {
+    triedAt = Date.now();
+    dialog.classList.remove("waiting");
+}
+
+function showWaiting(left) {
+    seconds.textContent = left;
+    dialog.classList.add("waiting");
+}
 
 // Nothing on the page works until it is back, so Escape doesn't hide this. Not every browser knows closedby.
 dialog.addEventListener("close", () => {

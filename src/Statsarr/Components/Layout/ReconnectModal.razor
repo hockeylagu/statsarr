@@ -2,9 +2,13 @@
 
 @* Blazor finds it by this id. *@
 <dialog id="components-reconnect-modal" closedby="none" aria-labelledby="reconnect-title" data-nosnippet>
-    <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" aria-hidden="true" />
+    <span class="reconnect-trying d-flex"><MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" aria-hidden="true" /></span>
+    <span class="reconnect-waiting"><MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Warning" aria-hidden="true" /></span>
     <div>
         <MudText id="reconnect-title" Typo="Typo.subtitle1">Connection lost</MudText>
-        <MudText Typo="Typo.body2" Class="mud-text-secondary">Reconnecting to Statsarr…</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            <span class="reconnect-trying">Reconnecting to Statsarr…</span>
+            <span class="reconnect-waiting">Next try in <span id="reconnect-seconds"></span> s</span>
+        </MudText>
     </div>
 </dialog>

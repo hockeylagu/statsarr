@@ -26,6 +26,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - A quick sync that finds a change, the daily sync and marking a title no longer look up files on the disk, which could wake sleeping disks. Files that are gone from the disk but still in Plex are now found when they are deleted, or by a file scan.
+- **Connection lost** only says that it is reconnecting during an attempt. In between, it counts down to the next one.
 
 ## [0.4.2] - 2026-12-29
 
