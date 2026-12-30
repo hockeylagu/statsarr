@@ -104,13 +104,16 @@ public sealed class DiskChangesTests : IDisposable
             Scan("torrents/movies/renamed.mkv", "1:x", 2), Scan("media/Known (2001)/Known.mkv", "1:x", 2),
             Scan("torrents/movies/outside.mkv", "1:y", 2), Scan("torrents/movies/small.mkv", size: 5), Scan("torrents/movies/notes.iso"),
             Scan("torrents/manager/.RecycleBin/old.mkv"), Scan("torrents/to-reupload/mine.mkv"), Scan("photos/holiday.mkv"), Scan("top.mkv"),
-            Scan("torrents/movies/left.mkv"), Scan("torrents/tv/Show.S01/s1.mkv"), Scan("torrents/tv/Show.S01/s2.mkv"), Scan("torrents/movies/other.mkv")
+            Scan("torrents/movies/left.mkv"), Scan("torrents/tv/Show.S01/Show.S01E01.mkv"), Scan("torrents/tv/Show.S01/Show.S01E02.mkv"), Scan("torrents/movies/other.mkv")
         ];
         var found = UnknownFiles.Find(files, ["/data/Up (2009)/Up.mkv", "Pack.S01/e1.mkv", "/dl/Pack.S01", "new.mkv", @"C:\media\Known.mkv"], _root, 50);
-        Assert.Equal(["left.mkv", "s1.mkv", "s2.mkv", "other.mkv"], found.Select(f => Path.GetFileName(f.FilePath)));
+        Assert.Equal(["left.mkv", "Show.S01E01.mkv", "Show.S01E02.mkv", "other.mkv"], found.Select(f => Path.GetFileName(f.FilePath)));
         Assert.Equal(["old.mkv"], UnknownFiles.FindRecycled(files, _root).Select(f => Path.GetFileName(f.FilePath)));
         // Files of one release are one line, those that only share a folder are not.
         Assert.Equal([("Show.S01", 2), ("left.mkv", 1), ("other.mkv", 1)], UnknownFiles.Group(found).Select(g => (g.Name, g.Paths.Count)));
+        // A digit in the name of the folder does not make it a release.
+        FileRecord[] more = [Scan("torrents/movies-4k/Dune.mkv"), Scan("torrents/movies-4k/Up.mkv"), Scan(".Trash/Friends/Season 1/a.mkv"), Scan(".Trash/Friends/Season 1/b.mkv")];
+        Assert.Equal([("Dune.mkv", 1), ("Friends · Season 1", 2), ("Up.mkv", 1)], UnknownFiles.Group([.. more]).Select(g => (g.Name, g.Paths.Count)).OrderBy(g => g.Name, StringComparer.Ordinal));
     }
 
     [Fact]
@@ -173,6 +176,18 @@ public sealed class DiskChangesTests : IDisposable
             db.SaveChanges();
         }
         Assert.Equal(["left.mkv"], (await new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance).LoadAsync()).Select(f => f.Name));
+
+        // Kept by its name, until someone stops that or the day has passed.
+        var service = new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance);
+        var policies = new RetentionPolicyService(factory);
+        var left = Assert.Single(await service.LoadAsync());
+        Assert.Null(left.Kept);
+        foreach (var row in left.KeepRows) await policies.KeepAsync(row, "Favorite");
+        Assert.Equal("Favorite", Assert.Single(await service.LoadAsync()).Kept?.Notes);
+        await policies.UnkeepAsync(left.KeepRows, true);
+        Assert.Null(Assert.Single(await service.LoadAsync()).Kept);
+        foreach (var row in left.KeepRows) await policies.KeepAsync(row, null, DateOnly.FromDateTime(DateTime.Now).AddDays(-1));
+        Assert.Null(Assert.Single(await service.LoadAsync()).Kept);
         // A file right in the library has no folder of its own.
         Assert.Equal(["Up (2009)"], UnknownFiles.TitleFolders(["/plex/movies/Up (2009)/a/b.mkv", "/plex/movies/loose.mkv", "/else/x/y.mkv"], ["/plex", "/plex/movies"]));
     }
@@ -235,6 +250,12 @@ public sealed class DiskChangesTests : IDisposable
         File.SetLastWriteTimeUtc(loose, DateTime.UtcNow);
         await Refused("changed in the last day", episode, loose);
         File.SetLastWriteTimeUtc(loose, DateTime.UtcNow.AddDays(-5));
+
+        // Someone kept it on another page.
+        var row = Assert.Single((await service.LoadAsync()).Single(f => f.Name == "loose.mkv").KeepRows);
+        await new RetentionPolicyService(factory).KeepAsync(row, null);
+        await Refused("loose.mkv is kept now", episode, loose);
+        await new RetentionPolicyService(factory).UnkeepAsync([row], true);
 
         await service.DeleteAsync([loose, episode]);
         Assert.Equal([known], Directory.GetFiles(_root, "*", SearchOption.AllDirectories));

@@ -11,20 +11,14 @@
         @if (_confirming)
         {
             <div role="status">
-                <MudText Typo="Typo.body1" Class="mb-2">Delete this? It can't be undone.</MudText>
+                <MudText Typo="Typo.body1" Class="mb-2">This can't be undone.</MudText>
                 @foreach (var line in Consequences)
                 {
                     <MudText Typo="Typo.body2" Class="mb-2 break-any">@line</MudText>
                 }
                 @if (Disk is { Going.Count: > 0 } disk)
                 {
-                    <MudText Typo="Typo.body2" Class="mt-3">@(disk.Going.Count == 1 ? "This file goes:" : $"These {disk.Going.Count:N0} files go:")</MudText>
-                    <div class="long-list" tabindex="0" role="region" aria-label="Files that go">
-                        @foreach (var path in disk.Going)
-                        {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 break-any" @key="path">@path</MudText>
-                        }
-                    </div>
+                    <FilePaths Paths="disk.Going" Label="Files that go" Collapse="true" />
                 }
                 @if (KeptTorrents is > 0 and var kept)
                 {
@@ -124,8 +118,9 @@
     <DialogActions>
         @if (_confirming)
         {
+            @* Not where the button before was, so a double click on that one deletes nothing. *@
+            <MudButton Color="Color.Error" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Delete" Class="mr-auto" OnClick="DeleteAsync">Delete</MudButton>
             <MudButton OnClick="() => _confirming = false">Back</MudButton>
-            <MudButton Color="Color.Error" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Delete" OnClick="DeleteAsync">Delete</MudButton>
         }
         else if (IsDone && !ToDelete.Any())
         {
@@ -181,13 +176,17 @@
         {
             var going = ToDelete.ToList();
             foreach (var place in going.Where(p => p.App != "qBittorrent"))
-                yield return $"{(place.Name == place.App ? place.App : $"{place.App} ({place.Name})")}: " + (place.IsWhole
+                yield return $"{NameOf(place)}: " + (place.IsWhole
                     ? $"the {(place.App == "Radarr" ? "movie" : "show")} and its whole folder"
                     : place.App == "Radarr" ? "only this file. The movie stays, unmonitored." : $"{(place.Detail == "" ? "only these episodes" : place.Detail.ToLowerInvariant())}, which Sonarr no longer monitors");
             var torrents = going.Count(p => p.App == "qBittorrent");
             if (torrents > 0) yield return $"qBittorrent: {torrents:N0} {(torrents == 1 ? "torrent" : "torrents")}, with the files that no other torrent uses";
         }
     }
+
+    /// <summary>An instance is often named after its app, which is then said once.</summary>
+    public static string NameOf(DeletePlace place) => place.Name.Equals(place.App, StringComparison.OrdinalIgnoreCase) ? place.App
+        : place.Name.Contains(place.App, StringComparison.OrdinalIgnoreCase) ? place.Name : $"{place.App} ({place.Name})";
 
     protected override void OnInitialized() => _chosen.UnionWith(Places.Where(p => p.IsSuggested));
 

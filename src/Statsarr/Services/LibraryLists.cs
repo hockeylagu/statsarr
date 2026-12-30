@@ -5,10 +5,11 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 /// <summary>What the last scan found on the disk that someone can clean up.</summary>
+/// <param name="Kept">Files no app knows that someone keeps.</param>
 /// <param name="ReadOnly">The scanned folder can't be changed, so the files are only listed.</param>
-public record DiskLists(List<MissingHardlink> Copies, List<UnknownFile> Unknown, List<UnknownFile> Recycled, bool ReadOnly)
+public record DiskLists(List<MissingHardlink> Copies, List<UnknownFile> Unknown, List<UnknownFile> Recycled, List<UnknownFile> Kept, bool ReadOnly)
 {
-    public static readonly DiskLists Empty = new([], [], [], false);
+    public static readonly DiskLists Empty = new([], [], [], [], false);
     public int Count => Copies.Count + Unknown.Count + Recycled.Count;
 }
 
@@ -24,9 +25,10 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
 
     public async Task<DiskLists> LoadFilesAsync()
     {
-        var files = await unknown.LoadAsync();
+        var all = await unknown.LoadAsync();
+        var files = all.Where(f => f.Kept == null).ToList();
         // A copy that no app knows can go, so there is nothing to link.
-        var lists = new DiskLists(await insights.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()), files, await unknown.LoadRecycledAsync(), false);
+        var lists = new DiskLists(await insights.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()), files, await unknown.LoadRecycledAsync(), [.. all.Where(f => f.Kept != null)], false);
         return lists.Count == 0 ? lists : lists with { ReadOnly = await DiskChanges.IsReadOnlyAsync(factory) };
     }
 

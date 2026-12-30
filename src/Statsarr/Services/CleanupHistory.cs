@@ -86,7 +86,8 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
             }
             record.GoneAt ??= DateTime.UtcNow;
             if (files.Any(f => identities.Contains((f.Id, f.Size)) || f.Names.Any(n => names.Contains((n.ToLowerInvariant(), f.Size))))) continue;
-            record.FreedAt = scannedAt;
+            // The files of a deleted title are read right away, so that can be after the last scan.
+            record.FreedAt = scannedAt > record.GoneAt ? scannedAt : record.GoneAt;
             record.FreedBytes = files.Sum(f => f.Allocated);
         }
     }

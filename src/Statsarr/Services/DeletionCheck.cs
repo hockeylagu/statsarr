@@ -17,18 +17,66 @@ public sealed record PlaceResult(PlaceState State, string Text = "");
 /// Asks each app whether one title is deleted, and nothing about the others. What is gone also leaves Statsarr, the way a sync would do it.
 /// </summary>
 public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClient radarr, ISonarrClient sonarr, IQbittorrentClient qbittorrent, IPlexClient plex,
-    ILogger<DeletionCheck> logger, IMatchStore? matchStore = null)
+    ILogger<DeletionCheck> logger, IMatchStore? matchStore = null, IFileScannerService? scanner = null)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
+    /// <param name="library">Radarr or Sonarr deleted it, which can put the files in a recycle bin.</param>
     /// <returns>The state of each place, and whether something stored changed.</returns>
-    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> CheckAsync(IReadOnlyCollection<DeletePlace> places, CancellationToken ct = default)
+    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> CheckAsync(IReadOnlyCollection<DeletePlace> places, CancellationToken ct = default, bool? library = null)
     {
         // SQLite reads block, which would freeze the page. An app that does not answer must not hold up the others.
         var groups = await Task.WhenAll(places.GroupBy(p => (p.App, p.InstanceId)).Select(g => Task.Run(() => CheckGroupAsync(g.Key.App, g.Key.InstanceId, [.. g], ct), ct)));
         var changed = groups.Any(g => g.Changed);
+        if (groups.SelectMany(g => g.Results).FirstOrDefault(r => r.Key.App == DeletePlace.Files) is { Key: { } files, Value: { State: PlaceState.Deleted or PlaceState.Left } onDisk })
+            changed |= await Task.Run(() => UpdateFilesAsync([.. Lines(files.Parts).Except(onDisk.State == PlaceState.Left ? Lines(onDisk.Text) : [])], library ?? places.Any(p => p.App is "Radarr" or "Sonarr"), ct), ct);
         if (changed && matchStore != null) await matchStore.MarkStaleAsync(ct);
         return (groups.SelectMany(g => g.Results).ToDictionary(), changed);
+    }
+
+    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    // Reads what became of the deleted files, so their space counts as free without a scan.
+    private async Task<bool> UpdateFilesAsync(List<string> gone, bool library, CancellationToken ct)
+    {
+        if (scanner == null || gone.Count == 0) return false;
+        // A scan that runs now finds it all itself.
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        patience.CancelAfter(Patience);
+        try
+        {
+            using var db = await factory.CreateDbContextAsync(patience.Token);
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstAsync(patience.Token)));
+            var names = gone.Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var recycled = RecycleBins(gone, await db.FileRecords.Select(f => f.FilePath).ToListAsync(patience.Token), root).SelectMany(FileScannerService.ListFiles).Where(p => names.Contains(Path.GetFileName(p))).ToList();
+            // The recycle bin can have any name, so what Radarr or Sonarr deleted and is not found in one waits for a scan.
+            if (library)
+            {
+                var found = recycled.Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                gone = gone.Where(p => found.Contains(Path.GetFileName(p))).ToList();
+            }
+            if (gone.Count == 0) return false;
+            await scanner.UpdateFilesAsync([.. gone, .. recycled], patience.Token);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Could not read what became of the deleted files, so they wait for a scan: {Reason}", ex.Message);
+            return false;
+        }
+    }
+
+    // Beside the files or a folder above them, and those that the last scan found anywhere else.
+    private static List<string> RecycleBins(IEnumerable<string> paths, IEnumerable<string> scanned, string root)
+    {
+        var folders = new HashSet<string>();
+        foreach (var path in paths)
+            for (var folder = Path.GetDirectoryName(path); folder != null && (folder == root || FileScannerService.IsUnder(root, folder)); folder = Path.GetDirectoryName(folder)) folders.Add(folder);
+        var bins = folders.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories).Where(f => UnknownFiles.IsRecycleBin(Path.GetFileName(f))).ToHashSet();
+        foreach (var file in scanned.Where(p => FileScannerService.IsUnder(root, p)))
+            for (var folder = Path.GetDirectoryName(file); folder != null && folder.Length > root.Length; folder = Path.GetDirectoryName(folder))
+                if (UnknownFiles.IsRecycleBin(Path.GetFileName(folder))) bins.Add(folder);
+        return [.. bins];
     }
 
     private async Task<(Dictionary<DeletePlace, PlaceResult> Results, bool Changed)> CheckGroupAsync(string app, int instanceId, List<DeletePlace> places, CancellationToken ct)
@@ -162,7 +210,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var paths = place.Parts.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var states = paths.Select(path => (Path: path, OnDisk: GoneFiles.OnDisk(path))).ToList();
         var gone = states.Where(s => s.OnDisk == false).Select(s => s.Path).ToList();
-        // Only a scan can tell whether the space is free, because a file can be in a recycle bin.
+        // Whether the space is free is found out later, because a file can be in a recycle bin.
         foreach (var file in await db.FileRecords.Where(f => gone.Contains(f.FilePath)).ToListAsync(ct)) file.LastScanned = FileRecord.Gone;
         if (states.Any(s => s.OnDisk == null)) return new(PlaceState.Unknown, "Some files can't be reached.");
         if (gone.Count < paths.Length) return new(PlaceState.Left, string.Join("\n", states.Where(s => s.OnDisk == true).Select(s => s.Path)));

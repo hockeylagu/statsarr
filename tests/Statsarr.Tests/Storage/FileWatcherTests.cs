@@ -305,4 +305,26 @@ public sealed class FileWatcherTests : IDisposable
             .AfterAsync(new DateTime(2026, 12, 30, 11, 0, 0, DateTimeKind.Utc), TimeZoneInfo.Utc);
         Assert.Equal(expected, at.ToString("yyyy-MM-dd HH:mm"));
     }
+
+    [Fact]
+    public async Task AMovedFileNeverLooksFreed()
+    {
+        Write("movies/Up/up.mkv");
+        Write("movies/other.mkv");
+        await _scanner.ScanFromConfigAsync();
+        _watcher.Dispose();
+        _watcher = new(_provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<FileWatcher>.Instance) { Quiet = TimeSpan.Zero, Settled = TimeSpan.FromMinutes(1) };
+        var now = DateTime.UtcNow;
+        await _watcher.LookAsync(now, default);
+
+        Directory.CreateDirectory(At(".RecycleBin"));
+        Directory.Move(At("movies/Up"), At(".RecycleBin/Up"));
+        await Task.Delay(500);
+        for (var step = 1; step <= 12; step++)
+        {
+            await _watcher.LookAsync(now.AddSeconds(step * 20), default);
+            Assert.Contains(Stored(), p => p.Contains("up.mkv"));
+        }
+        Assert.Equal([".RecycleBin/Up/up.mkv 10 x1", "movies/other.mkv 10 x1"], Stored());
+    }
 }

@@ -11,11 +11,12 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
   - One version of a movie, or one season, goes without the rest, and is no longer monitored.
   - Nothing is deleted when the files in Radarr or Sonarr changed after the last sync.
 - **Copies that could be hardlinks** has a button that replaces a copy with a hardlink. Statsarr first compares both files completely. Every path stays, and the space of the copy is freed.
-- **Files no app knows** on the dashboard lists videos that Plex, Radarr, Sonarr and qBittorrent don't use, and can delete them after you confirm. Upload folders and the folders of titles, which can hold extras, are left out.
+- **Files no app knows** on the dashboard lists videos that Plex, Radarr, Sonarr and qBittorrent don't use, with their folder, and can delete them after you confirm. Upload folders and the folders of titles, which can hold extras, are left out. **Keep** takes a file off the list, and **Files no app knows** in Library still shows it, with **Stop keeping**.
 - **Recycle bin** on the dashboard shows what waits there, and can delete it before the bin empties itself.
 - The **List** filter in Library has the lists of the dashboard that it did not have, also those with files.
 - Hardlinks and deleting files need **Data** to be Read/Write in Docker. Read-only stays the default, and then the files are only listed.
 - **Allowed hosts** in the Unraid template limits the addresses that Statsarr answers at. It is empty at first, which allows every address. With Docker, set `AllowedHosts`.
+- **Cleaned up** counts a title right after you delete it here, without a file scan. Files that Radarr or Sonarr moved to a recycle bin still count as on the disk.
 - Statsarr follows the changes in the root folder. A file that is added, moved, hardlinked or deleted shows up within a few minutes, without a scan. After a restart or an update it only looks for what changed meanwhile, and scans everything again when it was off for more than 6 hours or when the root folder changed.
 
 ### Changed

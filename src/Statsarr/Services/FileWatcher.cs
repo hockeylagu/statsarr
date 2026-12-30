@@ -158,6 +158,14 @@ public sealed class FileWatcher(IServiceScopeFactory scopes, ILogger<FileWatcher
                     break;
             }
         }
+        // A file that moved, such as to a recycle bin, only leaves its old place when the new one is read. Until then its space would look free.
+        foreach (var path in ready.Where(p => GoneFiles.OnDisk(p) == false).ToList())
+        {
+            var name = Path.GetFileName(path);
+            if (!_changes.Keys.Any(p => p.Split('/', '\\').Contains(name) && GoneFiles.OnDisk(p) == true)) continue;
+            ready.Remove(path);
+            _changes.TryAdd(path, new(now));
+        }
         if (ready.Count == 0) return;
         try
         {

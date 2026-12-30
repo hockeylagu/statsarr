@@ -4,12 +4,7 @@
         <MudText Typo="Typo.body2">@Message</MudText>
         @if (Items.Count > 0)
         {
-            <div class="long-list mt-2" tabindex="0" role="region" aria-label="Files">
-                @foreach (var item in Items)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 break-any" @key="item">@item</MudText>
-                }
-            </div>
+            <FilePaths Paths="Items" />
         }
     </DialogContent>
     <DialogActions>
@@ -24,7 +19,7 @@
     /// <summary>What the filled button does, in one word.</summary>
     [Parameter, EditorRequired] public string Yes { get; set; } = "";
 
-    /// <summary>What it is about, one per line.</summary>
+    /// <summary>The files it is about.</summary>
     [Parameter] public IReadOnlyCollection<string> Items { get; set; } = [];
     [Parameter] public string No { get; set; } = "Cancel";
     /// <summary>Red when something is lost.</summary>

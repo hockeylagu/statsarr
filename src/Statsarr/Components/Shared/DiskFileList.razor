@@ -1,14 +1,18 @@
+@using Statsarr.Components.Dashboard
 @using Statsarr.Models
 @using Statsarr.Services
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 @inject HardlinkMaker Hardlinks
 @inject UnknownFiles Disk
+@inject Decisions Choices
+@inject IAppConfigService Config
+@inject IRetentionPolicyService Policies
 @inject SyncMonitor Monitor
 @inject ILogger<DiskFileList> Logger
 
 @* One of the lists of files, with what to do about them. The dashboard and Library both have it. *@
-@if ((List == LibraryLists.Copies ? Copies.Count : Others.Count) == 0) { @Empty }
+@if ((List == LibraryLists.Copies ? Copies.Count : Others.Count + Kept.Count) == 0) { @Empty }
 <div class="@(Full ? null : "long-list")">
 @if (List == LibraryLists.Copies)
 {
@@ -16,10 +20,10 @@
     {
         <div class="panel-item" @key="item.Original">
             <div>
-                <MudText Typo="Typo.body2">@item.Original</MudText>
+                <MudText Typo="Typo.body2">@FilePaths.Below(_root, item.Original)</MudText>
                 @foreach (var copy in item.Copies)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@copy</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FilePaths.Below(_root, copy)</MudText>
                 }
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(item.Size)</MudText>
             </div>
@@ -39,14 +43,41 @@ else
         <div class="panel-item" @key="item.Paths[0]">
             <div>
                 <MudText Typo="Typo.body2">@item.Name</MudText>
+                @foreach (var folder in FoldersOf(item))
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
+                }
                 <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size)</MudText>
             </div>
-            @if (!Files.ReadOnly)
+            @if (!Files.ReadOnly || List == LibraryLists.Unknown)
             {
                 <div class="row-actions">
-                    <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="IsChanging" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync([item])" />
+                    @if (!Files.ReadOnly)
+                    {
+                        <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="IsChanging" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync([item])" />
+                    }
+                    @if (List == LibraryLists.Unknown)
+                    {
+                        <RowAction Text="Keep" Icon="@DecisionActions.KeepIcon" Disabled="_changing" Label="@($"Keep {item.Name}")" OnClick="() => KeepAsync(item)" />
+                    }
                 </div>
             }
+        </div>
+    }
+    @foreach (var item in Kept)
+    {
+        <div class="panel-item" @key="item.Paths[0]">
+            <div>
+                <MudText Typo="Typo.body2">@item.Name</MudText>
+                @foreach (var folder in FoldersOf(item))
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
+                }
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size) · Kept@(string.IsNullOrWhiteSpace(item.Kept!.Notes) ? "" : $": {item.Kept.Notes}")@(item.Kept.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
+            </div>
+            <div class="row-actions">
+                <RowAction Text="Stop keeping" Icon="@Icons.Material.Filled.Undo" Disabled="_changing" Label="@($"Stop keeping {item.Name}")" OnClick="() => UnkeepAsync(item)" />
+            </div>
         </div>
     }
 }
@@ -69,11 +100,21 @@ else
     [Parameter] public RenderFragment? Empty { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
+    private string _root = "";
+
+    protected override async Task OnInitializedAsync() => _root = (await Config.GetConfigAsync()).RootScanFolder ?? "";
+
+    /// <summary>Where it is. A release has the name of its own folder, so that is left out.</summary>
+    private IEnumerable<string> FoldersOf(UnknownFile item) => item.Paths.Select(FilePaths.Parent)
+        .Select(f => f.EndsWith(item.Name, StringComparison.Ordinal) ? FilePaths.Parent(f) : f).Distinct().Select(f => FilePaths.Below(_root, f));
+
     private bool _changing;
     private bool IsChanging => _changing || Monitor.IsRunning;
 
     private List<MissingHardlink> Copies => [.. Files.Copies.Where(c => IsFound(c.Copies.Append(c.Original)))];
     private List<UnknownFile> Others => [.. (List == LibraryLists.Recycled ? Files.Recycled : Files.Unknown).Where(f => IsFound(f.Paths))];
+    // The dashboard only has what is left to do.
+    private List<UnknownFile> Kept => Full && List == LibraryLists.Unknown ? [.. Files.Kept.Where(f => IsFound(f.Paths))] : [];
     private bool IsFound(IEnumerable<string> paths) => string.IsNullOrWhiteSpace(Search) || paths.Any(p => p.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private RenderFragment ForAll(int count, string text, string icon, Func<Task> action) => @<text>
@@ -115,6 +156,30 @@ else
             await (recycled ? Disk.DeleteRecycledAsync(paths) : Disk.DeleteAsync(paths));
             Snackbar.Add($"{Count(paths.Count, "file", "files")} deleted", Severity.Success);
         });
+    }
+
+    private async Task KeepAsync(UnknownFile item)
+    {
+        if (await KeepDialog.ShowAsync(Dialogs, item.Name) is not { } choice) return;
+        await ChangeChoiceAsync(item, $"Kept {item.Name}", async () =>
+        {
+            foreach (var row in item.KeepRows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
+        });
+    }
+
+    private Task UnkeepAsync(UnknownFile item) => ChangeChoiceAsync(item, $"Stopped keeping {item.Name}", () => Policies.UnkeepAsync(item.KeepRows, true));
+
+    private async Task ChangeChoiceAsync(UnknownFile item, string done, Func<Task> change)
+    {
+        _changing = true;
+        try
+        {
+            if (await Choices.ChangeAsync(item.Name, done, change)) await OnChanged.InvokeAsync();
+        }
+        finally
+        {
+            _changing = false;
+        }
     }
 
     private static string Count(int count, string one, string many) => $"{count:N0} {(count == 1 ? one : many)}";

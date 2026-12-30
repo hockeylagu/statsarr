@@ -2,11 +2,19 @@ using Microsoft.EntityFrameworkCore;
 using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Helpers;
+using Statsarr.Models;
 
 namespace Statsarr.Services;
 
 /// <param name="Paths">Every path that goes, also the hardlinks between them.</param>
-public record UnknownFile(string Name, List<string> Paths, long Size);
+/// <param name="Kept">Someone chose to keep it.</param>
+public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null)
+{
+    /// <summary>What to keep: each file by its name, so it stays kept in another folder.</summary>
+    public List<MatchedMediaRecord> KeepRows => [.. Paths.Select(p => Path.GetFileName(p)).DistinctBy(KeyOf).Select(name => new MatchedMediaRecord { FileName = name, StableKey = KeyOf(name) })];
+
+    public static string KeyOf(string name) => $"disk:{name.ToLowerInvariant()}";
+}
 
 /// <summary>
 /// Videos that Plex, Radarr, Sonarr and qBittorrent don't know, and what is in recycle bins. Deletes them when someone asks for it.
@@ -18,12 +26,25 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     private static readonly TimeSpan Fresh = TimeSpan.FromHours(1), Settled = TimeSpan.FromDays(1);
     private static readonly SemaphoreSlim Lock = new(1, 1);
 
-    /// <summary>From the last scan and sync, largest first. Reads nothing from the disk.</summary>
+    /// <summary>From the last scan and sync, largest first, and then what someone keeps. Reads nothing from the disk.</summary>
     public Task<List<UnknownFile>> LoadAsync() => Task.Run(async () =>
     {
         using var db = await factory.CreateDbContextAsync();
-        return Group(await FindAsync(db, []));
+        var (files, kept) = (await FindAsync(db, []), await KeptAsync(db));
+        // The names of one file stay together.
+        var choices = files.Where(f => kept.ContainsKey(Path.GetFileName(f.FilePath))).DistinctBy(f => f.Identity).ToDictionary(f => f.Identity!, f => kept[Path.GetFileName(f.FilePath)]);
+        return (List<UnknownFile>)[.. Group([.. files.Where(f => !choices.ContainsKey(f.Identity!))]),
+            .. Group([.. files.Where(f => choices.ContainsKey(f.Identity!))]).Select(f => f with { Kept = f.Paths.Select(p => kept.GetValueOrDefault(Path.GetFileName(p))).First(k => k != null) })];
     });
+
+    // By the name of the file.
+    private static async Task<Dictionary<string, RetentionPolicyRecord>> KeptAsync(AppDbContext db)
+    {
+        var key = RetentionPolicyService.ItemKey(new MatchedMediaRecord { StableKey = UnknownFile.KeyOf("") });
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        return (await db.RetentionPolicies.AsNoTracking().Where(p => p.StableKey.StartsWith(key)).ToListAsync())
+            .Where(p => p.KeepUntilDate == null || p.KeepUntilDate >= today).ToDictionary(p => p.StableKey[key.Length..], StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>What waits in recycle bins, largest first. They empty themselves, so this is only for who can't wait.</summary>
     public Task<List<UnknownFile>> LoadRecycledAsync() => Task.Run(async () =>
@@ -57,6 +78,8 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         {
             using var db = await factory.CreateDbContextAsync();
             await RequireFreshAsync(db);
+            var kept = await KeptAsync(db);
+            if (paths.FirstOrDefault(p => kept.ContainsKey(Path.GetFileName(p))) is { } keep) throw new DeletionStoppedException($"Nothing was deleted: {Path.GetFileName(keep)} is kept now.");
             var live = new List<string>();
             foreach (var app in await db.QbittorrentInstances.AsNoTracking().ToListAsync())
             {
@@ -139,7 +162,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         files.Where(f => f.Identity != null && Parts(Path.GetRelativePath(root, f.FilePath)).SkipLast(1).Any(IsRecycleBin)).ToList();
 
     // Such as .RecycleBin, $RECYCLE.BIN, #recycle and .Trash-1000.
-    private static bool IsRecycleBin(string folder) => folder[0] is '.' or '$' or '#'
+    internal static bool IsRecycleBin(string folder) => folder[0] is '.' or '$' or '#'
         && (folder[1..].StartsWith("recycle", StringComparison.OrdinalIgnoreCase) || folder[1..].StartsWith("trash", StringComparison.OrdinalIgnoreCase));
 
     private static async Task<List<FileRecord>> FindAsync(AppDbContext db, IEnumerable<string> alsoKnown)
@@ -207,12 +230,22 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     public static List<UnknownFile> Group(List<FileRecord> files) => files.GroupBy(f => f.Identity)
         .GroupBy(g => Path.GetDirectoryName(g.OrderBy(f => f.FilePath, StringComparer.Ordinal).First().FilePath)!)
         .SelectMany(folder => folder.Count() > 1 && LooksLikeRelease(folder) ? [folder.ToList()] : folder.Select(g => new List<IGrouping<string?, FileRecord>> { g }).ToList())
-        .Select(g => new UnknownFile(g.Count == 1 ? Path.GetFileName(g[0].First().FilePath) : Path.GetFileName(Path.GetDirectoryName(g[0].OrderBy(f => f.FilePath, StringComparer.Ordinal).First().FilePath)!),
+        .Select(g => new UnknownFile(g.Count == 1 ? Path.GetFileName(g[0].First().FilePath) : NameOf(Path.GetDirectoryName(g[0].OrderBy(f => f.FilePath, StringComparer.Ordinal).First().FilePath)!),
             [.. g.SelectMany(f => f).Select(f => f.FilePath).Order(StringComparer.Ordinal)], g.Sum(f => f.Count() >= f.Max(x => x.HardlinkCount) ? f.First().Allocated : 0)))
         .OrderByDescending(f => f.Size).ToList();
 
-    // Not a folder that holds many downloads, such as torrents/movies.
-    private static bool LooksLikeRelease(IGrouping<string, IGrouping<string?, FileRecord>> folder) => Path.GetFileName(folder.Key).Any(char.IsDigit);
+    // Not a folder that holds many downloads, such as torrents/movies-4k. The files of a release start like its folder.
+    private static bool LooksLikeRelease(IGrouping<string, IGrouping<string?, FileRecord>> folder)
+    {
+        static string FirstWord(string path) => Path.GetFileName(path).Split(['.', ' ', '_', '-'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return IsSeason(folder.Key) || folder.All(files => files.Any(f => FirstWord(f.FilePath).Equals(FirstWord(folder.Key), StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // Such as Season 1 and Saison 01, which say nothing without the show.
+    private static bool IsSeason(string folder) => Path.GetFileName(folder).Split(' ') is [var word, var number] && int.TryParse(number, out _)
+        && (word.Equals("Season", StringComparison.OrdinalIgnoreCase) || word.Equals("Saison", StringComparison.OrdinalIgnoreCase));
+
+    private static string NameOf(string folder) => IsSeason(folder) ? $"{Path.GetFileName(Path.GetDirectoryName(folder))} · {Path.GetFileName(folder)}" : Path.GetFileName(folder);
 
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 }

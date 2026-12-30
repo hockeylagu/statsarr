@@ -1,0 +1,52 @@
+@using Statsarr.Components.Dashboard
+@using Statsarr.Services
+@inject IAppConfigService Config
+
+@* Files on the disk, below the folder they are in. The root folder is the same for all, so it is left out. *@
+<div class="long-list" tabindex="0" role="region" aria-label="@Label">
+    @foreach (var (index, folder) in Paths.GroupBy(FolderOf).Index())
+    {
+        if (Collapse && folder.Count() > 1)
+        {
+            var (open, id) = (_open.Contains(folder.Key), $"files-{index}");
+            <div class="break-any" @key="folder.Key">
+                <PanelRow Label="@folder.Key" Value="@($"{folder.Count():N0} files")" Open="open" Controls="@id" OnToggle="() => { if (!_open.Remove(folder.Key)) _open.Add(folder.Key); }" />
+                <MudCollapse Expanded="open" id="@id">@Names(folder)</MudCollapse>
+            </div>
+            continue;
+        }
+        <MudText Typo="Typo.body2" Class="mt-2 break-any" @key="folder.Key">@folder.Key</MudText>
+        @Names(folder)
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<string> Paths { get; set; } = [];
+    [Parameter] public string Label { get; set; } = "Files";
+
+    /// <summary>Folders with several files, such as a season, start closed.</summary>
+    [Parameter] public bool Collapse { get; set; }
+
+    private string _root = "";
+    private readonly HashSet<string> _open = [];
+
+    private static RenderFragment Names(IEnumerable<string> paths) => @<text>
+        @foreach (var path in paths)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 ml-3 break-any" @key="path">@path[(path.LastIndexOfAny(['/', '\\']) + 1)..]</MudText>
+        }
+    </text>;
+
+    protected override async Task OnInitializedAsync() => _root = (await Config.GetConfigAsync()).RootScanFolder ?? "";
+
+    private string FolderOf(string path) => Below(_root, Parent(path));
+
+    public static string Parent(string path) => path[..Math.Max(0, path.LastIndexOfAny(['/', '\\']))];
+
+    /// <summary>A path without the root folder, or all of it when it is somewhere else.</summary>
+    public static string Below(string? root, string path)
+    {
+        root = root?.TrimEnd('/', '\\') ?? "";
+        return root != "" && path.Length > root.Length && path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && path[root.Length] is '/' or '\\' ? path[(root.Length + 1)..] : path;
+    }
+}

@@ -56,7 +56,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
             for (var tries = 0; tries < 5 && failed.Count == 0 && results[files].State == PlaceState.Left && !StaysForTorrents(files, results[files], kept); tries++)
             {
                 await Task.Delay(Pause);
-                var (again, more) = await check.CheckAsync([files]);
+                var (again, more) = await check.CheckAsync([files], library: chosen.Any(p => p.App is "Radarr" or "Sonarr"));
                 (results[files], changed) = (again[files], changed || more);
             }
         }

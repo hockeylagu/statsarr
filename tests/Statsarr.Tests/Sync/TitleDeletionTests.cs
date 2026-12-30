@@ -1,7 +1,15 @@
 using System.Net;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
+using Moq;
+using MudBlazor.Services;
 using Statsarr.Clients;
+using Statsarr.Components.Shared;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -328,5 +336,70 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.Equal((true, false), ((await PackAsync()).HasOthers, (await PackAsync()).IsSuggested));
         second.RetentionPolicy = RetentionPolicyType.Delete;
         Assert.Equal((false, true), ((await PackAsync()).HasOthers, (await PackAsync()).IsSuggested));
+    }
+
+    [Theory]
+    [InlineData(false, null, false)] // A torrent leaves nothing behind.
+    [InlineData(true, ".RecycleBin", false)]
+    [InlineData(true, "manager/.RecycleBin", false)] // Somewhere else, but the last scan found files in it.
+    [InlineData(true, "bin", true)] // Not known as a recycle bin, so a scan has to find out.
+    public async Task TheDeletedFilesAreReadRightAway(bool library, string? bin, bool waits)
+    {
+        string At(params string[] parts) => Path.Combine([_root, .. parts.SelectMany(p => p.Split('/'))]);
+        var elsewhere = bin?.Contains('/') == true;
+        var place = elsewhere ? At("torrents", bin!) : At("media", bin ?? "");
+        Directory.CreateDirectory(At("media", "Up"));
+        if (elsewhere) Directory.CreateDirectory(place);
+        var (file, other) = (At("media", "Up", "up.mkv"), elsewhere ? Path.Combine(place, "other.mkv") : At("media", "other.mkv"));
+        File.WriteAllText(file, "x");
+        File.WriteAllText(other, "y");
+        using (var db = Db())
+        {
+            db.FileRecords.AddRange(new FileRecord { FilePath = file, Size = 1, Identity = "1" }, new FileRecord { FilePath = other, Size = 1, Identity = "2" });
+            db.SaveChanges();
+        }
+        using var provider = new ServiceCollection().AddScoped(_ => Db()).BuildServiceProvider();
+        var scanner = new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+        var http = new HttpClient(new StubHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var check = new DeletionCheck(_factory, new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance),
+            new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance), new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, scanner: scanner);
+
+        if (bin == null) File.Delete(file);
+        else
+        {
+            Directory.CreateDirectory(place);
+            Directory.Move(At("media", "Up"), Path.Combine(place, "Up"));
+        }
+        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = file };
+        Assert.Equal(PlaceState.Deleted, (await check.CheckAsync([files], library: library)).Results[files].State);
+
+        string[] expected = waits ? [file] : bin == null ? [] : [Path.Combine(place, "Up", "up.mkv")];
+        Assert.Equal(expected.Append(other).Order(), Db().FileRecords.Select(f => f.FilePath).ToList().Order());
+    }
+
+    [Theory]
+    [InlineData("sonarr", "Sonarr")]
+    [InlineData("Sonarr 4K", "Sonarr 4K")]
+    [InlineData("TV", "Sonarr (TV)")]
+    public void TheAppIsNamedOnce(string instance, string expected) => Assert.Equal(expected, DeleteDialog.NameOf(Show with { Name = instance }));
+
+    [Fact]
+    public async Task FilesAreListedBelowTheirFolder_WithoutTheRoot()
+    {
+        var config = new Mock<IAppConfigService>();
+        config.Setup(c => c.GetConfigAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new AppConfig { RootScanFolder = "/data" });
+        await using var services = new ServiceCollection().AddLogging().AddMudServices().AddSingleton(Mock.Of<IJSRuntime>()).AddSingleton(config.Object).BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        Task<string> DrawAsync(bool collapse) => renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<FilePaths>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(FilePaths.Paths)] = new[] { "/data/tv/Up/1.mkv", "/data/tv/Up/2.mkv", "/data2/tv/3.mkv" }, [nameof(FilePaths.Collapse)] = collapse
+        }))).ToHtmlString());
+        string[] texts = [.. System.Text.RegularExpressions.Regex.Matches(await DrawAsync(false), ">([^<>]+)<").Select(m => m.Groups[1].Value.Trim()).Where(t => t != "")];
+        Assert.Equal(["tv/Up", "1.mkv", "2.mkv", "/data2/tv", "3.mkv"], texts);
+
+        // Only a folder with several files closes.
+        var closed = await DrawAsync(true);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(closed, "aria-expanded=\"false\""));
+        Assert.Contains("2 files", closed);
     }
 }
