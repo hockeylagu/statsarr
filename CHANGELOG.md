@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- The delete dialog shows the real folder of every file of a torrent, also when qBittorrent has that folder under another name.
+
 ## [0.5.3] - 2026-12-31
 
 ### Changed

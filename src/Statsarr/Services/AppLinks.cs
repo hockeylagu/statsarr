@@ -129,11 +129,13 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
         var kept = AppLinks.Torrents(Parts(others.Concat(otherTitles))).Select(t => (t.QbittorrentInstanceId, t.Hash)).ToHashSet();
         var torrents = AppLinks.Torrents(parts).ToList();
         var hashes = torrents.Select(t => t.Hash).ToHashSet();
-        var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.Name }).ToListAsync(ct))
-            .ToLookup(f => f.TorrentHash, f => f.Name, StringComparer.OrdinalIgnoreCase);
+        var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.Name, f.Size }).ToListAsync(ct))
+            .ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase);
+        var sizes = contents.SelectMany(t => t.Select(f => f.Size)).Distinct().ToList();
+        var scan = new AllocationVerifier.ScanIndex(await db.FileRecords.AsNoTracking().Where(f => f.Identity != null && f.LastScanned != FileRecord.Gone && sizes.Contains(f.Size)).ToListAsync(ct));
         places.AddRange(torrents.Select(t => new DeletePlace("qBittorrent", t.Name,
             string.Join(" · ", new[] { qbit.GetValueOrDefault(t.QbittorrentInstanceId), t.Category, QbittorrentState.Label(t.State) }.Where(text => !string.IsNullOrEmpty(text))),
-            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, Contents = Contents("", contents[t.Hash].Select(name => $"{t.SavePath.TrimEnd('/', '\\')}/{name}")) }));
+            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, Contents = Contents("", contents[t.Hash].Select(f => PathOf(t.SavePath, f.Name, f.Size, scan))) }));
 
         // Radarr and Sonarr delete the file that Plex shows.
         var onlyInPlex = Parts(rows.Where(r => Parts([r]).All(p => (p.RadarrMovie == null || !inRadarr.Contains(p.RadarrMovie.Id)) && p.SonarrSeries == null && p.SonarrEpisode == null)));
@@ -153,6 +155,15 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
 
     private static IEnumerable<SonarrEpisodeRecord> Episodes(IEnumerable<MatchedMediaEntry> parts) =>
         parts.SelectMany(p => p.AdditionalSonarrEpisodes.Append(p.SonarrEpisode).Append(p.SonarrEpisode2)).OfType<SonarrEpisodeRecord>();
+
+    /// <summary>Where the scan has a file of a torrent, or else what qBittorrent calls it. Another qBittorrent can have another folder under the same name.</summary>
+    private static string PathOf(string savePath, string name, long size, AllocationVerifier.ScanIndex scan)
+    {
+        var folder = savePath.TrimEnd('/', '\\');
+        var path = $"{folder}/{name}";
+        // Many torrents have the same small files, so all of its name has to be the same.
+        return scan.Find(path, size)?.FilePath is { } found && AllocationVerifier.ScanIndex.EndsWith(found, name.Contains('/') ? name : $"{NameOf(folder)}/{name}") ? found : path;
+    }
 
     private static string Contents(string folder, IEnumerable<string?> files) =>
         string.Join("\n", files.OfType<string>().Distinct().Order().Prepend(folder == "" ? "" : $"{folder.TrimEnd('/', '\\')}/").Where(path => path != ""));

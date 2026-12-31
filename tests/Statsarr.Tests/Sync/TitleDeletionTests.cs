@@ -361,6 +361,30 @@ public sealed class TitleDeletionTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFilesOfATorrentHaveTheFolderOfTheScan()
+    {
+        TorrentRecord torrent = new()
+        {
+            QbittorrentInstanceId = 1, Hash = "two", Name = "Up", SavePath = "/data/torrents/movies", State = "stoppedUP",
+            Files = [new() { TorrentHash = "two", Name = "Up/up.mkv", Size = 90 }, new() { TorrentHash = "two", Name = "Up/up.nfo", Size = 5 }, new() { TorrentHash = "two", Name = "Up/new.srt", Size = 6 }]
+        };
+        using (var db = _factory.CreateDbContext())
+        {
+            db.TorrentRecords.Add(torrent);
+            db.FileRecords.AddRange(
+                new() { FilePath = @"D:\torrents_2\movies\Up\up.mkv", Size = 90, Identity = "a" },
+                new() { FilePath = @"D:\torrents_2\movies\Up\up.nfo", Size = 5, Identity = "b" },
+                // The same small file of another torrent.
+                new() { FilePath = @"D:\torrents_2\movies\Other\new.srt", Size = 6, Identity = "c" });
+            await db.SaveChangesAsync();
+        }
+
+        var places = await new AppLinkService(_factory).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []);
+
+        Assert.Equal(["/data/torrents/movies/Up/new.srt", @"D:\torrents_2\movies\Up\up.mkv", @"D:\torrents_2\movies\Up\up.nfo"], TitleDeletion.Split(places, places, []).Going.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task APackWithAnotherTitleIsNotChosen_UnlessThatIsMarkedToo()
     {
         TorrentRecord Pack() => new() { QbittorrentInstanceId = 1, Hash = "pack", Name = "Trilogy", State = "stoppedUP" };
