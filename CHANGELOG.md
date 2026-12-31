@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-31
+
 ### Fixed
 
 - The delete dialog no longer jumps or flickers when you open a folder in its list of files. The names that the apps use for a folder are now in the opened folder, so a phone shows them too.
@@ -467,7 +469,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/hockeylagu/statsarr/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/hockeylagu/statsarr/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/hockeylagu/statsarr/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/hockeylagu/statsarr/compare/v0.5.3...v0.5.4
