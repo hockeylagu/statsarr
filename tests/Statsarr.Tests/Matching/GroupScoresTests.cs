@@ -23,7 +23,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         TitleSummary Row(IEnumerable<TitleSummary> all, string file) => all.Single(r => r.FileName == file);
         Assert.True(Row(rows, "Right.2004.mkv").DeletionScore > 0);
 
-        await _library.Policies.KeepAsync(Row(rows, "Left.2003.mkv"), null);
+        await _library.Policies.KeepAsync([Row(rows, "Left.2003.mkv")], null);
         Assert.Equal("Protected: Shares torrent pack with a protected title", Row(await _library.Matching.GetMatchSummaryAsync(), "Right.2004.mkv").DeletionRule);
 
         await _library.Policies.UnkeepAsync([Row(rows, "Left.2003.mkv")]);
@@ -36,7 +36,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         var left = await RowAsync("Left.2003.mkv");
         Assert.All((await CalculatedAsync()).Values, c => Assert.Equal(0, c));
 
-        await _library.Policies.KeepAsync(left, null);
+        await _library.Policies.KeepAsync([left], null);
         Assert.True(await _library.Matching.UpdateMatchesAsync());
         Assert.False(await _library.Matching.UpdateMatchesAsync());
         Assert.Equal(["Left.2003.mkv", "Right.2004.mkv"], (await CalculatedAsync()).Where(c => c.Value > 0).Select(c => c.Key).Order());
@@ -51,7 +51,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
     [Fact]
     public async Task DeletingOnlyLoadsTheTitleAndWhatSharesItsTorrent()
     {
-        await _library.Policies.MarkForDeletionAsync(await RowAsync("Left.2003.mkv"));
+        await _library.Policies.MarkForDeletionAsync([await RowAsync("Left.2003.mkv")]);
 
         var group = await _library.Matching.GetGroupsAsync(["TMDB:3"]);
 
@@ -70,7 +70,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         var left = await RowAsync("Left.2003.mkv");
         // As when it is made while everything is calculated, and the app stops right after.
         var (before, entries) = (await _library.Store.GetStateAsync(), await _library.Matching.GetMatchedMediaAsync());
-        await _library.Policies.KeepAsync(left, null);
+        await _library.Policies.KeepAsync([left], null);
         await _library.Store.SaveAsync(entries, before);
         _library.Restart();
         Assert.Equal("Protected: Keep forever", (await RowAsync("Left.2003.mkv")).DeletionRule);
@@ -131,15 +131,15 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         var ended = rows.Where(r => r.StableKey == "tvdb:11").ToList();
         Assert.Equal(3, ended.Count);
 
-        await _library.Policies.MarkForDeletionAsync(one);
+        await _library.Policies.MarkForDeletionAsync([one]);
         await CheckCleanupsAsync(1);
         // The file counts once.
-        await _library.Policies.MarkForDeletionAsync(again);
+        await _library.Policies.MarkForDeletionAsync([again]);
         await CheckCleanupsAsync(1);
         // Still marked by the other one.
         await _library.Policies.UnmarkAsync([one]);
         await CheckCleanupsAsync(1);
-        foreach (var season in ended) await _library.Policies.MarkForDeletionAsync(season);
+        foreach (var season in ended) await _library.Policies.MarkForDeletionAsync([season]);
         await CheckCleanupsAsync(4);
         await _library.Policies.UnmarkAsync([again]);
         await CheckCleanupsAsync(3);

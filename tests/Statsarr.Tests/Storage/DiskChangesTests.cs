@@ -241,11 +241,11 @@ public sealed class DiskChangesTests : IDisposable
         var policies = Parts.Policies(factory);
         var left = Assert.Single(await service.LoadAsync());
         Assert.Null(left.Kept);
-        foreach (var row in left.KeepRows) await policies.KeepAsync(row, "Favorite");
+        foreach (var row in left.KeepRows) await policies.KeepAsync([row], "Favorite");
         Assert.Equal("Favorite", Assert.Single(await service.LoadAsync()).Kept?.Notes);
         await policies.UnkeepAsync(left.KeepRows, true);
         Assert.Null(Assert.Single(await service.LoadAsync()).Kept);
-        foreach (var row in left.KeepRows) await policies.KeepAsync(row, null, DateOnly.FromDateTime(DateTime.Now).AddDays(-1));
+        foreach (var row in left.KeepRows) await policies.KeepAsync([row], null, DateOnly.FromDateTime(DateTime.Now).AddDays(-1));
         Assert.Null(Assert.Single(await service.LoadAsync()).Kept);
         // A file right in the library has no folder of its own.
         Assert.Equal(["Up (2009)"], UnknownFiles.TitleFolders(["/plex/movies/Up (2009)/a/b.mkv", "/plex/movies/loose.mkv", "/else/x/y.mkv"], ["/plex", "/plex/movies"]));
@@ -359,7 +359,7 @@ public sealed class DiskChangesTests : IDisposable
 
         // Someone kept it on another page.
         var row = Assert.Single((await service.LoadAsync()).Single(f => f.Name == "loose.mkv").KeepRows);
-        await Parts.Policies(factory).KeepAsync(row, null);
+        await Parts.Policies(factory).KeepAsync([row], null);
         await Refused("loose.mkv is kept now", episode, loose);
         await Parts.Policies(factory).UnkeepAsync([row], true);
 

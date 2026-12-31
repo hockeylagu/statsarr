@@ -5,21 +5,22 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 /// <summary>Marks, keeps and releases titles for a page: says what was done, with a way back.</summary>
-public sealed class Decisions(IRetentionPolicyService policies, ISnackbar snackbar, ILogger<Decisions> logger)
+public sealed class Decisions(ISnackbar snackbar, ILogger<Decisions> logger)
 {
     /// <summary>A choice was taken back, maybe one that was made on another page.</summary>
     public event Func<Task>? Undone;
 
     /// <param name="what">The title, or how many titles.</param>
     /// <param name="done">What to say when it worked.</param>
+    /// <param name="change">Makes the choice, and returns what takes it back.</param>
     /// <param name="undone">Runs before the pages load their titles again.</param>
     /// <returns>False when nothing changed. The message for that is shown already.</returns>
-    public async Task<bool> ChangeAsync(string what, string done, Func<Task> change, Action? undone = null)
+    public async Task<bool> ChangeAsync(string what, string done, Func<Task<Func<Task>>> change, Action? undone = null)
     {
         Func<Task> undo;
         try
         {
-            undo = await policies.ChangeTogetherAsync(change);
+            undo = await change();
         }
         catch (Exception ex)
         {

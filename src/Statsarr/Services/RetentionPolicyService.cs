@@ -45,13 +45,17 @@ public class RetentionPolicyService : IRetentionPolicyService
         };
     }
 
-    // Every title that a choice was about, or is now, gets another score.
-    private Task SaveAsync(AppDbContext db, CancellationToken ct)
+    // Every title that a choice was about, or is now, gets another score. Only what this call changed can be taken back with it.
+    private async Task<Func<Task>> SaveAsync(AppDbContext db, CancellationToken ct)
     {
+        var changes = db.ChangeTracker.Entries<RetentionPolicyRecord>().Where(e => e.State != EntityState.Unchanged)
+            .Select(e => new Change(e.Entity.StableKey, e.State == EntityState.Added ? null : (RetentionPolicyRecord)e.OriginalValues.ToObject(),
+                e.State == EntityState.Deleted ? null : (RetentionPolicyRecord)e.CurrentValues.ToObject())).ToList();
         var keys = db.ChangeTracker.Entries<RetentionPolicyRecord>().Where(e => e.State != EntityState.Unchanged)
             .SelectMany(e => e.State == EntityState.Added ? PolicyKeys(e.Entity) : PolicyKeys(e.Entity).Concat(PolicyKeys((RetentionPolicyRecord)e.OriginalValues.ToObject())))
             .Distinct().ToList();
-        return _matchStore.SaveChoiceAsync(db, keys, ct);
+        await _matchStore.SaveChoiceAsync(db, keys, ct);
+        return () => UndoAsync(changes);
     }
 
     public async Task<List<RetentionPolicyRecord>> GetPoliciesAsync(CancellationToken ct = default)
@@ -126,12 +130,12 @@ public class RetentionPolicyService : IRetentionPolicyService
         LogSet(existing, before);
     }
 
-    public Task<string> KeepAsync(TitleSummary row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
-        SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever,
+    public Task<Func<Task>> KeepAsync(IReadOnlyCollection<TitleSummary> rows, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
+        SetItemsAsync(rows, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever,
             string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), until, ct);
 
-    public Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
-        KeepAsync(new TitleSummary { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }, reason, until, ct);
+    public Task<Func<Task>> SkipNextSeasonsAsync(SonarrSeriesRecord series, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
+        KeepAsync([new() { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }], reason, until, ct);
 
     // The prefix keeps this choice apart from the ones about deleting the show.
     private const string SkipPrefix = "next:";
@@ -149,10 +153,10 @@ public class RetentionPolicyService : IRetentionPolicyService
         .Where(p => p.StableKey.StartsWith(SkipPrefix) && (p.KeepUntilDate == null || p.KeepUntilDate >= DateOnly.FromDateTime(DateTime.Now)))
         .ToDictionary(p => p.StableKey);
 
-    public Task<string> MarkForDeletionAsync(TitleSummary row, CancellationToken ct = default) =>
-        SetItemAsync(row, RetentionPolicyType.Delete, null, null, ct);
+    public Task<Func<Task>> MarkForDeletionAsync(IReadOnlyCollection<TitleSummary> rows, CancellationToken ct = default) =>
+        SetItemsAsync(rows, RetentionPolicyType.Delete, null, null, ct);
 
-    public async Task<string> MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default)
+    public async Task MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default)
     {
         // A protection of the title wins over the mark. For a show it covers the other seasons too, so it is not dropped here.
         var keys = Identities(entry);
@@ -162,43 +166,49 @@ public class RetentionPolicyService : IRetentionPolicyService
             if (IsShowKey(keys[0])) throw new InvalidOperationException("The whole show is kept. Set it to Standard first.");
             await SetPolicyAsync(entry, RetentionPolicyType.Standard, ct: ct);
         }
-        return await MarkForDeletionAsync(new TitleSummary
+        await MarkForDeletionAsync([new()
         {
             FileName = entry.FileName, StableKey = ResolveStableKey(entry), IsSeasonGroup = entry.IsSeasonGroup, SeasonNumber = entry.SeasonNumber, IsVersion = entry.IsVersion
-        }, ct);
+        }], ct);
     }
 
     /// <summary>The key of the choice made for this row alone, or for all of its show.</summary>
     public static string ItemKey(TitleSummary row) => row.IsWholeShow ? row.StableKey
         : row.IsVersion && IsMovieKey(row.StableKey) ? VersionKey(row.StableKey, row.FileName) : ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
 
-    private async Task<string> SetItemAsync(TitleSummary row, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
+    private async Task<Func<Task>> SetItemsAsync(IReadOnlyCollection<TitleSummary> rows, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
     {
-        var key = ItemKey(row);
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var record = await db.RetentionPolicies.FirstOrDefaultAsync(p => p.StableKey == key, ct)
-            // The show can be stored under another of its ids.
-            ?? (row.IsWholeShow ? (await db.RetentionPolicies.ToListAsync(ct)).FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
-        var before = record == null ? "" : Choice(record);
-        if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
-        record.MediaType = row.IsWholeShow || IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
-        record.Title = row.FileName;
-        record.Policy = policy;
-        record.KeepUntilDate = until;
-        record.Notes = notes;
-        record.UpdatedAt = DateTime.UtcNow;
-        await SaveAsync(db, ct);
-        LogSet(record, before);
-        return record.StableKey;
+        var all = await db.RetentionPolicies.ToListAsync(ct);
+        List<(RetentionPolicyRecord Record, string Before)> set = [];
+        foreach (var row in rows.DistinctBy(ItemKey))
+        {
+            var key = ItemKey(row);
+            var record = all.FirstOrDefault(p => p.StableKey == key)
+                // The show can be stored under another of its ids.
+                ?? (row.IsWholeShow ? all.FirstOrDefault(p => PolicyKeys(p).Contains(key)) : null);
+            var before = record == null ? "" : Choice(record);
+            if (record == null) db.RetentionPolicies.Add(record = new RetentionPolicyRecord { StableKey = key });
+            record.MediaType = row.IsWholeShow || IsShowKey(row.StableKey) ? "series" : IsMovieKey(row.StableKey) ? "movie" : "file";
+            record.Title = row.FileName;
+            record.Policy = policy;
+            record.KeepUntilDate = until;
+            record.Notes = notes;
+            record.UpdatedAt = DateTime.UtcNow;
+            set.Add((record, before));
+        }
+        var undo = await SaveAsync(db, ct);
+        foreach (var (record, before) in set) LogSet(record, before);
+        return undo;
     }
 
-    public Task UnmarkAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
+    public Task<Func<Task>> UnmarkAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
         RemoveAsync(rows, onlyThese, p => p.Policy == RetentionPolicyType.Delete, ct);
 
-    public Task UnkeepAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
+    public Task<Func<Task>> UnkeepAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
         RemoveAsync(rows, onlyThese, p => p.Policy is RetentionPolicyType.KeepForever or RetentionPolicyType.KeepUntilDate or RetentionPolicyType.HighReplayValue, ct);
 
-    private async Task RemoveAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
+    private async Task<Func<Task>> RemoveAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
     {
         // The choice can be on the row or on its show.
         var keys = rows.Select(ItemKey).ToHashSet();
@@ -207,52 +217,37 @@ public class RetentionPolicyService : IRetentionPolicyService
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         var marks = (await db.RetentionPolicies.ToListAsync(ct)).Where(which)
             .Where(p => PolicyKeys(p).Any(keys.Contains)).ToList();
-        if (marks.Count == 0) return;
+        if (marks.Count == 0) return () => Task.CompletedTask;
         db.RetentionPolicies.RemoveRange(marks);
-        await SaveAsync(db, ct);
+        var undo = await SaveAsync(db, ct);
         LogRemoved(marks);
+        return undo;
     }
 
-    public async Task<Func<Task>> ChangeTogetherAsync(Func<Task> change)
+    /// <summary>One choice as it was and as it became. Null where there was none.</summary>
+    private sealed record Change(string Key, RetentionPolicyRecord? Before, RetentionPolicyRecord? After);
+
+    private static (RetentionPolicyType, DateOnly?, string?, DateTime)? State(RetentionPolicyRecord? record) =>
+        record == null ? null : (record.Policy, record.KeepUntilDate, record.Notes, record.UpdatedAt);
+
+    /// <summary>Takes back these changes, except where something changed again since.</summary>
+    private async Task UndoAsync(List<Change> changes)
     {
-        var before = await GetPoliciesAsync();
-        try
-        {
-            await change();
-        }
-        catch
-        {
-            await RestoreAsync(before, await GetPoliciesAsync());
-            throw;
-        }
-        var after = await GetPoliciesAsync();
-        return () => RestoreAsync(before, after);
-    }
-
-    /// <summary>Takes back what changed between the two, except where something changed again since.</summary>
-    private async Task RestoreAsync(List<RetentionPolicyRecord> before, List<RetentionPolicyRecord> after)
-    {
-        static (RetentionPolicyType, DateOnly?, string?, DateTime)? State(RetentionPolicyRecord? record) =>
-            record == null ? null : (record.Policy, record.KeepUntilDate, record.Notes, record.UpdatedAt);
-
-        var (old, made) = (before.ToDictionary(p => p.StableKey), after.ToDictionary(p => p.StableKey));
-        var changed = old.Keys.Union(made.Keys).Where(k => State(old.GetValueOrDefault(k)) != State(made.GetValueOrDefault(k))).ToList();
-        if (changed.Count == 0) return;
-
+        if (changes.Count == 0) return;
         using var db = await _dbContextFactory.CreateDbContextAsync();
         var now = (await db.RetentionPolicies.ToListAsync()).ToDictionary(p => p.StableKey);
         List<string> skipped = [];
         List<RetentionPolicyRecord> removed = [];
         List<(RetentionPolicyRecord Record, string Before)> restored = [];
-        foreach (var key in changed)
+        foreach (var (key, old, made) in changes)
         {
             var current = now.GetValueOrDefault(key);
-            if (State(current) != State(made.GetValueOrDefault(key)))
+            if (State(current) != State(made))
             {
-                skipped.Add((current ?? made.GetValueOrDefault(key) ?? old[key]).Title);
+                skipped.Add((current ?? made ?? old)!.Title);
                 continue;
             }
-            if (!old.TryGetValue(key, out var record))
+            if (old is not { } record)
             {
                 db.RetentionPolicies.Remove(current!);
                 removed.Add(current!);

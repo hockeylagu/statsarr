@@ -155,15 +155,12 @@ else
     private async Task KeepAsync(UnknownFile item)
     {
         if (await KeepDialog.ShowAsync(Dialogs, item.Name) is not { } choice) return;
-        await ChangeChoiceAsync(item, $"Kept {item.Name}", async () =>
-        {
-            foreach (var row in item.KeepRows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-        });
+        await ChangeChoiceAsync(item, $"Kept {item.Name}", () => Policies.KeepAsync(item.KeepRows, choice.Reason, choice.Until));
     }
 
     private Task UnkeepAsync(UnknownFile item) => ChangeChoiceAsync(item, $"Stopped keeping {item.Name}", () => Policies.UnkeepAsync(item.KeepRows, true));
 
-    private async Task ChangeChoiceAsync(UnknownFile item, string done, Func<Task> change)
+    private async Task ChangeChoiceAsync(UnknownFile item, string done, Func<Task<Func<Task>>> change)
     {
         _changing = true;
         try

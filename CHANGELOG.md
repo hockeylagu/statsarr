@@ -7,6 +7,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - Deleting a title asks qBittorrent first whether a torrent got a label to keep, such as `lts`, or started seeding since the last sync. If so, or if it can't be checked, nothing is deleted.
+- **Undo** and a change that fails no longer take back a choice that someone else made at the same time.
 
 ## [0.5.5] - 2026-12-31
 

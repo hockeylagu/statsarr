@@ -31,11 +31,8 @@ public sealed class GroupScoresEveryChoiceTests : GroupScoresTestBase
                 FileName = row.FileName, StableKey = row.StableKey, IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber,
                 IsWholeShow = row.IsSeasonGroup && random.Next(2) == 0, IsVersion = row.Title.StartsWith("Twice")
             };
-            undo.Add(await policies.ChangeTogetherAsync(async () =>
-            {
-                if (random.Next(3) == 0) await policies.KeepAsync(part, "test", random.Next(2) == 0 ? DateOnly.FromDateTime(DateTime.Now).AddDays(9) : null);
-                else await policies.MarkForDeletionAsync(part);
-            }));
+            undo.Add(random.Next(3) == 0 ? await policies.KeepAsync([part], "test", random.Next(2) == 0 ? DateOnly.FromDateTime(DateTime.Now).AddDays(9) : null)
+                : await policies.MarkForDeletionAsync([part]));
             await CheckAsync();
             if (random.Next(3) != 0) continue;
             await undo[^1]();

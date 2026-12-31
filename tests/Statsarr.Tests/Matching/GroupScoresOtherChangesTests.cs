@@ -30,10 +30,10 @@ public sealed class GroupScoresOtherChangesTests : GroupScoresTestBase
         await CheckAsync();
         foreach (var file in new[] { "Left.2003.mkv", "Right.2004.mkv" })
         {
-            await _library.Policies.MarkForDeletionAsync(await RowAsync(file));
+            await _library.Policies.MarkForDeletionAsync([await RowAsync(file)]);
             await CheckAsync();
         }
-        await _library.Policies.KeepAsync(await RowAsync("Left.2003.mkv"), null);
+        await _library.Policies.KeepAsync([await RowAsync("Left.2003.mkv")], null);
         await CheckAsync();
     }
 
@@ -120,7 +120,7 @@ public sealed class GroupScoresOtherChangesTests : GroupScoresTestBase
         await CheckAsync();
 
         // A keep that ended. The scores were made on another day.
-        await _library.Policies.KeepAsync(await RowAsync("Alone.2001.mkv"), null, DateOnly.FromDateTime(DateTime.Now));
+        await _library.Policies.KeepAsync([await RowAsync("Alone.2001.mkv")], null, DateOnly.FromDateTime(DateTime.Now));
         Assert.StartsWith("Protected: Keep until", (await RowAsync("Alone.2001.mkv")).DeletionRule);
         using (var db = _library.Factory.CreateDbContext())
         {

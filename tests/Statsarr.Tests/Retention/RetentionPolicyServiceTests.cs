@@ -165,7 +165,8 @@ public class RetentionPolicyServiceTests
         var second = CreateSeason(2);
         var third = CreateSeason(3);
 
-        var key = await policies.KeepAsync(Row(second), " Want to watch ");
+        var key = RetentionPolicyService.ItemKey(Row(second));
+        await policies.KeepAsync([Row(second)], " Want to watch ");
         await engine.PopulateDeletionPrioritiesAsync([second, third]);
 
         Assert.True(second.IsPolicyProtected);
@@ -189,11 +190,11 @@ public class RetentionPolicyServiceTests
         var movie = CreateMovie(tmdbId: 5);
         var today = DateOnly.FromDateTime(DateTime.Now);
 
-        await policies.KeepAsync(Row(movie), "Favorite", today.AddMonths(6));
+        await policies.KeepAsync([Row(movie)], "Favorite", today.AddMonths(6));
         await engine.PopulateDeletionPrioritiesAsync([movie]);
         Assert.Equal(today.AddMonths(6), movie.RetentionKeepUntil);
 
-        await policies.KeepAsync(Row(movie), "Favorite", today.AddDays(-1));
+        await policies.KeepAsync([Row(movie)], "Favorite", today.AddDays(-1));
         await engine.PopulateDeletionPrioritiesAsync([movie]);
         Assert.False(movie.IsPolicyProtected);
         Assert.Single(await policies.GetPoliciesAsync());
@@ -205,8 +206,8 @@ public class RetentionPolicyServiceTests
         using var factory = TestDbContextFactory.CreateInMemory();
         var policies = Parts.Policies(factory);
         var season = CreateSeason(2);
-        await policies.KeepAsync(Row(season), "Favorite");
-        await policies.KeepAsync(Row(CreateSeason(3)), "Favorite");
+        await policies.KeepAsync([Row(season)], "Favorite");
+        await policies.KeepAsync([Row(CreateSeason(3))], "Favorite");
 
         await policies.SetPolicyAsync(season, RetentionPolicyType.Standard);
 
@@ -225,7 +226,8 @@ public class RetentionPolicyServiceTests
         await engine.PopulateDeletionPrioritiesAsync([season]);
         Assert.True(season.ShouldUnmonitor);
 
-        var key = await policies.SkipNextSeasonsAsync(series, "Favorite");
+        var key = RetentionPolicyService.SkipKey(series);
+        await policies.SkipNextSeasonsAsync(series, "Favorite");
         await engine.PopulateDeletionPrioritiesAsync([season]);
         Assert.False(season.ShouldUnmonitor);
         // It is not a choice about deleting the show.
@@ -252,7 +254,7 @@ public class RetentionPolicyServiceTests
         // A season shows one of its episodes.
         season.PlexEpisode = season.GroupedEntries[0].PlexEpisode;
         (series.Status, series.Monitored, series.MonitorsNext, series.MonitorsNewSeasons, series.EmptySeasons) = ("continuing", true, true, true, "3");
-        await policies.KeepAsync(new TitleSummary { FileName = "Friends", StableKey = policies.ResolveStableKey(season), IsWholeShow = true }, "Favorite");
+        await policies.KeepAsync([new TitleSummary { FileName = "Friends", StableKey = policies.ResolveStableKey(season), IsWholeShow = true }], "Favorite");
         await engine.PopulateDeletionPrioritiesAsync([season]);
 
         Assert.True(season.IsPolicyProtected);
@@ -276,9 +278,9 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         var policies = Parts.Policies(factory);
-        await policies.KeepAsync(Row(CreateSeason(1)), "Favorite");
-        await policies.KeepAsync(Row(CreateSeason(2)), "Favorite");
-        await policies.MarkForDeletionAsync(Row(CreateSeason(3)));
+        await policies.KeepAsync([Row(CreateSeason(1))], "Favorite");
+        await policies.KeepAsync([Row(CreateSeason(2))], "Favorite");
+        await policies.MarkForDeletionAsync([Row(CreateSeason(3))]);
 
         await policies.UnkeepAsync([Row(CreateSeason(1)), Row(CreateSeason(3))]);
 
@@ -292,8 +294,8 @@ public class RetentionPolicyServiceTests
         var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
-        await policies.KeepAsync(Row(show[1]), "Favorite");
-        await policies.KeepAsync(new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true },
+        await policies.KeepAsync([Row(show[1])], "Favorite");
+        await policies.KeepAsync([new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true }],
             "Want to watch", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
 
         await policies.UnkeepAsync([Row(show[1])], onlyThese: true);
@@ -321,24 +323,24 @@ public class RetentionPolicyServiceTests
 
         Assert.Equal((none, none, false), State(await Scope(1)));
 
-        await policies.MarkForDeletionAsync(Row(show[0]));
+        await policies.MarkForDeletionAsync([Row(show[0])]);
         Assert.Equal((none, mark, false), State(await Scope(1)));
         Assert.Equal((none, none, false), State(await Scope(2)));
         // The show is not marked, so one of the others stands for it.
         Assert.NotEqual(show[0], (await Scope(1)).Title);
 
-        await policies.MarkForDeletionAsync(whole);
+        await policies.MarkForDeletionAsync([whole]);
         Assert.Equal((mark, none, true), State(await Scope(2)));
 
         // Keeping one season is stronger than the mark on the show.
-        await policies.KeepAsync(Row(show[1]), "Favorite");
+        await policies.KeepAsync([Row(show[1])], "Favorite");
         Assert.Equal((mark, keep, false), State(await Scope(2)));
         Assert.Equal(mark, (await Scope(2)).Title.RetentionPolicy);
         await policies.UnkeepAsync([Row(show[1])]);
         Assert.Equal((mark, none, true), State(await Scope(2)));
 
         await policies.UnmarkAsync([.. show.Select(Row)]);
-        await policies.KeepAsync(whole, "Favorite", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
+        await policies.KeepAsync([whole], "Favorite", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
         Assert.Equal((RetentionPolicyType.KeepUntilDate, none, true), State(await Scope(3)));
 
         // One season is the whole show, so there is only one thing to decide on.
@@ -367,7 +369,7 @@ public class RetentionPolicyServiceTests
         await policies.MarkForDeletionAsync(files[1]);
         Assert.Equal((RetentionPolicyType.Delete, RetentionPolicyType.Delete, false), await State(1));
 
-        await policies.KeepAsync(new TitleSummary { FileName = "Movie", StableKey = "tmdb:5" }, "Favorite");
+        await policies.KeepAsync([new TitleSummary { FileName = "Movie", StableKey = "tmdb:5" }], "Favorite");
         Assert.Equal((RetentionPolicyType.KeepForever, RetentionPolicyType.Standard, true), await State(1));
     }
 
@@ -376,7 +378,7 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         var policies = Parts.Policies(factory);
-        await policies.KeepAsync(Row(CreateMovie()), " ");
+        await policies.KeepAsync([Row(CreateMovie())], " ");
         Assert.Null(Assert.Single(await policies.GetPoliciesAsync()).Notes);
     }
 
@@ -385,18 +387,18 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         var policies = Parts.Policies(factory);
-        await policies.KeepAsync(Row(CreateSeason(1)), "Favorite", new DateOnly(2030, 1, 2));
-        await policies.MarkForDeletionAsync(Row(CreateSeason(2)));
+        var (first, second, third) = (Row(CreateSeason(1)), Row(CreateSeason(2)), Row(CreateSeason(3)));
+        await policies.KeepAsync([first], "Favorite", new DateOnly(2030, 1, 2));
+        await policies.MarkForDeletionAsync([second]);
         var before = await State();
 
-        var undo = await policies.ChangeTogetherAsync(async () =>
-        {
-            await policies.MarkForDeletionAsync(Row(CreateSeason(1))); // Replaces the choice to keep it.
-            await policies.UnmarkAsync([Row(CreateSeason(2))]);
-            await policies.MarkForDeletionAsync(Row(CreateSeason(3)));
-        });
-        Assert.NotEqual(before, await State());
+        // Replaces the choice to keep the first. A title that is there twice counts once.
+        var undo = await policies.MarkForDeletionAsync([first, third, third]);
+        Assert.Equal(3, (await State()).Count);
+        var unmark = await policies.UnmarkAsync([first, second]);
+        Assert.Single(await State());
 
+        await unmark();
         await undo();
         Assert.Equal(before, await State());
 
@@ -410,12 +412,8 @@ public class RetentionPolicyServiceTests
         using var factory = TestDbContextFactory.CreateInMemory();
         var policies = Parts.Policies(factory);
         var (first, second) = (Row(CreateSeason(1)), Row(CreateSeason(2)));
-        var undo = await policies.ChangeTogetherAsync(async () =>
-        {
-            await policies.MarkForDeletionAsync(first);
-            await policies.MarkForDeletionAsync(second);
-        });
-        await policies.KeepAsync(second, "Favorite");
+        var undo = await policies.MarkForDeletionAsync([first, second]);
+        await policies.KeepAsync([second], "Favorite");
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(undo);
 
@@ -424,17 +422,35 @@ public class RetentionPolicyServiceTests
             Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Policy))));
     }
 
-    [Fact]
-    public async Task NothingIsMarkedWhenOneOfSeveralFails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChoiceOfSomeoneElseMeanwhileStays_AlsoWhenOneOfSeveralFails(bool fails)
     {
-        using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = Parts.Policies(factory);
-        await Assert.ThrowsAsync<TimeoutException>(() => policies.ChangeTogetherAsync(async () =>
+        using var factory = TestDbContextFactory.CreateSqlite();
+        var (first, second, other) = (Row(CreateSeason(1)), Row(CreateSeason(2)), Row(CreateSeason(3)));
+        // Someone else keeps a title after this one started and before it is saved.
+        var store = new Mock<IMatchStore>();
+        store.Setup(s => s.SaveChoiceAsync(It.IsAny<AppDbContext>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>())).Returns(async (AppDbContext db, IReadOnlyCollection<string>? _, CancellationToken ct) =>
         {
-            await policies.MarkForDeletionAsync(Row(CreateSeason(1)));
-            throw new TimeoutException();
-        }));
-        Assert.Empty(await policies.GetPoliciesAsync());
+            await Parts.Policies(factory).KeepAsync([other], "Favorite");
+            await db.SaveChangesAsync(ct);
+        });
+        var policies = new RetentionPolicyService(factory, store.Object, NullLogger<RetentionPolicyService>.Instance);
+
+        if (fails)
+        {
+            second.FileName = null!; // The database refuses it.
+            await Assert.ThrowsAnyAsync<Exception>(() => policies.MarkForDeletionAsync([first, second]));
+        }
+        else
+        {
+            var undo = await policies.MarkForDeletionAsync([first, second]);
+            Assert.Equal(3, (await policies.GetPoliciesAsync()).Count);
+            await undo();
+        }
+
+        Assert.Equal((RetentionPolicyService.ItemKey(other), "Favorite"), Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Notes))));
     }
 
     [Fact]
@@ -446,7 +462,8 @@ public class RetentionPolicyServiceTests
         var second = CreateSeason(2);
         var third = CreateSeason(3);
 
-        var key = await policies.MarkForDeletionAsync(Row(second));
+        var key = RetentionPolicyService.ItemKey(Row(second));
+        await policies.MarkForDeletionAsync([Row(second)]);
         await engine.PopulateDeletionPrioritiesAsync([second, third]);
 
         Assert.True(DashboardFilter.Includes(second, "marked"));
@@ -454,9 +471,8 @@ public class RetentionPolicyServiceTests
         Assert.False(second.IsPolicyProtected);
         Assert.True(second.DeletionScore > 0);
         Assert.False(DashboardFilter.Includes(third, "marked"));
-        Assert.Equal(key, RetentionPolicyService.ItemKey(Row(second)));
 
-        await policies.KeepAsync(Row(second), "Favorite"); // The last choice counts.
+        await policies.KeepAsync([Row(second)], "Favorite"); // The last choice counts.
         await engine.PopulateDeletionPrioritiesAsync([second]);
         Assert.True(second.IsPolicyProtected);
         Assert.False(DashboardFilter.Includes(second, "marked"));
@@ -504,14 +520,14 @@ public class RetentionPolicyServiceTests
         var item = Assert.Single(Items(show, "all"));
         Assert.Equal(("Friends", 2), (item.Row.FileName, item.Seasons));
 
-        await policies.MarkForDeletionAsync(item.Row);
+        await policies.MarkForDeletionAsync([item.Row]);
         await engine.PopulateDeletionPrioritiesAsync(show);
         Assert.Equal(2, Assert.Single(Items(show, "marked")).Parts.Count);
 
         await policies.UnmarkAsync(item.Parts);
         Assert.Empty(await policies.GetPoliciesAsync());
 
-        await policies.KeepAsync(item.Row, "Favorite");
+        await policies.KeepAsync([item.Row], "Favorite");
         await engine.PopulateDeletionPrioritiesAsync(show);
         Assert.All(show, s => Assert.True(s.IsPolicyProtected));
         // One season cannot lift the protection of the show.
@@ -540,7 +556,7 @@ public class RetentionPolicyServiceTests
         var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var movie = CreateMovie(tmdbId: 5);
-        await policies.MarkForDeletionAsync(Row(movie));
+        await policies.MarkForDeletionAsync([Row(movie)]);
         await engine.PopulateDeletionPrioritiesAsync([movie]);
         Assert.Equal(RetentionPolicyType.Delete, movie.RetentionPolicy);
 
@@ -574,12 +590,12 @@ public class RetentionPolicyServiceTests
         // Both together are one line, marked file by file and kept as a movie.
         item = Assert.Single(CleanupItem.Group(records, records));
         Assert.Equal(2, item.Versions);
-        foreach (var row in item.MarkRows) await policies.MarkForDeletionAsync(row);
+        foreach (var row in item.MarkRows) await policies.MarkForDeletionAsync([row]);
         var better = CreateMovie("Movie.better.mkv", 5);
         await engine.PopulateDeletionPrioritiesAsync([.. files, better]);
         Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Delete, RetentionPolicyType.Standard], files.Append(better).Select(f => f.RetentionPolicy));
 
-        foreach (var row in item.KeepRows) await policies.KeepAsync(row, "Favorite");
+        foreach (var row in item.KeepRows) await policies.KeepAsync([row], "Favorite");
         await engine.PopulateDeletionPrioritiesAsync([.. files, better]);
         Assert.All(files.Append(better), f => Assert.Equal(RetentionPolicyType.KeepForever, f.RetentionPolicy));
     }
@@ -593,13 +609,14 @@ public class RetentionPolicyServiceTests
         var movie = CreateMovie("up.mkv", 5);
         var show = new SonarrSeriesRecord { Title = "Friends", TvdbId = 7 };
 
-        await policies.MarkForDeletionAsync(Row(movie));
-        await policies.KeepAsync(Row(movie), "Favorite", new DateOnly(2030, 1, 2));
+        await policies.MarkForDeletionAsync([Row(movie)]);
+        await policies.KeepAsync([Row(movie)], "Favorite", new DateOnly(2030, 1, 2));
         await policies.UnkeepAsync([Row(movie)]);
         await policies.UnkeepAsync([Row(movie)]);
         await policies.SetPolicyAsync(movie, RetentionPolicyType.Disposable);
         await policies.SetPolicyAsync(movie, RetentionPolicyType.Standard);
-        await policies.DeletePolicyAsync(await policies.SkipNextSeasonsAsync(show, "Requested later"));
+        await policies.SkipNextSeasonsAsync(show, "Requested later");
+        await policies.DeletePolicyAsync(RetentionPolicyService.SkipKey(show));
 
         Assert.Equal([
             "Marked for deletion: up.mkv",

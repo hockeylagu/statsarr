@@ -232,11 +232,8 @@
         _marking = true;
         try
         {
-            if (!await Choices.ChangeAsync(what, delete ? $"Marked {what} for deletion" : $"Unmarked {what}", async () =>
-                {
-                    if (!delete) await Policies.UnmarkAsync(items.SelectMany(i => i.Parts).ToList());
-                    else foreach (var row in items.SelectMany(i => i.MarkRows)) await Policies.MarkForDeletionAsync(row);
-                })) return;
+            if (!await Choices.ChangeAsync(what, delete ? $"Marked {what} for deletion" : $"Unmarked {what}", () =>
+                delete ? Policies.MarkForDeletionAsync([.. items.SelectMany(i => i.MarkRows)]) : Policies.UnmarkAsync([.. items.SelectMany(i => i.Parts)]))) return;
 
             // Shown at once, while the suggestions are calculated again.
             foreach (var part in items.SelectMany(i => i.Parts)) part.RetentionPolicy = delete ? RetentionPolicyType.Delete : RetentionPolicyType.Standard;
@@ -274,10 +271,7 @@
         if (await KeepDialog.ShowAsync(Dialogs, item.Name) is not { } choice) return;
 
         var ids = item.Parts.Select(p => (p.StableKey, p.FileName)).ToList();
-        if (!await Choices.ChangeAsync(item.Name, $"Kept {item.Name}", async () =>
-            {
-                foreach (var row in item.KeepRows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-            }, () => _removed.ExceptWith(ids))) return;
+        if (!await Choices.ChangeAsync(item.Name, $"Kept {item.Name}", () => Policies.KeepAsync(item.KeepRows, choice.Reason, choice.Until), () => _removed.ExceptWith(ids))) return;
 
         _removed.UnionWith(ids);
         Summarize();

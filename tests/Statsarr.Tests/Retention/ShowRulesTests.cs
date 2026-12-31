@@ -376,7 +376,7 @@ public class ShowRulesTests
         var before = Assert.Single(TitleRow.Group(seasons)).Entry;
         Assert.Contains(before.DeletionReasons, r => r.Description.StartsWith("1 of 20 episodes watched"));
 
-        foreach (var row in Decisions.MarkRows(wholeShow ? before : seasons[0], wholeShow ? seasons : [seasons[0]], onlyThis: !wholeShow)) await policies.MarkForDeletionAsync(row);
+        foreach (var row in Decisions.MarkRows(wholeShow ? before : seasons[0], wholeShow ? seasons : [seasons[0]], onlyThis: !wholeShow)) await policies.MarkForDeletionAsync([row]);
         await service.PopulateDeletionPrioritiesAsync(seasons);
 
         var rows = TitleRow.Group(seasons);

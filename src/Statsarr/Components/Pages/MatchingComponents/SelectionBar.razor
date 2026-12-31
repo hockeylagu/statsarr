@@ -44,10 +44,7 @@
     private Task MarkAsync()
     {
         var titles = _open;
-        return ChangeAsync(titles, $"Marked {Name(titles)} for deletion", async () =>
-        {
-            foreach (var row in titles.SelectMany(t => Decisions.MarkRows(t, PartsOf(t)))) await Policies.MarkForDeletionAsync(row);
-        });
+        return ChangeAsync(titles, $"Marked {Name(titles)} for deletion", () => Policies.MarkForDeletionAsync([.. titles.SelectMany(t => Decisions.MarkRows(t, PartsOf(t)))]));
     }
 
     private Task UnmarkAsync()
@@ -60,13 +57,10 @@
     {
         var titles = _open;
         if (await KeepDialog.ShowAsync(Dialogs, Name(titles)) is not { } choice) return;
-        await ChangeAsync(titles, $"Kept {Name(titles)}", async () =>
-        {
-            foreach (var row in titles.SelectMany(t => Decisions.KeepRows(t, PartsOf(t)))) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-        });
+        await ChangeAsync(titles, $"Kept {Name(titles)}", () => Policies.KeepAsync([.. titles.SelectMany(t => Decisions.KeepRows(t, PartsOf(t)))], choice.Reason, choice.Until));
     }
 
-    private async Task ChangeAsync(List<LibraryTitle> titles, string done, Func<Task> change)
+    private async Task ChangeAsync(List<LibraryTitle> titles, string done, Func<Task<Func<Task>>> change)
     {
         _busy = true;
         try

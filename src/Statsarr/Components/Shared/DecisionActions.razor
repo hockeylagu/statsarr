@@ -63,10 +63,7 @@ else if (Entry.IsDownloaded)
         ? @<RowAction Text="@text" Icon="@icon" Label="@label" Disabled="_busy" OnClick="action" />
         : @<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@icon" Disabled="_busy" OnClick="action">@text</MudButton>;
 
-    private Task MarkAsync() => ChangeAsync($"Marked {Name} for deletion", async () =>
-    {
-        foreach (var row in Decisions.MarkRows(Entry, Rows, OnlyThis)) await Policies.MarkForDeletionAsync(row);
-    });
+    private Task MarkAsync() => ChangeAsync($"Marked {Name} for deletion", () => Policies.MarkForDeletionAsync(Decisions.MarkRows(Entry, Rows, OnlyThis)));
 
     private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis));
 
@@ -98,13 +95,10 @@ else if (Entry.IsDownloaded)
     {
         var (name, rows) = (Name, Decisions.KeepRows(Entry, Rows, OnlyThis));
         if (await KeepDialog.ShowAsync(Dialogs, name) is { } choice)
-            await ChangeAsync($"Kept {name}", async () =>
-            {
-                foreach (var row in rows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-            });
+            await ChangeAsync($"Kept {name}", () => Policies.KeepAsync(rows, choice.Reason, choice.Until));
     }
 
-    private async Task ChangeAsync(string done, Func<Task> change)
+    private async Task ChangeAsync(string done, Func<Task<Func<Task>>> change)
     {
         _busy = true;
         try
