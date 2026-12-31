@@ -506,3 +506,4 @@ secrets.json
 # Private review drafts include local library statistics
 /DASHBOARD-REVIEW.*
 /DELETION-REVIEW.*
+/.impeccable/
