@@ -59,7 +59,6 @@
                 <MudTextField @bind-Value="_editingInstance.Url" Label="URL" Required="true" RequiredError="Enter the service URL." Validation="@((Func<string?, string?>)ServiceUrl.Validate)" HelperText="Example: http://192.168.1.10:7878" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.WebUrl" Label="Address for links (optional)" Validation="@((Func<string?, string?>)ServiceUrl.Validate)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
                 <MudTextField @bind-Value="_editingInstance.ApiKey" Label="API key" Required="true" RequiredError="Enter the API key." InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" autocomplete="off" />
-                <PathMapping App="Radarr" @bind-Remote="_editingInstance.RemotePath" @bind-Local="_editingInstance.LocalPath" />
             </Fields>
             <Save>
                 <UnsavedChanges Tab="radarr" IsDirty="IsDirty" OnDiscard="CancelEdit" HideDiscard="_isEditing" />
@@ -135,8 +134,6 @@
         Url = instance.Url,
         WebUrl = instance.WebUrl,
         ApiKey = instance.ApiKey,
-        RemotePath = instance.RemotePath,
-        LocalPath = instance.LocalPath,
         LastSync = instance.LastSync
     };
 

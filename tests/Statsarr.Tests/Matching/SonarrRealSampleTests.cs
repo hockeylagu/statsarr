@@ -284,21 +284,13 @@ public class SonarrRealSampleTests : RealSampleTestBase
     }
 
     [Fact]
-    public async Task GetMatchedMediaAsync_SonarrPathMapping_MatchesCorrectly()
+    public async Task GetMatchedMediaAsync_SourceInAnotherFolder_MatchesCorrectly()
     {
         // Arrange
         var (service, db) = CreateService();
 
-        // 1. Configure Sonarr Instance with Path Mapping
-        var instance = db.SonarrInstances.Find(1);
-        Assert.NotNull(instance);
-        instance.RemotePath = "/data/torrents_2/";
-        instance.LocalPath = "/data/torrents/";
-        db.SaveChanges();
-
         string fileName = "Toujours.Canadiens.2025.DOC.S01E02.FRENCH.1080p.WEB.H264-TFA.mkv";
-        string remoteSourcePath = $"/data\\torrents_2/tv/{fileName}";
-        string localSourcePath = $"/data/torrents/tv/{fileName}";
+        string sourcePath = $"/data\\torrents_2/tv/{fileName}";
         string importedPath = $"/data/media/tv/Toujours Canadiens/Season 01/{fileName}";
 
         var series = new SonarrSeriesRecord { Id = 11, SonarrSeriesId = 11, SonarrInstanceId = 1, Title = "Toujours Canadiens" };
@@ -306,13 +298,13 @@ public class SonarrRealSampleTests : RealSampleTestBase
         var episode = new SonarrEpisodeRecord { Id = 11, SonarrEpisodeId = 1102, SonarrSeriesRecordId = 11, Title = "Episode 2", SeasonNumber = 1, EpisodeNumber = 2 };
         db.SonarrEpisodeRecords.Add(episode);
 
-        // History record has the REMOTE path
+        // The download is in another folder than the import
         var history = new SonarrHistoryRecord
         {
             SonarrInstanceId = 1,
             EpisodeId = 1102,
             EventType = "downloadFolderImported",
-            SourcePath = remoteSourcePath,
+            SourcePath = sourcePath,
             ImportedPath = importedPath,
             Date = DateTime.Now.AddMinutes(-10),
             EpisodeRecord = episode
@@ -330,7 +322,7 @@ public class SonarrRealSampleTests : RealSampleTestBase
         });
 
         // qBittorrent has the record, and we expect it to match even if it uses the LOCAL path in some contexts
-        db.TorrentRecords.Add(new TorrentRecord { Hash = "canadiens_hash", Name = fileName, ContentPath = localSourcePath });
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "canadiens_hash", Name = fileName, ContentPath = $"/data/torrents/tv/{fileName}" });
         db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "canadiens_hash", Name = fileName });
 
         await db.SaveChangesAsync();

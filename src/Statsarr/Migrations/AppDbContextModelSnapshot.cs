@@ -743,15 +743,7 @@ namespace Statsarr.Migrations
                     b.Property<string>("LastSyncError")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("LocalPath")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RemotePath")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -1108,15 +1100,7 @@ namespace Statsarr.Migrations
                     b.Property<string>("LastSyncError")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("LocalPath")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RemotePath")
                         .IsRequired()
                         .HasColumnType("TEXT");
 

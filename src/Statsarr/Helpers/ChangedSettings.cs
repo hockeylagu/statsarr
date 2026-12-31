@@ -6,7 +6,7 @@ namespace Statsarr.Helpers;
 /// <summary>Says which settings an edit changes, for the log. Addresses, names of users, keys and passwords are only named.</summary>
 public static partial class ChangedSettings
 {
-    private static readonly HashSet<string> WithValue = ["Name", "RootScanFolder", "SyncSchedule", "ScanSchedule", "RemotePath", "LocalPath"];
+    private static readonly HashSet<string> WithValue = ["Name", "RootScanFolder", "SyncSchedule", "ScanSchedule"];
 
     // What Statsarr keeps there itself.
     private static bool IsSetting(string name) => !name.Contains("Last") && !name.StartsWith("Matches", StringComparison.Ordinal)

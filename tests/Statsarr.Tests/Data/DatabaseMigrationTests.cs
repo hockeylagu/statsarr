@@ -59,6 +59,8 @@ public class DatabaseMigrationTests
         columns.Remove("MatchedMediaRecords");
         // Whether the titles are up to date is what has to change.
         columns["AppConfigs"].RemoveAll(c => c.StartsWith("Matches"));
+        // The setting for the name of a folder is gone.
+        foreach (var table in new[] { "RadarrInstances", "SonarrInstances" }) columns[table].RemoveAll(c => c.StartsWith("LocalPath") || c.StartsWith("RemotePath"));
         var before = await Values();
         Assert.True(before.Count > 20);
 

@@ -86,7 +86,7 @@ Open `http://your-server:8282`, then:
 1. In **Settings**, set the root folder to `/data` and add your services. Plex asks you to sign in, qBittorrent uses its username and password, and the others need their API key.
 2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks, notice files that are gone, and work out how much space a title would free.
 
-If Radarr or Sonarr sees your files in another folder than Statsarr, such as `/downloads` instead of `/data/downloads`, open **Does Radarr see your files in another folder?** in its settings and fill in both folders.
+An app can have another name for a folder than Statsarr, such as `/downloads` instead of `/data/downloads`. Statsarr works that out from the files after a scan, so there is nothing to set.
 
 If the names in Seer and Tautulli differ, link them in **Settings → Users**, so Statsarr knows whether people watched what they asked for.
 

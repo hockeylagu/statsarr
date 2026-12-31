@@ -203,30 +203,6 @@ public class RadarrService : IRadarrService
         record.RadarrMovieRecordId = recordId;
     }
 
-    private string ApplyPathMapping(string path, RadarrInstance? instance)
-    {
-        if (string.IsNullOrEmpty(path) || instance == null || string.IsNullOrEmpty(instance.RemotePath) || string.IsNullOrEmpty(instance.LocalPath))
-        {
-            return path;
-        }
-
-        // Normalize both to forward slashes for comparison
-        var normalizedPath = path.Replace('\\', '/');
-        var normalizedRemote = instance.RemotePath.Replace('\\', '/').TrimEnd('/');
-        
-        // Check if it starts with the remote path AND is followed by a directory separator or nothing
-        if (normalizedPath.StartsWith(normalizedRemote, StringComparison.OrdinalIgnoreCase))
-        {
-            if (normalizedPath.Length == normalizedRemote.Length || normalizedPath[normalizedRemote.Length] == '/')
-            {
-                var relative = normalizedPath.Substring(normalizedRemote.Length).TrimStart('/');
-                return Path.Combine(instance.LocalPath, relative);
-            }
-        }
-
-        return path;
-    }
-
     public async Task<List<RadarrInstance>> GetInstancesAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
@@ -254,8 +230,8 @@ public class RadarrService : IRadarrService
         if (stored == null) return;
         // Another address can be another server, so read everything again. Sync results stay as they are otherwise.
         if (stored.Url != instance.Url) stored.LastSync = null;
-        (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
-            (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey, instance.RemotePath, instance.LocalPath);
+        (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey) =
+            (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey);
         var changed = ChangedSettings.Of(db.Entry(stored));
         await db.SaveChangesAsync(ct);
         if (changed.Length > 0) _logger.LogInformation("Changed Radarr {Name}: {Settings}", stored.Name, changed);
@@ -302,7 +278,6 @@ public class RadarrService : IRadarrService
     public async Task<RadarrLookupResult> GetMovieFileLookupAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        var instances = await db.RadarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
         var allMovies = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).ToListAsync(ct);
         var history = (await db.RadarrHistoryRecords.AsNoTracking()
             .Where(h => h.RadarrMovieRecordId != null && (h.EventType == ArrHistory.Imported || h.EventType == ArrHistory.MovieRenamed))
@@ -317,8 +292,6 @@ public class RadarrService : IRadarrService
 
             if (record != null)
             {
-                instances.TryGetValue(movie.RadarrInstanceId, out var instance);
-                record.SourcePath = ApplyPathMapping(record.SourcePath, instance);
                 record.RadarrMovieRecord = movie;
                 record.RadarrInstance = movie.RadarrInstance;
             }

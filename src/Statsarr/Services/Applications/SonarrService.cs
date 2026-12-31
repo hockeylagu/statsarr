@@ -275,30 +275,6 @@ public class SonarrService : ISonarrService
         record.FilePath = e.EpisodeFile?.Path;
     }
 
-    private string ApplyPathMapping(string path, SonarrInstance? instance)
-    {
-        if (string.IsNullOrEmpty(path) || instance == null || string.IsNullOrEmpty(instance.RemotePath) || string.IsNullOrEmpty(instance.LocalPath))
-        {
-            return path;
-        }
-
-        // Normalize both to forward slashes for comparison
-        var normalizedPath = path.Replace('\\', '/');
-        var normalizedRemote = instance.RemotePath.Replace('\\', '/').TrimEnd('/');
-        
-        // Check if it starts with the remote path AND is followed by a directory separator or nothing
-        if (normalizedPath.StartsWith(normalizedRemote, StringComparison.OrdinalIgnoreCase))
-        {
-            if (normalizedPath.Length == normalizedRemote.Length || normalizedPath[normalizedRemote.Length] == '/')
-            {
-                var relative = normalizedPath.Substring(normalizedRemote.Length).TrimStart('/');
-                return Path.Combine(instance.LocalPath, relative);
-            }
-        }
-
-        return path;
-    }
-
     public async Task<List<SonarrInstance>> GetInstancesAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
@@ -332,8 +308,8 @@ public class SonarrService : ISonarrService
         if (stored == null) return;
         // Another address can be another server, so read everything again. Sync results stay as they are otherwise.
         if (stored.Url != instance.Url) stored.LastSync = null;
-        (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey, stored.RemotePath, stored.LocalPath) =
-            (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey, instance.RemotePath, instance.LocalPath);
+        (stored.Name, stored.Url, stored.WebUrl, stored.ApiKey) =
+            (instance.Name, instance.Url, instance.WebUrl, instance.ApiKey);
         var changed = ChangedSettings.Of(db.Entry(stored));
         await db.SaveChangesAsync(ct);
         if (changed.Length > 0) _logger.LogInformation("Changed Sonarr {Name}: {Settings}", stored.Name, changed);
@@ -381,7 +357,6 @@ public class SonarrService : ISonarrService
     public async Task<SonarrLookupResult> GetEpisodeFileLookupAsync(CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();
-        var instances = await db.SonarrInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
         var allSeries = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).ToListAsync(ct);
         var history = (await db.SonarrHistoryRecords.AsNoTracking()
             .Where(h => h.SonarrEpisodeRecordId != null && (h.EventType == ArrHistory.Imported || h.EventType == ArrHistory.EpisodeRenamed))
@@ -403,8 +378,6 @@ public class SonarrService : ISonarrService
 
             if (record != null)
             {
-                instances.TryGetValue(record.SonarrInstanceId, out var instance);
-                record.SourcePath = ApplyPathMapping(record.SourcePath, instance);
                 record.EpisodeRecord = episode;
                 record.SonarrInstance = series?.SonarrInstance;
             }

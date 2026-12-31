@@ -10,6 +10,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **File** in **Cleanup** and **Fix match** show where a file really is on the disk, once for each name it has, with the apps that use that name. Point at a path, or tap it, to see what each app calls it. The delete dialog has this for its folders.
 - The delete dialog opens faster.
 
+### Removed
+
+- The setting for a folder that Radarr or Sonarr has under another name. Statsarr finds that itself.
+
 ### Fixed
 
 - Deleting a torrent no longer leaves its files behind when another qBittorrent has a copy or hardlink of them in its own folder. When Statsarr can't tell whether both use the same file, the files still stay.

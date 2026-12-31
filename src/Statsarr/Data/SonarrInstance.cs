@@ -19,9 +19,6 @@ public class SonarrInstance
     [Required]
     public string ApiKey { get; set; } = string.Empty;
 
-    public string RemotePath { get; set; } = string.Empty;
-    public string LocalPath { get; set; } = string.Empty;
-
     public DateTime? LastSync { get; set; }
     public DateTime? LastSyncAttempt { get; set; }
     public string? LastSyncError { get; set; }
