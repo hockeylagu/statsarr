@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-31
+
 ### Changed
 
 - Statsarr works out what each app calls its folders from the last file scan, so two apps can use one name for different folders. The delete dialog, the freed space and **Files** now look for the exact file instead of a similar path.
@@ -450,7 +452,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/hockeylagu/statsarr/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/hockeylagu/statsarr/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/hockeylagu/statsarr/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/hockeylagu/statsarr/compare/v0.5.1...v0.5.2
