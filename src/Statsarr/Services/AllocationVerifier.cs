@@ -11,7 +11,7 @@ public record FileAllocation(string Identity, long Size, long Allocated, long Li
 /// <summary>
 /// Works out how much space deleting a title with its own torrents would free, from the last file scan.
 /// </summary>
-public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
+public class AllocationVerifier(IDbContextFactory<AppDbContext> factory, AppPaths paths)
 {
     public Task VerifyAsync(List<MatchedMediaEntry> entries, CancellationToken ct) => VerifyAsync(entries, [], ct);
 
@@ -31,18 +31,19 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         {
             using var db = await factory.CreateDbContextAsync(ct);
             return await db.TorrentFileRecords.AsNoTracking()
-                .Select(f => new { f.TorrentHash, f.Name, f.Size })
+                .Select(f => new { f.TorrentHash, File = AppPath.Torrent(f.TorrentRecord.QbittorrentInstanceId, f.TorrentRecord.SavePath, f.Name, f.Size) })
                 .ToListAsync(ct);
         }, ct);
 
-        await Task.WhenAll(scannedTask, torrentFilesTask);
+        var foldersTask = paths.GetAsync(ct);
+        await Task.WhenAll(scannedTask, torrentFilesTask, foldersTask);
         var (scanned, scannedAt) = await scannedTask;
         if (scanned.Count == 0) return;
         var torrentFiles = await torrentFilesTask;
         await Task.Run(() =>
         {
-            var files = torrentFiles.ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase);
-            var index = new ScanIndex(scanned);
+            var files = torrentFiles.ToLookup(f => (f.File.Instance, f.TorrentHash), f => f.File);
+            var index = new ScanIndex(scanned, foldersTask.Result);
             Assign(entries, index, files, scannedAt);
             if (shows.Count == 0) return;
             // Everything else stays in, so a file or torrent shared with another title is still seen.
@@ -60,11 +61,12 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     }
 
     /// <summary>Every known path of the files of these rows, also as a download, and what Plex calls them. Not those that another row uses too.</summary>
-    public static async Task<(List<string> Paths, List<string> InPlex)> PathsAsync(AppDbContext db, IEnumerable<MatchedMediaEntry> rows, IEnumerable<MatchedMediaEntry> others, CancellationToken ct)
+    public static async Task<(List<string> Paths, List<string> InPlex)> PathsAsync(AppDbContext db, AppFolders folders, IReadOnlyCollection<MatchedMediaEntry> rows, IEnumerable<MatchedMediaEntry> others, CancellationToken ct)
     {
-        var (scanned, _) = await LoadScanAsync(db, ct);
+        // All names of a file have its size.
+        var (scanned, _) = await LoadScanAsync(db, ct, [.. rows.SelectMany(Leaves).Select(SizeOf).OfType<long>().Distinct()]);
         if (scanned.Count == 0) return ([], []);
-        var index = new ScanIndex(scanned);
+        var index = new ScanIndex(scanned, folders);
         List<(MatchedMediaEntry Leaf, string Identity)> Locate(IEnumerable<MatchedMediaEntry> entries) =>
             entries.SelectMany(Leaves).Select(l => (l, LocateFile(l, index)?.Identity!)).Where(x => x.Item2 != null).ToList();
         var kept = Locate(others).Select(x => x.Identity).ToHashSet();
@@ -73,12 +75,12 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
             own.Select(x => x.Leaf.PlexFile?.FilePath ?? x.Leaf.PlexEpisodeFile?.FilePath).OfType<string>().Distinct().Order().ToList());
     }
 
-    private static async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(AppDbContext db, CancellationToken ct)
+    private static async Task<(List<FileRecord> Files, DateTime ScannedAt)> LoadScanAsync(AppDbContext db, CancellationToken ct, long[]? sizes = null)
     {
         var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
         if (config?.FileScannerLastSync is not { } scannedAt || string.IsNullOrWhiteSpace(config.RootScanFolder)) return ([], default);
         var files = await db.FileRecords.AsNoTracking()
-            .Where(f => f.Identity != null)
+            .Where(f => f.Identity != null && (sizes == null || EF.Parameter(sizes).Contains(f.Size)))
             .Select(f => new FileRecord
             {
                 Id = f.Id,
@@ -100,12 +102,13 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     {
         if (entries.All(e => e.Status != MatchStatus.QbitOnly)) return [];
         var (scanned, _) = await LoadScanAsync(ct);
-        return scanned.Count == 0 ? [] : await Task.Run(() => FindSharedFiles(entries, scanned), ct);
+        if (scanned.Count == 0) return [];
+        var folders = await paths.GetAsync(ct);
+        return await Task.Run(() => FindSharedFiles(entries, new ScanIndex(scanned, folders)), ct);
     }
 
-    public static List<List<MatchedMediaEntry>> FindSharedFiles(List<MatchedMediaEntry> entries, List<FileRecord> scanned)
+    public static List<List<MatchedMediaEntry>> FindSharedFiles(List<MatchedMediaEntry> entries, ScanIndex index)
     {
-        var index = new ScanIndex(scanned);
         return entries.Select(e => (Entry: e, LocateFile(e, index)?.Identity)).Where(x => x.Identity != null)
             .GroupBy(x => x.Identity, x => x.Entry).Where(g => g.Count() > 1).Select(g => g.ToList()).ToList();
     }
@@ -113,26 +116,22 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     internal static IEnumerable<MatchedMediaEntry> Leaves(MatchedMediaEntry entry) =>
         entry.GroupedEntries.Count == 0 ? [entry] : entry.GroupedEntries.SelectMany(Leaves);
 
-    private static IEnumerable<string> Torrents(MatchedMediaEntry entry) => Leaves(entry).Append(entry)
-        .SelectMany(e => e.LinkedTorrents.Append(e.Torrent)).OfType<TorrentRecord>().Select(t => t.Hash)
-        .Distinct(StringComparer.OrdinalIgnoreCase);
+    private static IEnumerable<(int Instance, string Hash)> Torrents(MatchedMediaEntry entry) => Leaves(entry).Append(entry)
+        .SelectMany(e => e.LinkedTorrents.Append(e.Torrent)).OfType<TorrentRecord>().Select(t => (t.QbittorrentInstanceId, t.Hash)).Distinct();
 
-    public static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, ILookup<string, (string Name, long Size)> torrentFiles,
-        DateTime scannedAt = default) => Assign(entries, new ScanIndex(scanned), torrentFiles, scannedAt);
-
-    private static void Assign(List<MatchedMediaEntry> entries, ScanIndex index, ILookup<string, (string Name, long Size)> torrentFiles, DateTime scannedAt)
+    public static void Assign(List<MatchedMediaEntry> entries, ScanIndex index, ILookup<(int Instance, string Hash), AppPath> torrentFiles, DateTime scannedAt = default)
     {
         var owners = new Dictionary<string, HashSet<MatchedMediaEntry>>();
-        var torrentOwners = new Dictionary<string, HashSet<MatchedMediaEntry>>(StringComparer.OrdinalIgnoreCase);
+        var torrentOwners = new Dictionary<(int, string), HashSet<MatchedMediaEntry>>();
         var found = new Dictionary<MatchedMediaEntry, List<FileRecord>>();
-        var scannedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var scannedFolders = new HashSet<(int, string)>();
         var absent = new List<MatchedMediaEntry>();
         foreach (var entry in entries)
         {
             entry.VerifiedBytes = null;
-            foreach (var hash in Torrents(entry))
+            foreach (var torrent in Torrents(entry))
             {
-                if (!torrentOwners.TryGetValue(hash, out var set)) torrentOwners[hash] = set = [];
+                if (!torrentOwners.TryGetValue(torrent, out var set)) torrentOwners[torrent] = set = [];
                 set.Add(entry);
             }
             var files = new List<FileRecord>();
@@ -144,26 +143,26 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
                 if (!owners.TryGetValue(file.Identity!, out var set)) owners[file.Identity!] = set = [];
                 set.Add(entry);
                 files.Add(file);
-                if (leaf is { Status: MatchStatus.QbitOnly, Torrent: { } torrent }) scannedFolders.Add(torrent.SavePath);
+                if (leaf is { Status: MatchStatus.QbitOnly, Torrent: { } download }) scannedFolders.Add((download.QbittorrentInstanceId, download.SavePath));
             }
             if (known && files.Count > 0) found[entry] = files;
             if (entry.Status == MatchStatus.QbitOnly && !entry.IsSeeding && Leaves(entry).All(l => l is { Torrent: { } t, TorrentFile: { } f } &&
-                DateTimeOffset.FromUnixTimeSeconds(t.AddedOn).UtcDateTime < scannedAt && !index.Contains(f.Name, f.Size))) absent.Add(entry);
+                DateTimeOffset.FromUnixTimeSeconds(t.AddedOn).UtcDateTime < scannedAt && index.Find(AppPath.Torrent(t, f.Name, f.Size)) == null)) absent.Add(entry);
         }
 
         // Such as a cross-seed that never got its data. Only trusted when the scan did see other downloads of that folder.
         foreach (var entry in absent)
-            entry.IsMissingOnDisk = Leaves(entry).All(l => scannedFolders.Contains(l.Torrent!.SavePath));
+            entry.IsMissingOnDisk = Leaves(entry).All(l => scannedFolders.Contains((l.Torrent!.QbittorrentInstanceId, l.Torrent.SavePath)));
 
         foreach (var (entry, files) in found)
         {
-            var own = files.Select(f => f.Id).ToHashSet();
             bool inLibrary = Leaves(entry).Any(l => l.PlexFile != null || l.PlexEpisodeFile != null);
-            var torrents = Torrents(entry).Where(h => !inLibrary || torrentOwners[h].Count == 1).SelectMany(h => torrentFiles[h]).ToList();
+            var going = Torrents(entry).Where(t => !inLibrary || torrentOwners[t].Count == 1).SelectMany(t => torrentFiles[t]).Select(index.Find).OfType<FileRecord>()
+                .Concat(files).Select(f => f.Id).ToHashSet();
 
             // Space is only freed when every path to it goes away with this title.
             bool freed = files.All(f => owners[f.Identity!].Count == 1 && index.Paths(f.Identity!) is var paths &&
-                paths.Count == f.HardlinkCount && paths.All(p => own.Contains(p.Id) || torrents.Any(t => t.Size == p.Size && ScanIndex.EndsWith(p.FilePath, t.Name))));
+                paths.Count == f.HardlinkCount && paths.All(p => going.Contains(p.Id)));
             if (freed) entry.VerifiedBytes = files.DistinctBy(f => f.Identity).Sum(f => f.Allocated);
         }
     }
@@ -174,73 +173,20 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     internal static FileRecord? LocateFile(MatchedMediaEntry leaf, ScanIndex index)
     {
         var path = leaf.PlexFile?.FilePath ?? leaf.PlexEpisodeFile?.FilePath;
-        if (!string.IsNullOrEmpty(path)) return index.Find(path, leaf.PlexFile?.Size ?? leaf.PlexEpisodeFile!.Size);
+        if (!string.IsNullOrEmpty(path)) return index.Find(AppPath.Plex(path, SizeOf(leaf)));
         return leaf is { Status: MatchStatus.QbitOnly, Torrent: { } torrent, TorrentFile: { } file }
-            ? index.Find($"{torrent.SavePath}/{file.Name}", file.Size) : null;
+            ? index.Find(AppPath.Torrent(torrent, file.Name, file.Size)) : null;
     }
 
-    /// <summary>
-    /// Finds scanned files by the paths of the services. Each service sees the same folders under another name
-    /// (/data/tv in Plex, /data/media/tv in Sonarr, a network path here), so paths are compared from the end.
-    /// </summary>
-    public sealed class ScanIndex(List<FileRecord> files)
+    /// <summary>The scanned files, by what the apps call them and by the space they share.</summary>
+    public sealed class ScanIndex(List<FileRecord> files, AppFolders folders)
     {
-        // Files rarely have the same size, so the size finds the few to compare, and no path has to be cut up for it.
-        private readonly ILookup<long, FileRecord> _bySize = files.ToLookup(f => f.Size);
+        private readonly Dictionary<string, FileRecord> _byPath = AppFolders.ByPath(files);
         private readonly Dictionary<string, List<FileRecord>> _byIdentity = files.GroupBy(f => f.Identity!).ToDictionary(g => g.Key, g => g.ToList());
 
         public List<FileRecord> Paths(string identity) => _byIdentity[identity];
 
-        public bool Contains(string path, long size) => _bySize[size].Any(f => SharedEnd(path, f.FilePath) > 0);
-
-        public FileRecord? Find(string path, long size)
-        {
-            int bestScore = 0;
-            FileRecord? winner = null;
-            bool ambiguous = false;
-            foreach (var candidate in _bySize[size])
-            {
-                int score = SharedEnd(path, candidate.FilePath);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    winner = candidate;
-                    ambiguous = false;
-                }
-                else if (score == bestScore && winner != null && winner.Identity != candidate.Identity)
-                {
-                    ambiguous = true;
-                }
-            }
-            return ambiguous ? null : winner;
-        }
-
-        public static bool EndsWith(string path, string end)
-        {
-            var rest = end.AsSpan();
-            int parts = 0;
-            while (LastPart(ref rest).Length > 0) parts++;
-            return parts > 0 && SharedEnd(end, path) == parts;
-        }
-
-        /// <summary>How many folders and names are the same, counted from the end.</summary>
-        public static int SharedEnd(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
-        {
-            for (int n = 0; ; n++)
-            {
-                var part = LastPart(ref a);
-                if (part.Length == 0 || !part.Equals(LastPart(ref b), StringComparison.OrdinalIgnoreCase)) return n;
-            }
-        }
-
-        // Takes the last part off a path. Empty when there is none left.
-        private static ReadOnlySpan<char> LastPart(ref ReadOnlySpan<char> path)
-        {
-            path = path.TrimEnd("/\\");
-            var part = path[(path.LastIndexOfAny('/', '\\') + 1)..];
-            path = path[..^part.Length];
-            return part;
-        }
+        public FileRecord? Find(AppPath file) => folders.Find(file, _byPath);
     }
 
     public static FileAllocation? Inspect(string path)

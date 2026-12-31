@@ -227,7 +227,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     public async Task<List<MissingFile>> LoadMissingAsync()
     {
         var before = DateTime.UtcNow.AddDays(-1);
-        var links = await new AppLinkService(factory).GetAsync();
+        var links = await AppLinkService.LoadAsync(factory);
         using var db = await factory.CreateDbContextAsync();
         var movies = await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance)
             .Where(m => m.Monitored && m.FilePath == null && m.Status == "released" && m.WantedSince < before).ToListAsync();
@@ -287,7 +287,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     /// <summary>The requests that wait for someone in Seer, whenever they were made. The oldest waits longest, so it is first.</summary>
     public async Task<List<WaitingRequest>> LoadWaitingAsync()
     {
-        var links = await new AppLinkService(factory).GetAsync();
+        var links = await AppLinkService.LoadAsync(factory);
         using var db = await factory.CreateDbContextAsync();
         if (string.IsNullOrEmpty(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.SeerUrl).FirstOrDefaultAsync())) return [];
         return (await db.SeerRequestRecords.AsNoTracking().Where(r => r.Status == 1 || r.Status == 4).ToListAsync()).Where(IsWaiting).OrderBy(r => r.CreatedAt)

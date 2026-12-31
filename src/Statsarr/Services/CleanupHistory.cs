@@ -27,7 +27,7 @@ public enum CleanedState { Freed, StillOnDisk, WaitingForScan }
 /// Keeps what became of the titles marked for deletion. One counts when no app has it any more and a file scan
 /// finds none of its files, under any name, so a seeding torrent, a recycle bin or a failed sync never counts as freed space.
 /// </summary>
-public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILogger<CleanupHistory> logger)
+public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, AppPaths paths, ILogger<CleanupHistory> logger)
 {
     // Two pages can calculate the matches at once.
     private static readonly SemaphoreSlim Lock = new(1, 1);
@@ -76,7 +76,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
 
             var alreadyGone = open.Where(r => r.GoneAt != null).ToHashSet();
             Settle(db, open, entries, scanned, scannedAt, all);
-            Remember(db, open.Where(r => db.Entry(r).State != EntityState.Deleted && r.FreedAt == null).ToList(), marked, scanned);
+            if (marked.Count > 0) Remember(db, open.Where(r => db.Entry(r).State != EntityState.Deleted && r.FreedAt == null).ToList(), marked, new(scanned.Where(f => f.Identity != null).ToList(), await paths.GetAsync(ct)));
             await db.SaveChangesAsync(ct);
             foreach (var record in open.Where(r => r.FreedAt != null || r.GoneAt != null && !alreadyGone.Contains(r)))
                 logger.LogInformation("Cleaned up: {Title}{Season}, {Result}", record.Title, record.Season is { } season ? $" - Season {season:D2}" : "",
@@ -124,10 +124,8 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
     }
 
     // Remembers the files of what is marked now. Files that went earlier stay in, since a season can go one episode at a time.
-    private static void Remember(AppDbContext db, List<CleanupRecord> open, List<MatchedMediaEntry> marked, List<FileRecord> scanned)
+    private static void Remember(AppDbContext db, List<CleanupRecord> open, List<MatchedMediaEntry> marked, AllocationVerifier.ScanIndex index)
     {
-        if (marked.Count == 0) return;
-        var index = new AllocationVerifier.ScanIndex(scanned.Where(f => f.Identity != null).ToList());
         foreach (var entry in marked)
         {
             var key = RetentionPolicyService.Keys(entry).First();

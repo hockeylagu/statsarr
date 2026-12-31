@@ -102,7 +102,7 @@ public class AppLinksTests
             IsSeasonGroup = true, SeasonNumber = number, FileName = $"Show - Season {number:D2}", SonarrSeries = hd, PlexEpisode = new() { PlexKey = $"{number}", ShowPlexKey = "9", SeasonNumber = number }, LinkedTorrents = [.. torrents]
         };
         var (first, second) = (Season(1, pack), Season(2, pack, single));
-        var service = new AppLinkService(factory);
+        var service = new AppLinkService(factory, new(factory));
 
         var all = await service.WhereToDeleteAsync([first, second], [], whole: true, []);
         Assert.Equal(["Sonarr TV", "Sonarr French", "qBittorrent Pack", "qBittorrent Single"], all.Select(p => $"{p.App} {p.Name}"));
@@ -139,7 +139,7 @@ public class AppLinksTests
             db.RadarrMovieRecords.AddRange(hd, new() { RadarrInstanceId = 2, RadarrMovieId = 1, TmdbId = 603, Title = "Movie" });
             db.SaveChanges();
         }
-        var service = new AppLinkService(factory);
+        var service = new AppLinkService(factory, new(factory));
         List<MatchedMediaEntry> rows = [new() { FileName = "a.mkv", RadarrMovie = hd, PlexMovie = new() { PlexKey = "4" } }];
 
         Assert.Equal([("HD", "")], (await service.WhereToDeleteAsync(rows, [], whole: false, [])).Select(p => (p.Name, p.Detail)));

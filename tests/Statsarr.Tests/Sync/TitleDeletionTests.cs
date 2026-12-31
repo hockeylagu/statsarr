@@ -295,12 +295,13 @@ public sealed class TitleDeletionTests : IDisposable
         }
         var (library, download) = (Put("Up"), Put("dl"));
         var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = $"{download}\n{library}", Key = "/data/movies/Up/up.mkv" };
-        var results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie], Current)).Results;
+        var kept = Torrent("aa") with { Contents = download };
+        var results = (await _deletion.DeleteAsync("Up", [Movie, kept, files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Left, results[files].State);
-        Assert.DoesNotContain(Torrent("aa"), results.Keys);
+        Assert.DoesNotContain(kept, results.Keys);
 
         File.Delete(library);
-        results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie], Current)).Results;
+        results = (await _deletion.DeleteAsync("Up", [Movie, kept, files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Kept, results[files].State);
         // Without a kept torrent the same file is left over.
         results = (await _deletion.DeleteAsync("Up", [Movie, files], [Movie], Current)).Results;
@@ -311,8 +312,8 @@ public sealed class TitleDeletionTests : IDisposable
     [Fact]
     public void TheQuestionListsOnlyTheFilesThatGo()
     {
-        var movie = Movie with { Contents = "/data/movies/Up (2009)/\n/data/movies/Up (2009)/up.mkv" };
-        var (own, one, two) = (Torrent("aa") with { Contents = "/dl/own/up.mkv" }, Torrent("bb") with { Contents = "/dl/both/up.mkv" }, Torrent("cc") with { Contents = "/dl/both/up.mkv" });
+        var movie = Movie with { Contents = @"D:\movies\Up (2009)/" + "\n" + @"D:\movies\Up (2009)\up.mkv" };
+        var (own, one, two) = (Torrent("aa") with { Contents = @"D:\dl\own\up.mkv" }, Torrent("bb") with { Contents = @"D:\dl\both\up.mkv" }, Torrent("cc") with { Contents = @"D:\dl\both\up.mkv" });
         var files = new DeletePlace(DeletePlace.Files, "Files", "", null)
         {
             Parts = @"D:\movies\Up (2009)\up.mkv" + "\n" + @"D:\movies\Up (2009)\extra.mkv" + "\n" + @"D:\movies-4k\Up (2009)\4k.mkv" + "\n" + @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\both\up.mkv"
@@ -329,9 +330,9 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.Empty(TitleDeletion.Split(places, [], []).Going);
 
         // A pack also takes what the scan does not have for this title.
-        var pack = Torrent("dd") with { Contents = "/dl/own/up.mkv\n/dl/pack/other.mkv" };
-        Assert.Equal([@"D:\dl\own\up.mkv", "/dl/pack/other.mkv"], TitleDeletion.Split([pack, files], [pack], []).Going);
-        Assert.Equal(["/dl/own/up.mkv", "/dl/pack/other.mkv"], TitleDeletion.Split([pack], [pack], []).Going);
+        var pack = Torrent("dd") with { Contents = @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\pack\other.mkv" };
+        Assert.Equal([@"D:\dl\own\up.mkv", @"D:\dl\pack\other.mkv"], TitleDeletion.Split([pack, files], [pack], []).Going);
+        Assert.Equal([@"D:\dl\own\up.mkv", @"D:\dl\pack\other.mkv"], TitleDeletion.Split([pack], [pack], []).Going);
     }
 
     [Fact]
@@ -344,7 +345,7 @@ public sealed class TitleDeletionTests : IDisposable
             LinkedTorrents = [new() { QbittorrentInstanceId = 1, Hash = file, Name = file, State = state }]
         };
         var (own, extra) = (Version("up.mkv", "stalledUP"), Version("extra.mkv", "stoppedUP"));
-        var links = new AppLinkService(_factory);
+        var links = new AppLinkService(_factory, new(_factory));
 
         var places = await links.WhereToDeleteAsync([extra], [own], whole: false, []);
         Assert.Equal(["qBittorrent", "Plex"], places.Select(p => p.App));
@@ -379,9 +380,10 @@ public sealed class TitleDeletionTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var places = await new AppLinkService(_factory).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []);
+        var places = await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []);
 
-        Assert.Equal(["/data/torrents/movies/Up/new.srt", @"D:\torrents_2\movies\Up\up.mkv", @"D:\torrents_2\movies\Up\up.nfo"], TitleDeletion.Split(places, places, []).Going.Order(StringComparer.Ordinal));
+        // The scan has not seen the new one yet.
+        Assert.Equal([@"D:\torrents_2\movies\Up\new.srt", @"D:\torrents_2\movies\Up\up.mkv", @"D:\torrents_2\movies\Up\up.nfo"], TitleDeletion.Split(places, places, []).Going.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -390,7 +392,7 @@ public sealed class TitleDeletionTests : IDisposable
         TorrentRecord Pack() => new() { QbittorrentInstanceId = 1, Hash = "pack", Name = "Trilogy", State = "stoppedUP" };
         MatchedMediaEntry Title(int tmdb) => new() { FileName = $"{tmdb}.mkv", RadarrMovie = new() { Id = tmdb, TmdbId = tmdb }, LinkedTorrents = [Pack()] };
         var (first, second) = (Title(50), Title(51));
-        async Task<DeletePlace> PackAsync() => (await new AppLinkService(_factory).WhereToDeleteAsync([first], [], whole: true, [first, second])).Single(p => p.App == "qBittorrent");
+        async Task<DeletePlace> PackAsync() => (await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([first], [], whole: true, [first, second])).Single(p => p.App == "qBittorrent");
 
         Assert.Equal((true, false), ((await PackAsync()).HasOthers, (await PackAsync()).IsSuggested));
         second.RetentionPolicy = RetentionPolicyType.Delete;

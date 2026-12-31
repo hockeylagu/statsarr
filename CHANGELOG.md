@@ -4,6 +4,11 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- Statsarr works out what each app calls its folders from the last file scan, so two apps can use one name for different folders. The delete dialog, the freed space and **Files** now look for the exact file instead of a similar path.
+- The delete dialog opens faster.
+
 ## [0.5.4] - 2026-12-31
 
 ### Fixed

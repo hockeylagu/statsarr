@@ -450,7 +450,7 @@ public class DeletionRuleServiceTests
         {
             db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = "/data", FileScannerLastSync = DateTime.UtcNow });
             db.FileRecords.Add(new FileRecord { FilePath = "/data/torrents/a.mkv", Size = 30 * GiB, Allocated = 30 * GiB, Identity = "1", HardlinkCount = links });
-            db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB });
+            db.TorrentRecords.Add(new() { Hash = "h1", SavePath = "/data/torrents", Files = [new() { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB }] });
             await db.SaveChangesAsync();
         }
         var mappings = new Mock<IUserMappingService>();
@@ -497,6 +497,7 @@ public class DeletionRuleServiceTests
         using (var db = factory.CreateDbContext())
         {
             db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = "/movies", FileScannerLastSync = DateTime.UtcNow });
+            db.PlexMovieRecords.Add(new() { PlexKey = "1", MediaFiles = [new() { FilePath = movie.PlexFile!.FilePath, Size = 60 * GiB }] });
             db.FileRecords.Add(new FileRecord { FilePath = movie.PlexFile!.FilePath, Size = 60 * GiB, Allocated = 60 * GiB, Identity = "1", HardlinkCount = 1 });
             await db.SaveChangesAsync();
         }

@@ -124,27 +124,22 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     private static (List<string> Going, List<string> Staying) Split(IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen)
     {
         static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var seeded = places.Where(p => p.App == "qBittorrent" && !chosen.Contains(p)).SelectMany(p => Lines(p.Contents)).ToHashSet();
-        // Each app has the same folders under another name, so only the end of a path is compared.
+        var seeded = places.Where(p => p.App == "qBittorrent" && !chosen.Contains(p)).SelectMany(p => Lines(p.Contents)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var going = chosen.Where(p => p.CanDelete).SelectMany(p => Lines(p.Contents).Where(path => p.App != "qBittorrent" || !seeded.Contains(path))).ToList();
-        var folders = going.Where(path => path.EndsWith('/')).Select(path => $"/{End(path.TrimEnd('/'))}/").ToList();
-        var files = going.Where(path => !path.EndsWith('/')).Select(End).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var onDisk = Lines(places.FirstOrDefault(p => p.App == DeletePlace.Files)?.Parts ?? "")
-            .ToLookup(path => files.Contains(End(path)) || folders.Any(folder => path.Replace('\\', '/').Contains(folder, StringComparison.OrdinalIgnoreCase)));
+        var folders = going.Where(path => path.EndsWith('/')).Select(path => path.TrimEnd('/')).ToList();
+        var files = going.Where(path => !path.EndsWith('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var onDisk = Lines(places.FirstOrDefault(p => p.App == DeletePlace.Files)?.Parts ?? "").ToLookup(path => files.Contains(path)
+            || folders.Any(folder => path.Length > folder.Length && path[folder.Length] is '/' or '\\' && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)));
         // What the scan does not have, such as another season in the same torrent, goes too.
-        var found = onDisk[true].Select(End).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return ([.. onDisk[true], .. going.Where(path => !path.EndsWith('/') && !found.Contains(End(path))).Distinct()], [.. onDisk[false]]);
+        return ([.. onDisk[true], .. files.Except(onDisk[true], StringComparer.OrdinalIgnoreCase)], [.. onDisk[false]]);
     }
 
     private static bool StaysForTorrents(DeletePlace place, PlaceResult result, IReadOnlyCollection<DeletePlace> kept)
     {
         if (place.App != DeletePlace.Files || result.State != PlaceState.Left || !kept.Any(k => k.App == "qBittorrent") || kept.Any(k => k.App != "qBittorrent")) return false;
-        // Plex can have the same folder under another name, so only the end of the path is compared.
-        var library = place.Key.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(End).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return library.Count > 0 && !result.Text.Split('\n').Any(path => library.Contains(End(path)));
+        var theirs = kept.SelectMany(k => k.Contents.Split('\n')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return result.Text.Split('\n').All(theirs.Contains);
     }
-
-    private static string End(string path) => string.Join('/', path.Split('/', '\\').TakeLast(2));
 
     private async Task TryAsync(string title, List<DeletePlace> places, Dictionary<DeletePlace, string> failed, Func<AppDbContext, CancellationToken, Task<string?>> delete)
     {

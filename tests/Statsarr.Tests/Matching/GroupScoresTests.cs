@@ -184,7 +184,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
     public async Task WhereToDeleteFollowsAChoiceMadeWhileTheDialogIsOpen()
     {
         // Two movies share a torrent. Keeping one also keeps the torrent.
-        var links = new AppLinkService(_library.Factory);
+        var links = new AppLinkService(_library.Factory, new(_library.Factory));
         async Task<List<DeletePlace>> FindAsync() => await links.WhereToDeleteAsync("tmdb:3", new HashSet<string> { "Left.2003.mkv" }, false, await _library.Matching.GetGroupsAsync(["tmdb:3"]));
         var titles = await _library.Matching.GetGroupsAsync(["tmdb:3"]);
         foreach (var title in titles) await _library.Policies.MarkForDeletionAsync(title);

@@ -31,7 +31,7 @@ internal sealed class TestLibrary : IDisposable
         Store = new(Factory);
         Policies = Parts.Policies(Factory, Store);
         Users = new(Factory, NullLogger<UserMappingService>.Instance, Store);
-        Cleanups = new(Factory, NullLogger<CleanupHistory>.Instance);
+        Cleanups = new(Factory, new(Factory), NullLogger<CleanupHistory>.Instance);
         SetHealth(SourceHealthState.Healthy);
         Matching = Restart();
     }

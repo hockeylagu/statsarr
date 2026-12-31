@@ -49,7 +49,7 @@ public sealed class LibraryPageTests : IDisposable
             .AddSingleton(Mock.Of<IJSRuntime>()).AddSingleton<NavigationManager>(address).AddSingleton<IDbContextFactory<AppDbContext>>(gate)
             .AddSingleton(titles.Object).AddSingleton(policies.Object).AddSingleton(Mock.Of<ISynchronizationService>()).AddSingleton(config.Object)
             .AddSingleton(Mock.Of<IServiceHealthService>()).AddSingleton(Mock.Of<IQbittorrentClient>()).AddSingleton(Mock.Of<IFileScannerService>())
-            .AddSingleton(Mock.Of<IUserMappingService>()).AddSingleton<SyncMonitor>().AddScoped<Decisions>().AddScoped<DashboardInsights>().AddScoped<UnknownFiles>().AddScoped<LibraryLists>().AddScoped<AppLinkService>().AddScoped<HardlinkMaker>().BuildServiceProvider();
+            .AddSingleton(Mock.Of<IUserMappingService>()).AddSingleton<SyncMonitor>().AddSingleton<AppPaths>().AddScoped<Decisions>().AddScoped<DashboardInsights>().AddScoped<UnknownFiles>().AddScoped<LibraryLists>().AddScoped<AppLinkService>().AddScoped<HardlinkMaker>().BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
         await using var renderer = new Drawing(scope.ServiceProvider);
 

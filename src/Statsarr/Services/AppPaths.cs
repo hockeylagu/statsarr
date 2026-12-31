@@ -29,7 +29,7 @@ public sealed class AppFolders
     /// <summary>Fewer agree when only some files were moved, or happen to have the same name.</summary>
     private const double MinShare = 0.1;
     // What each folder of an app can be, the likeliest first. The deepest folder that a file is in counts.
-    private readonly Dictionary<(string App, int Instance), Dictionary<string, List<Place>>> _folders = [];
+    private readonly Dictionary<(string App, int Instance), (HashSet<string> Names, Dictionary<string, List<Place>> Places)> _folders = [];
 
     public static AppFolders Learn(IEnumerable<AppPath> files, IEnumerable<(string Path, long Size)> scanned)
     {
@@ -50,17 +50,26 @@ public sealed class AppFolders
             {
                 if (!named.TryGetValue(NameOf(file.Path), out var same)) continue;
                 var most = 0;
-                foreach (var other in same) if (file.Size == null || file.Size == other.Size) most = Math.Max(most, SharedEnd(file.Path, other.Path));
+                List<(string Path, long Size)> closest = [];
+                foreach (var other in same)
+                {
+                    if (file.Size != null && file.Size != other.Size) continue;
+                    var shared = SharedEnd(file.Path, other.Path);
+                    if (shared < most) continue;
+                    if (shared > most) closest.Clear();
+                    most = shared;
+                    closest.Add(other);
+                }
                 // The last folder has to be the same too, or any download with that name would do.
                 if (most < 2) continue;
                 var start = Clean(Without(file.Path, most));
-                known.Add((Clean(file.Path), same.Where(o => (file.Size == null || file.Size == o.Size) && SharedEnd(file.Path, o.Path) == most)
-                    .Select(o => (start, Without(o.Path, most).ToString(), o.Path.Contains('\\') ? '\\' : '/')).Distinct().ToList()));
+                known.Add((Clean(file.Path), [.. closest.Select(o => (start, Without(o.Path, most).ToString(), o.Path.Contains('\\') ? '\\' : '/')).Distinct()]));
             }
-            var starts = known.Select(f => f.Says[0].Start).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            folders._folders[app.Key] = known.GroupBy(f => FolderOf(f.Path, starts.Contains)!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.SelectMany(f => f.Says)
+            var starts = known.Select(f => f.Says[0].Start).ToHashSet(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+            var places = known.GroupBy(f => { FolderOf(f.Path, starts, out var folder); return folder!; }).ToDictionary(g => g.Key, g => g.SelectMany(f => f.Says)
                 .GroupBy(s => s).Select(s => new Place(s.Key.Start, s.Key.Disk, s.Key.Slash, (double)s.Count() / g.Count())).Where(p => p.Share >= MinShare)
-                .OrderByDescending(p => p.Share).ThenByDescending(p => p.Start.Length).ThenBy(p => p.Disk.Length).ThenBy(p => p.Disk, StringComparer.Ordinal).ToList(), StringComparer.OrdinalIgnoreCase);
+                .OrderByDescending(p => p.Share).ThenByDescending(p => p.Start.Length).ThenBy(p => p.Disk.Length).ThenBy(p => p.Disk, StringComparer.Ordinal).ToList());
+            folders._folders[app.Key] = (places.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase), places);
         }
         return folders;
     }
@@ -75,8 +84,17 @@ public sealed class AppFolders
     {
         if (!_folders.TryGetValue((file.App, file.Instance), out var folders)) return [];
         var path = Clean(file.Path);
-        if (FolderOf(path, folders.ContainsKey) is not { } folder) return [];
-        return folders[folder].Select(p => ($"{p.Disk}{p.Slash}{path[p.Start.Length..].TrimStart('/').Replace('/', p.Slash)}", p.Share));
+        if (!FolderOf(path, folders.Names.GetAlternateLookup<ReadOnlySpan<char>>(), out var folder)) return [];
+        return folders.Places[folder!].Select(p => (string.Concat(p.Disk, p.Start.Length == path.Length ? "" : p.Slash == '/' ? "/" : "\\", p.Slash == '/' ? Rest(path, p.Start) : Rest(path, p.Start).ToString().Replace('/', p.Slash)), p.Share));
+    }
+
+    private static ReadOnlySpan<char> Rest(string path, string start) => path.AsSpan(start.Length).TrimStart('/');
+
+    public static Dictionary<string, FileRecord> ByPath(IReadOnlyCollection<FileRecord> scanned)
+    {
+        var files = new Dictionary<string, FileRecord>(scanned.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in scanned) files.TryAdd(file.FilePath, file);
+        return files;
     }
 
     /// <summary>The scanned file that an app means. Null when there is none, or when it can be more than one.</summary>
@@ -127,19 +145,22 @@ public sealed class AppFolders
 
     private static string Clean(ReadOnlySpan<char> path)
     {
-        var clean = path.Trim("/\\").ToString().Replace('\\', '/');
-        while (clean.Contains("//")) clean = clean.Replace("//", "/");
+        path = path.Trim("/\\");
+        var clean = path.ToString();
+        if (path.Contains('\\')) clean = clean.Replace('\\', '/');
+        while (clean.Contains("//", StringComparison.Ordinal)) clean = clean.Replace("//", "/");
         return clean;
     }
 
     /// <summary>The deepest of the known folders that a path is in, or is.</summary>
-    private static string? FolderOf(string path, Func<string, bool> isKnown)
+    private static bool FolderOf(ReadOnlySpan<char> path, HashSet<string>.AlternateLookup<ReadOnlySpan<char>> known, out string? folder)
     {
-        for (var folder = path; ; folder = folder[..Math.Max(folder.LastIndexOf('/'), 0)])
+        while (!known.TryGetValue(path, out folder))
         {
-            if (isKnown(folder)) return folder;
-            if (folder == "") return null;
+            if (path.IsEmpty) return false;
+            path = path[..Math.Max(path.LastIndexOf('/'), 0)];
         }
+        return true;
     }
 }
 

@@ -16,7 +16,9 @@ internal static class Parts
     public static DeletionRuleService Rules(IUserMappingService users, DeletionRuleOptions? options = null, IRetentionPolicyService? policies = null,
         IAppConfigService? config = null, IServiceHealthService? health = null, IDbContextFactory<AppDbContext>? factory = null) =>
         new(users, NullLogger<DeletionRuleService>.Instance, options ?? new(), policies ?? NoChoices(), config ?? FreshPlays(), health ?? Healthy(),
-            new AllocationVerifier(factory ?? TestDbContextFactory.CreateInMemory()));
+            Verifier(factory ?? TestDbContextFactory.CreateInMemory()));
+
+    private static AllocationVerifier Verifier(IDbContextFactory<AppDbContext> factory) => new(factory, new(factory));
 
     public static MediaMatchingService Matching(IDbContextFactory<AppDbContext> factory, IDeletionRuleService rules, IManualMatchService byHand,
         IMatchStore? store = null, IServiceHealthService? health = null, CleanupHistory? cleanups = null)
@@ -29,8 +31,8 @@ internal static class Parts
             new SonarrService(Mock.Of<ISonarrClient>(), factory, NullLogger<SonarrService>.Instance, store),
             new TautulliService(Mock.Of<ITautulliClient>(), factory, NullLogger<TautulliService>.Instance, store),
             new SeerService(Mock.Of<ISeerClient>(), factory, NullLogger<SeerService>.Instance, store),
-            rules, byHand, NullLogger<MediaMatchingService>.Instance, store, health ?? Healthy(), new AllocationVerifier(factory),
-            cleanups ?? new CleanupHistory(factory, NullLogger<CleanupHistory>.Instance), new GoneFiles(factory));
+            rules, byHand, NullLogger<MediaMatchingService>.Instance, store, health ?? Healthy(), new AllocationVerifier(factory, new(factory)),
+            cleanups ?? new CleanupHistory(factory, new(factory), NullLogger<CleanupHistory>.Instance), new GoneFiles(factory));
     }
 
     public static SynchronizationService Sync(IPlexService? plex = null, IRadarrService? radarr = null, ISonarrService? sonarr = null, ITautulliService? tautulli = null,

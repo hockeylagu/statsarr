@@ -13,7 +13,15 @@ public sealed class CleanupHistoryTests : IDisposable
     private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateInMemory();
     private readonly CleanupHistory _history;
 
-    public CleanupHistoryTests() => _history = new CleanupHistory(_factory, NullLogger<CleanupHistory>.Instance);
+    public CleanupHistoryTests()
+    {
+        _history = new CleanupHistory(_factory, new(_factory), NullLogger<CleanupHistory>.Instance);
+        // What Plex calls /data is /data/media.
+        using var db = _factory.CreateDbContext();
+        db.PlexMovieRecords.Add(new() { Title = "Up", PlexKey = "1", MediaFiles = [Movie().PlexFile!, Movie(file: "up.4k.mkv").PlexFile!] });
+        db.PlexEpisodeRecords.AddRange(new[] { 1, 2 }.SelectMany(n => Season(n).GroupedEntries).Select(e => new PlexEpisodeRecord { PlexKey = e.FileName, MediaFiles = [e.PlexEpisodeFile!] }));
+        db.SaveChanges();
+    }
 
     public void Dispose() => _factory.Dispose();
 
@@ -142,7 +150,7 @@ public sealed class CleanupHistoryTests : IDisposable
     [Fact]
     public async Task AShowIsOneTitleAndCountsEpisodesThatWentFirst()
     {
-        (string, string)[] all = [("/m/s1e1.mkv", "1"), ("/m/s1e2.mkv", "2"), ("/m/s2e1.mkv", "3"), ("/m/s2e2.mkv", "4")];
+        (string, string)[] all = [("/data/media/tv/s1e1.mkv", "1"), ("/data/media/tv/s1e2.mkv", "2"), ("/data/media/tv/s2e1.mkv", "3"), ("/data/media/tv/s2e2.mkv", "4")];
         await ScanAsync(all);
         await _history.UpdateAsync([Season(1), Season(2)]);
         await ScanAsync(all[0], all[2], all[3]);
@@ -173,7 +181,7 @@ public sealed class CleanupHistoryTests : IDisposable
     public async Task TheLogSaysOnceWhatWasCleanedUp()
     {
         var log = new LogLines<CleanupHistory>();
-        var history = new CleanupHistory(_factory, log);
+        var history = new CleanupHistory(_factory, new(_factory), log);
         await ScanAsync((Library, "1"));
         await history.UpdateAsync([Movie()]);
         await history.UpdateAsync([]);

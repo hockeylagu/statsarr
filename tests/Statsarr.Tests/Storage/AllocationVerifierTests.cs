@@ -26,7 +26,13 @@ public class AllocationVerifierTests
         new() { Id = ++_id, FilePath = Root + path.Replace('/', '\\'), Identity = identity, HardlinkCount = links, Size = size, Allocated = allocated };
 
     private static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, params (string Hash, string Name)[] torrentFiles) =>
-        AllocationVerifier.Assign(entries, scanned, torrentFiles.ToLookup(t => t.Hash, t => (t.Name, 100L)));
+        AllocationVerifier.Assign(entries, Index(entries, scanned, torrentFiles.Select(t => AppPath.Torrent(Torrent(t.Hash), t.Name, 100))), torrentFiles.ToLookup(t => (0, t.Hash), t => AppPath.Torrent(Torrent(t.Hash), t.Name, 100)));
+
+    private static AllocationVerifier.ScanIndex Index(List<MatchedMediaEntry> entries, List<FileRecord> scanned, IEnumerable<AppPath>? torrentFiles = null)
+    {
+        var files = entries.SelectMany(e => e.GroupedEntries.DefaultIfEmpty(e)).Select(l => l.PlexFile is { } file ? AppPath.Plex(file.FilePath, file.Size) : AppPath.Torrent(l.Torrent!, l.TorrentFile!.Name, l.TorrentFile.Size));
+        return new(scanned, AppFolders.Learn(files.Concat(torrentFiles ?? []), scanned.Select(f => (f.FilePath, f.Size))));
+    }
 
     [Fact]
     public void FindsTheFileUnderAnotherRoot()
@@ -135,7 +141,7 @@ public class AllocationVerifierTests
             File("/torrents/movies/Up.Other.Name.mkv", "1", 3), File("/torrents/movies/Up.Copy.mkv", "2")
         ];
 
-        TitleLinker.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries, files));
+        TitleLinker.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries, Index(entries, files)));
 
         Assert.Equal([movie, copy], entries);
         Assert.True(movie.IsSeeding);
@@ -153,7 +159,7 @@ public class AllocationVerifierTests
         var seeding = Download("h2", "Depart.mkv", "stalledUP");
         List<MatchedMediaEntry> entries = [stopped, seeding];
         TitleLinker.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries,
-            [File("/torrents/movies/Départ.mkv", "1", 2), File("/torrents/movies/Depart.mkv", "1", 2)]));
+            Index(entries, [File("/torrents/movies/Départ.mkv", "1", 2), File("/torrents/movies/Depart.mkv", "1", 2)])));
 
         Assert.Same(seeding, Assert.Single(entries));
         Assert.Contains(seeding.LinkedTorrents, t => t.Hash == "h1");
@@ -168,7 +174,7 @@ public class AllocationVerifierTests
         void Run(List<MatchedMediaEntry> entries, DateTime scannedAt)
         {
             foreach (var e in entries) e.IsMissingOnDisk = false;
-            AllocationVerifier.Assign(entries, files, Array.Empty<string>().ToLookup(h => h, h => (h, 0L)), scannedAt);
+            AllocationVerifier.Assign(entries, Index(entries, files), Array.Empty<AppPath>().ToLookup(f => (0, "")), scannedAt);
         }
 
         Run([present, missing], DateTime.UtcNow);
@@ -195,17 +201,19 @@ public class AllocationVerifierTests
         using (var db = factory.CreateDbContext())
         {
             db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = Root, FileScannerLastSync = DateTime.UtcNow });
+            var stored = db.TorrentRecords.Add(Torrent("pack")).Entity;
             foreach (var n in new[] { 1, 2 })
             {
+                db.PlexEpisodeRecords.Add(new() { PlexKey = $"{n}", MediaFiles = [new() { FilePath = $"/data/tv/Show/s{n}.mkv", Size = 100 }] });
                 db.FileRecords.AddRange(File($"/media/tv/Show/s{n}.mkv", $"{n}", 2), File($"/torrents/tv/Pack/s{n}.mkv", $"{n}", 2));
-                db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "pack", Name = $"Pack/s{n}.mkv", Size = 100 });
+                stored.Files.Add(new() { TorrentHash = "pack", Name = $"Pack/s{n}.mkv", Size = 100 });
             }
             await db.SaveChangesAsync();
         }
         List<MatchedMediaEntry> seasons = [Season(1), Season(2)];
         var show = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = seasons.SelectMany(s => s.GroupedEntries).ToList() };
 
-        await new AllocationVerifier(factory).VerifyAsync(seasons, [show], CancellationToken.None);
+        await new AllocationVerifier(factory, new(factory)).VerifyAsync(seasons, [show], CancellationToken.None);
 
         Assert.All(seasons, s => Assert.Null(s.VerifiedBytes));
         Assert.Equal(8192L, show.VerifiedBytes);
@@ -215,11 +223,12 @@ public class AllocationVerifierTests
     public async Task VerifyAsync_NeedsAScan()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var verifier = new AllocationVerifier(factory);
+        var verifier = new AllocationVerifier(factory, new(factory));
         var movie = Movie("/data/movies/Up/up.mkv");
         using (var db = factory.CreateDbContext())
         {
             db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = Root });
+            db.PlexMovieRecords.Add(new() { PlexKey = "1", MediaFiles = [new() { FilePath = "/data/movies/Up/up.mkv", Size = 100 }] });
             db.FileRecords.Add(File("/media/movies/Up/up.mkv", "1"));
             await db.SaveChangesAsync();
         }
@@ -233,19 +242,5 @@ public class AllocationVerifierTests
         }
         await verifier.VerifyAsync([movie], CancellationToken.None);
         Assert.Equal(4096L, movie.VerifiedBytes);
-    }
-
-    [Theory]
-    [InlineData("/data/tv/Show/one.mkv", @"\\nas\media\TV\show\One.mkv", 3)]
-    [InlineData("one.mkv", "/a//b/one.mkv/", 1)]
-    [InlineData("/b/one.mkv", "b/one.mkv", 2)]
-    [InlineData("/b/one.mkv", "/b/phone.mkv", 0)]
-    [InlineData("", "", 0)]
-    public void PathsAreComparedFromTheEnd(string a, string b, int same)
-    {
-        Assert.Equal(same, AllocationVerifier.ScanIndex.SharedEnd(a, b));
-        Assert.Equal(same, AllocationVerifier.ScanIndex.SharedEnd(b, a));
-        // Only when the whole path is the end of the other one.
-        Assert.Equal(same > 0 && a.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Length == same, AllocationVerifier.ScanIndex.EndsWith(b, a));
     }
 }

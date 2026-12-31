@@ -40,7 +40,7 @@ public class FileAppsTests
             await db.SaveChangesAsync();
         }
 
-        var apps = await new FileApps(factory).LoadAsync();
+        var apps = await new FileApps(factory, new(factory)).LoadAsync();
 
         Assert.Equal(["Plex", "Radarr", "qBittorrent"], apps[1].Apps);
         Assert.Equal("matching?q=movie.mkv&open=tmdb%3A1", apps[1].Link);
@@ -76,7 +76,7 @@ public class FileAppsTests
             await db.SaveChangesAsync();
         }
 
-        var apps = await new FileApps(factory).LoadAsync();
+        var apps = await new FileApps(factory, new(factory)).LoadAsync();
 
         Assert.Equal("matching?q=First&open=torrent%3AFirst", apps[1].Link);
         Assert.Equal("matching?q=Second&open=torrent%3ASecond", apps[2].Link);
@@ -95,6 +95,6 @@ public class FileAppsTests
             await db.SaveChangesAsync();
         }
 
-        Assert.Equal(["qBittorrent"], (await new FileApps(factory).LoadAsync())[1].Apps);
+        Assert.Equal(["qBittorrent"], (await new FileApps(factory, new(factory)).LoadAsync())[1].Apps);
     }
 }
