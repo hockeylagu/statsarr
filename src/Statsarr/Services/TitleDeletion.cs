@@ -116,11 +116,8 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     /// <summary>Whether these places would still do what the person saw, or someone kept the title, or another one with the same torrent, meanwhile.</summary>
     /// <param name="now">Where the title is now.</param>
     /// <param name="partlyDeleted">An earlier try deleted some of it, and Statsarr may not know the rest as this title any more.</param>
-    public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted)
-    {
-        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", SharedWith = "", IsInUse = false, IsKept = false };
-        return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) && !same.HasToStaySince(p) : partlyDeleted);
-    }
+    public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted) =>
+        seen.All(p => now.FirstOrDefault(p.Equals) is { } same ? same.DeletesSameAs(p) && !same.HasToStaySince(p) : partlyDeleted);
 
     /// <summary>Files that are only left under the name of a torrent that still uses them are not left over.</summary>
     public static IReadOnlyDictionary<DeletePlace, PlaceResult> WithKept(IReadOnlyDictionary<DeletePlace, PlaceResult> results, IReadOnlyCollection<DeletePlace> kept) =>
@@ -137,10 +134,10 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
     private static (List<string> Going, List<string> Staying) Split(IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen)
     {
-        var going = chosen.Where(p => p.CanDelete && !FilesStayFor(p, chosen)).SelectMany(p => Lines(p.Contents)).ToList();
-        var folders = going.Where(path => path.EndsWith('/')).Select(path => path.TrimEnd('/')).ToList();
-        var files = going.Where(path => !path.EndsWith('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var onDisk = Lines(places.FirstOrDefault(p => p.App == DeletePlace.Files)?.Parts ?? "").ToLookup(path => files.Contains(path)
+        var going = chosen.Where(p => p.CanDelete && !FilesStayFor(p, chosen)).ToList();
+        var folders = going.Select(p => p.Folder).OfType<string>().ToList();
+        var files = going.SelectMany(p => p.Contents).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var onDisk = (places.FirstOrDefault(p => p.App == DeletePlace.Files)?.OnDisk ?? []).ToLookup(path => files.Contains(path)
             || folders.Any(folder => path.Length > folder.Length && path[folder.Length] is '/' or '\\' && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)));
         // What the scan does not have, such as another season in the same torrent, goes too.
         return ([.. onDisk[true], .. files.Except(onDisk[true], StringComparer.OrdinalIgnoreCase)], [.. onDisk[false]]);
@@ -148,17 +145,15 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
     /// <summary>Deleting these places leaves the files of this one, because another torrent uses them.</summary>
     public static bool FilesStayFor(DeletePlace place, IEnumerable<DeletePlace> deleted) =>
-        place.SharedWith != "" && !SharedFiles.CanGo(Lines(place.SharedWith), deleted.Where(p => p.App == "qBittorrent").Select(p => p.TorrentKey).ToHashSet());
+        !SharedFiles.CanGo(place.SharedWith, deleted.Where(p => p.App == "qBittorrent").Select(p => p.TorrentKey).ToHashSet());
 
     private static bool StaysForTorrents(DeletePlace place, IReadOnlyDictionary<DeletePlace, PlaceResult> results, IReadOnlyCollection<DeletePlace> kept)
     {
         if (place.App != DeletePlace.Files || results[place].State != PlaceState.Left || kept.Any(k => k.App != "qBittorrent")) return false;
         var deleted = results.Where(r => r.Value.State == PlaceState.Deleted).Select(r => r.Key).ToList();
-        var theirs = kept.Concat(deleted.Where(p => FilesStayFor(p, deleted))).SelectMany(p => Lines(p.Contents)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return theirs.Count > 0 && Lines(results[place].Text).All(theirs.Contains);
+        var theirs = kept.Concat(deleted.Where(p => FilesStayFor(p, deleted))).SelectMany(p => p.Contents).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return theirs.Count > 0 && results[place].Files.All(theirs.Contains);
     }
-
-    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     private async Task TryAsync(string title, List<DeletePlace> places, Dictionary<DeletePlace, string> failed, Func<AppDbContext, CancellationToken, Task<string?>> delete)
     {
@@ -187,8 +182,6 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         }
     }
 
-    private static HashSet<int> Numbers(string lines) => lines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
-
     private static DeletionStoppedException NewFiles(string app) => new($"Nothing was deleted: {app} has other files now than when it last synced. Sync {app} and look again.");
 
     private async Task<string?> DeleteMovieAsync(AppDbContext db, DeletePlace place, CancellationToken ct)
@@ -199,7 +192,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
             async () => await radarr.GetSystemStatusAsync(app.Url, app.ApiKey, ct) != null, "Radarr");
         if (movie == null) return null;
         if (movie.TmdbId != record.TmdbId) throw new DeletionStoppedException("Nothing was deleted: Radarr has another movie under this number now. Sync Radarr first.");
-        if (movie.MovieFile is { } now && !Numbers(place.FileIds).Contains(now.Id)) throw NewFiles("Radarr");
+        if (movie.MovieFile is { } now && !place.FileIds.Contains(now.Id)) throw NewFiles("Radarr");
 
         // This takes the whole folder, so only when no other version stays.
         if (place.IsWhole)
@@ -224,10 +217,10 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         if (show["tvdbId"]?.GetValue<int>() != record.TvdbId) throw new DeletionStoppedException("Nothing was deleted: Sonarr has another show under this number now. Sync Sonarr first.");
 
         var all = await sonarr.GetEpisodesAsync(app.Url, app.ApiKey, record.SonarrSeriesId, ct);
-        var wanted = Numbers(place.Parts);
+        var wanted = place.Episodes.ToHashSet();
         var episodes = place.IsWhole ? all : all.Where(e => wanted.Contains(e.Id)).ToList();
         var files = episodes.Select(e => e.EpisodeFile?.Id).OfType<int>().ToHashSet();
-        if (!files.IsSubsetOf(Numbers(place.FileIds))) throw NewFiles("Sonarr");
+        if (!files.IsSubsetOf(place.FileIds)) throw NewFiles("Sonarr");
         if (place.IsWhole)
         {
             await sonarr.DeleteSeriesAsync(app.Url, app.ApiKey, record.SonarrSeriesId, ct);

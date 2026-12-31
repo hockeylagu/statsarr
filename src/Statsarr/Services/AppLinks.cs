@@ -18,7 +18,8 @@ public record TorrentLink(string Name, string Detail, string? Url, string Label 
 
 /// <summary>Where a title has to be deleted. <paramref name="Url"/> is null when the browser can't open that app.</summary>
 /// <param name="HasOthers">Deleting it also takes away seasons or other titles that are not marked.</param>
-public record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false)
+/// <remarks>Two of them are equal when they are the same title in the same app. <see cref="DeletesSameAs"/> says whether they also delete the same.</remarks>
+public sealed record DeletePlace(string App, string Name, string Detail, string? Url, bool HasOthers = false)
 {
     /// <summary>The app of the files on the disk, which no link opens.</summary>
     public const string Files = "Files";
@@ -27,24 +28,38 @@ public record DeletePlace(string App, string Name, string Detail, string? Url, b
     public int InstanceId { get; init; }
     /// <summary>The movie or show as Statsarr stores it.</summary>
     public int RecordId { get; init; }
-    /// <summary>The hash of a torrent, the key of a title in Plex, or what Plex calls the files on the disk.</summary>
+    /// <summary>The hash of a torrent, or the key of a title in Plex.</summary>
     public string Key { get; init; } = "";
-    /// <summary>One per line: the episodes in Sonarr, or the paths in Plex or on the disk.</summary>
-    public string Parts { get; init; } = "";
+    /// <summary>The whole movie or show, with its folder.</summary>
     public bool IsWhole { get; init; }
+    /// <summary>The episodes to delete by their numbers in Sonarr, when it is not the whole show.</summary>
+    public IReadOnlyList<int> Episodes { get; init; } = [];
     /// <summary>The files it had when it was listed, by their numbers in Radarr or Sonarr. With another one now, nothing is deleted.</summary>
-    public string FileIds { get; init; } = "";
-    /// <summary>One per line: the paths it deletes on the disk, or what that app calls them when that is not known. A folder ends with a slash.</summary>
-    public string Contents { get; init; } = "";
-    /// <summary>One per line: a folder of these files on the disk, a tab, and what the app calls it.</summary>
-    public string Folders { get; init; } = "";
-    /// <summary>One per line: the other torrents that use the files of this one.</summary>
-    public string SharedWith { get; init; } = "";
+    public IReadOnlyList<int> FileIds { get; init; } = [];
+    /// <summary>The paths of the files in Plex.</summary>
+    public IReadOnlyList<string> InPlex { get; init; } = [];
+    /// <summary>The files that a scan found on the disk.</summary>
+    public IReadOnlyList<string> OnDisk { get; init; } = [];
+    /// <summary>The files it deletes on the disk, or what that app calls them when that is not known.</summary>
+    public IReadOnlyList<string> Contents { get; init; } = [];
+    /// <summary>The folder it deletes with everything in it.</summary>
+    public string? Folder { get; init; }
+    /// <summary>The folders of these files on the disk, and what the app calls them.</summary>
+    public IReadOnlyList<(string Disk, string InApp)> FolderNames { get; init; } = [];
+    /// <summary>The other torrents that use the files of this one.</summary>
+    public IReadOnlyList<string> SharedWith { get; init; } = [];
     public string TorrentKey => TorrentContent.KeyOf(InstanceId, Key);
     /// <summary>A torrent that still seeds or downloads.</summary>
     public bool IsInUse { get; init; }
     /// <summary>A torrent with a label that says to keep it.</summary>
     public bool IsKept { get; init; }
+
+    public bool Equals(DeletePlace? other) => other != null && (App, InstanceId, RecordId, Key) == (other.App, other.InstanceId, other.RecordId, other.Key);
+    public override int GetHashCode() => HashCode.Combine(App, InstanceId, RecordId, Key);
+
+    /// <summary>Deleting it there still takes the same episodes and files, in any order, and nothing of another title that <paramref name="seen"/> did not say.</summary>
+    public bool DeletesSameAs(DeletePlace seen) => Equals(seen) && (IsWhole, HasOthers) == (seen.IsWhole, seen.HasOthers)
+        && Episodes.ToHashSet().SetEquals(seen.Episodes) && FileIds.ToHashSet().SetEquals(seen.FileIds);
 
     /// <summary>It seeds again or has a label to keep it, and did not when it was <paramref name="seen"/>.</summary>
     public bool HasToStaySince(DeletePlace seen) => IsInUse && !seen.IsInUse || IsKept && !seen.IsKept;
@@ -111,7 +126,7 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
             var tmdbIds = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
             movies = movies.Concat(await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).Where(m => tmdbIds.Contains(m.TmdbId)).ToListAsync(ct)).DistinctBy(m => m.Id).ToList();
         }
-        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => WithFiles(new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m)) { InstanceId = m.RadarrInstanceId, RecordId = m.Id, IsWhole = whole, FileIds = m.FileId?.ToString() ?? "" },
+        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => WithFiles(new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m)) { InstanceId = m.RadarrInstanceId, RecordId = m.Id, IsWhole = whole, FileIds = m.FileId is { } file ? [file] : [] },
             folders, whole ? AppPath.Radarr(m.RadarrInstanceId, m.Path) : null, m.FilePath == null ? [] : [AppPath.Radarr(m.RadarrInstanceId, m.FilePath)])));
 
         var seriesIds = parts.Select(p => p.SonarrSeries?.Id ?? p.SonarrEpisode?.SonarrSeriesRecordId).OfType<int>().ToHashSet();
@@ -131,8 +146,8 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         places.AddRange(series.OrderBy(s => s.SonarrInstanceId).Select(s => WithFiles(new DeletePlace("Sonarr", s.SonarrInstance?.Name ?? "Sonarr", which, links.Sonarr(s))
         {
             InstanceId = s.SonarrInstanceId, RecordId = s.Id, IsWhole = whole,
-            Parts = whole ? "" : string.Join("\n", going.Where(e => e.SonarrSeriesRecordId == s.Id).Select(e => e.SonarrEpisodeId).Order()),
-            FileIds = string.Join("\n", known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FileId).OfType<int>().Distinct().Order())
+            Episodes = whole ? [] : [.. going.Where(e => e.SonarrSeriesRecordId == s.Id).Select(e => e.SonarrEpisodeId).Order()],
+            FileIds = [.. known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FileId).OfType<int>().Distinct().Order()]
         }, folders, whole ? AppPath.Sonarr(s.SonarrInstanceId, s.Path) : null,
                 known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FilePath).OfType<string>().Select(path => AppPath.Sonarr(s.SonarrInstanceId, path)))));
 
@@ -149,7 +164,7 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         var sharing = await SharedFiles.FindAsync(db, folders, [.. stored.Where(t => ownKeys.Contains(t.Key))], stored, ct);
         places.AddRange(torrents.Select(t => WithFiles(new DeletePlace("qBittorrent", t.Name,
             string.Join(" · ", new[] { qbit.GetValueOrDefault(t.QbittorrentInstanceId), t.Category, QbittorrentState.Label(t.State), rules.KeepLabelOf(t) is { } label && !t.Category.StartsWith(label, StringComparison.OrdinalIgnoreCase) ? label : null }.Where(text => !string.IsNullOrEmpty(text))),
-            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, IsKept = rules.KeepLabelOf(t) != null, SharedWith = string.Join("\n", sharing.GetValueOrDefault(TorrentContent.KeyOf(t.QbittorrentInstanceId, t.Hash), []).Order()) },
+            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, IsKept = rules.KeepLabelOf(t) != null, SharedWith = [.. sharing.GetValueOrDefault(TorrentContent.KeyOf(t.QbittorrentInstanceId, t.Hash), []).Order()] },
             folders, null, contents[(t.QbittorrentInstanceId, t.Hash)].Select(name => AppPath.Torrent(t, name)))));
 
         // Radarr and Sonarr delete the file that Plex shows.
@@ -158,13 +173,13 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         places.AddRange(plex.Select(p => new DeletePlace("Plex", "Plex", !p.IsMovie ? which : whole ? "" : "Only this version", links.Plex(p.Key))
         {
             Key = p.Key!,
-            Parts = string.Join("\n", onlyInPlex.Where(o => (o.PlexMovie?.PlexKey ?? o.PlexEpisode?.ShowPlexKey) == p.Key).Select(o => o.PlexFile?.FilePath ?? o.PlexEpisodeFile?.FilePath)
-                .Where(path => !string.IsNullOrEmpty(path)).Distinct().Order())
+            InPlex = [.. onlyInPlex.Where(o => (o.PlexMovie?.PlexKey ?? o.PlexEpisode?.ShowPlexKey) == p.Key).Select(o => o.PlexFile?.FilePath ?? o.PlexEpisodeFile?.FilePath)
+                .OfType<string>().Where(path => path != "").Distinct().Order()]
         }));
 
         // The apps above delete them. Afterwards this says whether they did.
         var (paths, inPlex) = await AllocationVerifier.PathsAsync(db, folders, rows, others, ct);
-        if (paths.Count > 0) places.Add(new DeletePlace(DeletePlace.Files, "Files on the disk", "", null) { Parts = string.Join("\n", paths), Key = string.Join("\n", inPlex), Folders = NamesOf(folders, inPlex.Select(path => AppPath.Plex(path))) });
+        if (paths.Count > 0) places.Add(new DeletePlace(DeletePlace.Files, "Files on the disk", "", null) { OnDisk = paths, InPlex = inPlex, FolderNames = NamesOf(folders, inPlex.Select(path => AppPath.Plex(path))) });
         return places;
     }
 
@@ -174,15 +189,15 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
     private static DeletePlace WithFiles(DeletePlace place, AppFolders folders, AppPath? folder, IEnumerable<AppPath> files)
     {
         var all = files.ToList();
-        var paths = all.Select(folders.Name).Distinct().Order();
         return place with
         {
-            Contents = string.Join("\n", folder is { Path.Length: > 0 } whole ? paths.Prepend($"{folders.Name(whole).TrimEnd('/', '\\')}/") : paths),
-            Folders = NamesOf(folders, all)
+            Contents = [.. all.Select(folders.Name).Distinct().Order()],
+            Folder = folder is { Path.Length: > 0 } whole ? folders.Name(whole).TrimEnd('/', '\\') : null,
+            FolderNames = NamesOf(folders, all)
         };
     }
 
-    private static string NamesOf(AppFolders folders, IEnumerable<AppPath> files) => string.Join("\n", files.Select(f => $"{ParentOf(folders.Name(f))}\t{ParentOf(f.Path)}").Distinct());
+    private static List<(string Disk, string InApp)> NamesOf(AppFolders folders, IEnumerable<AppPath> files) => [.. files.Select(f => (ParentOf(folders.Name(f)), ParentOf(f.Path))).Distinct()];
 
     private static string ParentOf(string path) => path[..Math.Max(0, path.LastIndexOfAny(['/', '\\']))];
 

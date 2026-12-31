@@ -11,7 +11,11 @@ namespace Statsarr.Services;
 public enum PlaceState { Deleted, Left, Unknown, Kept }
 
 /// <param name="Text">What is left, or why it could not be checked.</param>
-public sealed record PlaceResult(PlaceState State, string Text = "");
+public sealed record PlaceResult(PlaceState State, string Text = "")
+{
+    /// <summary>The files that are still on the disk.</summary>
+    public IReadOnlyList<string> Files { get; init; } = [];
+}
 
 /// <summary>
 /// Asks each app whether one title is deleted, and nothing about the others. What is gone also leaves Statsarr, the way a sync would do it.
@@ -29,12 +33,10 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var groups = await Task.WhenAll(places.GroupBy(p => (p.App, p.InstanceId)).Select(g => Task.Run(() => CheckGroupAsync(g.Key.App, g.Key.InstanceId, [.. g], ct), ct)));
         var changed = groups.Any(g => g.Changed);
         if (groups.SelectMany(g => g.Results).FirstOrDefault(r => r.Key.App == DeletePlace.Files) is { Key: { } files, Value: { State: PlaceState.Deleted or PlaceState.Left } onDisk })
-            changed |= await Task.Run(() => UpdateFilesAsync([.. Lines(files.Parts).Except(onDisk.State == PlaceState.Left ? Lines(onDisk.Text) : [])], library ?? places.Any(p => p.App is "Radarr" or "Sonarr"), ct), ct);
+            changed |= await Task.Run(() => UpdateFilesAsync([.. files.OnDisk.Except(onDisk.Files)], library ?? places.Any(p => p.App is "Radarr" or "Sonarr"), ct), ct);
         if (changed) await matchStore.MarkStaleAsync(ct);
         return (groups.SelectMany(g => g.Results).ToDictionary(), changed);
     }
-
-    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     // Reads what became of the deleted files, so their space counts as free without a scan.
     private async Task<bool> UpdateFilesAsync(List<string> gone, bool library, CancellationToken ct)
@@ -168,7 +170,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
             return Gone;
         }
 
-        var wanted = place.Parts.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToHashSet();
+        var wanted = place.Episodes.ToHashSet();
         var episodes = (await sonarr.GetEpisodesAsync(instance.Url, instance.ApiKey, record.SonarrSeriesId, ct)).Where(e => place.IsWhole || wanted.Contains(e.Id)).ToDictionary(e => e.Id);
         foreach (var episode in stored)
             if (episodes.TryGetValue(episode.SonarrEpisodeId, out var now))
@@ -192,7 +194,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         if (string.IsNullOrEmpty(config.PlexUrl) || string.IsNullOrEmpty(config.PlexToken)) return new(PlaceState.Unknown, "Sign in with Plex in Settings first.");
         var server = new PlexServer(config.PlexUrl, config.PlexToken, config.PlexClientIdentifier ?? "");
         var listed = await FindAsync(() => plex.GetFilePathsAsync(server, place.Key, ct), async () => await plex.GetMachineIdAsync(server, ct) != null, "Plex");
-        var paths = place.Parts.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        var paths = place.InPlex.ToHashSet();
         var left = listed == null ? [] : paths.Intersect(listed).ToHashSet();
         var gone = paths.Except(left).ToList();
 
@@ -207,16 +209,15 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var root = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstOrDefaultAsync(ct);
         // Without the drive every file would look deleted.
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root) || !Directory.EnumerateFileSystemEntries(root).Any()) return new(PlaceState.Unknown, $"The folder {root} can't be reached.");
-        var paths = place.Parts.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var states = paths.Select(path => (Path: path, OnDisk: GoneFiles.OnDisk(path))).ToList();
+        var states = place.OnDisk.Select(path => (Path: path, OnDisk: GoneFiles.OnDisk(path))).ToList();
         var gone = states.Where(s => s.OnDisk == false).Select(s => s.Path).ToList();
         // Whether the space is free is found out later, because a file can be in a recycle bin.
         foreach (var file in await db.FileRecords.Where(f => gone.Contains(f.FilePath)).ToListAsync(ct)) file.LastScanned = FileRecord.Gone;
         if (states.Any(s => s.OnDisk == null)) return new(PlaceState.Unknown, "Some files can't be reached.");
-        if (gone.Count < paths.Length) return new(PlaceState.Left, string.Join("\n", states.Where(s => s.OnDisk == true).Select(s => s.Path)));
+        if (gone.Count < states.Count) return new(PlaceState.Left) { Files = [.. states.Where(s => s.OnDisk == true).Select(s => s.Path)] };
 
         // Plex keeps listing them until its trash is emptied.
-        var inPlex = place.Key.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var inPlex = place.InPlex.ToArray();
         foreach (var file in await db.PlexMovieFileRecords.Where(f => inPlex.Contains(f.FilePath)).ToListAsync(ct)) file.IsGone = true;
         foreach (var file in await db.PlexEpisodeFileRecords.Where(f => inPlex.Contains(f.FilePath)).ToListAsync(ct)) file.IsGone = true;
         return Gone;

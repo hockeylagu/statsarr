@@ -84,9 +84,9 @@ public sealed class TitleDeletionTests : IDisposable
         Directory.Delete(_data, true);
     }
 
-    private static readonly DeletePlace Movie = new("Radarr", "Movies", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = "9" };
-    private static readonly DeletePlace Show = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = "1\n2\n3" };
-    private static readonly DeletePlace FirstSeason = Show with { IsWhole = false, Parts = "1\n2", FileIds = "1\n2" };
+    private static readonly DeletePlace Movie = new("Radarr", "Movies", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = [9] };
+    private static readonly DeletePlace Show = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true, FileIds = [1, 2, 3] };
+    private static readonly DeletePlace FirstSeason = Show with { IsWhole = false, Episodes = [1, 2], FileIds = [1, 2] };
     private static DeletePlace Torrent(string hash) => new("qBittorrent", hash, "", null) { InstanceId = 1, Key = hash };
 
     private async Task<IReadOnlyDictionary<DeletePlace, PlaceResult>> DeleteAsync(DeletePlace[] chosen, params DeletePlace[] kept) =>
@@ -137,6 +137,21 @@ public sealed class TitleDeletionTests : IDisposable
         // After a try that deleted the movie, its torrent can be a title of its own. One that got another owner still stays.
         Assert.True(TitleDeletion.IsCurrent([torrent], [], true));
         Assert.False(TitleDeletion.IsCurrent([torrent], [torrent with { HasOthers = true }], true));
+    }
+
+    [Fact]
+    public void ItIsStillTheSameDeletion_InAnyOrder_ButNotWithAnotherEpisodeOrFile()
+    {
+        bool IsSame(DeletePlace now) => TitleDeletion.IsCurrent([FirstSeason], [now], false);
+        Assert.True(IsSame(FirstSeason with { Episodes = [2, 1], FileIds = [2, 1] }));
+        // How it is shown and what the files are called say nothing about what goes.
+        Assert.True(IsSame(FirstSeason with { Name = "Shows", Url = "http://tower.local", Contents = ["/tv/a.mkv"], FolderNames = [("/tv", "/data/tv")] }));
+        Assert.False(IsSame(FirstSeason with { Episodes = [1, 2, 3] }));
+        Assert.False(IsSame(FirstSeason with { Episodes = [1] }));
+        Assert.False(IsSame(FirstSeason with { FileIds = [1, 4] }));
+        Assert.False(IsSame(FirstSeason with { RecordId = 2 }));
+        // The same title in the same app, so the state of one is the state of the other.
+        Assert.Equal(FirstSeason, FirstSeason with { Episodes = [1, 2, 3] });
     }
 
     [Fact]
@@ -408,8 +423,8 @@ public sealed class TitleDeletionTests : IDisposable
             return Path.Combine(_root, folder, "up.mkv");
         }
         var (library, download) = (Put("Up"), Put("dl"));
-        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = $"{download}\n{library}", Key = "/data/movies/Up/up.mkv" };
-        var kept = Torrent("aa") with { Contents = download };
+        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { OnDisk = [download, library], InPlex = ["/data/movies/Up/up.mkv"] };
+        var kept = Torrent("aa") with { Contents = [download] };
         var results = (await _deletion.DeleteAsync("Up", [Movie, kept, files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Left, results[files].State);
         Assert.DoesNotContain(kept, results.Keys);
@@ -423,21 +438,21 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.True(File.Exists(download));
 
         // Nor when a torrent of another title still uses it.
-        var shared = kept with { SharedWith = "1 zz" };
-        Dictionary<DeletePlace, PlaceResult> after = new() { [shared] = new(PlaceState.Deleted, ""), [files] = new(PlaceState.Left, download) };
+        var shared = kept with { SharedWith = ["1 zz"] };
+        Dictionary<DeletePlace, PlaceResult> after = new() { [shared] = new(PlaceState.Deleted, ""), [files] = new(PlaceState.Left) { Files = [download] } };
         Assert.Equal(new(PlaceState.Kept, "They stay for another torrent"), TitleDeletion.WithKept(after, [])[files]);
-        after[files] = new(PlaceState.Left, $"{download}\n{library}");
+        after[files] = new(PlaceState.Left) { Files = [download, library] };
         Assert.Equal(PlaceState.Left, TitleDeletion.WithKept(after, [])[files].State);
     }
 
     [Fact]
     public void TheQuestionListsOnlyTheFilesThatGo()
     {
-        var movie = Movie with { Contents = @"D:\movies\Up (2009)/" + "\n" + @"D:\movies\Up (2009)\up.mkv" };
-        var (own, one, two) = (Torrent("aa") with { Contents = @"D:\dl\own\up.mkv" }, Torrent("bb") with { Contents = @"D:\dl\both\up.mkv", SharedWith = "1 cc" }, Torrent("cc") with { Contents = @"D:\dl\both\up.mkv", SharedWith = "1 bb" });
+        var movie = Movie with { Folder = @"D:\movies\Up (2009)", Contents = [@"D:\movies\Up (2009)\up.mkv"] };
+        var (own, one, two) = (Torrent("aa") with { Contents = [@"D:\dl\own\up.mkv"] }, Torrent("bb") with { Contents = [@"D:\dl\both\up.mkv"], SharedWith = ["1 cc"] }, Torrent("cc") with { Contents = [@"D:\dl\both\up.mkv"], SharedWith = ["1 bb"] });
         var files = new DeletePlace(DeletePlace.Files, "Files", "", null)
         {
-            Parts = @"D:\movies\Up (2009)\up.mkv" + "\n" + @"D:\movies\Up (2009)\extra.mkv" + "\n" + @"D:\movies-4k\Up (2009)\4k.mkv" + "\n" + @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\both\up.mkv"
+            OnDisk = [@"D:\movies\Up (2009)\up.mkv", @"D:\movies\Up (2009)\extra.mkv", @"D:\movies-4k\Up (2009)\4k.mkv", @"D:\dl\own\up.mkv", @"D:\dl\both\up.mkv"]
         };
         DeletePlace[] places = [movie, own, one, two, files];
 
@@ -451,7 +466,7 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.Empty(TitleDeletion.Split(places, [], []).Going);
 
         // A pack also takes what the scan does not have for this title.
-        var pack = Torrent("dd") with { Contents = @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\pack\other.mkv" };
+        var pack = Torrent("dd") with { Contents = [@"D:\dl\own\up.mkv", @"D:\dl\pack\other.mkv"] };
         Assert.Equal([@"D:\dl\own\up.mkv", @"D:\dl\pack\other.mkv"], TitleDeletion.Split([pack, files], [pack], []).Going);
         Assert.Equal([@"D:\dl\own\up.mkv", @"D:\dl\pack\other.mkv"], TitleDeletion.Split([pack], [pack], []).Going);
     }
@@ -474,7 +489,8 @@ public sealed class TitleDeletionTests : IDisposable
 
         places = await links.WhereToDeleteAsync([own], [extra], whole: false, []);
         Assert.Equal(["Radarr", "qBittorrent"], places.Select(p => p.App));
-        Assert.Equal((false, "9", true), (places[0].IsWhole, places[0].FileIds, places[0].IsSuggested));
+        Assert.Equal((false, true), (places[0].IsWhole, places[0].IsSuggested));
+        Assert.Equal([9], places[0].FileIds);
         Assert.False(places[1].IsSuggested);
 
         places = await links.WhereToDeleteAsync([own, extra], [], whole: true, []);
@@ -567,7 +583,7 @@ public sealed class TitleDeletionTests : IDisposable
             Directory.CreateDirectory(place);
             Directory.Move(At("media", "Up"), Path.Combine(place, "Up"));
         }
-        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = file };
+        var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { OnDisk = [file] };
         Assert.Equal(PlaceState.Deleted, (await check.CheckAsync([files], library: library)).Results[files].State);
 
         string[] expected = waits ? [file] : bin == null ? [] : [Path.Combine(place, "Up", "up.mkv")];

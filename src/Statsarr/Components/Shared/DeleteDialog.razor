@@ -72,14 +72,14 @@
                     }
                     @if (place.App == DeletePlace.Files && result?.State is not (PlaceState.Deleted or PlaceState.Kept))
                     {
-                        var paths = (result?.State == PlaceState.Left ? result.Text : place.Parts).Split('\n');
+                        var paths = result is { Files.Count: > 0 } ? result.Files : place.OnDisk;
                         @foreach (var path in paths.Take(MaxPaths))
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@path</MudText>
                         }
-                        @if (paths.Length > MaxPaths)
+                        @if (paths.Count > MaxPaths)
                         {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">and @((paths.Length - MaxPaths).ToString("N0")) more</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">and @((paths.Count - MaxPaths).ToString("N0")) more</MudText>
                         }
                     }
                     @if (result is { State: PlaceState.Unknown })
@@ -127,7 +127,7 @@
             {
                 <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(kept == 1 ? "1 torrent stays, so its files still take space." : $"{kept:N0} torrents stay, so their files still take space.")</MudText>
             }
-            else if (Disk.Staying.Except(Places.Where(p => p.App == "qBittorrent").SelectMany(p => p.Contents.Split('\n')), StringComparer.OrdinalIgnoreCase).Count() is > 0 and var staying)
+            else if (Disk.Staying.Except(Places.Where(p => p.App == "qBittorrent").SelectMany(p => p.Contents), StringComparer.OrdinalIgnoreCase).Count() is > 0 and var staying)
             {
                 <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(staying == 1 ? "1 file on the disk is not in these apps, so it stays." : $"{staying:N0} files on the disk are not in these apps, so they stay.")</MudText>
             }
@@ -203,8 +203,8 @@
 
     private (List<string> Going, List<string> Staying) Disk => TitleDeletion.Split(Places, [.. ToDelete], [.. Places.Where(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted)]);
 
-    private ILookup<string, (string App, string Path)> Folders => Places.SelectMany(p => p.Folders.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
-        .Select(names => (Disk: names[0], App: p.App == DeletePlace.Files ? "Plex" : p.App, Path: names[1]))).Distinct().ToLookup(f => f.Disk, f => (f.App, f.Path), StringComparer.OrdinalIgnoreCase);
+    private ILookup<string, (string App, string Path)> Folders => Places.SelectMany(p => p.FolderNames
+        .Select(names => (names.Disk, App: p.App == DeletePlace.Files ? "Plex" : p.App, Path: names.InApp))).Distinct().ToLookup(f => f.Disk, f => (f.App, f.Path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What deleting it there takes.</summary>
     public static string SummaryOf(DeletePlace place) => (place.App, place.IsWhole) switch

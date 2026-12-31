@@ -65,7 +65,7 @@ public sealed class DeletionCheckTests : IDisposable
 
     private static readonly DeletePlace Movie = new("Radarr", "Movies", "", null) { InstanceId = 1, RecordId = 1 };
     private static readonly DeletePlace Show = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, IsWhole = true };
-    private static readonly DeletePlace FirstSeason = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, Parts = "1\n2" };
+    private static readonly DeletePlace FirstSeason = new("Sonarr", "TV", "", null) { InstanceId = 1, RecordId = 1, Episodes = [1, 2] };
     private static DeletePlace Torrent(string hash) => new("qBittorrent", hash, "", null) { InstanceId = 1, Key = hash };
 
     private async Task<PlaceResult> CheckAsync(DeletePlace place) => (await _check.CheckAsync([place])).Results[place];
@@ -167,7 +167,7 @@ public sealed class DeletionCheckTests : IDisposable
             db.PlexMovieRecords.Add(new() { PlexKey = "4", Title = "Up", LibraryKey = "1", MediaFiles = [new() { FilePath = "/a.mkv" }, new() { FilePath = "/b.mkv" }] });
             db.SaveChanges();
         }
-        var place = new DeletePlace("Plex", "Plex", "", null) { Key = "4", Parts = "/a.mkv" };
+        var place = new DeletePlace("Plex", "Plex", "", null) { Key = "4", InPlex = ["/a.mkv"] };
         string Answer(params string[] files) => """{"MediaContainer":{"Metadata":[{"ratingKey":"4","Media":[FILES]}]}}""".Replace("FILES",
             string.Join(",", files.Select(f => """{"Part":[{"file":"PATH"}]}""".Replace("PATH", f))));
         _answers["http://plex/library/metadata/4"] = Answer("/a.mkv", "/b.mkv");
@@ -187,8 +187,10 @@ public sealed class DeletionCheckTests : IDisposable
             db.FileRecords.AddRange(new() { FilePath = here, LastScanned = DateTime.UtcNow }, new() { FilePath = gone, LastScanned = DateTime.UtcNow });
             db.SaveChanges();
         }
-        var place = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = $"{gone}\n{here}" };
-        Assert.Equal(new PlaceResult(PlaceState.Left, here), await CheckAsync(place));
+        var place = new DeletePlace(DeletePlace.Files, "Files", "", null) { OnDisk = [gone, here] };
+        var left = await CheckAsync(place);
+        Assert.Equal(PlaceState.Left, left.State);
+        Assert.Equal([here], left.Files);
         Assert.Equal([gone], Db().FileRecords.AsNoTracking().Where(f => f.LastScanned == FileRecord.Gone).Select(f => f.FilePath));
 
         // A drive that is not connected looks empty.
@@ -202,7 +204,7 @@ public sealed class DeletionCheckTests : IDisposable
             db.PlexMovieRecords.Add(new() { PlexKey = "4", Title = "Up", LibraryKey = "1", MediaFiles = [new() { FilePath = "/data/gone.mkv" }, new() { FilePath = "/data/other.mkv" }] });
             db.SaveChanges();
         }
-        Assert.Equal(PlaceState.Deleted, (await CheckAsync(place with { Key = "/data/gone.mkv" })).State);
+        Assert.Equal(PlaceState.Deleted, (await CheckAsync(place with { InPlex = ["/data/gone.mkv"] })).State);
         Assert.Equal(["/data/gone.mkv"], Db().PlexMovieFileRecords.Where(f => f.IsGone).Select(f => f.FilePath));
     }
 
@@ -225,9 +227,11 @@ public sealed class DeletionCheckTests : IDisposable
 
         var places = await new AppLinkService(_factory, new(_factory), new()).WhereToDeleteAsync([first], [second], whole: false, []);
         Assert.Equal(["Sonarr", "qBittorrent", "Files"], places.Select(p => p.App));
-        Assert.Equal((1, 1, "1", false), (places[0].InstanceId, places[0].RecordId, places[0].Parts, places[0].IsWhole));
+        Assert.Equal((1, 1, false), (places[0].InstanceId, places[0].RecordId, places[0].IsWhole));
+        Assert.Equal([1], places[0].Episodes);
         Assert.Equal((1, "aa"), (places[1].InstanceId, places[1].Key));
         // Also under its name in the downloads, and not the file of the season that stays.
-        Assert.Equal(("/data/torrents/one.mkv\n/data/tv/one.mkv", "/tv/one.mkv"), (places[2].Parts, places[2].Key));
+        Assert.Equal(["/data/torrents/one.mkv", "/data/tv/one.mkv"], places[2].OnDisk);
+        Assert.Equal(["/tv/one.mkv"], places[2].InPlex);
     }
 }
