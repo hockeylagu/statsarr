@@ -6,7 +6,7 @@
     }
     else if (OnToggle.HasDelegate)
     {
-        <MudButton Variant="Variant.Text" Class="panel-toggle" OnClick="OnToggle" aria-expanded="@(Open ? "true" : "false")" aria-controls="@Controls"
+        <MudButton Variant="Variant.Text" Class="panel-toggle" Ripple="false" OnClick="OnToggle" aria-expanded="@(Open ? "true" : "false")" aria-controls="@Controls"
                    EndIcon="@(Open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@Label</MudButton>
     }
     else

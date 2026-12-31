@@ -54,6 +54,7 @@
 
 /* The cards of the dashboard are lists of the same two rows: a name with a number, and a title with its buttons. */
 .panel-row {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -99,6 +100,7 @@
 
 /* Reads like the other names. The arrow says that it opens. */
 .mud-button-root.panel-toggle {
+    position: static;
     min-width: 0;
     padding: 4px 0;
     justify-content: start;
@@ -107,6 +109,19 @@
     letter-spacing: normal;
     text-align: start;
     text-transform: none;
+}
+
+/* The number at the end of the line opens it too. */
+.panel-toggle::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+@media (hover: none) {
+    .mud-popover.hover-only {
+        visibility: hidden;
+    }
 }
 
 .panel-toggle .mud-button-icon-end {

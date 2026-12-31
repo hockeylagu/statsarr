@@ -5,7 +5,7 @@
 }
 else
 {
-    <MudTooltip @bind-Visible="_visible" Inline="false">
+    <MudTooltip @bind-Visible="_visible" Inline="false" Class="@(Opens ? "hover-only" : null)">
         <ChildContent>
             <div tabindex="-1" @onclick="() => _visible |= !Opens" @onpointerdown="() => _visible &= !Opens" @onfocusout="() => _visible = false">@ChildContent</div>
         </ChildContent>
@@ -22,7 +22,7 @@ else
     [Parameter, EditorRequired] public IEnumerable<(string App, string Path)> Apps { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
 
-    /// <summary>A click opens what is inside, and this would cover it. A button keeps its click to itself, so it already goes when it is pressed.</summary>
+    /// <summary>A click opens what is inside, and this would cover it. A button keeps its click to itself, so it already goes when it is pressed. A tap would only make it flash.</summary>
     [Parameter] public bool Opens { get; set; }
 
     private bool _visible;
