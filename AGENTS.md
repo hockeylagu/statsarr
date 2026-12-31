@@ -75,4 +75,6 @@ dotnet test tests/Statsarr.Tests -p:BaseOutputPath="<temporary folder>/"
 
 To run a second copy, set `ConnectionStrings__DefaultConnection` to `Data Source=<temporary database>`, and give it another port with `--urls`.
 
+While working, run only the tests of what you change, with `--filter`. Run all of them once before a commit that changes code, and once in Release before a release.
+
 Keep the tests quick: no real services and no waiting. Every fix of a bug gets a test when it can be tested without a browser.
