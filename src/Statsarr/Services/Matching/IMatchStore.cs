@@ -23,6 +23,7 @@ public interface IMatchStore
     void MarkStale();
     Task MarkStaleAsync(CancellationToken ct = default);
     /// <summary>Saves what changed in <paramref name="db"/>, and notes in the same transaction whose scores that changes.</summary>
+    /// <remarks>In the transaction of <paramref name="db"/> when it has one, which the caller then commits.</remarks>
     /// <param name="keys">The keys of the titles (<see cref="RetentionPolicyService"/>), or null for all of them.</param>
     Task SaveChoiceAsync(AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default);
     /// <summary>Saves what changed in <paramref name="db"/>, and notes in the same transaction that other titles can belong together now.</summary>

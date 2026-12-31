@@ -38,7 +38,7 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
 
     public async Task SaveChoiceAsync(AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesChoices, c => c.MatchesChoices + 1), ct);
         if (keys == null) await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesScoresKey, (string?)null), ct);
         else
@@ -48,7 +48,7 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
             await db.Titles.Where(t => groups.Contains(t.GroupId)).ExecuteUpdateAsync(set => set.SetProperty(t => t.ChangedAt, choices), ct);
         }
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
     }
 
     public async Task SaveLinksAsync(AppDbContext db, CancellationToken ct = default)

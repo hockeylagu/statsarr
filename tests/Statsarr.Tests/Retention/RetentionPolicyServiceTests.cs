@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Statsarr.Data;
@@ -404,7 +405,7 @@ public class RetentionPolicyServiceTests
     [Fact]
     public async Task UndoTakesBackAllChoicesThatWereMadeTogether()
     {
-        using var factory = TestDbContextFactory.CreateInMemory();
+        using var factory = TestDbContextFactory.CreateSqlite();
         var policies = Parts.Policies(factory);
         var (first, second, third) = (Row(CreateSeason(1)), Row(CreateSeason(2)), Row(CreateSeason(3)));
         await policies.KeepAsync([first], "Favorite", new DateOnly(2030, 1, 2));
@@ -428,7 +429,7 @@ public class RetentionPolicyServiceTests
     [Fact]
     public async Task UndoLeavesWhatWasChangedAgainAndSaysSo()
     {
-        using var factory = TestDbContextFactory.CreateInMemory();
+        using var factory = TestDbContextFactory.CreateSqlite();
         var policies = Parts.Policies(factory);
         var (first, second) = (Row(CreateSeason(1)), Row(CreateSeason(2)));
         var undo = await policies.MarkForDeletionAsync([first, second]);
@@ -439,6 +440,36 @@ public class RetentionPolicyServiceTests
         Assert.StartsWith(second.FileName, error.Message);
         Assert.Equal((TitleKeys.ItemKey(second), RetentionPolicyType.KeepForever),
             Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Policy))));
+    }
+
+    [Fact]
+    public async Task AChoiceThatSomeoneElseMakesDuringAnUndoIsNotLostUnnoticed()
+    {
+        var folder = Directory.CreateTempSubdirectory("statsarr-undo").FullName;
+        try
+        {
+            using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(folder, "test.db"));
+            var row = Row(CreateSeason(1));
+            var real = new SqliteMatchStore(factory);
+            Task? other = null;
+            var undoing = false;
+            // Someone else keeps the title after the undo compared it and before it is saved.
+            var store = new Mock<IMatchStore>();
+            store.Setup(s => s.SaveChoiceAsync(It.IsAny<AppDbContext>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>())).Returns(async (AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct) =>
+            {
+                if (undoing) await Task.WhenAny(other = Task.Run(() => Parts.Policies(factory, real).KeepAsync([row], "Favorite")), Task.Delay(200, ct));
+                await real.SaveChoiceAsync(db, keys, ct);
+            });
+            var undo = await Parts.Policies(factory, store.Object).MarkForDeletionAsync([row]);
+            undoing = true;
+            await undo();
+            // It comes after the undo, or fails when it had already read what the undo then took back.
+            var failed = await Record.ExceptionAsync(() => other!);
+            var left = (await Parts.Policies(factory).GetPoliciesAsync()).Select(p => p.Policy);
+            if (failed == null) Assert.Equal([RetentionPolicyType.KeepForever], left);
+            else Assert.IsAssignableFrom<DbUpdateException>(failed);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Theory]

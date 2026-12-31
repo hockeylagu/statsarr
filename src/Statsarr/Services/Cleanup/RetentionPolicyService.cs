@@ -215,6 +215,8 @@ public class RetentionPolicyService : IRetentionPolicyService
     {
         if (changes.Count == 0) return;
         using var db = await _dbContextFactory.CreateDbContextAsync();
+        // Nobody else can write from here on, so what is compared is still so when it is saved.
+        await using var tx = await db.Database.BeginTransactionAsync();
         var now = (await db.RetentionPolicies.ToListAsync()).ToDictionary(p => p.StableKey);
         List<string> skipped = [];
         List<RetentionPolicyRecord> removed = [];
@@ -240,6 +242,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             restored.Add((current, was));
         }
         if (removed.Count + restored.Count > 0) await SaveAsync(db, CancellationToken.None);
+        await tx.CommitAsync();
         LogRemoved(removed);
         foreach (var (record, was) in restored) LogSet(record, was);
         if (skipped.Count > 0)
