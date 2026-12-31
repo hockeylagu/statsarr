@@ -1,5 +1,7 @@
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Statsarr.Data;
 
 namespace Statsarr.Tests.TestSupport;
@@ -17,6 +19,7 @@ internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, ID
 
     private readonly DbContextOptions<AppDbContext> _options;
     private readonly SqliteConnection? _sqliteConnection;
+    private string? _pool;
 
     private TestDbContextFactory(DbContextOptions<AppDbContext> options, SqliteConnection? sqliteConnection = null)
     {
@@ -51,11 +54,11 @@ internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, ID
     /// <summary>For code that uses the database from several threads. Each context has its own connection, as in the app.</summary>
     public static TestDbContextFactory CreateSqliteFile(string path)
     {
-        var source = $"DataSource={path};Pooling=False";
+        var source = $"DataSource={path}";
         using var connection = new SqliteConnection(source);
         connection.Open();
         lock (Empty.Value) Empty.Value.BackupDatabase(connection);
-        return new TestDbContextFactory(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(source).Options);
+        return new TestDbContextFactory(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(source).AddInterceptors(new NoWaiting()).Options) { _pool = source };
     }
 
     public AppDbContext CreateDbContext() => new(_options);
@@ -67,5 +70,26 @@ internal sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, ID
     {
         _sqliteConnection?.Close();
         _sqliteConnection?.Dispose();
+        if (_pool == null) return;
+        // Its open connections would keep the file from being deleted.
+        using var connection = new SqliteConnection(_pool);
+        SqliteConnection.ClearPool(connection);
+    }
+
+    /// <summary>A test does not have to survive a power cut, so nothing waits until the disk has written it.</summary>
+    private sealed class NoWaiting : DbConnectionInterceptor
+    {
+        public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA synchronous=OFF";
+            command.ExecuteNonQuery();
+        }
+
+        public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            ConnectionOpened(connection, eventData);
+            return Task.CompletedTask;
+        }
     }
 }
