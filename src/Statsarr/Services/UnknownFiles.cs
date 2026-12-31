@@ -159,7 +159,10 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     private static async Task<List<FileRecord>> FindRecycledAsync(AppDbContext db)
     {
         var root = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstOrDefaultAsync();
-        return string.IsNullOrWhiteSpace(root) ? [] : FindRecycled(await db.FileRecords.AsNoTracking().Where(f => f.LastScanned != FileRecord.Gone).ToListAsync(), Path.GetFullPath(root));
+        if (string.IsNullOrWhiteSpace(root)) return [];
+        // Only what can be in a bin (see IsRecycleBin), instead of every file.
+        var files = await db.FileRecords.AsNoTracking().Where(f => f.LastScanned != FileRecord.Gone && (EF.Functions.Like(f.FilePath, "%recycle%") || EF.Functions.Like(f.FilePath, "%trash%"))).ToListAsync();
+        return FindRecycled(files, Path.GetFullPath(root));
     }
 
     public static List<FileRecord> FindRecycled(IEnumerable<FileRecord> files, string root) =>

@@ -136,7 +136,7 @@ public sealed class DiskChangesTests : IDisposable
     [Fact]
     public async Task TheRecycleBinCanBeEmptiedSooner_ButNothingElseGoesThatWay()
     {
-        var (recycled, note, download) = (Write("torrents/manager/.RecycleBin/tv/Show/e1.mkv"), Write("torrents/manager/.RecycleBin/a.nfo"), Write("torrents/tv/e2.mkv"));
+        var (recycled, note, download) = (Write("torrents/manager/.RecycleBin/tv/Show/e1.mkv"), Write("torrents/.TRASH-1000/a.nfo"), Write("torrents/tv/e2.mkv"));
         using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
         using (var db = factory.CreateDbContext())
         {
