@@ -95,9 +95,7 @@
     }
 
     private ConnectionTest? _connectionForm;
-    private bool _syncLoading = false;
     private bool _forceFullSync = false;
-    private SyncProgress? _syncProgress;
 
     protected override async Task OnInitializedAsync()
     {
@@ -120,40 +118,7 @@
         await LoadInstances();
     }
 
-    private async Task SyncAll()
-    {
-        if (_syncLoading) return;
-        _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Syncing..." };
-        try
-        {
-            bool syncDone = false;
-            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await RadarrService.SyncAllInstancesAsync(_forceFullSync, progress);
-            syncDone = true;
-            await LoadInstances();
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Synced",
-                IsCompleted = true
-            };
-        }
-        catch (Exception ex)
-        {
-            await TryAsync(LoadInstances, failure: "Could not load this tab. Reload the page.");
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Radarr sync failed",
-                Detail = ex.Message,
-                IsFailed = true
-            };
-        }
-        finally
-        {
-            _syncLoading = false;
-            await OnSynced.InvokeAsync();
-        }
-    }
+    private Task SyncAll() => SyncAsync("Radarr", null, p => RadarrService.SyncAllInstancesAsync(_forceFullSync, p), LoadInstances);
 
     private async Task EditInstance(RadarrInstance instance)
     {

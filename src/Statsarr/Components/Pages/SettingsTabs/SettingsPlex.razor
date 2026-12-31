@@ -79,13 +79,11 @@
     private bool CanSync => !_syncLoading && !IsDirty && !string.IsNullOrWhiteSpace(Draft.Saved.PlexUrl) && !string.IsNullOrEmpty(Draft.Saved.PlexToken);
 
     private bool _pinLoading = false;
-    private bool _syncLoading = false;
     private ConnectionTest? _connectionForm;
     private bool HasToken => !string.IsNullOrEmpty(Config.PlexToken);
     private bool Rejected => Config.PlexLastError == ServiceHealthItem.SignInRequired && !_signedIn;
     private bool _signedIn;
     private string? _authUrl;
-    private SyncProgress? _syncProgress;
     private CancellationTokenSource? _plexCts;
 
     private async Task SaveConfig()
@@ -104,41 +102,7 @@
         await TryAsync(() => PlexService.ClearAllPlexDataAsync(), "Plex data cleared. Sync to read it again", "Could not clear it. Try again.");
     }
 
-    private async Task SyncPlex()
-    {
-        if (!CanSync) return;
-        _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Syncing..." };
-        try
-        {
-            bool syncDone = false;
-            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await PlexService.SyncPlexDataAsync(progress: progress);
-            syncDone = true;
-            await Draft.ReloadAsync(ConfigService);
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Synced",
-                IsCompleted = true
-            };
-        }
-        catch (Exception ex)
-        {
-            var reason = SyncFailure.Describe(ex, "Plex", Config.PlexUrl);
-            await TryAsync(() => Draft.ReloadAsync(ConfigService), failure: "Could not load this tab. Reload the page.");
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Plex sync failed",
-                Detail = reason,
-                IsFailed = true
-            };
-        }
-        finally
-        {
-            _syncLoading = false;
-            await OnSynced.InvokeAsync();
-        }
-    }
+    private Task SyncPlex() => CanSync ? SyncAsync("Plex", Config.PlexUrl, p => PlexService.SyncPlexDataAsync(progress: p), () => Draft.ReloadAsync(ConfigService)) : Task.CompletedTask;
 
     private async Task<string?> TestAsync() =>
         HasToken ? await PlexService.TestConnectionAsync(Config.PlexUrl, Config.PlexToken) : "Sign in with Plex first.";

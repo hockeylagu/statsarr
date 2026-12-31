@@ -48,65 +48,17 @@
             </PropertyColumn>
             <PropertyColumn Property="x => x.PlexTitle" Title="Plex" Resizable="true">
                 <CellTemplate>
-                    @if (context.Item.PlexMovie != null)
-                    {
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="flex-shrink-0" />
-                            <MudText Typo="Typo.caption" Class="break-any match-name">@context.Item.PlexMovie.Title</MudText>
-                        </MudStack>
-                    }
-                    else if (context.Item.PlexEpisode != null)
-                    {
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudIcon Icon="@ServiceIcons.Plex" Size="Size.Small" Class="flex-shrink-0" />
-                            <MudText Typo="Typo.caption" Class="break-any match-name">
-                                @context.Item.PlexTitle
-                            </MudText>
-                        </MudStack>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
-                    }
+                    <AppTitle Icon="@ServiceIcons.Plex" Text="@(context.Item.PlexMovie != null ? context.Item.PlexMovie.Title : context.Item.PlexEpisode != null ? context.Item.PlexTitle ?? "" : null)" />
                 </CellTemplate>
             </PropertyColumn>
             <PropertyColumn Property="x => x.ArrTitle" Title="Radarr / Sonarr" Resizable="true" HeaderClass="hide-below-small" CellClass="hide-below-small">
                 <CellTemplate>
-                    @if (context.Item.RadarrMovie != null)
-                    {
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudIcon Icon="@ServiceIcons.Radarr" Size="Size.Small" Class="flex-shrink-0" />
-                            <MudText Typo="Typo.caption" Class="break-any match-name">@context.Item.RadarrMovie.Title</MudText>
-                        </MudStack>
-                    }
-                    else if (context.Item.SonarrEpisode != null)
-                    {
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudIcon Icon="@ServiceIcons.Sonarr" Size="Size.Small" Class="flex-shrink-0" />
-                            <MudText Typo="Typo.caption" Class="break-any match-name">@(context.Item.IsSeasonGroup ? context.Item.ArrTitle : $"{context.Item.SonarrSeries?.Title}: {context.Item.SonarrEpisode.Title}")</MudText>
-                        </MudStack>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
-                    }
+                    <AppTitle Icon="@(context.Item.RadarrMovie != null ? ServiceIcons.Radarr : ServiceIcons.Sonarr)" Text="@ArrTitleOf(context.Item)" />
                 </CellTemplate>
             </PropertyColumn>
             <PropertyColumn Property="x => x.QbitName" Title="qBittorrent" Resizable="true" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
-                    @if (context.Item.Torrent != null)
-                    {
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudIcon Icon="@ServiceIcons.QBittorrent" Size="Size.Small" Class="flex-shrink-0" />
-                            <MudText Typo="Typo.caption" Class="break-any match-name">
-                                @context.Item.Torrent.Name@(context.Item.IsTorrentGroup ? $" ({context.Item.GroupedEntries.Count} files)" : "")
-                            </MudText>
-                        </MudStack>
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
-                    }
+                    <AppTitle Icon="@ServiceIcons.QBittorrent" Text="@(context.Item.Torrent == null ? null : context.Item.Torrent.Name + (context.Item.IsTorrentGroup ? $" ({context.Item.GroupedEntries.Count} files)" : ""))" />
                 </CellTemplate>
             </PropertyColumn>
         </Columns>
@@ -245,6 +197,14 @@ else
 }
 
 @code {
+    private static string? ArrTitleOf(MatchedMediaEntry item) => item switch
+    {
+        { RadarrMovie: { } movie } => movie.Title ?? "",
+        { SonarrEpisode: not null, IsSeasonGroup: true } => item.ArrTitle ?? "",
+        { SonarrEpisode: { } episode } => $"{item.SonarrSeries?.Title}: {episode.Title}",
+        _ => null
+    };
+
     [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
     [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
     /// <summary>What to show when no title fits.</summary>

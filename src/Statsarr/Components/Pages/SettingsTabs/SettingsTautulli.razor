@@ -51,8 +51,6 @@
     private bool CanSync => !_syncLoading && !IsDirty && !string.IsNullOrWhiteSpace(Draft.Saved.TautulliUrl) && !string.IsNullOrWhiteSpace(Draft.Saved.TautulliApiKey);
 
     private ConnectionTest? _connectionForm;
-    private bool _syncLoading = false;
-    private SyncProgress? _syncProgress;
 
     private async Task SaveConfig()
     {
@@ -63,41 +61,7 @@
         await TryAsync(() => Draft.SaveAsync(ConfigService, Fields), "Saved");
     }
 
-    private async Task SyncHistory()
-    {
-        if (!CanSync) return;
-        _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Syncing..." };
-        try
-        {
-            bool syncDone = false;
-            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await TautulliService.SyncHistoryAsync(progress);
-            syncDone = true;
-            await Draft.ReloadAsync(ConfigService);
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Synced",
-                IsCompleted = true
-            };
-        }
-        catch (Exception ex)
-        {
-            var reason = SyncFailure.Describe(ex, "Tautulli", Config.TautulliUrl);
-            await TryAsync(() => Draft.ReloadAsync(ConfigService), failure: "Could not load this tab. Reload the page.");
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Tautulli sync failed",
-                Detail = reason,
-                IsFailed = true
-            };
-        }
-        finally
-        {
-            _syncLoading = false;
-            await OnSynced.InvokeAsync();
-        }
-    }
+    private Task SyncHistory() => CanSync ? SyncAsync("Tautulli", Config.TautulliUrl, p => TautulliService.SyncHistoryAsync(p), () => Draft.ReloadAsync(ConfigService)) : Task.CompletedTask;
 
     private async Task ClearTautulliData()
     {

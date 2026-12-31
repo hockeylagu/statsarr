@@ -1,4 +1,6 @@
 using Statsarr.Components.Shared;
+using Statsarr.Helpers;
+using Statsarr.Models;
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 
@@ -28,6 +30,37 @@ public abstract class SettingsTab : ComponentBase
         }
         if (success != null) Snackbar.Add(success, Severity.Success);
         return true;
+    }
+
+    protected bool _syncLoading;
+    protected SyncProgress? _syncProgress;
+
+    /// <summary>Syncs from this tab, with its progress and how it went.</summary>
+    /// <param name="reload">Reads what the tab shows again, also after a failure.</param>
+    protected async Task SyncAsync(string app, string? url, Func<IProgress<SyncProgress>, Task> sync, Func<Task> reload)
+    {
+        if (_syncLoading) return;
+        _syncLoading = true;
+        _syncProgress = new SyncProgress { Operation = "Syncing..." };
+        try
+        {
+            var done = false; // Progress can still arrive after the end.
+            await sync(new Progress<SyncProgress>(p => { if (!done) { _syncProgress = p; StateHasChanged(); } }));
+            done = true;
+            await reload();
+            _syncProgress = new SyncProgress { Operation = "Synced", IsCompleted = true };
+        }
+        catch (Exception ex)
+        {
+            var reason = SyncFailure.Describe(ex, app, url);
+            await TryAsync(reload, failure: "Could not load this tab. Reload the page.");
+            _syncProgress = new SyncProgress { Operation = $"{app} sync failed", Detail = reason, IsFailed = true };
+        }
+        finally
+        {
+            _syncLoading = false;
+            await OnSynced.InvokeAsync();
+        }
     }
 
     /// <summary>Goes to the form that a button above it filled in.</summary>

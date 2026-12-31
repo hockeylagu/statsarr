@@ -92,8 +92,6 @@
     }
 
     private ConnectionTest? _connectionForm;
-    private bool _syncLoading = false;
-    private SyncProgress? _syncProgress;
 
     protected override async Task OnInitializedAsync()
     {
@@ -116,40 +114,7 @@
         await LoadInstances();
     }
 
-    private async Task SyncAll()
-    {
-        if (_syncLoading) return;
-        _syncLoading = true;
-        _syncProgress = new SyncProgress { Operation = "Syncing..." };
-        try
-        {
-            bool syncDone = false;
-            var progress = new Progress<SyncProgress>(p => { if (!syncDone) { _syncProgress = p; StateHasChanged(); } });
-            await QbittorrentService.SyncAllInstancesAsync(progress: progress);
-            syncDone = true;
-            await LoadInstances();
-            _syncProgress = new SyncProgress
-            {
-                Operation = "Synced",
-                IsCompleted = true
-            };
-        }
-        catch (Exception ex)
-        {
-            await TryAsync(LoadInstances, failure: "Could not load this tab. Reload the page.");
-            _syncProgress = new SyncProgress
-            {
-                Operation = "qBittorrent sync failed",
-                Detail = ex.Message,
-                IsFailed = true
-            };
-        }
-        finally
-        {
-            _syncLoading = false;
-            await OnSynced.InvokeAsync();
-        }
-    }
+    private Task SyncAll() => SyncAsync("qBittorrent", null, p => QbittorrentService.SyncAllInstancesAsync(progress: p), LoadInstances);
 
     private async Task EditInstance(QbittorrentInstance instance)
     {

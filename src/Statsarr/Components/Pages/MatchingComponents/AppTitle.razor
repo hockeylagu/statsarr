@@ -1,0 +1,17 @@
+@* What an app calls a title, or a dash when that app doesn't have it. *@
+@if (Text != null)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+        <MudIcon Icon="@Icon" Size="Size.Small" Class="flex-shrink-0" />
+        <MudText Typo="Typo.caption" Class="break-any match-name">@Text</MudText>
+    </MudStack>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">—</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter, EditorRequired] public string? Text { get; set; }
+}
