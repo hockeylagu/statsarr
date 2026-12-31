@@ -20,6 +20,7 @@ This file is public, like the rest of the repository. Never put server addresses
 - Do one step of a plan at a time, then stop.
 - Measure or check the official documentation before adding complexity. Pick the simplest pattern that fits the problem.
 - When a fix only works around a structural problem, say so and propose the structural fix.
+- No source file is longer than 1,000 lines, tests included. Migrations are exempt. Split a file by what its parts do, not just where it gets too long. `FileLengthTests` checks it, so never raise its limit or add an exception to pass.
 - Leave out minor review findings unless asked.
 - Don't ask again about something that was passed over.
 - Keep answers short, in plain words.
