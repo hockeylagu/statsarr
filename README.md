@@ -38,7 +38,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 - Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Delete** then lists each app that has the title. Choose where to delete it, tick **Delete for good**, and Statsarr deletes it and checks that it is gone. Torrents that still seed are left out unless you choose them. This can't be undone.
 - **Matches** links each Plex title to its Radarr or Sonarr entry, its request and its torrents, including cross-seeds and hardlinks. **Fix match** corrects one.
 
-**Files** shows the scanned folders, with the apps that use each file, and **Logs** what Statsarr did.
+**Files** shows the scanned folders, with the apps that use each file and a link to its title, and **Logs** what Statsarr did.
 
 Radarr, Sonarr and qBittorrent can each have several instances.
 

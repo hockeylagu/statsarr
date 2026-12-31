@@ -7,6 +7,7 @@
 @inject Statsarr.Services.FileApps FileApps
 @implements IDisposable
 @using Statsarr.Models
+@using Statsarr.Services
 @using System.IO
 @rendermode InteractiveServer
 
@@ -46,7 +47,16 @@ else
                             {
                                 <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
                                          Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" />
-                                <MudText Typo="Typo.body2" Class="file-tree-name">@context.Text</MudText>
+                                <MudText Typo="Typo.body2" Class="file-tree-name">
+                                    @if (context.Value?.Use.Link is { } link)
+                                    {
+                                        <MudLink Href="@link">@context.Text</MudLink>
+                                    }
+                                    else
+                                    {
+                                        @context.Text
+                                    }
+                                </MudText>
                             }
                             @if (context.Value is { IsDirectory: false, Folder: null } file)
                             {
@@ -55,10 +65,10 @@ else
                                     {
                                         <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Class="ma-0">@file.HardlinkCount links</MudChip>
                                     }
-                                    @if (file.Apps.Length > 0)
+                                    @if (file.Use.Apps is { Length: > 0 } apps)
                                     {
-                                        <span class="file-tree-apps" role="img" title="@string.Join(", ", file.Apps)" aria-label="@string.Join(", ", file.Apps)">
-                                            @foreach (var app in file.Apps)
+                                        <span class="file-tree-apps" role="img" title="@string.Join(", ", apps)" aria-label="@string.Join(", ", apps)">
+                                            @foreach (var app in apps)
                                             {
                                                 <MudIcon @key="app" Icon="@ServiceIcons.For(app)" Size="Size.Small" />
                                             }
@@ -84,7 +94,7 @@ else
 
     // A folder can hold hundreds of others, and showing them all at once makes the page slow.
     private const int Step = 100;
-    private Task<Dictionary<int, string[]>>? _apps;
+    private Task<Dictionary<int, FileUse>>? _apps;
 
     public class FileNode
     {
@@ -92,7 +102,7 @@ else
         public bool IsDirectory { get; set; }
         public long Size { get; set; }
         public int HardlinkCount { get; set; }
-        public string[] Apps { get; set; } = [];
+        public FileUse Use { get; set; } = FileUse.None;
         public bool HasLoadedChildren { get; set; }
         public bool IsLoading { get; set; }
         /// <summary>What a folder has besides the items that it shows.</summary>
@@ -152,7 +162,7 @@ else
 
             folder.Hidden = [.. subDirs.Select(FolderItem), .. files.Select(f => new TreeItemData<FileNode?>
             {
-                Value = new FileNode { Id = f.Id, Size = f.Size, HardlinkCount = f.HardlinkCount, Apps = apps.GetValueOrDefault(f.Id, []) },
+                Value = new FileNode { Id = f.Id, Size = f.Size, HardlinkCount = f.HardlinkCount, Use = apps.GetValueOrDefault(f.Id, FileUse.None) },
                 Text = Path.GetFileName(f.FilePath)
             })];
             folder.HasLoadedChildren = true;
