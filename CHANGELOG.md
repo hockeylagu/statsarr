@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- The delete dialog no longer jumps or flickers when you open a folder in its list of files, and the names that the apps use no longer cover those files.
+
 ## [0.6.0] - 2026-12-31
 
 ### Fixed

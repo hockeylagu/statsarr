@@ -281,7 +281,8 @@
         var changed = false;
         var dialog = await dialogs.ShowAsync<DeleteDialog>("Delete",
             new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Find, find }, { d => d.Changed, () => changed = true } },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+            // In the middle it would move up whenever a folder opens.
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, Position = DialogPosition.TopCenter });
         await dialog.Result;
         return changed;
     }

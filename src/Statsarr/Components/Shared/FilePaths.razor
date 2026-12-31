@@ -3,7 +3,7 @@
 @inject IAppConfigService Config
 
 @* Files on the disk, below the folder they are in. The root folder is the same for all, so it is left out. *@
-<div class="long-list" tabindex="0" role="region" aria-label="@Label">
+<div class="file-paths" role="region" aria-label="@Label">
     @foreach (var (index, folder) in Paths.GroupBy(Parent).Index())
     {
         var label = Below(_root, folder.Key);

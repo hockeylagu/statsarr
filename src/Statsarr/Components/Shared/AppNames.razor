@@ -7,7 +7,7 @@ else
 {
     <MudTooltip @bind-Visible="_visible" Inline="false">
         <ChildContent>
-            <div tabindex="-1" @onclick="() => _visible |= !Opens" @onfocusout="() => _visible = false">@ChildContent</div>
+            <div tabindex="-1" @onclick="() => _visible |= !Opens" @onpointerdown="() => _visible &= !Opens" @onfocusout="() => _visible = false">@ChildContent</div>
         </ChildContent>
         <TooltipContent>
             @foreach (var (app, path) in Apps)
@@ -22,7 +22,7 @@ else
     [Parameter, EditorRequired] public IEnumerable<(string App, string Path)> Apps { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
 
-    /// <summary>A tap opens what is inside, and this would cover it.</summary>
+    /// <summary>A click opens what is inside, and this would cover it. A button keeps its click to itself, so it already goes when it is pressed.</summary>
     [Parameter] public bool Opens { get; set; }
 
     private bool _visible;

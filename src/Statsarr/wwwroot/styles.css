@@ -76,8 +76,21 @@
 }
 
 /* The first folder of a list of files. What is above it brings its own line. */
-.long-list > :first-child .panel-row {
+.file-paths > :first-child .panel-row {
     border-top: 0;
+}
+
+/* Opening a folder can bring a scrollbar. It goes in the space beside the text, so nothing wraps again. */
+.mud-dialog:has(.file-paths) {
+    container-type: inline-size;
+}
+
+.mud-dialog:has(.file-paths) .mud-dialog-content {
+    padding-right: 0;
+}
+
+.mud-dialog:has(.file-paths) .mud-dialog-content > * {
+    width: calc(100cqw - 48px);
 }
 
 .panel-row > strong {

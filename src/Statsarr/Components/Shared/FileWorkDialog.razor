@@ -99,7 +99,7 @@
     {
         Task<Outcome>? running = null;
         parameters.Add(d => d.Work, report => running = work(report));
-        var dialog = await dialogs.ShowAsync<FileWorkDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var dialog = await dialogs.ShowAsync<FileWorkDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, Position = DialogPosition.TopCenter });
         await dialog.Result;
         if (running == null) return false;
         var seen = running.IsCompleted;
