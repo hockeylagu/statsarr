@@ -135,7 +135,7 @@ public class AllocationVerifierTests
             File("/torrents/movies/Up.Other.Name.mkv", "1", 3), File("/torrents/movies/Up.Copy.mkv", "2")
         ];
 
-        MediaMatchingService.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries, files));
+        TitleLinker.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries, files));
 
         Assert.Equal([movie, copy], entries);
         Assert.True(movie.IsSeeding);
@@ -152,7 +152,7 @@ public class AllocationVerifierTests
         var stopped = Download("h1", "Départ.mkv");
         var seeding = Download("h2", "Depart.mkv", "stalledUP");
         List<MatchedMediaEntry> entries = [stopped, seeding];
-        MediaMatchingService.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries,
+        TitleLinker.LinkSharedFiles(entries, AllocationVerifier.FindSharedFiles(entries,
             [File("/torrents/movies/Départ.mkv", "1", 2), File("/torrents/movies/Depart.mkv", "1", 2)]));
 
         Assert.Same(seeding, Assert.Single(entries));

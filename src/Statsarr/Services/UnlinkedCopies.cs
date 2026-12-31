@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Statsarr.Data;
+using Statsarr.Helpers;
 
 namespace Statsarr.Services;
 
@@ -15,7 +16,7 @@ public static class UnlinkedCopies
         foreach (var file in files) file.CopyOf = null;
 
         var groups = files.Where(f => f.Identity != null && f.Size >= minSize
-                && MediaMatchingService.VideoExtensions.Contains(Path.GetExtension(f.FilePath)) && !IsRecycled(f.FilePath, root))
+                && MediaPath.VideoExtensions.Contains(Path.GetExtension(f.FilePath)) && !IsRecycled(f.FilePath, root))
             .GroupBy(f => (Disk(f.Identity!), f.Size))
             .Where(g => g.Select(f => f.Identity).Distinct().Skip(1).Any()).ToList();
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
@@ -58,7 +59,7 @@ public sealed partial class LibraryTitles
         var seasons = shared.Concat(files.Select(f => f.FileName)).SelectMany(Seasons).ToHashSet();
         if (seasons.Count > 0)
         {
-            var episodes = files.Select(f => MediaMatchingService.ExtractSeasonEpisodes(f.FileName)).Where(e => e.HasValue)
+            var episodes = files.Select(f => MediaPath.Episodes(f.FileName)).Where(e => e.HasValue)
                 .SelectMany(e => e!.Value.Episodes.Select(n => (e.Value.Season, Episode: n))).ToList();
             return shared.Concat(files.Select(f => f.FileName)).SelectMany(Titles).Distinct().Any(name =>
                 seasons.All(s => _seasons.Contains((name, s))) && episodes.All(e => _episodes.Contains((name, e.Season, e.Episode))));

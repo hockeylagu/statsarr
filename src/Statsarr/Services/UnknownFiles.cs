@@ -252,7 +252,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         // Other folders under the root, such as photos, are not for these apps.
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var addFolder = folders.GetAlternateLookup<ReadOnlySpan<char>>();
-        var videos = MediaMatchingService.VideoExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
+        var videos = MediaPath.VideoExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
         var unknown = new List<(string Path, string Folder)>();
         foreach (var path in files)
         {
