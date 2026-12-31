@@ -217,12 +217,6 @@ public class ArrClientTests
         Assert.Single(page.Records);
         Assert.Equal("http://s1/api/v3/history?page=3&pageSize=25&sortKey=date&sortDirection=descending", historyHandler.LastRequest!.RequestUri!.ToString());
 
-        var seriesHistoryHandler = StubHttpMessageHandler.Json("""[{"id":6,"seriesId":4,"episodeId":100,"eventType":"downloadFolderImported"}]""");
-        sonarr = new SonarrClient(new HttpClient(seriesHistoryHandler), NullLogger<SonarrClient>.Instance);
-        var seriesHistory = await sonarr.GetSeriesHistoryAsync("http://s1", "sk", 4);
-        Assert.Single(seriesHistory);
-        Assert.Equal("http://s1/api/v3/history/series?seriesId=4", seriesHistoryHandler.LastRequest!.RequestUri!.ToString());
-
         var statusHandler = StubHttpMessageHandler.Json("""{"appName":"Sonarr","version":"4.0.9"}""");
         sonarr = new SonarrClient(new HttpClient(statusHandler), NullLogger<SonarrClient>.Instance);
         var status = await sonarr.GetSystemStatusAsync("http://s1", "sk");
@@ -240,7 +234,6 @@ public class ArrClientTests
         var sonarr = new SonarrClient(new HttpClient(StubHttpMessageHandler.Status(HttpStatusCode.ServiceUnavailable)), NullLogger<SonarrClient>.Instance);
         await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetEpisodesAsync("http://s1", "sk", 1));
         await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetHistoryAsync("http://s1", "sk"));
-        await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetSeriesHistoryAsync("http://s1", "sk", 1));
         await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetHistorySinceAsync("http://s1", "sk", DateTime.UtcNow));
         await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetSystemStatusAsync("http://s1", "sk"));
         await Assert.ThrowsAsync<HttpRequestException>(() => sonarr.GetDiskSpaceAsync("http://s1", "sk"));

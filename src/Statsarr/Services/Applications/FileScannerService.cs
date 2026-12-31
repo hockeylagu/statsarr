@@ -97,7 +97,7 @@ public class FileScannerService : IFileScannerService
     private static int PlaceInFolders(AppDbContext db, IEnumerable<FileRecord> files, string root)
     {
         var folders = db.DirectoryRecords.ToDictionary(d => d.FullPath, PathComparer);
-        // The scanned folder is the top of the tree. Earlier versions also stored the folders above it.
+        // The scanned folder is the top of the tree. It was not when a larger folder was scanned before.
         if (!folders.TryGetValue(root, out var top))
             db.DirectoryRecords.Add(folders[root] = top = new DirectoryRecord { FullPath = root });
         top.Name = root;
@@ -362,13 +362,5 @@ public class FileScannerService : IFileScannerService
             .Where(f => f.DirectoryRecordId == directoryId)
             .OrderBy(f => f.FilePath)
             .ToListAsync();
-    }
-
-    public async Task<int> GetTotalFileCountAsync()
-    {
-        using var scope = _scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        return await dbContext.FileRecords.CountAsync();
     }
 }

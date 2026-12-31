@@ -23,7 +23,7 @@ public record ServiceHealthItem(
     public string? Problem => State switch
     {
         SourceHealthState.Healthy => null,
-        SourceHealthState.Failed => LastError == SignInRequired ? LastError : Helpers.SyncFailure.Readable(LastError),
+        SourceHealthState.Failed => LastError,
         SourceHealthState.Disconnected => "The connection is not complete.",
         SourceHealthState.NeverSynced => "Never synced.",
         _ => LastError ?? $"Last synced {(LastSuccessUtc is { } last ? Helpers.FormattingHelper.FormatDate(last) : "too long ago")}, which is too long ago."

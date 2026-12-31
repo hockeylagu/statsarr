@@ -10,7 +10,6 @@ public record SyncProgress
     public bool IsFailed { get; init; }
 
     public double Percentage => Total > 0 ? (double)Current / Total * 100 : 0;
-    public int Remaining => Total - Current;
 }
 
 public record ServiceSyncResult
@@ -25,7 +24,6 @@ public record SyncResult
 {
     public List<ServiceSyncResult> Services { get; init; } = new();
     public bool AllSucceeded => Services.All(s => s.Success);
-    public bool AnyFailed => Services.Any(s => !s.Success);
     public IEnumerable<ServiceSyncResult> FailedServices => Services.Where(s => !s.Success);
     public TimeSpan TotalDuration { get; init; }
 }

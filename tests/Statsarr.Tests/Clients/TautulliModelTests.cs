@@ -20,10 +20,8 @@ public class TautulliModelTests
         {
             "row_id": "100",
             "rating_key": "",
-            "play_duration": "",
-            "started": "",
-            "stopped": "",
-            "watched_status": "",
+            "duration": "",
+            "date": "",
             "user": "alice"
         }
         """;
@@ -33,10 +31,8 @@ public class TautulliModelTests
         Assert.NotNull(entry);
         Assert.Equal(100L, entry!.RowId);
         Assert.Null(entry.RatingKey);
-        Assert.Null(entry.PlayDuration);
-        Assert.Null(entry.Started);
-        Assert.Null(entry.Stopped);
-        Assert.Null(entry.WatchedStatus);
+        Assert.Null(entry.Duration);
+        Assert.Null(entry.Date);
         Assert.Equal("alice", entry.User);
     }
 
@@ -45,19 +41,19 @@ public class TautulliModelTests
     {
         const string json = """
         {
-            "play_duration": "3600",
-            "started": 1700000000,
-            "stopped": "1700003600",
-            "watched_status": "0.5"
+            "row_id": 100,
+            "duration": "3600",
+            "percent_complete": 95,
+            "date": "1700003600"
         }
         """;
 
         var entry = JsonSerializer.Deserialize<TautulliHistoryEntry>(json, JsonOptions);
 
         Assert.NotNull(entry);
-        Assert.Equal(3600, entry!.PlayDuration);
-        Assert.Equal(1700000000L, entry.Started);
-        Assert.Equal(1700003600L, entry.Stopped);
-        Assert.Equal(0.5f, entry.WatchedStatus);
+        Assert.Equal(100L, entry!.RowId);
+        Assert.Equal(3600, entry.Duration);
+        Assert.Equal(95, entry.PercentComplete);
+        Assert.Equal(1700003600L, entry.Date);
     }
 }

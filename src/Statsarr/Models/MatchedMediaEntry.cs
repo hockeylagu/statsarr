@@ -40,9 +40,6 @@ public class MatchedMediaEntry : TitleInfo
         }
     }
 
-    public int TotalViews => TautulliHistory.Count;
-    public int DistinctUsers => TautulliHistory.Select(h => h.User).Distinct().Count();
-
     public override DateTime? AddedDate
     {
         get

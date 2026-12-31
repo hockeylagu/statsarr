@@ -666,10 +666,6 @@ public static class DashboardFilter
         "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true
     };
-
-    public static long Savings(IEnumerable<TitleInfo> entries) => entries
-        .Where(e => Includes(e, "recommended") && !e.IsPolicyProtected && !e.IsSeeding)
-        .Sum(e => e.VerifiedBytes ?? 0);
 }
 
 /// <summary>One line of the cleanup list: a movie, a download, a whole show, or a season that was marked on its own.</summary>

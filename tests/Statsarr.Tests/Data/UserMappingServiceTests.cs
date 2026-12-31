@@ -23,13 +23,12 @@ public class UserMappingServiceTests
         await service.AddMappingAsync(mapping);
 
         Assert.False(await store.IsFreshAsync("state-1"));
-        Assert.Equal("plex_alice", await service.GetTautulliUserAsync("seer_alice"));
+        Assert.Equal("plex_alice", Assert.Single(await service.GetMappingsAsync(), m => m.SeerUsername == "seer_alice").TautulliUsername);
 
         await store.SaveAsync([new MatchedMediaEntry { FileName = "cached.mkv" }], "state-1");
         await service.DeleteMappingAsync(mapping.Id);
 
         Assert.False(await store.IsFreshAsync("state-1"));
-        Assert.Null(await service.GetTautulliUserAsync("seer_alice"));
         Assert.Empty(await service.GetMappingsAsync());
     }
 

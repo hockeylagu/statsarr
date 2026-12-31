@@ -83,11 +83,6 @@ public class AllocationVerifierTests
         var group = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [one, two] };
         Assign([group], files, ("pack", "Pack/1.mkv"), ("pack", "Pack/2.mkv"));
         Assert.Equal(8192L, group.VerifiedBytes);
-
-        group.DeletionScore = 59;
-        Assert.Equal(0, DashboardFilter.Savings([group]));
-        group.DeletionScore = 60;
-        Assert.Equal(8192, DashboardFilter.Savings([group]));
     }
 
     [Fact]

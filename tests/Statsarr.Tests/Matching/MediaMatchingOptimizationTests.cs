@@ -115,9 +115,7 @@ public sealed class MediaMatchingOptimizationTests : IDisposable
         // Assert
         var season = Assert.Single(results);
         Assert.True(season.IsSeasonGroup);
-        Assert.Equal(3, season.TotalViews);
-        Assert.Equal(2, season.DistinctUsers);
-        Assert.Equal(3, season.TautulliHistory.Count);
+        Assert.Equal((3, 2), (season.TautulliHistory.Count, season.TautulliHistory.DistinctBy(h => h.User).Count()));
 
         var ep1Entry = Assert.Single(season.GroupedEntries, e => e.PlexEpisode?.PlexKey == "ep-key-1");
         var ep2Entry = Assert.Single(season.GroupedEntries, e => e.PlexEpisode?.PlexKey == "ep-key-2");

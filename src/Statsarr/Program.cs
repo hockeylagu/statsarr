@@ -167,9 +167,6 @@ try
     app.UseAntiforgery();
 
     app.MapStaticAssets();
-    // Bookmarks of the pages that Library replaced.
-    foreach (var page in new[] { "/media", "/radarr", "/sonarr", "/qbit" })
-        app.MapGet(page, (string? title) => Results.LocalRedirect(string.IsNullOrWhiteSpace(title) ? "/matching" : $"/matching?q={Uri.EscapeDataString(title)}"));
     app.MapRazorComponents<App>()
         .AddInteractiveServerRenderMode();
 

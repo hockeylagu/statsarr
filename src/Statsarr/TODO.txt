@@ -1,9 +1,0 @@
-TODO
-
-Ajouter le matching du filesystem
-
-Sauvergader le state dans la db pour le calcul du matching?
-    Permet de faire un matching manuel
-
-Ajouter le cross seed count
-

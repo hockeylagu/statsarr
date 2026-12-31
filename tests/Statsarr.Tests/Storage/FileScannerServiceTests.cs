@@ -155,7 +155,7 @@ public sealed class FileScannerServiceTests : IDisposable
         using var __ = provider;
         var movies = Directory.CreateDirectory(Path.Combine(_tempRoot, "Movies")).FullName;
         await File.WriteAllTextAsync(Path.Combine(movies, "Dune.mkv"), "content");
-        // Stored by an earlier version, which kept the folders above the scanned one.
+        // A larger folder was scanned before.
         using (var db = factory.CreateDbContext())
         {
             db.DirectoryRecords.Add(new DirectoryRecord

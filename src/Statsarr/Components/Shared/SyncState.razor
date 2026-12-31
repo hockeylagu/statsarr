@@ -3,7 +3,7 @@
 {
     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Last sync @FormattingHelper.FormatDate(last)</MudText>
 }
-@if (SyncFailure.Readable(Error) is { } reason)
+@if (Error is { } reason)
 {
     <MudText Typo="Typo.body2" Color="Color.Error" Class="break-any">Failed@(Attempt is { } at ? $" {FormattingHelper.FormatDate(at)}" : ""): @reason</MudText>
 }

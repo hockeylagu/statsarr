@@ -106,7 +106,6 @@ public class SynchronizationServiceTests
         var result = await service.SyncAllAsync();
 
         Assert.False(result.AllSucceeded);
-        Assert.True(result.AnyFailed);
         Assert.Equal(6, result.Services.Count);
 
         var failed = Assert.Single(result.FailedServices);

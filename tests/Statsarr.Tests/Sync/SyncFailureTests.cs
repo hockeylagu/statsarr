@@ -52,14 +52,6 @@ public class SyncFailureTests
     }
 
     [Fact]
-    public void AReasonFromAnOlderVersionIsNotShownAsCode()
-    {
-        Assert.Null(SyncFailure.Readable(null));
-        Assert.DoesNotContain("Exception", SyncFailure.Readable("HttpRequestException"));
-        Assert.Equal("Radarr refused the API key.", SyncFailure.Readable("Radarr refused the API key."));
-    }
-
-    [Fact]
     public void NamesEveryAppThatNeedsAttentionOnce()
     {
         var old = DateTime.UtcNow.AddDays(-9);

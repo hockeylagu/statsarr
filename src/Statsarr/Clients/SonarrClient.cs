@@ -89,16 +89,6 @@ public class SonarrClient : ISonarrClient
         return history ?? new SonarrHistoryResponse();
     }
 
-    public async Task<List<SonarrHistoryResource>> GetSeriesHistoryAsync(string url, string apiKey, int seriesId, CancellationToken cancellationToken = default)
-    {
-        url = UrlHelper.EnsureScheme(url);
-        var requestUrl = $"{url.TrimEnd('/')}/api/v3/history/series?seriesId={seriesId}";
-
-        _logger.LogDebug("Fetching series history from Sonarr at {Url} (Series {SeriesId})", url, seriesId);
-        var history = await SendGetAsync<List<SonarrHistoryResource>>(requestUrl, apiKey, cancellationToken);
-        return history ?? new List<SonarrHistoryResource>();
-    }
-
     public async Task<List<SonarrHistoryResource>> GetHistorySinceAsync(string url, string apiKey, DateTime sinceDate, CancellationToken cancellationToken = default)
     {
         url = UrlHelper.EnsureScheme(url);

@@ -73,11 +73,4 @@ public class UserMappingService : IUserMappingService
             _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }
-
-    public async Task<string?> GetTautulliUserAsync(string seerUsername)
-    {
-        using var db = await _dbContextFactory.CreateDbContextAsync();
-        var mapping = await db.UserMappings.FirstOrDefaultAsync(m => m.SeerUsername == seerUsername);
-        return mapping?.TautulliUsername;
-    }
 }

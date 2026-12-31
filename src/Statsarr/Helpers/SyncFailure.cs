@@ -59,10 +59,6 @@ public static class SyncFailure
 
     public static string WrongApp(string app, string? address) => $"{(address == null ? "Something" : address)} answers, but it is not {app}. Check the URL.";
 
-    /// <summary>A stored reason. Older versions only stored the name of the error.</summary>
-    public static string? Readable(string? stored) =>
-        string.IsNullOrWhiteSpace(stored) ? null : stored.Contains(' ') ? stored : "Sync again to see why.";
-
     /// <summary>Only the server and its port: the rest of an address can hold a login or a key.</summary>
     public static string? Address(string? url) =>
         !string.IsNullOrWhiteSpace(url) && Uri.TryCreate(UrlHelper.EnsureScheme(url), UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Authority : null;

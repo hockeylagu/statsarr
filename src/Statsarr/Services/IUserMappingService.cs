@@ -17,5 +17,4 @@ public interface IUserMappingService
     /// <summary>The name that Tautulli shows for an account, or null when it has no plays.</summary>
     Task<string?> GetDisplayNameAsync(string tautulliUser);
     Task DeleteMappingAsync(int id);
-    Task<string?> GetTautulliUserAsync(string seerUsername);
 }
