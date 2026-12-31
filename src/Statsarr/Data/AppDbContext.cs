@@ -41,7 +41,10 @@ public class AppDbContext : DbContext
     public DbSet<CleanupRecord> CleanupRecords { get; set; }
     public DbSet<RemovedTitleRecord> RemovedTitles { get; set; }
     public DbSet<StorageSnapshotRecord> StorageSnapshots { get; set; }
-    public DbSet<MatchedMediaRecord> MatchedMediaRecords { get; set; }
+    public DbSet<TitleRecord> Titles { get; set; }
+    public DbSet<TitleFileRecord> TitleFiles { get; set; }
+    public DbSet<TitleKeyRecord> TitleKeys { get; set; }
+    public DbSet<TitleScoreRecord> TitleScores { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -174,11 +177,13 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<RemovedTitleRecord>().HasIndex(r => r.RemovedAt);
 
-        modelBuilder.Entity<MatchedMediaRecord>(entity =>
+        modelBuilder.Entity<TitleRecord>(entity =>
         {
-            entity.HasIndex(m => m.ParentId);
-            entity.HasIndex(m => m.Status);
-            entity.HasIndex(m => m.DeletionScore);
+            entity.HasOne(t => t.Score).WithOne().HasForeignKey<TitleScoreRecord>(s => s.TitleId);
+            entity.HasMany(t => t.Files).WithOne().HasForeignKey(f => f.TitleId);
+            entity.HasMany<TitleKeyRecord>().WithOne().HasForeignKey(k => k.TitleId);
         });
+        // The keys of a choice are compared without regard to case.
+        modelBuilder.Entity<TitleKeyRecord>().Property(k => k.Key).UseCollation("NOCASE");
     }
 }

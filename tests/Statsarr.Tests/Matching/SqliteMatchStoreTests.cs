@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
 using Statsarr.Models;
@@ -8,7 +7,6 @@ using Xunit;
 
 namespace Statsarr.Tests.Matching;
 
-/// <summary>The other matching tests use a database that skips the fast way to save, which the app always uses.</summary>
 public class SqliteMatchStoreTests : IDisposable
 {
     private readonly string _file = Path.GetTempFileName();
@@ -50,27 +48,21 @@ public class SqliteMatchStoreTests : IDisposable
             new() { FileName = "kept", RetentionPolicy = RetentionPolicyType.KeepForever }
         ];
 
-        // Entity Framework finds the columns by itself, so its rows are the right ones.
-        using var expected = TestDbContextFactory.CreateInMemory();
-        using var actual = TestDbContextFactory.CreateSqlite();
-        await new SqliteMatchStore(expected).SaveAsync(entries, "key", 0);
-        await new SqliteMatchStore(actual).SaveAsync(entries, "key", 0);
+        using var factory = TestDbContextFactory.CreateSqlite();
+        await new SqliteMatchStore(factory).SaveAsync(entries, "key", 0);
 
-        var rows = Rows(expected);
-        Assert.Equal(13, rows.Count);
-        // A new column needs a value above that no other column has.
-        using (var db = expected.CreateDbContext())
-        {
-            var columns = db.Model.FindEntityType(typeof(MatchedMediaRecord))!.GetProperties().Select(p => p.Name);
-            var same = columns.GroupBy(c => string.Join("|", rows.Select(r => r.GetProperty(c).ToString() switch { "True" => "1", "False" => "0", var v => v }))).Where(g => g.Count() > 1);
-            Assert.Empty(same.Select(g => string.Join(", ", g)));
-        }
-        Assert.Equal(rows.Select(r => r.ToString()), Rows(actual).Select(r => r.ToString()));
+        using var db = factory.CreateDbContext();
+        var titles = await db.Titles.AsNoTracking().Include(t => t.Score).Include(t => t.Files).OrderBy(t => t.Id).ToListAsync();
+        Assert.Equal((12, "episode"), (titles.Count, Assert.Single(titles.SelectMany(t => t.Files)).FileName));
+        // A new column needs a value above that no other column has. These two are filled later, or the same by nature.
+        AssertAllDiffer(titles, nameof(TitleRecord.SortOrder), nameof(TitleRecord.GroupId), nameof(TitleRecord.Frees), nameof(TitleRecord.ShowFrees), nameof(TitleRecord.IsMissingOnDisk), nameof(TitleRecord.IsInLibrary), nameof(TitleRecord.ChangedAt));
+        AssertAllDiffer(titles.Select(t => t.Score!).ToList(), nameof(TitleScoreRecord.Choices));
 
-        static List<JsonElement> Rows(TestDbContextFactory factory)
+        void AssertAllDiffer<T>(List<T> rows, params string[] except) where T : class
         {
-            using var db = factory.CreateDbContext();
-            return db.MatchedMediaRecords.AsNoTracking().OrderBy(m => m.Id).ToList().Select(m => JsonSerializer.SerializeToElement(m)).ToList();
+            var columns = db.Model.FindEntityType(typeof(T))!.GetProperties().Where(p => !except.Contains(p.Name));
+            var same = columns.GroupBy(c => string.Join("|", rows.Select(r => c.PropertyInfo!.GetValue(r) switch { true => "1", false or null => "", Enum e => $"{(int)(object)e}", var v => $"{v}" }))).Where(g => g.Count() > 1);
+            Assert.Empty(same.Select(g => string.Join(", ", g.Select(p => p.Name))));
         }
     }
 

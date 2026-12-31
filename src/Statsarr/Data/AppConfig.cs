@@ -66,4 +66,10 @@ public class AppConfig
     public long MatchesRevision { get; set; }
     public DateTime? MatchesComputedAtUtc { get; set; }
     public string? MatchesStateKey { get; set; }
+    /// <summary>Goes up with each choice that changes a score, so a score made before it is not taken for current.</summary>
+    public long MatchesChoices { get; set; }
+    /// <summary>What the scores depend on besides the titles and the choices, such as the day.</summary>
+    public string? MatchesScoresKey { get; set; }
+    /// <summary>The first known play. Nobody can say what was watched before it.</summary>
+    public DateTime? MatchesFirstPlay { get; set; }
 }

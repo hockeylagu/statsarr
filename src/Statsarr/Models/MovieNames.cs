@@ -21,7 +21,7 @@ public sealed partial class MovieNames
         var radarr = await db.RadarrMovieRecords.Select(m => new { m.Title, m.Year, m.TmdbId }).ToListAsync(ct);
         var plex = await db.PlexMovieRecords.Select(m => new { m.Title, m.Year, m.TmdbId }).ToListAsync(ct);
         var shows = await db.SonarrSeriesRecords.Select(s => s.Title).Concat(db.PlexShowRecords.Select(s => s.Title)).ToListAsync(ct);
-        var downloads = await db.MatchedMediaRecords.Where(m => m.ParentId == null && m.Status == MatchStatus.QbitOnly).Select(m => m.FileName).ToListAsync(ct);
+        var downloads = await db.Titles.Where(m => m.Status == MatchStatus.QbitOnly).Select(m => m.FileName).ToListAsync(ct);
         // Plex and Radarr can give the same movie another year.
         var known = radarr.Select(m => m.TmdbId).ToHashSet();
         return new(radarr.Select(m => (m.Title, (int?)m.Year))

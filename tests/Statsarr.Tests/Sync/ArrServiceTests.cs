@@ -127,7 +127,7 @@ public class ArrServiceTests : IDisposable
             SeerRequestRecord Request(int id, bool available = false) =>
                 new() { ExternalId = id, TvdbId = id, MediaType = "tv", Title = $"Show {id}", Status = 2, Available = available, CreatedAt = DateTime.UtcNow.AddDays(-1) };
             db.SeerRequestRecords.AddRange(Request(1), Request(2), Request(3, true));
-            db.MatchedMediaRecords.Add(new() { FileName = "Show 1 - Season 01", StableKey = "tvdb:1" });
+            db.Titles.Add(new() { FileName = "Show 1 - Season 01", StableKey = "tvdb:1" });
             await db.SaveChangesAsync();
         }
         var details = await new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadDetailsAsync(30);

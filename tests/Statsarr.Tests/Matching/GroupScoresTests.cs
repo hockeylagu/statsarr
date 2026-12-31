@@ -52,7 +52,7 @@ public sealed class GroupScoresTests : IDisposable
         for (int i = 0; i < 40; i++)
         {
             var row = rows[random.Next(rows.Count)];
-            var part = new MatchedMediaRecord
+            var part = new TitleSummary
             {
                 FileName = row.FileName, StableKey = row.StableKey, IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber,
                 IsWholeShow = row.IsSeasonGroup && random.Next(2) == 0, IsVersion = row.Title.StartsWith("Twice")
@@ -76,7 +76,7 @@ public sealed class GroupScoresTests : IDisposable
     public async Task AKeptTitleProtectsTheOtherTitleOfItsTorrent()
     {
         var rows = await _library.Matching.GetMatchSummaryAsync();
-        MatchedMediaRecord Row(IEnumerable<MatchedMediaRecord> all, string file) => all.Single(r => r.FileName == file);
+        TitleSummary Row(IEnumerable<TitleSummary> all, string file) => all.Single(r => r.FileName == file);
         Assert.True(Row(rows, "Right.2004.mkv").DeletionScore > 0);
 
         await _library.Policies.KeepAsync(Row(rows, "Left.2003.mkv"), null);

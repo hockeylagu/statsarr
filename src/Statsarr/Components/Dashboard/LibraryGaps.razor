@@ -15,8 +15,8 @@
 }
 
 @code {
-    [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
-    private List<MatchedMediaRecord>? _source;
+    [Parameter, EditorRequired] public List<TitleSummary> Matches { get; set; } = [];
+    private List<TitleSummary>? _source;
     private List<(string Label, int Count, string Link)> _rows = [];
 
     protected override void OnParametersSet()

@@ -104,7 +104,7 @@ public class RetentionPolicyServiceTests
     [Fact]
     public async Task SetPolicyAsync_ResetToStandardWithoutNotes_RemovesPolicyAndMarksMatchesStale()
     {
-        using var factory = TestDbContextFactory.CreateInMemory();
+        using var factory = TestDbContextFactory.CreateSqlite();
         var store = new SqliteMatchStore(factory);
         var policies = new RetentionPolicyService(factory, store);
         var entry = CreateMovie("reset.mkv", tmdbId: 77);
@@ -151,7 +151,7 @@ public class RetentionPolicyServiceTests
         })]
     };
 
-    private static MatchedMediaRecord Row(MatchedMediaEntry e) => new()
+    private static TitleSummary Row(MatchedMediaEntry e) => new()
     {
         FileName = e.FileName, IsSeasonGroup = e.IsSeasonGroup, SeasonNumber = e.SeasonNumber, StableKey = RetentionPolicyService.Keys(e).First()
     };
@@ -252,7 +252,7 @@ public class RetentionPolicyServiceTests
         // A season shows one of its episodes.
         season.PlexEpisode = season.GroupedEntries[0].PlexEpisode;
         (series.Status, series.Monitored, series.MonitorsNext, series.MonitorsNewSeasons, series.EmptySeasons) = ("continuing", true, true, true, "3");
-        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Friends", StableKey = policies.ResolveStableKey(season), IsWholeShow = true }, "Favorite");
+        await policies.KeepAsync(new TitleSummary { FileName = "Friends", StableKey = policies.ResolveStableKey(season), IsWholeShow = true }, "Favorite");
         await engine.PopulateDeletionPrioritiesAsync([season]);
 
         Assert.True(season.IsPolicyProtected);
@@ -293,7 +293,7 @@ public class RetentionPolicyServiceTests
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
         await policies.KeepAsync(Row(show[1]), "Favorite");
-        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true },
+        await policies.KeepAsync(new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true },
             "Want to watch", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
 
         await policies.UnkeepAsync([Row(show[1])], onlyThese: true);
@@ -317,7 +317,7 @@ public class RetentionPolicyServiceTests
         }
         const RetentionPolicyType none = RetentionPolicyType.Standard, mark = RetentionPolicyType.Delete, keep = RetentionPolicyType.KeepForever;
         (RetentionPolicyType, RetentionPolicyType, bool) State(DecisionScope s) => (s.Choice, s.PartChoice, s.PartFollows);
-        var whole = new MatchedMediaRecord { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true };
+        var whole = new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true };
 
         Assert.Equal((none, none, false), State(await Scope(1)));
 
@@ -367,7 +367,7 @@ public class RetentionPolicyServiceTests
         await policies.MarkForDeletionAsync(files[1]);
         Assert.Equal((RetentionPolicyType.Delete, RetentionPolicyType.Delete, false), await State(1));
 
-        await policies.KeepAsync(new MatchedMediaRecord { FileName = "Movie", StableKey = "tmdb:5" }, "Favorite");
+        await policies.KeepAsync(new TitleSummary { FileName = "Movie", StableKey = "tmdb:5" }, "Favorite");
         Assert.Equal((RetentionPolicyType.KeepForever, RetentionPolicyType.Standard, true), await State(1));
     }
 
@@ -471,15 +471,15 @@ public class RetentionPolicyServiceTests
     [InlineData("Not watched in 2 years, added before that · monitored, may download again", "Not watched in 2 years")]
     public void ShortReason_KeepsWhen(string reason, string expected)
     {
-        var row = new MatchedMediaRecord { TopDeletionReason = reason };
+        var row = new TitleSummary { TopDeletionReason = reason };
         Assert.Equal(expected, new CleanupItem(row, [row]).ShortReason);
     }
 
     [Fact]
     public void TheHighestScoreComesFirstThenTheMostSpace()
     {
-        MatchedMediaRecord Movie(int id, int score, long bytes) => new() { StableKey = $"tmdb:{id}", FileName = $"{id}", TotalSize = bytes, VerifiedBytes = bytes, DeletionScore = score };
-        List<MatchedMediaRecord> rows = [Movie(1, 65, 900), Movie(2, 83, 100), Movie(3, 83, 200)];
+        TitleSummary Movie(int id, int score, long bytes) => new() { StableKey = $"tmdb:{id}", FileName = $"{id}", TotalSize = bytes, VerifiedBytes = bytes, DeletionScore = score };
+        List<TitleSummary> rows = [Movie(1, 65, 900), Movie(2, 83, 100), Movie(3, 83, 200)];
         Assert.Equal(["3", "2", "1"], CleanupItem.Group(rows, rows).Select(i => i.Row.FileName));
     }
 

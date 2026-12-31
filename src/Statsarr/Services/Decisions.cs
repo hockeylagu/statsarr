@@ -56,14 +56,14 @@ public sealed class Decisions(IRetentionPolicyService policies, ISnackbar snackb
 
     /// <summary>What to mark for a title: a show as a whole, and each file of a movie, so that a file added later is not marked with them.</summary>
     /// <param name="onlyThis">Decides on these rows alone, and not on their whole show.</param>
-    public static List<MatchedMediaRecord> MarkRows(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false) =>
+    public static List<TitleSummary> MarkRows(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false) =>
         IsShow(title, onlyThis) ? [Whole(title, rows)] : Records(rows);
 
     /// <summary>What to keep. With all of its files it is the movie, and with it a better file that comes later.</summary>
-    public static List<MatchedMediaRecord> KeepRows(MatchedMediaEntry title, IReadOnlyList<MatchedMediaEntry> rows, bool onlyThis = false) =>
+    public static List<TitleSummary> KeepRows(MatchedMediaEntry title, IReadOnlyList<MatchedMediaEntry> rows, bool onlyThis = false) =>
         IsShow(title, onlyThis) || rows.Count == rows[0].VersionCount ? [Whole(title, rows, onlyThis)] : Records(rows);
 
-    public static List<MatchedMediaRecord> Records(IEnumerable<MatchedMediaEntry> rows) => rows.Select(row => new MatchedMediaRecord
+    public static List<TitleSummary> Records(IEnumerable<MatchedMediaEntry> rows) => rows.Select(row => new TitleSummary
     {
         FileName = row.FileName, StableKey = RetentionPolicyService.Keys(row).First(), IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber, IsVersion = row.IsVersion
     }).ToList();
@@ -71,7 +71,7 @@ public sealed class Decisions(IRetentionPolicyService policies, ISnackbar snackb
     public static bool IsShow(MatchedMediaEntry title, bool onlyThis = false) => !onlyThis && RetentionPolicyService.IsShowKey(RetentionPolicyService.Keys(title).First());
 
     /// <summary>The title as a whole.</summary>
-    public static MatchedMediaRecord Whole(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false)
+    public static TitleSummary Whole(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false)
     {
         var isShow = IsShow(title, onlyThis);
         return new()

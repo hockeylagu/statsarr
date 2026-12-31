@@ -11,7 +11,7 @@ public record MediaPlace(string Key, string Title, int? Year, int? Season, Stora
 /// <summary>Arranges the media on the disk by title, season and file, with the same totals as the storage bar.</summary>
 public class StorageMapService(IDbContextFactory<AppDbContext> factory)
 {
-    public async Task<StorageNode> LoadAsync(string rootName, IReadOnlyList<MediaFile> files, StorageBreakdown? breakdown, IReadOnlyList<MatchedMediaRecord> matches)
+    public async Task<StorageNode> LoadAsync(string rootName, IReadOnlyList<MediaFile> files, StorageBreakdown? breakdown, IReadOnlyList<TitleSummary> matches)
     {
         using var db = await factory.CreateDbContextAsync();
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;

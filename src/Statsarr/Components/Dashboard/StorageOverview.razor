@@ -63,7 +63,7 @@
     [Parameter, EditorRequired] public List<DiskInfo> Disks { get; set; } = [];
     /// <summary>Null while they load, like the matches.</summary>
     [Parameter] public List<MediaFile>? Files { get; set; }
-    [Parameter] public List<MatchedMediaRecord>? Matches { get; set; }
+    [Parameter] public List<TitleSummary>? Matches { get; set; }
     [Parameter] public StorageBreakdown? Breakdown { get; set; }
     [Parameter] public int? MovieCount { get; set; }
     [Parameter] public int? ShowCount { get; set; }

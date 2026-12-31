@@ -84,7 +84,7 @@ else if (_current.Size > 0)
     [Parameter] public StorageBreakdown? Breakdown { get; set; }
     /// <summary>Null while they load, like the matches.</summary>
     [Parameter] public List<MediaFile>? Files { get; set; }
-    [Parameter] public List<MatchedMediaRecord>? Matches { get; set; }
+    [Parameter] public List<TitleSummary>? Matches { get; set; }
 
     /// <summary>What to show; a new one each time it is asked for. No kind shows everything.</summary>
     public sealed record Target(StorageKind? Kind);
@@ -97,7 +97,7 @@ else if (_current.Size > 0)
     private const int Listed = 200, Short = 10; // The style sheet has the 10 too.
     private bool _all;
 
-    private (List<MediaFile>?, StorageBreakdown?, List<MatchedMediaRecord>?) _source;
+    private (List<MediaFile>?, StorageBreakdown?, List<TitleSummary>?) _source;
     private StorageNode? _current;
     private Target? _view;
     private List<Tile> _tiles = [];

@@ -120,12 +120,12 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
     }
 
-    public Task<string> KeepAsync(MatchedMediaRecord row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
+    public Task<string> KeepAsync(TitleSummary row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
         SetItemAsync(row, until.HasValue ? RetentionPolicyType.KeepUntilDate : RetentionPolicyType.KeepForever,
             string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), until, ct);
 
     public Task<string> SkipNextSeasonsAsync(SonarrSeriesRecord series, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
-        KeepAsync(new MatchedMediaRecord { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }, reason, until, ct);
+        KeepAsync(new TitleSummary { FileName = series.Title, StableKey = SkipKey(series), IsWholeShow = true }, reason, until, ct);
 
     // The prefix keeps this choice apart from the ones about deleting the show.
     private const string SkipPrefix = "next:";
@@ -141,7 +141,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         .Where(p => p.StableKey.StartsWith(SkipPrefix) && (p.KeepUntilDate == null || p.KeepUntilDate >= DateOnly.FromDateTime(DateTime.Now)))
         .ToDictionary(p => p.StableKey);
 
-    public Task<string> MarkForDeletionAsync(MatchedMediaRecord row, CancellationToken ct = default) =>
+    public Task<string> MarkForDeletionAsync(TitleSummary row, CancellationToken ct = default) =>
         SetItemAsync(row, RetentionPolicyType.Delete, null, null, ct);
 
     public async Task<string> MarkForDeletionAsync(MatchedMediaEntry entry, CancellationToken ct = default)
@@ -154,17 +154,17 @@ public class RetentionPolicyService : IRetentionPolicyService
             if (IsShowKey(keys[0])) throw new InvalidOperationException("The whole show is kept. Set it to Standard first.");
             await SetPolicyAsync(entry, RetentionPolicyType.Standard, ct: ct);
         }
-        return await MarkForDeletionAsync(new MatchedMediaRecord
+        return await MarkForDeletionAsync(new TitleSummary
         {
             FileName = entry.FileName, StableKey = ResolveStableKey(entry), IsSeasonGroup = entry.IsSeasonGroup, SeasonNumber = entry.SeasonNumber, IsVersion = entry.IsVersion
         }, ct);
     }
 
     /// <summary>The key of the choice made for this row alone, or for all of its show.</summary>
-    public static string ItemKey(MatchedMediaRecord row) => row.IsWholeShow ? row.StableKey
+    public static string ItemKey(TitleSummary row) => row.IsWholeShow ? row.StableKey
         : row.IsVersion && IsMovieKey(row.StableKey) ? VersionKey(row.StableKey, row.FileName) : ItemKey(row.StableKey, row.IsSeasonGroup ? row.SeasonNumber : null, row.FileName);
 
-    private async Task<string> SetItemAsync(MatchedMediaRecord row, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
+    private async Task<string> SetItemAsync(TitleSummary row, RetentionPolicyType policy, string? notes, DateOnly? until, CancellationToken ct)
     {
         var key = ItemKey(row);
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
@@ -185,13 +185,13 @@ public class RetentionPolicyService : IRetentionPolicyService
         return record.StableKey;
     }
 
-    public Task UnmarkAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default) =>
+    public Task UnmarkAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
         RemoveAsync(rows, onlyThese, p => p.Policy == RetentionPolicyType.Delete, ct);
 
-    public Task UnkeepAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese = false, CancellationToken ct = default) =>
+    public Task UnkeepAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese = false, CancellationToken ct = default) =>
         RemoveAsync(rows, onlyThese, p => p.Policy is RetentionPolicyType.KeepForever or RetentionPolicyType.KeepUntilDate or RetentionPolicyType.HighReplayValue, ct);
 
-    private async Task RemoveAsync(IReadOnlyCollection<MatchedMediaRecord> rows, bool onlyThese, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
+    private async Task RemoveAsync(IReadOnlyCollection<TitleSummary> rows, bool onlyThese, Func<RetentionPolicyRecord, bool> which, CancellationToken ct)
     {
         // The choice can be on the row or on its show.
         var keys = rows.Select(ItemKey).ToHashSet();

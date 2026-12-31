@@ -12,7 +12,7 @@ public class UserMappingServiceTests
     [Fact]
     public async Task AddAndDeleteMapping_PersistChangesAndMarkMatchesStale()
     {
-        using var factory = TestDbContextFactory.CreateInMemory();
+        using var factory = TestDbContextFactory.CreateSqlite();
         var store = new SqliteMatchStore(factory);
         var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance, store);
 

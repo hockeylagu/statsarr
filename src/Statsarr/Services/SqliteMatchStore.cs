@@ -1,7 +1,5 @@
-using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Statsarr.Data;
 using Statsarr.Models;
 
@@ -34,30 +32,15 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     // Always written, also when already stale: matches may be about to be saved as current.
     private static async Task MarkStaleAsync(AppDbContext db, CancellationToken ct)
     {
-        if (db.Database.IsRelational())
-        {
-            await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStale, true)
-                .SetProperty(c => c.MatchesRevision, c => c.MatchesRevision + 1), ct);
-            return;
-        }
-        if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
-        config.MatchesStale = true;
-        config.MatchesRevision++;
-        await db.SaveChangesAsync(ct);
+        await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStale, true)
+            .SetProperty(c => c.MatchesRevision, c => c.MatchesRevision + 1), ct);
     }
 
     // Without the revision: matches that are calculated right now keep their links, and their key names the choices they used.
     public async Task MarkChoicesStaleAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        if (db.Database.IsRelational())
-        {
-            await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStateKey, ""), ct);
-            return;
-        }
-        if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
-        config.MatchesStateKey = "";
-        await db.SaveChangesAsync(ct);
+        await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStateKey, ""), ct);
     }
 
     public async Task<bool> AreLinksFreshAsync(CancellationToken ct = default)
@@ -83,54 +66,29 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
 
     public async Task SaveAsync(List<MatchedMediaEntry> entries, string stateKey, long revision, CancellationToken ct = default)
     {
-        var rows = Flatten(entries);
+        var titles = Records(entries);
 
         await WriteLock.WaitAsync(ct);
         try
         {
             using var db = await factory.CreateDbContextAsync(ct);
-            db.ChangeTracker.AutoDetectChangesEnabled = false;
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // The rest goes with the titles.
+            await db.Titles.ExecuteDeleteAsync(ct);
+            await db.BulkInsertAsync(titles, ct);
+            await db.BulkInsertAsync(titles.SelectMany(t => t.Files), ct);
+            await db.BulkInsertAsync(titles.Select(t => t.Score!), ct);
 
-            var isRelational = db.Database.IsRelational();
-            await using var tx = isRelational ? await db.Database.BeginTransactionAsync(ct) : null;
-
-            if (isRelational)
+            var now = DateTime.UtcNow;
+            if (await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set
+                .SetProperty(c => c.MatchesStale, c => c.MatchesRevision != revision)
+                .SetProperty(c => c.MatchesComputedAtUtc, now)
+                .SetProperty(c => c.MatchesStateKey, stateKey), ct) == 0)
             {
-                await db.MatchedMediaRecords.ExecuteDeleteAsync(ct);
+                db.AppConfigs.Add(new AppConfig { Id = 1, MatchesStale = false, MatchesComputedAtUtc = now, MatchesStateKey = stateKey });
+                await db.SaveChangesAsync(ct);
             }
-            else
-            {
-                var existing = await db.MatchedMediaRecords.ToListAsync(ct);
-                if (existing.Count > 0) db.MatchedMediaRecords.RemoveRange(existing);
-            }
-
-            if (rows.Count > 0)
-            {
-                if (db.Database.IsSqlite() && tx != null)
-                {
-                    await BulkInsertSqliteAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), rows, ct);
-                }
-                else
-                {
-                    db.MatchedMediaRecords.AddRange(rows);
-                }
-            }
-
-            var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct);
-            if (config == null)
-            {
-                config = new AppConfig { Id = 1 };
-                db.AppConfigs.Add(config);
-            }
-            config.MatchesStale = config.MatchesRevision != revision;
-            config.MatchesComputedAtUtc = DateTime.UtcNow;
-            config.MatchesStateKey = stateKey;
-            db.Entry(config).State = config.Id == 1 && await db.AppConfigs.AsNoTracking().AnyAsync(c => c.Id == 1, ct)
-                ? EntityState.Modified
-                : EntityState.Added;
-
-            await db.SaveChangesAsync(ct);
-            if (tx != null) await tx.CommitAsync(ct);
+            await tx.CommitAsync(ct);
             // The page shows these entries as they are, without loading them again.
             (await MovieNames.LoadAsync(db, ct)).Apply(entries);
         }
@@ -140,47 +98,55 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         }
     }
 
-    public async Task<List<MatchedMediaRecord>> LoadTopLevelAsync(CancellationToken ct = default)
+    public async Task<List<TitleSummary>> LoadTopLevelAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        var rows = await db.MatchedMediaRecords
-            .AsNoTracking()
-            .Where(m => m.ParentId == null)
-            .OrderBy(m => m.SortOrder)
-            .ToListAsync(ct);
+        var rows = await db.Titles.AsNoTracking().OrderBy(t => t.SortOrder).Select(t => new
+        {
+            t.PlexMovieId, t.RadarrMovieId, IsShow = t.SonarrSeriesId != null || t.SonarrEpisodeId != null || t.PlexEpisodeId != null,
+            Title = new TitleSummary
+            {
+                Id = t.Id, FileName = t.FileName, Status = t.Status, MatchConfidence = t.MatchConfidence, IsSeasonGroup = t.IsSeasonGroup, IsTorrentGroup = t.IsTorrentGroup,
+                IncompleteSeason = t.IncompleteSeason, IsManualMatch = t.IsManualMatch, SeasonNumber = t.SeasonNumber, EpisodeCount = t.EpisodeCount, TotalSize = t.TotalSize,
+                PlexShowTvdbId = t.PlexShowTvdbId, IsSeeding = t.IsSeeding, IsDownloaded = t.IsDownloaded, StableKey = t.StableKey,
+                VerifiedBytes = t.Score!.VerifiedBytes, IsSuggestedFavorite = t.Score.IsSuggestedFavorite, IsDeletionPausedDueToStaleSync = t.Score.IsDeletionPausedDueToStaleSync,
+                IsDropped = t.Score.IsDropped, ShouldUnmonitor = t.Score.ShouldUnmonitor, DeletionLevel = t.Score.DeletionLevel, DeletionScore = t.Score.DeletionScore,
+                DeletionRule = t.Score.DeletionRule, TopDeletionReason = t.Score.TopDeletionReason, RetentionPolicy = t.Score.RetentionPolicy,
+                RetentionKeepUntil = t.Score.RetentionKeepUntil, RetentionSource = t.Score.RetentionSource
+            }
+        }).ToListAsync(ct);
         var radarr = await db.RadarrMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
         var plex = await db.PlexMovieRecords.Select(m => new { m.Id, m.Title, m.Year }).ToDictionaryAsync(m => m.Id, ct);
         var names = await MovieNames.LoadAsync(db, ct);
         // The same names as MatchedMediaEntry.Title.
         foreach (var row in rows)
         {
-            if (row.RadarrMovieId is { } r && radarr.TryGetValue(r, out var movie)) row.Title = names.Of(movie.Title, movie.Year);
-            else if (row.PlexMovieId is { } p && plex.TryGetValue(p, out var item)) row.Title = names.Of(item.Title, item.Year);
-            else if (row.Status == MatchStatus.QbitOnly) row.Title = names.Shorten(row.Title);
+            if (row.RadarrMovieId is { } r && radarr.TryGetValue(r, out var movie)) row.Title.Title = names.Of(movie.Title, movie.Year);
+            else if (row.PlexMovieId is { } p && plex.TryGetValue(p, out var item)) row.Title.Title = names.Of(item.Title, item.Year);
+            else if (row.IsShow) row.Title.Title = row.Title.FileName;
+            else if (row.Title.Status == MatchStatus.QbitOnly) row.Title.Title = names.Shorten(row.Title.Title);
         }
-        return rows;
+        return [.. rows.Select(r => r.Title)];
     }
 
     public async Task<List<MatchedMediaEntry>> LoadHydratedAsync(CancellationToken ct = default)
     {
-        List<MatchedMediaRecord> rows;
+        List<TitleRecord> titles;
+        List<TitleFileRecord> files;
         MovieNames names;
         using (var db = await factory.CreateDbContextAsync(ct))
         {
-            rows = await db.MatchedMediaRecords
-                .AsNoTracking()
-                .OrderBy(m => m.SortOrder)
-                .ToListAsync(ct);
+            titles = await db.Titles.AsNoTracking().Include(t => t.Score).OrderBy(t => t.SortOrder).ToListAsync(ct);
+            files = await db.TitleFiles.AsNoTracking().OrderBy(f => f.SortOrder).ToListAsync(ct);
             names = await MovieNames.LoadAsync(db, ct);
         }
-
-        if (rows.Count == 0) return [];
+        if (titles.Count == 0) return [];
 
         // Most rows of these three belong to no match.
-        var radarrHistoryIds = Ids(r => r.RadarrHistoryId);
-        var sonarrHistoryIds = Ids(r => r.SonarrHistoryId);
-        var torrentFileIds = Ids(r => r.TorrentFileId);
-        int[] Ids(Func<MatchedMediaRecord, int?> id) => rows.Select(id).OfType<int>().Distinct().ToArray();
+        List<LinkedRecord> rows = [.. titles, .. files];
+        var radarrHistoryIds = titles.Select(t => t.RadarrHistoryId).OfType<int>().Distinct().ToArray();
+        var sonarrHistoryIds = rows.Select(r => r.SonarrHistoryId).OfType<int>().Distinct().ToArray();
+        var torrentFileIds = rows.Select(r => r.TorrentFileId).OfType<int>().Distinct().ToArray();
 
         // Load referenced entity tables concurrently
         var radarrTask = LoadDictAsync(db => db.RadarrInstances.AsNoTracking(), x => x.Id, ct);
@@ -227,69 +193,65 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         foreach (var ep in sonarrEpisodes.Values)
             ep.Series = sonarrSeries.GetValueOrDefault(ep.SonarrSeriesRecordId);
 
-        var entriesById = new Dictionary<int, MatchedMediaEntry>(rows.Count);
-        var topLevel = new List<MatchedMediaEntry>();
-
-        foreach (var row in rows)
+        var parts = files.ToLookup(f => f.TitleId);
+        var entries = new List<MatchedMediaEntry>(titles.Count);
+        foreach (var title in titles)
         {
-            var entry = new MatchedMediaEntry
+            var entry = Linked(title);
+            entry.IsSeasonGroup = title.IsSeasonGroup;
+            entry.IsTorrentGroup = title.IsTorrentGroup;
+            entry.IncompleteSeason = title.IncompleteSeason;
+            entry.EpisodeCount = title.EpisodeCount;
+            entry.PlexShowTvdbId = title.PlexShowTvdbId;
+            entry.PlexMovie = Of(title.PlexMovieId, plexMovies);
+            entry.PlexFile = Of(title.PlexMovieFileId, plexMovieFiles);
+            entry.RadarrMovie = Of(title.RadarrMovieId, radarrMovies);
+            entry.RadarrHistory = Of(title.RadarrHistoryId, radarrHistory);
+            entry.SeerRequest = Of(title.SeerRequestId, seer);
+            entry.GroupedEntries.AddRange(parts[title.Id].Select(Linked));
+            if (title.Score is { } score)
             {
-                FileName = row.FileName,
-                Status = row.Status,
-                MatchConfidence = row.MatchConfidence,
-                IsSeasonGroup = row.IsSeasonGroup,
-                IsTorrentGroup = row.IsTorrentGroup,
-                IncompleteSeason = row.IncompleteSeason,
-                IsManualMatch = row.IsManualMatch,
-                SeasonNumber = row.SeasonNumber,
-                EpisodeCount = row.EpisodeCount,
-                PlexShowTvdbId = row.PlexShowTvdbId,
-                DeletionLevel = row.DeletionLevel,
-                DeletionScore = row.DeletionScore,
-                DeletionRule = row.DeletionRule,
-                RetentionPolicy = row.RetentionPolicy,
-                RetentionKeepUntil = row.RetentionKeepUntil,
-                RetentionSource = row.RetentionSource,
-                IsSuggestedFavorite = row.IsSuggestedFavorite,
-                IsDeletionPausedDueToStaleSync = row.IsDeletionPausedDueToStaleSync,
-                IsDropped = row.IsDropped,
-                ShouldUnmonitor = row.ShouldUnmonitor,
-                VerifiedBytes = row.VerifiedBytes,
-
-                PlexMovie = row.PlexMovieId is int pmId ? plexMovies.GetValueOrDefault(pmId) : null,
-                PlexFile = row.PlexMovieFileId is int pmfId ? plexMovieFiles.GetValueOrDefault(pmfId) : null,
-                RadarrMovie = row.RadarrMovieId is int rmId ? radarrMovies.GetValueOrDefault(rmId) : null,
-                RadarrHistory = row.RadarrHistoryId is int rhId ? radarrHistory.GetValueOrDefault(rhId) : null,
-                PlexEpisode = row.PlexEpisodeId is int peId ? plexEpisodes.GetValueOrDefault(peId) : null,
-                PlexEpisodeFile = row.PlexEpisodeFileId is int pefId ? plexEpisodeFiles.GetValueOrDefault(pefId) : null,
-                AdditionalPlexEpisodes = HydrateList(row.AdditionalPlexEpisodeIdsJson, plexEpisodes),
-                SonarrSeries = row.SonarrSeriesId is int ssId ? sonarrSeries.GetValueOrDefault(ssId) : null,
-                SonarrEpisode = row.SonarrEpisodeId is int seId ? sonarrEpisodes.GetValueOrDefault(seId) : null,
-                SonarrEpisode2 = row.SonarrEpisode2Id is int se2Id ? sonarrEpisodes.GetValueOrDefault(se2Id) : null,
-                AdditionalSonarrEpisodes = HydrateList(row.AdditionalSonarrEpisodeIdsJson, sonarrEpisodes),
-                SonarrHistory = row.SonarrHistoryId is int shId ? sonarrHistory.GetValueOrDefault(shId) : null,
-                Torrent = row.TorrentId is int tId ? torrents.GetValueOrDefault(tId) : null,
-                TorrentFile = row.TorrentFileId is int tfId ? torrentFiles.GetValueOrDefault(tfId) : null,
-                LinkedTorrents = HydrateList(row.LinkedTorrentIdsJson, torrents),
-                TautulliHistory = HydrateList(row.TautulliHistoryIdsJson, tautulli),
-                SeerRequest = row.SeerRequestId is int srId ? seer.GetValueOrDefault(srId) : null,
-                MatchReasons = DeserializeList<MatchReason>(row.MatchReasonsJson),
-                DeletionReasons = DeserializeList<DeletionReason>(row.DeletionReasonsJson)
-            };
-
-            entriesById[row.Id] = entry;
-            if (row.ParentId == null)
-            {
-                topLevel.Add(entry);
+                entry.VerifiedBytes = score.VerifiedBytes;
+                entry.IsSuggestedFavorite = score.IsSuggestedFavorite;
+                entry.IsDeletionPausedDueToStaleSync = score.IsDeletionPausedDueToStaleSync;
+                entry.IsDropped = score.IsDropped;
+                entry.ShouldUnmonitor = score.ShouldUnmonitor;
+                entry.DeletionLevel = score.DeletionLevel;
+                entry.DeletionScore = score.DeletionScore;
+                entry.DeletionRule = score.DeletionRule;
+                entry.DeletionReasons = DeserializeList<DeletionReason>(score.DeletionReasonsJson);
+                entry.RetentionPolicy = score.RetentionPolicy;
+                entry.RetentionKeepUntil = score.RetentionKeepUntil;
+                entry.RetentionSource = score.RetentionSource;
             }
-            else if (entriesById.TryGetValue(row.ParentId.Value, out var parent))
-            {
-                parent.GroupedEntries.Add(entry);
-            }
+            entries.Add(entry);
         }
+        names.Apply(entries);
+        return entries;
 
-        names.Apply(topLevel);
-        return topLevel;
+        static T? Of<T>(int? id, Dictionary<int, T> all) where T : class => id is { } key ? all.GetValueOrDefault(key) : null;
+
+        MatchedMediaEntry Linked(LinkedRecord row) => new()
+        {
+            FileName = row.FileName,
+            Status = row.Status,
+            MatchConfidence = row.MatchConfidence,
+            IsManualMatch = row.IsManualMatch,
+            SeasonNumber = row.SeasonNumber,
+            PlexEpisode = Of(row.PlexEpisodeId, plexEpisodes),
+            PlexEpisodeFile = Of(row.PlexEpisodeFileId, plexEpisodeFiles),
+            AdditionalPlexEpisodes = HydrateList(row.AdditionalPlexEpisodeIdsJson, plexEpisodes),
+            SonarrSeries = Of(row.SonarrSeriesId, sonarrSeries),
+            SonarrEpisode = Of(row.SonarrEpisodeId, sonarrEpisodes),
+            SonarrEpisode2 = Of(row.SonarrEpisode2Id, sonarrEpisodes),
+            AdditionalSonarrEpisodes = HydrateList(row.AdditionalSonarrEpisodeIdsJson, sonarrEpisodes),
+            SonarrHistory = Of(row.SonarrHistoryId, sonarrHistory),
+            Torrent = Of(row.TorrentId, torrents),
+            TorrentFile = Of(row.TorrentFileId, torrentFiles),
+            LinkedTorrents = HydrateList(row.LinkedTorrentIdsJson, torrents),
+            TautulliHistory = HydrateList(row.TautulliHistoryIdsJson, tautulli),
+            MatchReasons = DeserializeList<MatchReason>(row.MatchReasonsJson)
+        };
     }
 
     private async Task<Dictionary<int, T>> LoadDictAsync<T>(Func<AppDbContext, IQueryable<T>> query, Func<T, int> keySelector, CancellationToken ct) => await Task.Run(async () =>
@@ -316,172 +278,81 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     private static List<T> DeserializeList<T>(string? json) =>
         string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<List<T>>(json, JsonOptions) ?? [];
 
-    private static List<MatchedMediaRecord> Flatten(List<MatchedMediaEntry> entries)
+    private static List<TitleRecord> Records(List<MatchedMediaEntry> entries)
     {
-        var rows = new List<MatchedMediaRecord>(entries.Count);
-        int nextId = 1;
-        int sortOrder = 0;
-
-        void AddTree(MatchedMediaEntry entry, int? parentId)
+        var titles = new List<TitleRecord>(entries.Count);
+        var files = 0;
+        foreach (var entry in entries)
         {
-            int id = nextId++;
-            rows.Add(new MatchedMediaRecord
+            var title = Linked(new TitleRecord
             {
-                Id = id,
-                ParentId = parentId,
-                SortOrder = sortOrder++,
-                FileName = entry.FileName,
-                Status = entry.Status,
-                MatchConfidence = entry.MatchConfidence,
+                Id = titles.Count + 1,
+                SortOrder = titles.Count,
                 IsSeasonGroup = entry.IsSeasonGroup,
                 IsTorrentGroup = entry.IsTorrentGroup,
                 IncompleteSeason = entry.IncompleteSeason,
-                IsManualMatch = entry.IsManualMatch,
-                SeasonNumber = entry.SeasonNumber,
                 EpisodeCount = entry.EpisodeCount,
-                TotalSize = entry.TotalSize,
-                VerifiedBytes = entry.VerifiedBytes,
                 PlexShowTvdbId = entry.PlexShowTvdbId,
+                PlexMovieId = IdOf(entry.PlexMovie?.Id),
+                PlexMovieFileId = IdOf(entry.PlexFile?.Id),
+                RadarrMovieId = IdOf(entry.RadarrMovie?.Id),
+                RadarrHistoryId = IdOf(entry.RadarrHistory?.Id),
+                SeerRequestId = IdOf(entry.SeerRequest?.Id),
+                TotalSize = entry.TotalSize,
                 IsSeeding = entry.IsSeeding,
                 IsDownloaded = entry.IsDownloaded,
-                IsPolicyProtected = entry.IsPolicyProtected,
-                IsSuggestedFavorite = entry.IsSuggestedFavorite,
-                IsDeletionPausedDueToStaleSync = entry.IsDeletionPausedDueToStaleSync,
-                IsDropped = entry.IsDropped,
-                ShouldUnmonitor = entry.ShouldUnmonitor,
-                DeletionLevel = entry.DeletionLevel,
-                DeletionScore = entry.DeletionScore,
-                DeletionRule = entry.DeletionRule,
-                TopDeletionReason = entry.TopDeletionReason,
-                RetentionPolicy = entry.RetentionPolicy,
-                RetentionKeepUntil = entry.RetentionKeepUntil,
-                RetentionSource = entry.RetentionSource,
-                StableKey = RetentionPolicyService.Keys(entry).First(),
-
-                PlexMovieId = entry.PlexMovie?.Id is > 0 ? entry.PlexMovie.Id : null,
-                PlexMovieFileId = entry.PlexFile?.Id is > 0 ? entry.PlexFile.Id : null,
-                RadarrMovieId = entry.RadarrMovie?.Id is > 0 ? entry.RadarrMovie.Id : null,
-                RadarrHistoryId = entry.RadarrHistory?.Id is > 0 ? entry.RadarrHistory.Id : null,
-                PlexEpisodeId = entry.PlexEpisode?.Id is > 0 ? entry.PlexEpisode.Id : null,
-                PlexEpisodeFileId = entry.PlexEpisodeFile?.Id is > 0 ? entry.PlexEpisodeFile.Id : null,
-                AdditionalPlexEpisodeIdsJson = SerializeIds(entry.AdditionalPlexEpisodes.Select(e => e.Id)),
-                SonarrSeriesId = entry.SonarrSeries?.Id is > 0 ? entry.SonarrSeries.Id : null,
-                SonarrEpisodeId = entry.SonarrEpisode?.Id is > 0 ? entry.SonarrEpisode.Id : null,
-                SonarrEpisode2Id = entry.SonarrEpisode2?.Id is > 0 ? entry.SonarrEpisode2.Id : null,
-                AdditionalSonarrEpisodeIdsJson = SerializeIds(entry.AdditionalSonarrEpisodes.Select(e => e.Id)),
-                SonarrHistoryId = entry.SonarrHistory?.Id is > 0 ? entry.SonarrHistory.Id : null,
-                TorrentId = entry.Torrent?.Id is > 0 ? entry.Torrent.Id : null,
-                TorrentFileId = entry.TorrentFile?.Id is > 0 ? entry.TorrentFile.Id : null,
-                LinkedTorrentIdsJson = SerializeIds(entry.LinkedTorrents.Select(t => t.Id)),
-                TautulliHistoryIdsJson = SerializeIds(entry.TautulliHistory.Select(h => h.Id)),
-                SeerRequestId = entry.SeerRequest?.Id is > 0 ? entry.SeerRequest.Id : null,
-                MatchReasonsJson = entry.MatchReasons.Count > 0 ? JsonSerializer.Serialize(entry.MatchReasons, JsonOptions) : null,
-                DeletionReasonsJson = entry.DeletionReasons.Count > 0 ? JsonSerializer.Serialize(entry.DeletionReasons, JsonOptions) : null
-            });
-
-            foreach (var child in entry.GroupedEntries)
-            {
-                AddTree(child, id);
-            }
+                StableKey = RetentionPolicyService.Keys(entry).First()
+            }, entry);
+            title.Score = ScoreOf(entry, title.Id);
+            title.Files = [.. entry.GroupedEntries.Select(file => Linked(new TitleFileRecord { Id = ++files, TitleId = title.Id, SortOrder = files }, file))];
+            titles.Add(title);
         }
-
-        foreach (var entry in entries)
-        {
-            AddTree(entry, null);
-        }
-
-        return rows;
+        return titles;
     }
 
-    private static async Task BulkInsertSqliteAsync(DbConnection connection, DbTransaction transaction, List<MatchedMediaRecord> rows, CancellationToken ct)
+    private static T Linked<T>(T row, MatchedMediaEntry entry) where T : LinkedRecord
     {
-        using var cmd = connection.CreateCommand();
-        cmd.Transaction = transaction;
-        cmd.CommandText = """
-            INSERT INTO MatchedMediaRecords (
-                Id, ParentId, SortOrder, FileName, Status, MatchConfidence,
-                IsSeasonGroup, IsTorrentGroup, IncompleteSeason, IsManualMatch, SeasonNumber, EpisodeCount,
-                TotalSize, VerifiedBytes, PlexShowTvdbId, IsSeeding, IsDownloaded, IsPolicyProtected,
-                IsSuggestedFavorite, IsDeletionPausedDueToStaleSync, DeletionLevel, DeletionScore, DeletionRule,
-                TopDeletionReason, RetentionPolicy, RetentionKeepUntil, RetentionSource, StableKey,
-                PlexMovieId, PlexMovieFileId, RadarrMovieId, RadarrHistoryId, PlexEpisodeId, PlexEpisodeFileId,
-                AdditionalPlexEpisodeIdsJson, SonarrSeriesId, SonarrEpisodeId, SonarrEpisode2Id,
-                AdditionalSonarrEpisodeIdsJson, SonarrHistoryId, TorrentId, TorrentFileId,
-                LinkedTorrentIdsJson, TautulliHistoryIdsJson, SeerRequestId, MatchReasonsJson, DeletionReasonsJson,
-                IsDropped, ShouldUnmonitor
-            ) VALUES (
-                $p0,$p1,$p2,$p3,$p4,$p5,$p6,$p7,$p8,$p9,$p10,$p11,$p12,$p13,$p14,$p15,$p16,$p17,
-                $p18,$p19,$p20,$p21,$p22,$p23,$p24,$p25,$p26,$p27,$p28,$p29,$p30,$p31,$p32,$p33,
-                $p34,$p35,$p36,$p37,$p38,$p39,$p40,$p41,$p42,$p43,$p44,$p45,$p46,$p47,$p48
-            )
-            """;
-
-        var parameters = new DbParameter[49];
-        for (int i = 0; i < parameters.Length; i++)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = $"$p{i}";
-            cmd.Parameters.Add(p);
-            parameters[i] = p;
-        }
-        cmd.Prepare();
-
-        static object DbVal(object? value) => value ?? DBNull.Value;
-
-        foreach (var r in rows)
-        {
-            parameters[0].Value = r.Id;
-            parameters[1].Value = DbVal(r.ParentId);
-            parameters[2].Value = r.SortOrder;
-            parameters[3].Value = r.FileName;
-            parameters[4].Value = (int)r.Status;
-            parameters[5].Value = (int)r.MatchConfidence;
-            parameters[6].Value = r.IsSeasonGroup ? 1 : 0;
-            parameters[7].Value = r.IsTorrentGroup ? 1 : 0;
-            parameters[8].Value = r.IncompleteSeason ? 1 : 0;
-            parameters[9].Value = r.IsManualMatch ? 1 : 0;
-            parameters[10].Value = DbVal(r.SeasonNumber);
-            parameters[11].Value = r.EpisodeCount;
-            parameters[12].Value = r.TotalSize;
-            parameters[13].Value = DbVal(r.VerifiedBytes);
-            parameters[14].Value = DbVal(r.PlexShowTvdbId);
-            parameters[15].Value = r.IsSeeding ? 1 : 0;
-            parameters[16].Value = r.IsDownloaded ? 1 : 0;
-            parameters[17].Value = r.IsPolicyProtected ? 1 : 0;
-            parameters[18].Value = r.IsSuggestedFavorite ? 1 : 0;
-            parameters[19].Value = r.IsDeletionPausedDueToStaleSync ? 1 : 0;
-            parameters[20].Value = (int)r.DeletionLevel;
-            parameters[21].Value = r.DeletionScore;
-            parameters[22].Value = r.DeletionRule;
-            parameters[23].Value = DbVal(r.TopDeletionReason);
-            parameters[24].Value = (int)r.RetentionPolicy;
-            parameters[25].Value = DbVal(r.RetentionKeepUntil?.ToString("O"));
-            parameters[26].Value = r.RetentionSource;
-            parameters[27].Value = r.StableKey;
-            parameters[28].Value = DbVal(r.PlexMovieId);
-            parameters[29].Value = DbVal(r.PlexMovieFileId);
-            parameters[30].Value = DbVal(r.RadarrMovieId);
-            parameters[31].Value = DbVal(r.RadarrHistoryId);
-            parameters[32].Value = DbVal(r.PlexEpisodeId);
-            parameters[33].Value = DbVal(r.PlexEpisodeFileId);
-            parameters[34].Value = DbVal(r.AdditionalPlexEpisodeIdsJson);
-            parameters[35].Value = DbVal(r.SonarrSeriesId);
-            parameters[36].Value = DbVal(r.SonarrEpisodeId);
-            parameters[37].Value = DbVal(r.SonarrEpisode2Id);
-            parameters[38].Value = DbVal(r.AdditionalSonarrEpisodeIdsJson);
-            parameters[39].Value = DbVal(r.SonarrHistoryId);
-            parameters[40].Value = DbVal(r.TorrentId);
-            parameters[41].Value = DbVal(r.TorrentFileId);
-            parameters[42].Value = DbVal(r.LinkedTorrentIdsJson);
-            parameters[43].Value = DbVal(r.TautulliHistoryIdsJson);
-            parameters[44].Value = DbVal(r.SeerRequestId);
-            parameters[45].Value = DbVal(r.MatchReasonsJson);
-            parameters[46].Value = DbVal(r.DeletionReasonsJson);
-            parameters[47].Value = r.IsDropped ? 1 : 0;
-            parameters[48].Value = r.ShouldUnmonitor ? 1 : 0;
-            await cmd.ExecuteNonQueryAsync(ct);
-        }
+        row.FileName = entry.FileName;
+        row.Status = entry.Status;
+        row.MatchConfidence = entry.MatchConfidence;
+        row.IsManualMatch = entry.IsManualMatch;
+        row.SeasonNumber = entry.SeasonNumber;
+        row.PlexEpisodeId = IdOf(entry.PlexEpisode?.Id);
+        row.PlexEpisodeFileId = IdOf(entry.PlexEpisodeFile?.Id);
+        row.AdditionalPlexEpisodeIdsJson = SerializeIds(entry.AdditionalPlexEpisodes.Select(e => e.Id));
+        row.SonarrSeriesId = IdOf(entry.SonarrSeries?.Id);
+        row.SonarrEpisodeId = IdOf(entry.SonarrEpisode?.Id);
+        row.SonarrEpisode2Id = IdOf(entry.SonarrEpisode2?.Id);
+        row.AdditionalSonarrEpisodeIdsJson = SerializeIds(entry.AdditionalSonarrEpisodes.Select(e => e.Id));
+        row.SonarrHistoryId = IdOf(entry.SonarrHistory?.Id);
+        row.TorrentId = IdOf(entry.Torrent?.Id);
+        row.TorrentFileId = IdOf(entry.TorrentFile?.Id);
+        row.LinkedTorrentIdsJson = SerializeIds(entry.LinkedTorrents.Select(t => t.Id));
+        row.TautulliHistoryIdsJson = SerializeIds(entry.TautulliHistory.Select(h => h.Id));
+        row.MatchReasonsJson = entry.MatchReasons.Count > 0 ? JsonSerializer.Serialize(entry.MatchReasons, JsonOptions) : null;
+        return row;
     }
+
+    private static TitleScoreRecord ScoreOf(MatchedMediaEntry entry, int titleId) => new()
+    {
+        TitleId = titleId,
+        VerifiedBytes = entry.VerifiedBytes,
+        IsSuggestedFavorite = entry.IsSuggestedFavorite,
+        IsDeletionPausedDueToStaleSync = entry.IsDeletionPausedDueToStaleSync,
+        IsDropped = entry.IsDropped,
+        ShouldUnmonitor = entry.ShouldUnmonitor,
+        DeletionLevel = entry.DeletionLevel,
+        DeletionScore = entry.DeletionScore,
+        DeletionRule = entry.DeletionRule,
+        TopDeletionReason = entry.TopDeletionReason,
+        DeletionReasonsJson = entry.DeletionReasons.Count > 0 ? JsonSerializer.Serialize(entry.DeletionReasons, JsonOptions) : null,
+        RetentionPolicy = entry.RetentionPolicy,
+        RetentionKeepUntil = entry.RetentionKeepUntil,
+        RetentionSource = entry.RetentionSource
+    };
+
+    // Rows that are not stored have no id.
+    private static int? IdOf(int? id) => id > 0 ? id : null;
 
     private static string? SerializeIds(IEnumerable<int> ids)
     {

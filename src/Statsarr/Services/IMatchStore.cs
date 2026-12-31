@@ -15,7 +15,7 @@ public interface IMatchStore
     /// <summary>What <see cref="SaveAsync"/> needs to know whether something changed since the matches were started.</summary>
     Task<long> GetRevisionAsync(CancellationToken ct = default);
     Task SaveAsync(List<MatchedMediaEntry> entries, string stateKey, long revision, CancellationToken ct = default);
-    Task<List<MatchedMediaRecord>> LoadTopLevelAsync(CancellationToken ct = default);
+    Task<List<TitleSummary>> LoadTopLevelAsync(CancellationToken ct = default);
     Task<List<MatchedMediaEntry>> LoadHydratedAsync(CancellationToken ct = default);
 }
 

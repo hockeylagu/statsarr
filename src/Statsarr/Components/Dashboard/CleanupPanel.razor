@@ -138,7 +138,7 @@
 }
 
 @code {
-    [Parameter, EditorRequired] public List<MatchedMediaRecord> Matches { get; set; } = [];
+    [Parameter, EditorRequired] public List<TitleSummary> Matches { get; set; } = [];
     [Parameter] public DiskLists Disk { get; set; } = DiskLists.Empty;
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
@@ -167,7 +167,7 @@
     // Hidden at once, while the suggestions are calculated again.
     private readonly HashSet<(string, string)> _removed = [];
 
-    private List<MatchedMediaRecord>? _source;
+    private List<TitleSummary>? _source;
     private List<CleanupItem> _recommended = [], _marked = [], _weakerItems = [];
     private bool _showHardlinks, _showCleaned, _showUnknown, _showRecycled, _deleting, _marking;
     /// <summary>What was chosen here, if anything.</summary>
@@ -205,7 +205,7 @@
 
     private void Summarize()
     {
-        List<MatchedMediaRecord> recommended = [], weakerRows = [];
+        List<TitleSummary> recommended = [], weakerRows = [];
         long savings = 0, seedingSize = 0;
         // Counted like the rows of the page that each line opens: a show is one title.
         HashSet<object> weaker = [], paused = [], seeding = [], favorites = [];
@@ -245,7 +245,7 @@
         _favorites = favorites.Count;
     }
 
-    private static object Title(MatchedMediaRecord m) =>
+    private static object Title(TitleSummary m) =>
         TitleRow.KeyOf(m.StableKey, m.RetentionPolicy, m.IsPolicyProtected, m.DeletionLevel, m.TotalSize, m);
 
     private async Task MarkAsync(List<CleanupItem> items, bool delete)

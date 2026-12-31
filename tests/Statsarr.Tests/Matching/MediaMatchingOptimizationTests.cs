@@ -6,12 +6,14 @@ using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Matching;
 
-public class MediaMatchingOptimizationTests
+public sealed class MediaMatchingOptimizationTests : IDisposable
 {
+    private readonly string _file = Path.GetTempFileName();
     private readonly DbContextOptions<AppDbContext> _options;
     private readonly Mock<ILogger<PlexService>> _plexLogger = new();
     private readonly Mock<ILogger<QbittorrentService>> _qbitLogger = new();
@@ -32,9 +34,10 @@ public class MediaMatchingOptimizationTests
     public MediaMatchingOptimizationTests()
     {
         _options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .UseSqlite($"DataSource={_file};Pooling=False")
             .Options;
 
+        TestDbContextFactory.CreateSqliteFile(_file).Dispose();
         using var db = CreateContext();
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
@@ -45,6 +48,8 @@ public class MediaMatchingOptimizationTests
         _mappingService.Setup(m => m.GetMappingsAsync())
             .ReturnsAsync(new List<UserMapping>());
     }
+
+    public void Dispose() => File.Delete(_file);
 
     private AppDbContext CreateContext() => new(_options);
 
@@ -91,7 +96,7 @@ public class MediaMatchingOptimizationTests
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, SonarrHistoryId = 2, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
 
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-key-1", SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-key-2", SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } });
@@ -134,16 +139,14 @@ public class MediaMatchingOptimizationTests
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, SonarrHistoryId = 2, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
 
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-1", SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-2", SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2", MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } });
 
         // Episode 1 torrent is paused (not seeding), Episode 2 torrent is actively seeding
-        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-ep1", Name = "Show.S01E01", State = "paused", QbittorrentInstanceId = 1 });
-        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash-ep1", Name = file1 });
-        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-ep2", Name = "Show.S01E02", State = "uploading", QbittorrentInstanceId = 1 });
-        db.TorrentFileRecords.Add(new TorrentFileRecord { TorrentHash = "hash-ep2", Name = file2 });
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-ep1", Name = "Show.S01E01", State = "paused", QbittorrentInstanceId = 1, Files = [new TorrentFileRecord { TorrentHash = "hash-ep1", Name = file1 }] });
+        db.TorrentRecords.Add(new TorrentRecord { Hash = "hash-ep2", Name = "Show.S01E02", State = "uploading", QbittorrentInstanceId = 1, Files = [new TorrentFileRecord { TorrentHash = "hash-ep2", Name = file2 }] });
 
         await db.SaveChangesAsync();
         var service = CreateService();
@@ -173,7 +176,7 @@ public class MediaMatchingOptimizationTests
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 1, SonarrEpisodeId = 101, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1" });
         db.SonarrEpisodeRecords.Add(new SonarrEpisodeRecord { Id = 2, SonarrEpisodeId = 102, SonarrSeriesRecordId = seriesId, SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2" });
         db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 101, EventType = "downloadFolderImported", ImportedPath = file1, SourcePath = file1, SonarrEpisodeRecordId = 1 });
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrInstanceId = 1, SonarrHistoryId = 2, EpisodeId = 102, EventType = "downloadFolderImported", ImportedPath = file2, SourcePath = file2, SonarrEpisodeRecordId = 2 });
 
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-1", SeasonNumber = seasonNum, EpisodeNumber = 1, Title = "E1", AddedAt = olderDate, MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file1 } } });
         db.PlexEpisodeRecords.Add(new PlexEpisodeRecord { PlexKey = "ep-2", SeasonNumber = seasonNum, EpisodeNumber = 2, Title = "E2", AddedAt = newerDate, MediaFiles = new List<PlexEpisodeFileRecord> { new() { FilePath = file2 } } });
@@ -269,7 +272,6 @@ public class MediaMatchingOptimizationTests
     {
         using (var db = CreateContext())
         {
-            db.AppConfigs.Add(new AppConfig { Id = 1 });
             foreach (var name in new[] { "a", "b" })
                 db.PlexMovieRecords.Add(new() { PlexKey = name, Title = name, TmdbId = name[0], AddedAt = DateTime.UtcNow.AddYears(-3), MediaFiles = [new() { FilePath = $"{name}.mkv", Size = 100 }] });
             await db.SaveChangesAsync();
@@ -282,7 +284,7 @@ public class MediaMatchingOptimizationTests
         var service = CreateService(store, policies: policies,
             deletionOverride: new DeletionRuleService(_mappingService.Object, NullLogger<DeletionRuleService>.Instance, retentionPolicyService: policies));
         async Task<List<RetentionPolicyType>> ChoicesAsync() => (await service.GetLinkedMediaAsync()).OrderBy(m => m.FileName).Select(m => m.RetentionPolicy).ToList();
-        MatchedMediaRecord Record(string name) => new() { FileName = $"{name}.mkv", StableKey = $"tmdb:{(int)name[0]}" };
+        TitleSummary Record(string name) => new() { FileName = $"{name}.mkv", StableKey = $"tmdb:{(int)name[0]}" };
 
         await policies.MarkForDeletionAsync(Record("a"));
         Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Standard], await ChoicesAsync());
@@ -319,14 +321,11 @@ public class MediaMatchingOptimizationTests
         {
             foreach (var r in db.RadarrInstances) r.LastSync = DateTime.UtcNow;
             foreach (var s in db.SonarrInstances) s.LastSync = DateTime.UtcNow;
-            db.AppConfigs.Add(new AppConfig
-            {
-                Id = 1,
-                TautulliUrl = "url",
-                TautulliApiKey = "key",
-                HistoryImported = true,
-                TautulliLastSync = DateTime.UtcNow
-            });
+            var config = await db.AppConfigs.SingleAsync();
+            config.TautulliUrl = "url";
+            config.TautulliApiKey = "key";
+            config.HistoryImported = true;
+            config.TautulliLastSync = DateTime.UtcNow;
             db.PlexMovieRecords.Add(new PlexMovieRecord
             {
                 PlexKey = "a",

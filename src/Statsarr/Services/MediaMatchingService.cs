@@ -134,7 +134,7 @@ public class MediaMatchingService : IMediaMatchingService
         }
     }
 
-    public async Task<List<MatchedMediaRecord>> GetMatchSummaryAsync(CancellationToken ct = default)
+    public async Task<List<TitleSummary>> GetMatchSummaryAsync(CancellationToken ct = default)
     {
         if (_matchStore != null)
         {
@@ -143,39 +143,7 @@ public class MediaMatchingService : IMediaMatchingService
         }
 
         var entries = await ComputeMatchesAsync(ct);
-        return entries.Select((e, i) => new MatchedMediaRecord
-        {
-            Id = i + 1,
-            SortOrder = i,
-            FileName = e.FileName,
-            Title = e.Title,
-            Status = e.Status,
-            MatchConfidence = e.MatchConfidence,
-            IsSeasonGroup = e.IsSeasonGroup,
-            IsTorrentGroup = e.IsTorrentGroup,
-            IncompleteSeason = e.IncompleteSeason,
-            IsManualMatch = e.IsManualMatch,
-            SeasonNumber = e.SeasonNumber,
-            EpisodeCount = e.EpisodeCount,
-            TotalSize = e.TotalSize,
-            VerifiedBytes = e.VerifiedBytes,
-            PlexShowTvdbId = e.PlexShowTvdbId,
-            IsSeeding = e.IsSeeding,
-            IsDownloaded = e.IsDownloaded,
-            IsPolicyProtected = e.IsPolicyProtected,
-            IsSuggestedFavorite = e.IsSuggestedFavorite,
-            IsDeletionPausedDueToStaleSync = e.IsDeletionPausedDueToStaleSync,
-            IsDropped = e.IsDropped,
-            ShouldUnmonitor = e.ShouldUnmonitor,
-            DeletionLevel = e.DeletionLevel,
-            DeletionScore = e.DeletionScore,
-            DeletionRule = e.DeletionRule,
-            TopDeletionReason = e.TopDeletionReason,
-            RetentionPolicy = e.RetentionPolicy,
-            RetentionKeepUntil = e.RetentionKeepUntil,
-            RetentionSource = e.RetentionSource,
-            StableKey = RetentionPolicyService.Keys(e).First()
-        }).ToList();
+        return [.. entries.Select(TitleSummary.Of)];
     }
 
     public async Task RebuildMatchesAsync(CancellationToken ct = default) =>

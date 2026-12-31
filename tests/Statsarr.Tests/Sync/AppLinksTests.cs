@@ -117,7 +117,7 @@ public class AppLinksTests
         Assert.Equal("Pack", Assert.Single(one, p => p.HasOthers).Name);
 
         // From the dashboard, where only the names and keys are known.
-        MatchedMediaRecord Record(MatchedMediaEntry row) => new() { StableKey = RetentionPolicyService.Keys(row).First(), FileName = row.FileName, IsSeasonGroup = true, SeasonNumber = row.SeasonNumber };
+        TitleSummary Record(MatchedMediaEntry row) => new() { StableKey = RetentionPolicyService.Keys(row).First(), FileName = row.FileName, IsSeasonGroup = true, SeasonNumber = row.SeasonNumber };
         foreach (var season in new[] { first, second }) season.GroupedEntries = [new() { PlexEpisode = season.PlexEpisode, PlexEpisodeFile = new() { Size = 1 } }];
         MatchedMediaEntry[] matches = [first, second, new() { FileName = "Other" }];
         Assert.Equal(one, await service.WhereToDeleteAsync(new CleanupItem(Record(second), [Record(second)]), matches));

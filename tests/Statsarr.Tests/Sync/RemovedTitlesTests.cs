@@ -185,7 +185,7 @@ public class RemovedTitlesTests : IDisposable
             new() { Key = key, App = app, Instance = instance, Title = title, RemovedAt = LastSync.AddDays(day), IsMovie = key.StartsWith("tmdb") };
         Store(StoredShow(1, 71));
         Store(new RadarrMovieRecord { RadarrInstanceId = 1, RadarrMovieId = 1, TmdbId = 71, Title = "Same number" });
-        Store(new MatchedMediaRecord { FileName = "a", StableKey = "tmdb:71" });
+        Store(new TitleRecord { FileName = "a", StableKey = "tmdb:71" });
         // Back in the same Sonarr; gone from another Radarr while the first has it; requested before, and not anymore.
         Store(Gone("tvdb:71", "Sonarr", "tv", 1), Gone("tmdb:71", "Radarr", "movies-4k", 2, "Movie"), Gone("tvdb:80", "Seer", "Seer", 3, "Request"));
 

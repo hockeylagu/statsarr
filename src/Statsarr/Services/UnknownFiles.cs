@@ -12,7 +12,7 @@ namespace Statsarr.Services;
 public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null, DateTime? RecycledAt = null)
 {
     /// <summary>What to keep: each file by its name, so it stays kept in another folder.</summary>
-    public List<MatchedMediaRecord> KeepRows => [.. Paths.Select(p => Path.GetFileName(p)).DistinctBy(KeyOf).Select(name => new MatchedMediaRecord { FileName = name, StableKey = KeyOf(name) })];
+    public List<TitleSummary> KeepRows => [.. Paths.Select(p => Path.GetFileName(p)).DistinctBy(KeyOf).Select(name => new TitleSummary { FileName = name, StableKey = KeyOf(name) })];
 
     public static string KeyOf(string name) => $"disk:{name.ToLowerInvariant()}";
 }
@@ -41,7 +41,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     // By the name of the file.
     private static async Task<Dictionary<string, RetentionPolicyRecord>> KeptAsync(AppDbContext db)
     {
-        var key = RetentionPolicyService.ItemKey(new MatchedMediaRecord { StableKey = UnknownFile.KeyOf("") });
+        var key = RetentionPolicyService.ItemKey(new TitleSummary { StableKey = UnknownFile.KeyOf("") });
         var today = DateOnly.FromDateTime(DateTime.Now);
         return (await db.RetentionPolicies.AsNoTracking().Where(p => p.StableKey.StartsWith(key)).ToListAsync())
             .Where(p => p.KeepUntilDate == null || p.KeepUntilDate >= today).ToDictionary(p => p.StableKey[key.Length..], StringComparer.OrdinalIgnoreCase);

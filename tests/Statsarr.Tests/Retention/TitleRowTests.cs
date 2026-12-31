@@ -124,7 +124,7 @@ public class TitleRowTests
     public void ADownloadNoServiceKnowsIsNamedFromItsFile(string name, string expected)
     {
         Assert.Equal(expected, new MatchedMediaEntry { FileName = name }.Title);
-        Assert.Equal(expected, new Statsarr.Data.MatchedMediaRecord { FileName = name }.Title);
+        Assert.Equal(expected, new TitleSummary { FileName = name }.Title);
     }
 
     [Theory]

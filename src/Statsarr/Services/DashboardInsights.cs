@@ -290,7 +290,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .Select(r => (RemovedTitleRecord.Seer, RemovedTitleRecord.Seer, RemovedTitleRecord.KeyOf(r.MediaType == "movie", r.MediaType == "movie" ? r.TmdbId : r.TvdbId))));
         rows.RemoveAll(r => r.Key != null && back.Contains((r.App, r.Instance, r.Key)));
         var keys = rows.Select(r => r.Key).OfType<string>().Distinct().ToList();
-        var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
+        var here = (await db.Titles.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
         return rows.GroupBy(r => r.Key ?? $"row:{r.Id}").Select(g =>
         {
             // Radarr and Sonarr always have the name, and Seer does not. They also have the year, which a movie only needs when it shares its name.
@@ -421,7 +421,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             r.Title = (r.MediaType == "movie" ? movieTitles[r.TmdbId ?? 0] : showTitles[r.TvdbId ?? 0]).FirstOrDefault() ?? r.Title;
         var details = BuildDetails(items, plays, requests, start, now, WaitingFor(requests, series, movies, await LoadMissingAsync()));
         var keys = details.Requests.Select(r => r.Key).OfType<string>().Distinct().ToList();
-        var here = (await db.MatchedMediaRecords.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
+        var here = (await db.Titles.Where(m => keys.Contains(m.StableKey)).Select(m => m.StableKey).Distinct().ToListAsync()).ToHashSet();
         return details with { Requests = [.. details.Requests.Select(r => r with { InLibrary = r.Fulfilled || (r.Key != null && here.Contains(r.Key)) })] };
     }
 
@@ -598,7 +598,7 @@ public static class DashboardFilter
     public static bool Includes(MatchedMediaEntry m, string? filter) =>
         Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
 
-    public static bool Includes(MatchedMediaRecord m, string? filter) =>
+    public static bool Includes(TitleSummary m, string? filter) =>
         Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
 
     /// <summary>The list with every title of one status, such as "plex-only".</summary>
@@ -654,16 +654,16 @@ public static class DashboardFilter
 }
 
 /// <summary>One line of the cleanup list: a movie, a download, a whole show, or a season that was marked on its own.</summary>
-public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord> Parts)
+public sealed record CleanupItem(TitleSummary Row, List<TitleSummary> Parts)
 {
     public long Size => Parts.Sum(p => p.VerifiedBytes ?? 0);
     public int Score => Parts.Max(p => p.DeletionScore);
     /// <summary>How sure the suggestion is.</summary>
     public DeletionPriority Level => Parts.MaxBy(p => p.DeletionScore)!.DeletionLevel;
     /// <summary>What to mark: files that come later are not part of it, unlike the seasons of a show.</summary>
-    public List<MatchedMediaRecord> MarkRows => Row.IsWholeShow ? [Row] : Parts;
+    public List<TitleSummary> MarkRows => Row.IsWholeShow ? [Row] : Parts;
     /// <summary>What to keep: the title when all of it is here, so that a better file later is kept too.</summary>
-    public List<MatchedMediaRecord> KeepRows => Row.IsVersion ? Parts : [Row];
+    public List<TitleSummary> KeepRows => Row.IsVersion ? Parts : [Row];
     /// <summary>A file of a movie that has others too also says which one it is.</summary>
     public string Name => Parts.Count == 1 && Row.IsVersion ? $"{Row.Title} · {MediaQuality.OfFile(Row.FileName)}" : Row.Title;
     public int Versions => Row.IsWholeShow ? 0 : Parts.Count;
@@ -677,7 +677,7 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
     public string? HeldBy => Parts.FirstOrDefault(p => p.DeletionScore == 0 && p.DeletionRule != "")?.DeletionRule;
 
     /// <summary>Joins the seasons of a show when all of them are in <paramref name="rows"/>.</summary>
-    public static List<CleanupItem> Group(IEnumerable<MatchedMediaRecord> rows, IEnumerable<MatchedMediaRecord> all)
+    public static List<CleanupItem> Group(IEnumerable<TitleSummary> rows, IEnumerable<TitleSummary> all)
     {
         var parts = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsShowKey(m.StableKey))
             .GroupBy(m => m.StableKey).ToDictionary(g => g.Key, g => g.Count());
@@ -702,19 +702,19 @@ public sealed record CleanupItem(MatchedMediaRecord Row, List<MatchedMediaRecord
             entry.CleanupRank = rank++;
     }
 
-    private static CleanupItem Movie(List<MatchedMediaRecord> parts, int versions)
+    private static CleanupItem Movie(List<TitleSummary> parts, int versions)
     {
         foreach (var part in parts) part.IsVersion = true;
-        return parts.Count == 1 ? new(parts[0], parts) : new(new MatchedMediaRecord
+        return parts.Count == 1 ? new(parts[0], parts) : new(new TitleSummary
         {
             Id = parts[0].Id, FileName = parts[0].FileName, Title = parts[0].Title, StableKey = parts[0].StableKey, IsVersion = parts.Count < versions
         }, parts);
     }
 
-    private static CleanupItem Show(List<MatchedMediaRecord> parts)
+    private static CleanupItem Show(List<TitleSummary> parts)
     {
         var name = (parts.FirstOrDefault(p => p.IsSeasonGroup) ?? parts[0]).FileName;
-        return new(new MatchedMediaRecord
+        return new(new TitleSummary
         {
             Id = parts[0].Id,
             FileName = System.Text.RegularExpressions.Regex.Replace(name, @" - Season \d+$", ""),
