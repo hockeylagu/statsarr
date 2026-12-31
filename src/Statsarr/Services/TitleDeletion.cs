@@ -23,6 +23,8 @@ public sealed record DeletionStep(DeletionStage Stage, IReadOnlyCollection<Delet
 public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClient radarr, ISonarrClient sonarr, IQbittorrentClient qbittorrent,
     DeletionCheck check, AppPaths appPaths, ILogger<TitleDeletion> logger)
 {
+    /// <summary>What a torrent says whose files another one uses that is not deleted.</summary>
+    public const string FilesStay = "Its files stay for another torrent";
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
     private static readonly SemaphoreSlim Lock = new(1, 1);
 
@@ -85,7 +87,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var results = checkedNow.ToDictionary();
         if (places.FirstOrDefault(p => p.App == DeletePlace.Files) is { } files)
         {
-            for (var tries = 0; tries < 5 && failed.Count == 0 && results[files].State == PlaceState.Left && !StaysForTorrents(files, results[files], kept); tries++)
+            for (var tries = 0; tries < 5 && failed.Count == 0 && results[files].State == PlaceState.Left && !StaysForTorrents(files, results, kept); tries++)
             {
                 Report(DeletionStage.WaitingForFiles, [files]);
                 await Task.Delay(Pause);
@@ -104,13 +106,13 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     /// <param name="partlyDeleted">An earlier try deleted some of it, and Statsarr may not know the rest as this title any more.</param>
     public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted)
     {
-        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", IsInUse = false };
+        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", SharedWith = "", IsInUse = false };
         return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) : partlyDeleted);
     }
 
-    /// <summary>Files that are only left under the name of a torrent someone kept are not left over.</summary>
+    /// <summary>Files that are only left under the name of a torrent that still uses them are not left over.</summary>
     public static IReadOnlyDictionary<DeletePlace, PlaceResult> WithKept(IReadOnlyDictionary<DeletePlace, PlaceResult> results, IReadOnlyCollection<DeletePlace> kept) =>
-        results.ToDictionary(r => r.Key, r => StaysForTorrents(r.Key, r.Value, kept) ? new PlaceResult(PlaceState.Kept, "They stay for the torrents you kept") : r.Value);
+        results.ToDictionary(r => r.Key, r => StaysForTorrents(r.Key, results, kept) ? new PlaceResult(PlaceState.Kept, kept.Count > 0 ? "They stay for the torrents you kept" : "They stay for another torrent") : r.Value);
 
     /// <summary>The files on the disk that deleting these places takes away, and those that stay, as far as Statsarr knows.</summary>
     /// <param name="deleted">Where it is gone already, so the files of those places are not listed again.</param>
@@ -123,9 +125,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
     private static (List<string> Going, List<string> Staying) Split(IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen)
     {
-        static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        var seeded = places.Where(p => p.App == "qBittorrent" && !chosen.Contains(p)).SelectMany(p => Lines(p.Contents)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var going = chosen.Where(p => p.CanDelete).SelectMany(p => Lines(p.Contents).Where(path => p.App != "qBittorrent" || !seeded.Contains(path))).ToList();
+        var going = chosen.Where(p => p.CanDelete && !FilesStayFor(p, chosen)).SelectMany(p => Lines(p.Contents)).ToList();
         var folders = going.Where(path => path.EndsWith('/')).Select(path => path.TrimEnd('/')).ToList();
         var files = going.Where(path => !path.EndsWith('/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var onDisk = Lines(places.FirstOrDefault(p => p.App == DeletePlace.Files)?.Parts ?? "").ToLookup(path => files.Contains(path)
@@ -134,12 +134,19 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         return ([.. onDisk[true], .. files.Except(onDisk[true], StringComparer.OrdinalIgnoreCase)], [.. onDisk[false]]);
     }
 
-    private static bool StaysForTorrents(DeletePlace place, PlaceResult result, IReadOnlyCollection<DeletePlace> kept)
+    /// <summary>Deleting these places leaves the files of this one, because another torrent uses them.</summary>
+    public static bool FilesStayFor(DeletePlace place, IEnumerable<DeletePlace> deleted) =>
+        place.SharedWith != "" && !SharedFiles.CanGo(Lines(place.SharedWith), deleted.Where(p => p.App == "qBittorrent").Select(p => p.TorrentKey).ToHashSet());
+
+    private static bool StaysForTorrents(DeletePlace place, IReadOnlyDictionary<DeletePlace, PlaceResult> results, IReadOnlyCollection<DeletePlace> kept)
     {
-        if (place.App != DeletePlace.Files || result.State != PlaceState.Left || !kept.Any(k => k.App == "qBittorrent") || kept.Any(k => k.App != "qBittorrent")) return false;
-        var theirs = kept.SelectMany(k => k.Contents.Split('\n')).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return result.Text.Split('\n').All(theirs.Contains);
+        if (place.App != DeletePlace.Files || results[place].State != PlaceState.Left || kept.Any(k => k.App != "qBittorrent")) return false;
+        var deleted = results.Where(r => r.Value.State == PlaceState.Deleted).Select(r => r.Key).ToList();
+        var theirs = kept.Concat(deleted.Where(p => FilesStayFor(p, deleted))).SelectMany(p => Lines(p.Contents)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return theirs.Count > 0 && Lines(results[place].Text).All(theirs.Contains);
     }
+
+    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     private async Task TryAsync(string title, List<DeletePlace> places, Dictionary<DeletePlace, string> failed, Func<AppDbContext, CancellationToken, Task<string?>> delete)
     {
@@ -232,72 +239,37 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var cookie = await qbittorrent.LoginAsync(app.Url, app.Username, app.Password, ct);
         var all = await qbittorrent.GetTorrentsAsync(app.Url, cookie, ct);
         var hashes = places.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var (going, staying) = (all.Where(t => hashes.Contains(t.Hash)).ToList(), all.Where(t => !hashes.Contains(t.Hash)).ToList());
+        var going = all.Where(t => hashes.Contains(t.Hash)).ToList();
         if (going.Count == 0) return null;
 
-        // qBittorrent deletes the files even when another torrent seeds them, as cross-seeds do. Then only the torrent goes.
-        var elsewhere = await LoadElsewhereAsync(db, instanceId, instances.Where(i => i.Id != instanceId), ct);
-        var sharing = going.ToDictionary(t => t, t => staying.Where(other => SharesFiles(t, other)).Select(other => (instanceId, other.Hash)).Concat(elsewhere(t)).ToList());
-        var shared = going.Where(t => sharing[t].Count > 0).ToList();
-        var own = going.Except(shared).ToList();
+        // Those of the other qBittorrents may use the same files.
+        var everywhere = all.Select(t => TorrentContent.Of(instanceId, t)).Concat(await LoadOthersAsync(instances.Where(i => i.Id != instanceId), ct)).ToList();
+        var goingKeys = going.Select(t => TorrentContent.KeyOf(instanceId, t.Hash)).ToHashSet();
+        var sharing = await SharedFiles.FindAsync(db, await appPaths.GetAsync(ct), [.. everywhere.Where(t => goingKeys.Contains(t.Key))], everywhere, ct);
+        var chosenKeys = chosen.Select(p => p.TorrentKey).ToHashSet();
+        var own = going.Where(t => SharedFiles.CanGo(sharing[TorrentContent.KeyOf(instanceId, t.Hash)], chosenKeys)).ToList();
+        var shared = going.Except(own).ToList();
         if (shared.Count > 0) await qbittorrent.DeleteTorrentsAsync(app.Url, cookie, shared.Select(t => t.Hash), false, ct);
-        // One in another qBittorrent that is deleted next takes the files then.
-        bool IsChosen((int InstanceId, string Hash) t) => chosen.Any(p => p.InstanceId == t.InstanceId && p.Key.Equals(t.Hash, StringComparison.OrdinalIgnoreCase));
-        foreach (var place in places.Where(p => shared.Any(t => t.Hash.Equals(p.Key, StringComparison.OrdinalIgnoreCase) && !sharing[t].All(IsChosen)))) notes[place] = "Its files stay for another torrent";
+        foreach (var place in places.Where(p => shared.Any(t => t.Hash.Equals(p.Key, StringComparison.OrdinalIgnoreCase)))) notes[place] = FilesStay;
         if (own.Count > 0) await qbittorrent.DeleteTorrentsAsync(app.Url, cookie, own.Select(t => t.Hash), true, ct);
         return $"{going.Count} torrents, {own.Count} with their files";
     }
 
-    /// <summary>Finds the torrents of the other qBittorrents that may use the same files.</summary>
-    private async Task<Func<QbitTorrentItem, IEnumerable<(int InstanceId, string Hash)>>> LoadElsewhereAsync(AppDbContext db, int instanceId, IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
+    private async Task<List<TorrentContent>> LoadOthersAsync(IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
     {
-        static string Last(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault("").ToLowerInvariant();
-
-        var others = new List<(int InstanceId, QbitTorrentItem Torrent)>();
+        var others = new List<TorrentContent>();
         foreach (var other in instances)
         {
             try
             {
                 var cookie = await qbittorrent.LoginAsync(other.Url, other.Username, other.Password, ct);
-                others.AddRange((await qbittorrent.GetTorrentsAsync(other.Url, cookie, ct)).Select(t => (other.Id, t)));
+                others.AddRange((await qbittorrent.GetTorrentsAsync(other.Url, cookie, ct)).Select(t => TorrentContent.Of(other.Id, t)));
             }
             catch (Exception ex)
             {
                 throw new DeletionStoppedException($"Nothing was deleted, because {other.Name} may use the same files. {SyncFailure.Describe(ex, "qBittorrent", other.Url)}");
             }
         }
-        if (others.Count == 0) return _ => [];
-
-        // Each qBittorrent can have the same folder under another name, or another folder under the same name.
-        var folders = await appPaths.GetAsync(ct);
-        var scanned = (await db.FileRecords.AsNoTracking().Where(f => f.LastScanned != FileRecord.Gone).Select(f => f.FilePath).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        List<string> OnDisk(int instance, QbitTorrentItem torrent, string name) => [.. folders.Places(AppPath.Torrent(instance, torrent.SavePath, name)).Where(scanned.Contains)];
-
-        var files = others.SelectMany(o => (o.Torrent.Files ?? []).Select(f => (Torrent: (o.InstanceId, o.Torrent.Hash), File: f, Paths: OnDisk(o.InstanceId, o.Torrent, f.Name)))).ToList();
-        var byPath = files.SelectMany(f => f.Paths.Select(path => (path, f.Torrent))).ToLookup(f => f.path, f => f.Torrent, StringComparer.OrdinalIgnoreCase);
-        // When the scan does not have one of the two, a file with the same name and size may be the same.
-        var byName = files.ToLookup(f => (Last(f.File.Name), f.File.Size), f => (f.Torrent, IsKnown: f.Paths.Count > 0));
-        var withoutFiles = others.Where(o => o.Torrent.Files is not { Count: > 0 }).ToList();
-
-        return torrent =>
-        {
-            var sameName = others.Where(o => Last(o.Torrent.ContentPath) is var last && (last == "" || last == Last(torrent.ContentPath)));
-            if (torrent.Files is not { Count: > 0 }) return sameName.Select(o => (o.InstanceId, o.Torrent.Hash)).ToList();
-            return torrent.Files.SelectMany(f =>
-            {
-                var paths = OnDisk(instanceId, torrent, f.Name);
-                return paths.SelectMany(path => byPath[path]).Concat(byName[(Last(f.Name), f.Size)].Where(o => paths.Count == 0 || !o.IsKnown).Select(o => o.Torrent));
-            }).Concat(sameName.Where(withoutFiles.Contains).Select(o => (o.InstanceId, o.Torrent.Hash))).Distinct().ToList();
-        };
-    }
-
-    private static bool SharesFiles(QbitTorrentItem one, QbitTorrentItem other)
-    {
-        static string Clean(string path) => path.Replace('\\', '/').TrimEnd('/');
-        static HashSet<string> Paths(QbitTorrentItem t) => t.Files!.Select(f => $"{Clean(t.SavePath)}/{Clean(f.Name)}").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (one.Files is { Count: > 0 } && other.Files is { Count: > 0 }) return Paths(one).Overlaps(Paths(other));
-        // Without the lists of files, anything in the same place counts.
-        var (a, b) = (Clean(one.ContentPath), Clean(other.ContentPath));
-        return a == "" || b == "" || $"{a}/".StartsWith($"{b}/", StringComparison.OrdinalIgnoreCase) || $"{b}/".StartsWith($"{a}/", StringComparison.OrdinalIgnoreCase);
+        return others;
     }
 }

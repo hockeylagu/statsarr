@@ -266,7 +266,7 @@ public sealed class TitleDeletionTests : IDisposable
     }
 
     [Fact]
-    public async Task TheLastOfTwoQbittorrentsTakesTheFiles_AndOneThatDoesNotAnswerStopsIt()
+    public async Task TorrentsOfTwoQbittorrentsGoWithTheirFiles_AndOneThatDoesNotAnswerStopsIt()
     {
         AddSecond(null);
         _answers["still there"] = _answers[AllTorrents];
@@ -278,8 +278,44 @@ public sealed class TitleDeletionTests : IDisposable
         _onChange = change => { if (change.Contains("hashes=aa")) _answers[AllTorrents] = "[]"; };
         var other = Torrent("zz") with { InstanceId = 2 };
         var results = await DeleteAsync([Torrent("aa"), other]);
-        Assert.Equal(["POST http://q1/api/v2/torrents/delete hashes=aa&deleteFiles=false", "POST http://q2/api/v2/torrents/delete hashes=zz&deleteFiles=true"], _changes);
+        Assert.Equal(["POST http://q1/api/v2/torrents/delete hashes=aa&deleteFiles=true", "POST http://q2/api/v2/torrents/delete hashes=zz&deleteFiles=true"], _changes);
         Assert.Equal(("", ""), (results[Torrent("aa")].Text, results[other].Text));
+    }
+
+    [Fact]
+    public async Task TheDialogShowsWhatTheDeletionDoes()
+    {
+        // A pack and one of its files in one qBittorrent, the same file in the other, and one that nothing shares.
+        (int Instance, string Hash, string[] Files)[] torrents = [(1, "pack", ["Show/1.mkv", "Show/2.mkv"]), (1, "one", ["Show/1.mkv"]), (2, "two", ["Show/2.mkv"]), (1, "own", ["Other/3.mkv"]), (2, "alone", ["Other/4.mkv"])];
+        string Json(int instance) => $"[{string.Join(",", torrents.Where(t => t.Instance == instance).Select(t => $$"""{"hash":"{{t.Hash}}","save_path":"/dl","content_path":"/dl/{{t.Files[0]}}","files":[{{string.Join(",", t.Files.Select(f => $$"""{"name":"{{f}}"}"""))}}]}"""))}]";
+        AddSecond(Json(2));
+        _answers[AllTorrents] = Json(1);
+        List<TorrentRecord> records = [.. torrents.Select(t => new TorrentRecord { QbittorrentInstanceId = t.Instance, Hash = t.Hash, Name = t.Hash, SavePath = "/dl", ContentPath = $"/dl/{t.Files[0]}", Files = [.. t.Files.Select(f => new TorrentFileRecord { TorrentHash = t.Hash, Name = f })] })];
+        using (var db = Db())
+        {
+            db.TorrentRecords.AddRange(records);
+            db.FileRecords.AddRange(torrents.SelectMany(t => t.Files).Distinct().Select(f => new FileRecord { FilePath = $"/x/dl/{f}" }));
+            db.SaveChanges();
+        }
+
+        // Every choice, also when the title does not have the torrent that shares its files.
+        for (var choice = 1; choice < 1 << torrents.Length; choice++)
+        {
+            var picked = records.Where((_, i) => (choice >> i & 1) == 1).ToList();
+            var places = await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([new() { FileName = "Show", LinkedTorrents = picked }], [], whole: true, []);
+            var shown = TitleDeletion.Split(places, places, []).Going;
+            _changes.Clear();
+            await DeleteAsync([.. places]);
+            var gone = _changes.Where(c => c.EndsWith("deleteFiles=true")).SelectMany(c => c.Split("hashes=")[1].Split('&')[0].Split('|')).SelectMany(hash => torrents.Single(t => t.Hash == hash).Files).Distinct();
+            Assert.Equal(gone.Select(f => $"/x/dl/{f}").Order(StringComparer.Ordinal), shown.Order(StringComparer.Ordinal));
+            // Nobody loses a file they still seed.
+            Assert.Empty(gone.Intersect(torrents.Where(t => picked.All(p => p.Hash != t.Hash)).SelectMany(t => t.Files)));
+            using var db = Db();
+            db.TorrentRecords.RemoveRange(db.TorrentRecords);
+            db.SaveChanges();
+            db.TorrentRecords.AddRange(records.Select(r => new TorrentRecord { QbittorrentInstanceId = r.QbittorrentInstanceId, Hash = r.Hash, Name = r.Name, SavePath = r.SavePath, ContentPath = r.ContentPath, Files = [.. r.Files.Select(f => new TorrentFileRecord { TorrentHash = r.Hash, Name = f.Name })] }));
+            db.SaveChanges();
+        }
     }
 
     private void AddSecond(string? torrents)
@@ -323,13 +359,20 @@ public sealed class TitleDeletionTests : IDisposable
         results = (await _deletion.DeleteAsync("Up", [Movie, files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Left, results[files].State);
         Assert.True(File.Exists(download));
+
+        // Nor when a torrent of another title still uses it.
+        var shared = kept with { SharedWith = "1 zz" };
+        Dictionary<DeletePlace, PlaceResult> after = new() { [shared] = new(PlaceState.Deleted, ""), [files] = new(PlaceState.Left, download) };
+        Assert.Equal(new(PlaceState.Kept, "They stay for another torrent"), TitleDeletion.WithKept(after, [])[files]);
+        after[files] = new(PlaceState.Left, $"{download}\n{library}");
+        Assert.Equal(PlaceState.Left, TitleDeletion.WithKept(after, [])[files].State);
     }
 
     [Fact]
     public void TheQuestionListsOnlyTheFilesThatGo()
     {
         var movie = Movie with { Contents = @"D:\movies\Up (2009)/" + "\n" + @"D:\movies\Up (2009)\up.mkv" };
-        var (own, one, two) = (Torrent("aa") with { Contents = @"D:\dl\own\up.mkv" }, Torrent("bb") with { Contents = @"D:\dl\both\up.mkv" }, Torrent("cc") with { Contents = @"D:\dl\both\up.mkv" });
+        var (own, one, two) = (Torrent("aa") with { Contents = @"D:\dl\own\up.mkv" }, Torrent("bb") with { Contents = @"D:\dl\both\up.mkv", SharedWith = "1 cc" }, Torrent("cc") with { Contents = @"D:\dl\both\up.mkv", SharedWith = "1 bb" });
         var files = new DeletePlace(DeletePlace.Files, "Files", "", null)
         {
             Parts = @"D:\movies\Up (2009)\up.mkv" + "\n" + @"D:\movies\Up (2009)\extra.mkv" + "\n" + @"D:\movies-4k\Up (2009)\4k.mkv" + "\n" + @"D:\dl\own\up.mkv" + "\n" + @"D:\dl\both\up.mkv"

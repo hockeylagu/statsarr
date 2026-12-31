@@ -38,6 +38,9 @@ public record DeletePlace(string App, string Name, string Detail, string? Url, b
     public string Contents { get; init; } = "";
     /// <summary>One per line: a folder of these files on the disk, a tab, and what the app calls it.</summary>
     public string Folders { get; init; } = "";
+    /// <summary>One per line: the other torrents that use the files of this one.</summary>
+    public string SharedWith { get; init; } = "";
+    public string TorrentKey => TorrentContent.KeyOf(InstanceId, Key);
     /// <summary>A torrent that still seeds or downloads.</summary>
     public bool IsInUse { get; init; }
 
@@ -136,9 +139,12 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         var hashes = torrents.Select(t => t.Hash).ToHashSet();
         var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.TorrentRecord.QbittorrentInstanceId, f.Name }).ToListAsync(ct))
             .ToLookup(f => (f.QbittorrentInstanceId, f.TorrentHash), f => f.Name);
+        var stored = torrents.Count == 0 ? [] : await SharedFiles.StoredAsync(db, ct);
+        var ownKeys = torrents.Select(t => TorrentContent.KeyOf(t.QbittorrentInstanceId, t.Hash)).ToHashSet();
+        var sharing = await SharedFiles.FindAsync(db, folders, [.. stored.Where(t => ownKeys.Contains(t.Key))], stored, ct);
         places.AddRange(torrents.Select(t => WithFiles(new DeletePlace("qBittorrent", t.Name,
             string.Join(" · ", new[] { qbit.GetValueOrDefault(t.QbittorrentInstanceId), t.Category, QbittorrentState.Label(t.State) }.Where(text => !string.IsNullOrEmpty(text))),
-            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse },
+            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, SharedWith = string.Join("\n", sharing.GetValueOrDefault(TorrentContent.KeyOf(t.QbittorrentInstanceId, t.Hash), []).Order()) },
             folders, null, contents[(t.QbittorrentInstanceId, t.Hash)].Select(name => AppPath.Torrent(t, name)))));
 
         // Radarr and Sonarr delete the file that Plex shows.

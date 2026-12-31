@@ -7,7 +7,7 @@
 @* Every place a title is. The chosen ones are deleted once the box below the list is ticked. Each line also opens the title in its own app, and can be checked afterwards. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 && !_loading && !_notListed && !IsDone && Disk.Staying.Count == 0 && KeptTorrents == 0 ? $" · frees {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
+        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 && !_loading && !_notListed && !IsDone && Disk.Staying.Count == 0 && KeptTorrents == 0 && !ToDelete.Any(StaysForOthers) ? $" · frees {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
         @if (_loading)
         {
             @* About as tall as the list, so the buttons hardly move once it is there. *@
@@ -66,6 +66,10 @@
                     {
                         <MudText Typo="Typo.body2" Color="Color.Warning">Also has seasons or titles that aren't marked</MudText>
                     }
+                    @if (StaysForOthers(place) && ToDelete.Contains(place))
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning">@TitleDeletion.FilesStay</MudText>
+                    }
                     @if (place.App == DeletePlace.Files && result?.State is not (PlaceState.Deleted or PlaceState.Kept))
                     {
                         var paths = (result?.State == PlaceState.Left ? result.Text : place.Parts).Split('\n');
@@ -123,7 +127,7 @@
             {
                 <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(kept == 1 ? "1 torrent stays, so its files still take space." : $"{kept:N0} torrents stay, so their files still take space.")</MudText>
             }
-            else if (Disk.Staying.Count is > 0 and var staying)
+            else if (Disk.Staying.Except(Places.Where(p => p.App == "qBittorrent").SelectMany(p => p.Contents.Split('\n')), StringComparer.OrdinalIgnoreCase).Count() is > 0 and var staying)
             {
                 <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3">@(staying == 1 ? "1 file on the disk is not in these apps, so it stays." : $"{staying:N0} files on the disk are not in these apps, so they stay.")</MudText>
             }
@@ -193,6 +197,9 @@
     private IEnumerable<DeletePlace> ToDelete => Places.Where(p => _chosen.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted);
 
     private int KeptTorrents => Places.Count(p => p.App == "qBittorrent" && !_chosen.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted);
+
+    /// <summary>Another torrent uses its files that is not in this list, so choosing all of these does not help.</summary>
+    private bool StaysForOthers(DeletePlace place) => TitleDeletion.FilesStayFor(place, Places);
 
     private (List<string> Going, List<string> Staying) Disk => TitleDeletion.Split(Places, [.. ToDelete], [.. Places.Where(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted)]);
 
