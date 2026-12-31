@@ -258,7 +258,7 @@ public class ShowRulesTests
             Add(4, 2, 1, now.AddDays(-500));
             db.SaveChanges();
         }
-        var airs = await new DashboardInsights(factory, null!).LoadNextAiringAsync();
+        var airs = await new NextSeasons(factory).LoadNextAiringAsync();
         // An old season that was never found does not hide the one to come.
         Assert.Equal([(1, later), (4, now.AddDays(-500))], airs.OrderBy(a => a.Key).Select(a => (a.Key, a.Value)));
     }

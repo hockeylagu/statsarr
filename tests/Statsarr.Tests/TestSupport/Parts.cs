@@ -15,8 +15,11 @@ internal static class Parts
 {
     public static DeletionRuleService Rules(IUserMappingService users, DeletionRuleOptions? options = null, IRetentionPolicyService? policies = null,
         IAppConfigService? config = null, IServiceHealthService? health = null, IDbContextFactory<AppDbContext>? factory = null) =>
-        new(users, NullLogger<DeletionRuleService>.Instance, options ?? new(), policies ?? NoChoices(), config ?? FreshPlays(), health ?? Healthy(),
+        new(users, options ?? new(), policies ?? NoChoices(), config ?? FreshPlays(), health ?? Healthy(),
             Verifier(factory ?? TestDbContextFactory.CreateInMemory()));
+
+    public static DashboardInsights Insights(IDbContextFactory<AppDbContext> factory, IServiceHealthService? health = null) =>
+        new(factory, health ?? Mock.Of<IServiceHealthService>(), new(factory), new(factory));
 
     private static AllocationVerifier Verifier(IDbContextFactory<AppDbContext> factory) => new(factory, new(factory));
 

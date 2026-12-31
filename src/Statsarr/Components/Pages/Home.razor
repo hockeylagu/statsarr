@@ -13,6 +13,7 @@
 @inject Decisions Choices
 @inject LibraryLists Lists
 @inject DashboardInsights Insights
+@inject MissingFiles MissingFiles
 @inject CleanupHistory Cleanups
 @implements IDisposable
 @using Statsarr.Components.Shared
@@ -233,7 +234,7 @@ else if (_activity.Busy)
         if (_activitySnapshot == null) return;
         try
         {
-            var gone = await Insights.LoadGoneAsync();
+            var gone = await MissingFiles.LoadGoneAsync();
             if (gone.SequenceEqual(_activitySnapshot.Gone)) return;
             _activitySnapshot = _activitySnapshot with { Gone = gone };
             _usage = DashboardInsights.BuildActivity(_activitySnapshot, _days);

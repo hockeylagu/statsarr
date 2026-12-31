@@ -39,7 +39,7 @@ public abstract class GroupScoresTestBase : IDisposable
             string.Join(",", AppLinks.Torrents([t]).Select(x => x.Name)), string.Join(",", RetentionPolicyService.Keys(t))))];
     }
 
-    protected Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new DashboardInsights(_library.Factory, _library.Health.Object).LoadNextSeasonsAsync();
+    protected Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new NextSeasons(_library.Factory).LoadNextSeasonsAsync();
 
     private static string Texts(List<MonitoringItem> stop, List<MonitoringItem> start)
     {

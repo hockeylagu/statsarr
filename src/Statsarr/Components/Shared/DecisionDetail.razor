@@ -2,7 +2,8 @@
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
-@inject DashboardInsights Insights
+@inject NextSeasons NextSeasons
+@inject MissingFiles MissingFiles
 @* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
@@ -38,7 +39,7 @@
                 @if (Entry.IsScoredOnly)
                 {
                     <div class="d-flex justify-space-between gap-4 py-1">
-                        <MudText Typo="Typo.body2">@DeletionRuleService.WithoutProtected(Entry.DeletionRule)</MudText>
+                        <MudText Typo="Typo.body2">@KeepRules.WithoutProtected(Entry.DeletionRule)</MudText>
                         <MudText Typo="Typo.body2" Class="flex-none"><strong>Not suggested</strong></MudText>
                     </div>
                 }
@@ -220,16 +221,16 @@
         _old = [];
         _unmonitored = [];
         // One season of a show says nothing about the others.
-        var unmonitored = Rows.Count == Show.Count ? await Insights.LoadUnmonitoredSeasonsAsync(Show) : [];
+        var unmonitored = Rows.Count == Show.Count ? await NextSeasons.LoadUnmonitoredSeasonsAsync(Show) : [];
         if (!ReferenceEquals(shown, _shown)) return;
         _unmonitored = unmonitored;
         var titles = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.PlexMovie?.PlexKey ?? r.PlexEpisode?.ShowPlexKey).OfType<string>().ToHashSet();
         var seasons = Rows.Select(TitleRow.SeasonOf).ToHashSet();
-        var old = titles.Count == 0 ? [] : (await Insights.LoadGoneAsync()).Where(f => titles.Contains(f.TitleKey) && (f.Season == null || seasons.Contains(f.Season))).ToList();
+        var old = titles.Count == 0 ? [] : (await MissingFiles.LoadGoneAsync()).Where(f => titles.Contains(f.TitleKey) && (f.Season == null || seasons.Contains(f.Season))).ToList();
         if (!ReferenceEquals(shown, _shown)) return;
         _old = old;
         if (_next != null) return;
-        if (await Insights.LoadNextSeasonAsync(Show) is { } next && ReferenceEquals(shown, _shown)) SetNext(next);
+        if (await NextSeasons.LoadNextSeasonAsync(Show) is { } next && ReferenceEquals(shown, _shown)) SetNext(next);
     }
 
     private void SetNext(NextSeason? next)

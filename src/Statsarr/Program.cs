@@ -88,6 +88,9 @@ try
     builder.Services.AddScoped<PlexTrash>();
     builder.Services.AddScoped<CleanupHistory>();
     builder.Services.AddScoped<MonitoringService>();
+    builder.Services.AddScoped<MissingFiles>();
+    builder.Services.AddScoped<RequestInsights>();
+    builder.Services.AddScoped<NextSeasons>();
     builder.Services.AddScoped<DashboardInsights>();
     builder.Services.AddScoped<IDeletionRuleService, DeletionRuleService>();
     builder.Services.AddScoped<StorageMapService>();

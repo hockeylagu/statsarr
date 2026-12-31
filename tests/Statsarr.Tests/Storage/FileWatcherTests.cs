@@ -5,6 +5,7 @@ using Moq;
 using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
+using Statsarr.Helpers;
 using Statsarr.Services;
 using Statsarr.Tests.TestSupport;
 using Xunit;
@@ -199,9 +200,9 @@ public sealed class FileWatcherTests : IDisposable
     public void TheTopOfADriveHoldsItsFiles()
     {
         var top = Path.GetPathRoot(_root)!;
-        Assert.True(FileScannerService.IsUnder(top, _root));
-        Assert.True(FileScannerService.IsUnder(_root, At("a.mkv")));
-        Assert.False(FileScannerService.IsUnder(_root, _root + "-2"));
+        Assert.True(DiskPath.IsUnder(top, _root));
+        Assert.True(DiskPath.IsUnder(_root, At("a.mkv")));
+        Assert.False(DiskPath.IsUnder(_root, _root + "-2"));
     }
 
     [Fact]

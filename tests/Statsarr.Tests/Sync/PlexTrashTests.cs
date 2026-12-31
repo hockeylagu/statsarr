@@ -76,7 +76,7 @@ public class PlexTrashTests : IDisposable
         db.SaveChanges();
     }
 
-    private Task<List<GoneFile>> ListAsync() => new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadGoneAsync();
+    private Task<List<GoneFile>> ListAsync() => new MissingFiles(_factory).LoadGoneAsync();
 
     private async Task<List<GoneFile>> CheckAsync()
     {

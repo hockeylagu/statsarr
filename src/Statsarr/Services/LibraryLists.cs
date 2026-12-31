@@ -14,7 +14,7 @@ public record DiskLists(List<MissingHardlink> Copies, List<UnknownFile> Unknown,
 }
 
 /// <summary>The lists of the dashboard that <see cref="DashboardFilter"/> can't tell from one match, for the filter in Library.</summary>
-public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsights insights, UnknownFiles unknown, IRetentionPolicyService policies)
+public class LibraryLists(IDbContextFactory<AppDbContext> factory, MissingFiles missing, NextSeasons seasons, UnknownFiles unknown, IRetentionPolicyService policies)
 {
     /// <summary>Lists of files, which are not titles.</summary>
     public const string Copies = "copies", Unknown = "unknown-files", Recycled = "recycle-bin";
@@ -29,7 +29,7 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
         List<UnknownFile> all = only == Recycled ? [] : await unknown.LoadAsync();
         var files = all.Where(f => f.Kept == null).ToList();
         // A copy that no app knows can go, so there is nothing to link.
-        var lists = new DiskLists(only is null or Copies ? await insights.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()) : [], files,
+        var lists = new DiskLists(only is null or Copies ? await missing.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()) : [], files,
             only is null or Recycled ? await unknown.LoadRecycledAsync() : [], [.. all.Where(f => f.Kept != null)], false);
         return lists.Count == 0 ? lists : lists with { ReadOnly = await DiskChanges.IsReadOnlyAsync(factory) };
     }
@@ -37,20 +37,20 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
     /// <summary>The keys of the titles that the dashboard has in this list.</summary>
     public async Task<HashSet<string>> LoadTitlesAsync(string list)
     {
-        if (list == Missing) return [.. (await insights.LoadMissingAsync()).Where(m => m.Id > 0).Select(m => $"{(m.Episodes.Count == 0 ? "tmdb" : "tvdb")}:{m.Id}")];
-        if (list == Gone) return [.. (await insights.LoadGoneAsync()).Select(g => g.Key).OfType<string>()];
+        if (list == Missing) return [.. (await missing.LoadMissingAsync()).Where(m => m.Id > 0).Select(m => $"{(m.Episodes.Count == 0 ? "tmdb" : "tvdb")}:{m.Id}")];
+        if (list == Gone) return [.. (await missing.LoadGoneAsync()).Select(g => g.Key).OfType<string>()];
 
         var skipped = RetentionPolicyService.SkippedShows(await policies.GetPoliciesAsync()).Keys.ToHashSet();
         List<SonarrSeriesRecord> shows;
-        if (list == Finished) shows = await insights.LoadFinishedShowsAsync();
+        if (list == Finished) shows = await seasons.LoadFinishedShowsAsync();
         else
         {
-            shows = [.. (await insights.LoadNextSeasonsAsync()).Start.Select(i => i.Series).OfType<SonarrSeriesRecord>()];
+            shows = [.. (await seasons.LoadNextSeasonsAsync()).Start.Select(i => i.Series).OfType<SonarrSeriesRecord>()];
             if (list == Blocked)
             {
                 // One that people watch is better monitored again than opened for requests.
                 var watched = shows.Select(s => s.Id).ToHashSet();
-                shows = [.. (await insights.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id))];
+                shows = [.. (await seasons.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id))];
             }
         }
         return [.. shows.Where(s => !skipped.Contains(RetentionPolicyService.SkipKey(s))).Select(RetentionPolicyService.ShowKey)];

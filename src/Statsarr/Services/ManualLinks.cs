@@ -221,7 +221,7 @@ public sealed class ManualLinks
             manual.AdditionalPlexEpisodes.AddRange(other.AdditionalPlexEpisodes);
             if (manual.Torrent == null) (manual.Torrent, manual.TorrentFile) = (other.Torrent, other.TorrentFile);
             manual.LinkedTorrents.AddRange(other.LinkedTorrents.ExceptBy(manual.LinkedTorrents.Select(t => t.Hash), t => t.Hash));
-            manual.Status = TitleLinker.StatusOf(manual);
+            manual.SetStatus();
         }
         results.RemoveAll(merged.Contains);
     }

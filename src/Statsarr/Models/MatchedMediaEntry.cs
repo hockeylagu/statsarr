@@ -22,6 +22,31 @@ public class MatchedMediaEntry : TitleInfo
         : EpisodeCount.ToString();
     public List<MatchedMediaEntry> GroupedEntries { get; set; } = new();
 
+    /// <summary>Says which apps have it, after those were linked.</summary>
+    public void SetStatus()
+    {
+        bool inPlex = PlexMovie != null || PlexEpisode != null;
+        bool inRadarr = RadarrMovie != null;
+        bool inSonarr = SonarrSeries != null || SonarrEpisode != null;
+        bool inQbit = Torrent != null || TorrentFile != null;
+
+        Status = (inPlex, inRadarr, inSonarr, inQbit) switch
+        {
+            (true, true, false, true) => MatchStatus.AllThreeRadarr,
+            (true, false, true, true) => MatchStatus.AllThreeSonarr,
+            (true, true, false, false) => MatchStatus.PlexAndRadarr,
+            (true, false, true, false) => MatchStatus.PlexAndSonarr,
+            (true, false, false, true) => MatchStatus.PlexAndQbit,
+            (false, true, false, true) => MatchStatus.RadarrAndQbit,
+            (false, false, true, true) => MatchStatus.SonarrAndQbit,
+            (true, false, false, false) => MatchStatus.PlexOnly,
+            (false, true, false, false) => MatchStatus.RadarrOnly,
+            (false, false, true, false) => MatchStatus.SonarrOnly,
+            (false, false, false, true) => MatchStatus.QbitOnly,
+            _ => MatchStatus.QbitOnly
+        };
+    }
+
     public override long TotalSize
     {
         get

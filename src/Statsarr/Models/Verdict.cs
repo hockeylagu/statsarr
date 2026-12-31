@@ -22,7 +22,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     public static Verdict For(TitleInfo entry, long? size = null)
     {
         var rule = entry.DeletionRule;
-        var why = Lower(Services.DeletionRuleService.WithoutProtected(rule).Replace("Review required: ", "").Replace("Paused: ", "").Replace("Not watched: ", ""));
+        var why = Lower(Services.KeepRules.WithoutProtected(rule).Replace("Review required: ", "").Replace("Paused: ", "").Replace("Not watched: ", ""));
         if (entry.Hold == HoldReason.NoFiles) return new(VerdictKind.No, "Nothing to delete", "no files on disk");
         if (entry.RetentionPolicy == RetentionPolicyType.Delete)
             return new(VerdictKind.Marked, "Marked for deletion", entry.DeletionLevel == DeletionPriority.None ? why : null);
@@ -38,7 +38,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
             };
         if (entry.Hold == HoldReason.None && entry.DeletionReasons.Count > 0) return new(VerdictKind.No, "No", "low score");
         // It would not be suggested after the wait either, also with the points for the space that it can free by then.
-        if (entry.IsScoredOnly && entry.ShownScore + (entry.ShownScore > 0 ? Services.DeletionRuleService.SpacePoints(size ?? entry.TotalSize) : 0) < Services.DeletionRuleService.LowestScore)
+        if (entry.IsScoredOnly && entry.ShownScore + (entry.ShownScore > 0 ? Services.DeletionPoints.SpacePoints(size ?? entry.TotalSize) : 0) < Services.DeletionPoints.LowestScore)
         {
             if (entry.DeletionReasons is not [{ ScoreDelta: 0 } only]) return new(VerdictKind.No, "No", "low score");
             return IsNew(only.Hold) ? new(VerdictKind.NotYet, "Not yet", Lower(only.Description)) : new(VerdictKind.No, "No", Lower(only.Description));

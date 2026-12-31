@@ -4,7 +4,7 @@
 @using Statsarr.Services
 @inject IRetentionPolicyService RetentionPolicyService
 @inject AppLinkService AppLinkService
-@inject DashboardInsights Insights
+@inject NextSeasons NextSeasons
 @inject ISnackbar Snackbar
 @inject ILogger<ModelViewerPanel> Logger
 
@@ -212,7 +212,7 @@
         if (entry == null) return;
         List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [entry];
         var policies = await RetentionPolicyService.GetPoliciesAsync();
-        var next = await Insights.LoadNextSeasonAsync(rows);
+        var next = await NextSeasons.LoadNextSeasonAsync(rows);
         if (!ReferenceEquals(entry, _lastEntry)) return;
         _next = next;
         _series = _next?.Series ?? entry.SonarrSeries ?? entry.SonarrEpisode?.Series;

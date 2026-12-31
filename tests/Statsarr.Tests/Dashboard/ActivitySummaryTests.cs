@@ -23,7 +23,7 @@ public class ActivitySummaryTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         await using var services = new ServiceCollection().AddLogging().AddMudServices().AddSingleton(Mock.Of<IJSRuntime>())
-            .AddSingleton(new DashboardInsights(factory, Mock.Of<IServiceHealthService>())).BuildServiceProvider();
+            .AddSingleton(Parts.Insights(factory)).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         var none = new Usage(0, 0, 0, 0, 0, 0);
         var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>

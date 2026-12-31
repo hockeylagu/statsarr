@@ -295,7 +295,7 @@ public class DeletionRuleServiceTests
     [InlineData(49, 10)]
     [InlineData(50, 15)]
     [InlineData(300, 15)]
-    public void MoreSpaceGivesMorePoints(long size, int points) => Assert.Equal(points, DeletionRuleService.SpacePoints(size * GiB));
+    public void MoreSpaceGivesMorePoints(long size, int points) => Assert.Equal(points, DeletionPoints.SpacePoints(size * GiB));
 
     [Fact]
     public void RowsAreRankedByScoreThenSpace()

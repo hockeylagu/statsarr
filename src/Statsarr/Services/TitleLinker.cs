@@ -90,7 +90,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
             if (qbitByFile.GetValueOrDefault(fileName) is { Count: > 0 } torrents) AddTorrents(entry, torrents, plexData != null, inRadarr, inSonarr);
             byHand.Apply(entry);
 
-            entry.Status = StatusOf(entry);
+            entry.SetStatus();
             _titles.Add(entry);
         }
     }
@@ -212,7 +212,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
             entry.LinkedTorrents.AddRange(owners.ExceptBy(entry.LinkedTorrents.Select(t => t.Hash), t => t.Hash, StringComparer.OrdinalIgnoreCase).ToList());
             entry.Torrent ??= owners.OrderByDescending(t => t.IsActive).First();
             entry.MatchReasons.Add(new MatchReason(entry.RadarrMovie != null ? "qBit↔Radarr" : "qBit↔Sonarr", MatchMethod.DownloadHash, $"Matched by the download ID in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}"));
-            entry.Status = StatusOf(entry);
+            entry.SetStatus();
         }
     }
 
@@ -262,7 +262,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
                 entry.RadarrMovie = matchedMovie;
                 _linked.Movies.Add(matchedMovie.Id);
                 entry.MatchReasons.Add(new MatchReason("Plex↔Radarr", method.Value, detail!));
-                entry.Status = StatusOf(entry);
+                entry.SetStatus();
             }
         }
     }
@@ -335,7 +335,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
                 entry.MatchReasons.Add(new MatchReason("Plex↔Sonarr", method.Value, detail!));
 
                 ExpandMultiEpisodes(entry);
-                entry.Status = StatusOf(entry);
+                entry.SetStatus();
             }
         }
     }
@@ -453,7 +453,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
                 target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.CrossSeed, $"Linked {target.LinkedTorrents.Count} torrents (including cross-seeds)"));
             }
 
-            target.Status = StatusOf(target);
+            target.SetStatus();
             mergedQbitEntries.Add(qbitEntry);
         }
 
@@ -491,7 +491,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
                     if (target.Torrent == null) (target.Torrent, target.TorrentFile) = (download.Torrent, download.TorrentFile);
                 }
                 target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.CrossSeed, "Same file on disk"));
-                target.Status = StatusOf(target);
+                target.SetStatus();
             }
             merged.UnionWith(downloads);
         }
@@ -626,30 +626,6 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
         entry.AdditionalSonarrEpisodes.Add(extraEp);
         _linked.Episodes.Add(extraEp.Id);
         return true;
-    }
-
-    internal static MatchStatus StatusOf(MatchedMediaEntry entry)
-    {
-        bool inPlex = entry.PlexMovie != null || entry.PlexEpisode != null;
-        bool inRadarr = entry.RadarrMovie != null;
-        bool inSonarr = entry.SonarrSeries != null || entry.SonarrEpisode != null;
-        bool inQbit = entry.Torrent != null || entry.TorrentFile != null;
-
-        return (inPlex, inRadarr, inSonarr, inQbit) switch
-        {
-            (true, true, false, true) => MatchStatus.AllThreeRadarr,
-            (true, false, true, true) => MatchStatus.AllThreeSonarr,
-            (true, true, false, false) => MatchStatus.PlexAndRadarr,
-            (true, false, true, false) => MatchStatus.PlexAndSonarr,
-            (true, false, false, true) => MatchStatus.PlexAndQbit,
-            (false, true, false, true) => MatchStatus.RadarrAndQbit,
-            (false, false, true, true) => MatchStatus.SonarrAndQbit,
-            (true, false, false, false) => MatchStatus.PlexOnly,
-            (false, true, false, false) => MatchStatus.RadarrOnly,
-            (false, false, true, false) => MatchStatus.SonarrOnly,
-            (false, false, false, true) => MatchStatus.QbitOnly,
-            _ => MatchStatus.QbitOnly
-        };
     }
 
     private static MatchConfidence ConfidenceOf(MatchedMediaEntry entry)

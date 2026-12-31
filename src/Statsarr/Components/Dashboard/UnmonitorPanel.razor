@@ -2,7 +2,7 @@
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
-@inject DashboardInsights Insights
+@inject NextSeasons Seasons
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
 @inject Decisions Choices
@@ -176,11 +176,11 @@
         _failed = false;
         try
         {
-            var (stop, start) = await Task.Run(Insights.LoadNextSeasonsAsync);
+            var (stop, start) = await Task.Run(Seasons.LoadNextSeasonsAsync);
             // One that people watch is better monitored again than opened for requests.
             var watched = start.Select(i => i.Series?.Id).ToHashSet();
-            var blocked = (await Insights.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();
-            var finished = await Insights.LoadFinishedShowsAsync();
+            var blocked = (await Seasons.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();
+            var finished = await Seasons.LoadFinishedShowsAsync();
             var skipped = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).Keys.ToHashSet();
             if (!ReferenceEquals(source, _source)) return;
             (_allToStop, _allToStart, _allFinished, _allBlocked, _skipped) = (stop, start, finished, blocked, skipped);

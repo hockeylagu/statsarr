@@ -200,7 +200,7 @@ public sealed class DiskChangesTests : IDisposable
             db.FileRecords.Add(new() { FilePath = "/data/y", Identity = "1:3", CopyOf = "/data/x", Allocated = 9 });
             db.SaveChanges();
         }
-        var insights = new DashboardInsights(factory, Mock.Of<IServiceHealthService>());
+        var insights = new MissingFiles(factory);
         Assert.Equal(2, (await insights.LoadMissingHardlinksAsync()).Count);
         var item = Assert.Single(await insights.LoadMissingHardlinksAsync(new HashSet<string> { "/data/b", "/data/x" }));
         Assert.Equal(("/data/a", "/data/c", 7L), (item.Original, Assert.Single(item.Copies), item.Size));

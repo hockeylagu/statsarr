@@ -128,7 +128,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         {
             onStep?.Invoke(new("Updating the list", paths.Count, paths.Count));
             var root = Path.GetFullPath(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstAsync());
-            foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct().Where(f => Parts(Path.GetRelativePath(root, f)).Length > 2 && !IsRecycleBin(Path.GetFileName(f)))) RemoveIfEmpty(folder);
+            foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct().Where(f => Parts(Path.GetRelativePath(root, f)).Length > 2 && !DiskPath.IsRecycleBin(Path.GetFileName(f)))) RemoveIfEmpty(folder);
             await scanner.UpdateFilesAsync(paths);
         }
     }
@@ -160,27 +160,13 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     {
         var root = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstOrDefaultAsync();
         if (string.IsNullOrWhiteSpace(root)) return [];
-        // Only what can be in a bin (see IsRecycleBin), instead of every file.
+        // Only what can be in a bin (see DiskPath.IsRecycleBin), instead of every file.
         var files = await db.FileRecords.AsNoTracking().Where(f => f.LastScanned != FileRecord.Gone && (EF.Functions.Like(f.FilePath, "%recycle%") || EF.Functions.Like(f.FilePath, "%trash%"))).ToListAsync();
         return FindRecycled(files, Path.GetFullPath(root));
     }
 
     public static List<FileRecord> FindRecycled(IEnumerable<FileRecord> files, string root) =>
-        files.Where(f => f.Identity != null && IsRecycled(root, f.FilePath)).ToList();
-
-    private static bool IsRecycled(string root, string path) => Parts(Path.GetRelativePath(root, path)).SkipLast(1).Any(IsRecycleBin);
-
-    /// <summary>Radarr, Sonarr and qBit Manage date a file when they put it there, because they empty the bin by that date.</summary>
-    internal static DateTime? RecycledAt(string root, string path)
-    {
-        if (!IsRecycled(root, path)) return null;
-        try { return File.GetLastWriteTimeUtc(path) is { Year: > 1970 } at ? at : null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    // Such as .RecycleBin, $RECYCLE.BIN, #recycle and .Trash-1000.
-    internal static bool IsRecycleBin(string folder) => folder[0] is '.' or '$' or '#'
-        && (folder[1..].StartsWith("recycle", StringComparison.OrdinalIgnoreCase) || folder[1..].StartsWith("trash", StringComparison.OrdinalIgnoreCase));
+        files.Where(f => f.Identity != null && DiskPath.IsRecycled(root, f.FilePath)).ToList();
 
     private static async Task<List<FileRecord>> FindAsync(AppDbContext db, IEnumerable<string> alsoKnown)
     {

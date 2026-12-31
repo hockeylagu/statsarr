@@ -2,6 +2,7 @@ using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Dashboard;
@@ -45,7 +46,7 @@ public class DashboardInsightsTests
             FulfilledAt = now.AddHours(-2),
             CreatedAt = now.AddDays(-1)
         };
-        var stats = DashboardInsights.SummarizeRequests(
+        var stats = RequestInsights.Summarize(
             [request, new SeerRequestRecord { Available = true }],
             [],
             [movie],
@@ -67,21 +68,21 @@ public class DashboardInsightsTests
         SonarrSeriesRecord Show(int id, string airing, string empty = "", bool monitored = true) => new() { TvdbId = id, Monitored = monitored, AiringSeasons = airing, EmptySeasons = empty };
         List<SeerRequestRecord> requests = [Request(1, "2"), Request(1, "1,2"), Request(1, "1"), Request(1, "2", status: 1), Request(1, "2", available: true), Request(2, "3,4"), Request(3, "1"), Request(4, "1")];
         SonarrSeriesRecord[] shows = [Show(1, "2"), Show(2, "3", empty: "4"), Show(3, "1", monitored: false)];
-        var airing = DashboardInsights.WaitingFor(requests, shows, [], []);
+        var airing = RequestInsights.WaitingFor(requests, shows, [], []);
         Assert.Equal([("1: 2", "Airing"), ("1: 1,2", "Airing")], airing.Select(r => (r.Key.Title, r.Value)));
         // An episode of season 1 came out, but was not downloaded.
         Assert.Equal([("1: 2", "Airing"), ("1: 1,2", "Missing"), ("1: 1", "Missing")],
-            DashboardInsights.WaitingFor(requests, shows, [], [new("Show", 1, [(1, 3)], "sonarr", now, null)]).Select(r => (r.Key.Title, r.Value)));
+            RequestInsights.WaitingFor(requests, shows, [], [new("Show", 1, [(1, 3)], "sonarr", now, null)]).Select(r => (r.Key.Title, r.Value)));
 
         SeerRequestRecord Movie(int id) => new() { MediaType = "movie", TmdbId = id, Status = 2, Title = $"{id}", CreatedAt = now };
         RadarrMovieRecord Film(int id, string status) => new() { TmdbId = id, Monitored = true, Status = status };
         List<SeerRequestRecord> films = [Movie(1), Movie(2), Movie(3)];
-        var movies = DashboardInsights.WaitingFor(films, [], [Film(1, "inCinemas"), Film(2, "released")], [new("2", 2, [], "radarr", now, null)]);
+        var movies = RequestInsights.WaitingFor(films, [], [Film(1, "inCinemas"), Film(2, "released")], [new("2", 2, [], "radarr", now, null)]);
         Assert.Equal([("1", "Not released"), ("2", "Missing")], movies.Select(r => (r.Key.Title, r.Value)));
-        Assert.Equal("0 of 3 fulfilled · 1 not released", DashboardInsights.SummarizeRequests(films, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+        Assert.Equal("0 of 3 fulfilled · 1 not released", RequestInsights.Summarize(films, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
             Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true, movies).Summary);
 
-        Requests Count(List<SeerRequestRecord> made) => DashboardInsights.SummarizeRequests(made, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+        Requests Count(List<SeerRequestRecord> made) => RequestInsights.Summarize(made, [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
             Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true, airing);
         Assert.Equal("1 fulfilled · 1 airing", Count([requests[0], requests[4]]).Summary);
         Assert.Equal("1 of 3 fulfilled · 1 airing", Count([requests[0], requests[4], requests[7]]).Summary);
@@ -112,7 +113,7 @@ public class DashboardInsightsTests
         }
         MatchedMediaEntry Row(int season, long size) => new() { FileName = "Show", SeasonNumber = season, SonarrSeries = series, PlexFile = size > 0 ? new() { Size = size } : null };
 
-        var found = await new DashboardInsights(factory, Mock.Of<IServiceHealthService>()).LoadUnmonitoredSeasonsAsync([Row(2, 10), Row(4, 10), Row(7, 0)]);
+        var found = await new NextSeasons(factory).LoadUnmonitoredSeasonsAsync([Row(2, 10), Row(4, 10), Row(7, 0)]);
 
         Assert.Equal(expected, string.Join(", ", found.Select(s => $"{s.Name}:{s.Skipped}")));
     }
@@ -130,7 +131,7 @@ public class DashboardInsightsTests
             db.SeerRequestRecords.AddRange(requests);
             db.SaveChanges();
         }
-        var insights = new DashboardInsights(factory, Mock.Of<IServiceHealthService>());
+        var insights = new RequestInsights(factory);
         Assert.Empty(await insights.LoadWaitingAsync()); // Seer is not set up.
         using (var db = factory.CreateDbContext())
         {
@@ -145,7 +146,7 @@ public class DashboardInsightsTests
         Assert.EndsWith("/movie/6", waiting[0].Url);
         Assert.Equal("2 to approve · 1 failed", WaitingRequest.Summary(waiting));
         Assert.Equal(["Movie 3", "Movie 4", "Movie 5"], DashboardInsights.BuildDetails([], [], requests, now.AddDays(-30), now).Requests.Select(r => r.Title).Order());
-        string Count(params SeerRequestRecord[] made) => DashboardInsights.SummarizeRequests([.. made], [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
+        string Count(params SeerRequestRecord[] made) => RequestInsights.Summarize([.. made], [], [], [], Array.Empty<TautulliHistoryRecord>().ToLookup(h => h.PlexKey),
             Array.Empty<int>().ToLookup(_ => (0, 0)), canMeasure: false, tvCurrent: true).Summary;
         Assert.Equal("1 fulfilled", Count(requests[0], requests[1], requests[4]));
         Assert.Equal("1 of 3 fulfilled", Count(requests[0], requests[2], requests[4]));
@@ -189,7 +190,7 @@ public class DashboardInsightsTests
             new TautulliHistoryRecord { PlexKey = "ep1", User = "plex_bob", WatchedAt = now.AddDays(-1), PercentComplete = 95, Duration = 2400 }
         }.ToLookup(h => h.PlexKey);
 
-        var partial = DashboardInsights.SummarizeRequests([request], mappings, [], episodes, partialPlays, coverage, canMeasure: true, tvCurrent: true);
+        var partial = RequestInsights.Summarize([request], mappings, [], episodes, partialPlays, coverage, canMeasure: true, tvCurrent: true);
         Assert.Equal(1, partial.Known);
         Assert.Equal(0, partial.Completed);
 
@@ -200,7 +201,7 @@ public class DashboardInsightsTests
             new TautulliHistoryRecord { PlexKey = "ep2", User = "plex_bob", WatchedAt = now.AddHours(-6), PercentComplete = 85, Duration = 2400 }
         }.ToLookup(h => h.PlexKey);
 
-        var complete = DashboardInsights.SummarizeRequests([request], mappings, [], episodes, completePlays, coverage, canMeasure: true, tvCurrent: true);
+        var complete = RequestInsights.Summarize([request], mappings, [], episodes, completePlays, coverage, canMeasure: true, tvCurrent: true);
         Assert.Equal(1, complete.Known);
         Assert.Equal(1, complete.Completed);
     }
@@ -253,7 +254,7 @@ public class DashboardInsightsTests
         var health = new Mock<IServiceHealthService>();
         health.Setup(h => h.GetHealthSummaryAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new ServiceHealthSummary(
             [new("Plex", "plex", SourceHealthState.Overdue, DateTime.UtcNow.AddDays(-90), null, null)], 0, 1, true, null));
-        var insights = new DashboardInsights(factory, health.Object);
+        var insights = Parts.Insights(factory, health.Object);
 
         var activity = await insights.LoadAsync(30);
         Assert.False(activity.PlexCurrent);

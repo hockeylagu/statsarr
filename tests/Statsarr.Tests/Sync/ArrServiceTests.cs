@@ -105,7 +105,7 @@ public class ArrServiceTests : IDisposable
                 new() { SonarrInstanceId = 1, SonarrSeriesId = 901, TvdbId = 71, Title = "Not monitored", Monitored = false, EpisodeRecords = [Episode(11, 5)] });
             db.SaveChanges();
         }
-        var missing = await new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadMissingAsync();
+        var missing = await new MissingFiles(_factory).LoadMissingAsync();
         Assert.Equal([("Show", "S01E02, S01E03"), ("Gone", "")], missing.Select(m => (m.Title, m.What)));
         Assert.Equal("http://10.0.0.1:7878/movie/1", missing[1].Url);
         Assert.Equal("1 movie · 2 episodes", MissingFile.Summary(missing));
@@ -130,7 +130,7 @@ public class ArrServiceTests : IDisposable
             db.Titles.Add(new() { FileName = "Show 1 - Season 01", StableKey = "tvdb:1" });
             await db.SaveChangesAsync();
         }
-        var details = await new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadDetailsAsync(30);
+        var details = await Parts.Insights(_factory).LoadDetailsAsync(30);
         Assert.Equal([("Show 1", true), ("Show 2", false), ("Show 3", true)], details.Requests.Select(r => (r.Title, r.InLibrary)).Order());
     }
 
@@ -146,7 +146,7 @@ public class ArrServiceTests : IDisposable
             db.SonarrSeriesRecords.AddRange(Show(1, 1, true, "2"), Show(2, 1, false, "3"), Show(3, 1, false, ""), Show(4, 2, false, "2"));
             await db.SaveChangesAsync();
         }
-        var insights = new DashboardInsights(_factory, Mock.Of<IServiceHealthService>());
+        var insights = new NextSeasons(_factory);
         var blocked = Assert.Single(await insights.LoadBlockedShowsAsync());
         Assert.Equal("Show 2", blocked.Title);
 
@@ -182,7 +182,7 @@ public class ArrServiceTests : IDisposable
             Add("Twice", 8, instance: 2, episodes: [(true, true)]);
             await db.SaveChangesAsync();
         }
-        var insights = new DashboardInsights(_factory, Mock.Of<IServiceHealthService>());
+        var insights = new NextSeasons(_factory);
         var finished = await insights.LoadFinishedShowsAsync();
         Assert.Equal(["Done", "Part", "Twice"], finished.Select(s => s.Title));
 

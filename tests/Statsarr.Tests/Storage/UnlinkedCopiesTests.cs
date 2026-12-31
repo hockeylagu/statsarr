@@ -100,7 +100,7 @@ public sealed class UnlinkedCopiesTests : IDisposable
                 new FileRecord { FilePath = "/data/c", Identity = "1:1:2", Allocated = 10, CopyOf = "/data/a" });
             await db.SaveChangesAsync();
         }
-        var found = Assert.Single(await new DashboardInsights(factory, Mock.Of<IServiceHealthService>()).LoadMissingHardlinksAsync());
+        var found = Assert.Single(await new MissingFiles(factory).LoadMissingHardlinksAsync());
         Assert.Equal(("/data/a", 2, 10L), (found.Original, found.Copies.Count, found.Size));
     }
 }

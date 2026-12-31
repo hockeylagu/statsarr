@@ -73,11 +73,11 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
     {
         var folders = new HashSet<string>();
         foreach (var path in paths)
-            for (var folder = Path.GetDirectoryName(path); folder != null && (folder == root || FileScannerService.IsUnder(root, folder)); folder = Path.GetDirectoryName(folder)) folders.Add(folder);
-        var bins = folders.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories).Where(f => UnknownFiles.IsRecycleBin(Path.GetFileName(f))).ToHashSet();
-        foreach (var file in scanned.Where(p => FileScannerService.IsUnder(root, p)))
+            for (var folder = Path.GetDirectoryName(path); folder != null && (folder == root || DiskPath.IsUnder(root, folder)); folder = Path.GetDirectoryName(folder)) folders.Add(folder);
+        var bins = folders.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories).Where(f => DiskPath.IsRecycleBin(Path.GetFileName(f))).ToHashSet();
+        foreach (var file in scanned.Where(p => DiskPath.IsUnder(root, p)))
             for (var folder = Path.GetDirectoryName(file); folder != null && folder.Length > root.Length; folder = Path.GetDirectoryName(folder))
-                if (UnknownFiles.IsRecycleBin(Path.GetFileName(folder))) bins.Add(folder);
+                if (DiskPath.IsRecycleBin(Path.GetFileName(folder))) bins.Add(folder);
         return [.. bins];
     }
 
