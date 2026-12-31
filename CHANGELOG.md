@@ -9,6 +9,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Statsarr works out what each app calls its folders from the last file scan, so two apps can use one name for different folders. The delete dialog, the freed space and **Files** now look for the exact file instead of a similar path.
 - The delete dialog opens faster.
 
+### Fixed
+
+- Deleting a torrent no longer leaves its files behind when another qBittorrent has a copy or hardlink of them in its own folder. When Statsarr can't tell whether both use the same file, the files still stay.
+
 ## [0.5.4] - 2026-12-31
 
 ### Fixed

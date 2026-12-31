@@ -21,7 +21,7 @@ public sealed record DeletionStep(DeletionStage Stage, IReadOnlyCollection<Delet
 /// first asked whether it still has what the person saw, and what is not certain is not deleted. <see cref="DeletionCheck"/> then says what is gone.
 /// </summary>
 public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClient radarr, ISonarrClient sonarr, IQbittorrentClient qbittorrent,
-    DeletionCheck check, ILogger<TitleDeletion> logger)
+    DeletionCheck check, AppPaths appPaths, ILogger<TitleDeletion> logger)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
     private static readonly SemaphoreSlim Lock = new(1, 1);
@@ -236,7 +236,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         if (going.Count == 0) return null;
 
         // qBittorrent deletes the files even when another torrent seeds them, as cross-seeds do. Then only the torrent goes.
-        var elsewhere = await LoadElsewhereAsync(db, instances.Where(i => i.Id != instanceId), ct);
+        var elsewhere = await LoadElsewhereAsync(db, instanceId, instances.Where(i => i.Id != instanceId), ct);
         var sharing = going.ToDictionary(t => t, t => staying.Where(other => SharesFiles(t, other)).Select(other => (instanceId, other.Hash)).Concat(elsewhere(t)).ToList());
         var shared = going.Where(t => sharing[t].Count > 0).ToList();
         var own = going.Except(shared).ToList();
@@ -249,10 +249,9 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     }
 
     /// <summary>Finds the torrents of the other qBittorrents that may use the same files.</summary>
-    private async Task<Func<QbitTorrentItem, IEnumerable<(int InstanceId, string Hash)>>> LoadElsewhereAsync(AppDbContext db, IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
+    private async Task<Func<QbitTorrentItem, IEnumerable<(int InstanceId, string Hash)>>> LoadElsewhereAsync(AppDbContext db, int instanceId, IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
     {
-        static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        static string Last(string path) => Parts(path).LastOrDefault("").ToLowerInvariant();
+        static string Last(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault("").ToLowerInvariant();
 
         var others = new List<(int InstanceId, QbitTorrentItem Torrent)>();
         foreach (var other in instances)
@@ -269,30 +268,26 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         }
         if (others.Count == 0) return _ => [];
 
-        var files = others.SelectMany(o => (o.Torrent.Files ?? []).Select(f => (o.InstanceId, o.Torrent, File: f))).ToLookup(o => (Last(o.File.Name), o.File.Size));
-        var withoutFiles = others.Where(o => o.Torrent.Files is not { Count: > 0 }).ToList();
-        var scanned = (await db.FileRecords.AsNoTracking().Select(f => f.FilePath).ToListAsync(ct)).ToLookup(Last);
+        // Each qBittorrent can have the same folder under another name, or another folder under the same name.
+        var folders = await appPaths.GetAsync(ct);
+        var scanned = (await db.FileRecords.AsNoTracking().Where(f => f.LastScanned != FileRecord.Gone).Select(f => f.FilePath).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<string> OnDisk(int instance, QbitTorrentItem torrent, string name) => [.. folders.Places(AppPath.Torrent(instance, torrent.SavePath, name)).Where(scanned.Contains)];
 
-        // Each qBittorrent can have the same folder under another name, or another folder under the same name. Only the scan can tell them apart.
-        HashSet<string> OnDisk(QbitTorrentItem torrent, string name)
-        {
-            HashSet<string> Ending(IEnumerable<string> parts)
-            {
-                var end = $"/{string.Join('/', parts)}";
-                return scanned[Last(name)].Where(p => $"/{string.Join('/', Parts(p))}".EndsWith(end, StringComparison.OrdinalIgnoreCase)).ToHashSet();
-            }
-            var found = Ending([.. Parts(torrent.SavePath).TakeLast(1), .. Parts(name)]);
-            return found.Count > 0 || Parts(name).Length < 2 ? found : Ending(Parts(name));
-        }
-        bool MayBeSame(QbitTorrentItem one, string name, QbitTorrentItem other, string otherName) =>
-            OnDisk(one, name) is not { Count: > 0 } here || OnDisk(other, otherName) is not { Count: > 0 } there || here.Overlaps(there);
+        var files = others.SelectMany(o => (o.Torrent.Files ?? []).Select(f => (Torrent: (o.InstanceId, o.Torrent.Hash), File: f, Paths: OnDisk(o.InstanceId, o.Torrent, f.Name)))).ToList();
+        var byPath = files.SelectMany(f => f.Paths.Select(path => (path, f.Torrent))).ToLookup(f => f.path, f => f.Torrent, StringComparer.OrdinalIgnoreCase);
+        // When the scan does not have one of the two, a file with the same name and size may be the same.
+        var byName = files.ToLookup(f => (Last(f.File.Name), f.File.Size), f => (f.Torrent, IsKnown: f.Paths.Count > 0));
+        var withoutFiles = others.Where(o => o.Torrent.Files is not { Count: > 0 }).ToList();
 
         return torrent =>
         {
             var sameName = others.Where(o => Last(o.Torrent.ContentPath) is var last && (last == "" || last == Last(torrent.ContentPath)));
             if (torrent.Files is not { Count: > 0 }) return sameName.Select(o => (o.InstanceId, o.Torrent.Hash)).ToList();
-            return torrent.Files.SelectMany(f => files[(Last(f.Name), f.Size)].Where(o => MayBeSame(torrent, f.Name, o.Torrent, o.File.Name))).Select(o => (o.InstanceId, o.Torrent.Hash))
-                .Concat(sameName.Where(withoutFiles.Contains).Select(o => (o.InstanceId, o.Torrent.Hash))).Distinct().ToList();
+            return torrent.Files.SelectMany(f =>
+            {
+                var paths = OnDisk(instanceId, torrent, f.Name);
+                return paths.SelectMany(path => byPath[path]).Concat(byName[(Last(f.Name), f.Size)].Where(o => paths.Count == 0 || !o.IsKnown).Select(o => o.Torrent));
+            }).Concat(sameName.Where(withoutFiles.Contains).Select(o => (o.InstanceId, o.Torrent.Hash))).Distinct().ToList();
         };
     }
 

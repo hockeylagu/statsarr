@@ -64,7 +64,7 @@ public sealed class TitleDeletionTests : IDisposable
         }));
         var (radarr, sonarr, qbit) = (new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance), new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance));
         _deletion = new(_factory, radarr, sonarr, qbit, new(_factory, radarr, sonarr, qbit, new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, new NoStore(), Mock.Of<IFileScannerService>()),
-            NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
+            new(_factory), NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
         using var db = Db();
         db.AppConfigs.Single().RootScanFolder = _root;
         db.RadarrInstances.Add(new() { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k" });
@@ -227,21 +227,37 @@ public sealed class TitleDeletionTests : IDisposable
     }
 
     [Theory]
-    // The same path, and one file on the disk.
-    [InlineData("/dl", "a.mkv", new[] { "/x/dl/a.mkv" }, false)]
+    // Both call it the same, and it is.
+    [InlineData("/dl/movies", "Up/a.mkv", new[] { "/x/dl/movies/Up/a.mkv" }, false)]
     // The same folder under another name.
-    [InlineData("/downloads", "a.mkv", new[] { "/x/dl/a.mkv" }, false)]
+    [InlineData("/downloads", "Up/a.mkv", new[] { "/x/dl/movies/Up/a.mkv" }, false)]
+    // Another folder under the same name.
+    [InlineData("/dl/movies", "Up/a.mkv", new[] { "/x/dl/movies/Up/a.mkv", "/x/dl_2/movies/Up/a.mkv" }, true)]
     // A cross-seed has a path of its own.
-    [InlineData("/dl/cross", "a.mkv", new[] { "/x/dl/a.mkv", "/x/dl/cross/a.mkv" }, true)]
-    // Without a scan nobody can tell.
-    [InlineData("/dl/cross", "a.mkv", new string[0], false)]
-    [InlineData("/dl", "other.mkv", new[] { "/x/dl/a.mkv" }, true)]
+    [InlineData("/dl/cross", "Up/a.mkv", new[] { "/x/dl/movies/Up/a.mkv", "/x/dl/cross/Up/a.mkv" }, true)]
+    // Without the file in the scan nobody can tell.
+    [InlineData("/dl/cross", "Up/a.mkv", new[] { "/x/dl/movies/Up/a.mkv" }, false)]
+    [InlineData("/dl/cross", "Up/a.mkv", new string[0], false)]
+    [InlineData("/dl/movies", "Up/other.mkv", new[] { "/x/dl/movies/Up/a.mkv" }, true)]
     public async Task FilesThatAnotherQbittorrentMaySeedStay(string folder, string file, string[] scanned, bool deletes)
     {
-        AddSecond($$"""[{"hash":"zz","name":"zz","save_path":"{{folder}}","content_path":"{{folder}}/{{file}}","files":[{"name":"{{file}}"}]}]""");
+        static string Json(string hash, string folder, string file) => $$"""[{"hash":"{{hash}}","name":"{{hash}}","save_path":"{{folder}}","content_path":"{{folder}}/Up","files":[{"name":"{{file}}"}]}]""";
+        AddSecond(Json("zz", folder, file));
+        _answers[AllTorrents] = Json("aa", "/dl/movies", "Up/a.mkv");
         using (var db = Db())
         {
             db.FileRecords.AddRange(scanned.Select(path => new FileRecord { FilePath = path }));
+            // Other files say what each one calls its folders.
+            var other = scanned.Contains("/x/dl_2/movies/Up/a.mkv") ? "dl_2" : "dl";
+            foreach (var (instance, disk) in new[] { (1, "dl"), (2, other) })
+                foreach (var kind in new[] { "movies", "cross" })
+                {
+                    var names = Enumerable.Range(0, 20).Select(n => $"{instance}{kind}{n}/{n}.mkv").ToList();
+                    db.TorrentRecords.Add(new() { QbittorrentInstanceId = instance, Hash = $"{instance}{kind}", SavePath = $"/dl/{kind}", Files = [.. names.Select(n => new TorrentFileRecord { TorrentHash = $"{instance}{kind}", Name = n })] });
+                    db.FileRecords.AddRange(names.Select(n => new FileRecord { FilePath = $"/x/{disk}/{kind}/{n}" }));
+                }
+            db.TorrentRecords.AddRange(new() { QbittorrentInstanceId = 1, Hash = "aa", SavePath = "/dl/movies", Files = [new() { TorrentHash = "aa", Name = "Up/a.mkv" }] },
+                new() { QbittorrentInstanceId = 2, Hash = "zz", SavePath = folder, Files = [new() { TorrentHash = "zz", Name = file }] });
             db.SaveChanges();
         }
         var results = await DeleteAsync([Torrent("aa")]);
