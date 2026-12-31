@@ -302,7 +302,7 @@ public sealed class TitleDeletionTests : IDisposable
         for (var choice = 1; choice < 1 << torrents.Length; choice++)
         {
             var picked = records.Where((_, i) => (choice >> i & 1) == 1).ToList();
-            var places = await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([new() { FileName = "Show", LinkedTorrents = picked }], [], whole: true, []);
+            var places = await new AppLinkService(_factory, new(_factory), new()).WhereToDeleteAsync([new() { FileName = "Show", LinkedTorrents = picked }], [], whole: true, []);
             var shown = TitleDeletion.Split(places, places, []).Going;
             _changes.Clear();
             await DeleteAsync([.. places]);
@@ -404,7 +404,7 @@ public sealed class TitleDeletionTests : IDisposable
             LinkedTorrents = [new() { QbittorrentInstanceId = 1, Hash = file, Name = file, State = state }]
         };
         var (own, extra) = (Version("up.mkv", "stalledUP"), Version("extra.mkv", "stoppedUP"));
-        var links = new AppLinkService(_factory, new(_factory));
+        var links = new AppLinkService(_factory, new(_factory), new());
 
         var places = await links.WhereToDeleteAsync([extra], [own], whole: false, []);
         Assert.Equal(["qBittorrent", "Plex"], places.Select(p => p.App));
@@ -439,10 +439,25 @@ public sealed class TitleDeletionTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var places = await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []);
+        var places = await new AppLinkService(_factory, new(_factory), new()).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []);
 
         // The scan has not seen the new one yet.
         Assert.Equal([@"D:\torrents_2\movies\Up\new.srt", @"D:\torrents_2\movies\Up\up.mkv", @"D:\torrents_2\movies\Up\up.nfo"], TitleDeletion.Split(places, places, []).Going.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("", "movies", true, "main · movies · Completed")]
+    [InlineData("cross-seed, LTS", "movies", false, "main · movies · Completed · LTS")]
+    [InlineData("", "upload", false, "main · upload · Completed")]
+    [InlineData("", "upload.cross-seed", false, "main · upload.cross-seed · Completed")]
+    [InlineData("mine", "movies", false, "main · movies · Completed · mine")]
+    public async Task ATorrentToKeepIsNotChosen_AlsoWhenItIsStopped(string tags, string category, bool chosen, string detail)
+    {
+        TorrentRecord torrent = new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "Up", State = "stoppedUP", Tags = tags, Category = category };
+        DeletionRuleOptions rules = new();
+        rules.KeepTorrentLabels.Add("mine");
+        var place = Assert.Single(await new AppLinkService(_factory, new(_factory), rules).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [torrent] }], [], whole: true, []));
+        Assert.Equal((chosen, true, detail), (place.IsSuggested, place.CanDelete, place.Detail));
     }
 
     [Fact]
@@ -451,7 +466,7 @@ public sealed class TitleDeletionTests : IDisposable
         TorrentRecord Pack() => new() { QbittorrentInstanceId = 1, Hash = "pack", Name = "Trilogy", State = "stoppedUP" };
         MatchedMediaEntry Title(int tmdb) => new() { FileName = $"{tmdb}.mkv", RadarrMovie = new() { Id = tmdb, TmdbId = tmdb }, LinkedTorrents = [Pack()] };
         var (first, second) = (Title(50), Title(51));
-        async Task<DeletePlace> PackAsync() => (await new AppLinkService(_factory, new(_factory)).WhereToDeleteAsync([first], [], whole: true, [first, second])).Single(p => p.App == "qBittorrent");
+        async Task<DeletePlace> PackAsync() => (await new AppLinkService(_factory, new(_factory), new()).WhereToDeleteAsync([first], [], whole: true, [first, second])).Single(p => p.App == "qBittorrent");
 
         Assert.Equal((true, false), ((await PackAsync()).HasOthers, (await PackAsync()).IsSuggested));
         second.RetentionPolicy = RetentionPolicyType.Delete;

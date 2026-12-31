@@ -1,3 +1,5 @@
+using Statsarr.Data;
+
 namespace Statsarr.Models;
 
 public record DeletionReason(string Code, string Description, int ScoreDelta);
@@ -23,6 +25,9 @@ public class DeletionRuleOptions
     public Dictionary<string, string> RetentionTags { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>qBittorrent tags or categories of torrents to keep, even when stopped. Values from configuration are added to these.</summary>
     public List<string> KeepTorrentLabels { get; set; } = ["lts", "upload", "to-reupload"];
+    /// <summary>Why to keep a torrent. Null when it has none of those labels.</summary>
+    public string? KeepLabelOf(TorrentRecord torrent) => torrent.Tags.Split(',', StringSplitOptions.TrimEntries).Append(torrent.Category.Split('.')[0])
+        .FirstOrDefault(label => KeepTorrentLabels.Contains(label, StringComparer.OrdinalIgnoreCase));
     public double Hours(string source) => FreshnessHours.TryGetValue(source, out var hours) && hours > 0
         ? hours : Math.Max(1, StaleSyncThresholdDays) * 24;
     public bool EnableSyncFreshnessGate { get; set; } = true;

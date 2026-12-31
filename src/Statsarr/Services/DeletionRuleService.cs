@@ -750,9 +750,7 @@ public class DeletionRuleService : IDeletionRuleService
         return (totalRepeats, repeatingUsers.Count >= 2, isSeasonal);
     }
 
-    private string? KeptTorrentLabel(MatchedMediaEntry entry) => TorrentsOf(entry)
-        .SelectMany(t => t.Tags.Split(',', StringSplitOptions.TrimEntries).Append(t.Category.Split('.')[0]))
-        .FirstOrDefault(label => _options.KeepTorrentLabels.Contains(label, StringComparer.OrdinalIgnoreCase));
+    private string? KeptTorrentLabel(MatchedMediaEntry entry) => TorrentsOf(entry).Select(_options.KeepLabelOf).FirstOrDefault(label => label != null);
 
     private static IEnumerable<TorrentRecord> TorrentsOf(MatchedMediaEntry entry) =>
         entry.LinkedTorrents.Append(entry.Torrent).OfType<TorrentRecord>().Concat(entry.GroupedEntries.SelectMany(TorrentsOf));

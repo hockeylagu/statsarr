@@ -19,6 +19,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Deleting a torrent no longer leaves its files behind when another qBittorrent has a copy or hardlink of them in its own folder. When Statsarr can't tell whether both use the same file, the files still stay.
 - The delete dialog says when the files of a torrent stay because a torrent of another title uses them. Before, it listed them as going.
 - Deleting torrents in two qBittorrents at once no longer leaves a part of their files behind.
+- The delete dialog no longer ticks a stopped torrent with a label to keep, such as `lts` or `upload`. It shows the label instead.
 
 ## [0.5.4] - 2026-12-31
 

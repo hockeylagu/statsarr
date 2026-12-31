@@ -106,7 +106,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     /// <param name="partlyDeleted">An earlier try deleted some of it, and Statsarr may not know the rest as this title any more.</param>
     public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted)
     {
-        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", SharedWith = "", IsInUse = false };
+        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", SharedWith = "", IsInUse = false, IsKept = false };
         return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) : partlyDeleted);
     }
 
