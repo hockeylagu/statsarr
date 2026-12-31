@@ -1,3 +1,4 @@
+using Statsarr.Helpers;
 namespace Statsarr.Models;
 
 public enum StorageKind { Movies, Shows, Unlinked, Other }
@@ -43,7 +44,7 @@ public class StorageNode(string name, StorageKind kind, StorageNode? parent = nu
         var noun = real.Kind == StorageKind.Unlinked ? "download"
             : real.Parent?.Parent == null ? "title"
             : items[0].Children.Count > 0 ? "season" : "file";
-        var rest = new StorageNode($"{items.Count:N0} smaller {noun}{(items.Count == 1 ? "" : "s")}", Kind, this) { IsRest = true, Size = items.Sum(i => i.Size) };
+        var rest = new StorageNode(FormattingHelper.Count(items.Count, $"smaller {noun}"), Kind, this) { IsRest = true, Size = items.Sum(i => i.Size) };
         rest.Children.AddRange(items);
         return rest;
     }

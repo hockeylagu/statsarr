@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Statsarr.Clients;
@@ -84,12 +85,28 @@ public sealed class DiskChangesTests : IDisposable
     {
         var (original, copy, other) = (Write("media/a.mkv"), Write("torrents/b.mkv"), Write("torrents/c.mkv", "other"));
         var scanner = new Mock<IFileScannerService>();
+        var steps = new List<FileStep>();
         var (made, problems) = await new HardlinkMaker(scanner.Object, new(NullLogger<SyncMonitor>.Instance), NullLogger<HardlinkMaker>.Instance)
-            .ReplaceAsync([new(original, [other, copy], 1)]);
+            .ReplaceAsync([new(original, [other, copy], 1)], steps.Add);
+        Assert.Equal([("Comparing c.mkv · 1 of 2", 0), ("Comparing b.mkv · 2 of 2", 50), ("Updating the list", 100)], steps.Select(s => (s.Text, s.Percent)));
         Assert.Equal(1, made);
         Assert.StartsWith("c.mkv", Assert.Single(problems));
         Assert.Equal(Id(original), Id(copy));
         scanner.Verify(s => s.UpdateFilesAsync(It.Is<IReadOnlyCollection<string>>(p => p.Count == 3), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task TheBarMovesWithinALargeFile_AndNeverBack()
+    {
+        var text = new string('x', 9_000_000);
+        var (one, copy, two, other) = (Write("media/a.mkv", text), Write("torrents/a.mkv", text), Write("media/b.mkv"), Write("torrents/b.mkv"));
+        var steps = new List<FileStep>();
+        await new HardlinkMaker(Mock.Of<IFileScannerService>(), new(NullLogger<SyncMonitor>.Instance), NullLogger<HardlinkMaker>.Instance).ReplaceAsync([new(one, [copy], 1), new(two, [other], 1)], steps.Add);
+        var parts = steps.Select(s => s.Percent).ToList();
+        Assert.Contains(parts, p => p is > 40 and < 60);
+        Assert.Equal(parts.Order(), parts);
+        // The small one is the last bit of all the data.
+        Assert.True(steps.First(s => s.Text.StartsWith("Comparing b.mkv")).Percent > 99);
     }
 
     [Fact]
@@ -135,9 +152,41 @@ public sealed class DiskChangesTests : IDisposable
         Assert.Equal(3, FileCount);
         // The bin can empty itself meanwhile.
         File.Delete(note);
-        await service.DeleteRecycledAsync([recycled, note]);
+        var steps = new List<FileStep>();
+        await service.DeleteRecycledAsync([recycled, note], steps.Add);
+        Assert.Equal([("Deleting e1.mkv · 1 of 2", 0), ("Deleting a.nfo · 2 of 2", 50), ("Updating the list", 100)], steps.Select(s => (s.Text, s.Percent)));
         Assert.Equal([download], Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
         Assert.True(Directory.Exists(Path.Combine(_root, "torrents", "manager", ".RecycleBin")));
+    }
+
+    [Fact]
+    public async Task AFileInARecycleBinHasItsDate_FromAScanAndFromAChange()
+    {
+        var (recycled, later, download) = (Write("torrents/.RecycleBin/Up/a.mkv", daysOld: 9), Write("torrents/.RecycleBin/Up/b.mkv", daysOld: 3), Write("torrents/c.mkv"));
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Single().RootScanFolder = _root;
+            db.SaveChanges();
+        }
+        await using var provider = new ServiceCollection().AddScoped(_ => factory.CreateDbContext()).BuildServiceProvider();
+        var scanner = new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+        int?[] Days(params string[] paths)
+        {
+            using var db = factory.CreateDbContext();
+            return [.. paths.Select(p => db.FileRecords.Single(f => f.FilePath == p).RecycledAt is { } at ? (int?)Math.Round((DateTime.UtcNow - at).TotalDays) : null)];
+        }
+
+        await scanner.ScanDirectoryAsync(_root);
+        Assert.Equal([9, 3, null], Days(recycled, later, download));
+        File.SetLastWriteTimeUtc(recycled, DateTime.UtcNow.AddDays(-1));
+        await scanner.UpdateFilesAsync([recycled]);
+        Assert.Equal([1, 3, null], Days(recycled, later, download));
+
+        // One line for both, with the latest.
+        using var read = factory.CreateDbContext();
+        var line = Assert.Single(UnknownFiles.Group([.. read.FileRecords.Where(f => f.RecycledAt != null)]), g => g.Paths.Contains(recycled));
+        Assert.Equal(1, Math.Round((DateTime.UtcNow - line.RecycledAt!.Value).TotalDays));
     }
 
     [Fact]
@@ -257,7 +306,9 @@ public sealed class DiskChangesTests : IDisposable
         await Refused("loose.mkv is kept now", episode, loose);
         await new RetentionPolicyService(factory).UnkeepAsync([row], true);
 
-        await service.DeleteAsync([loose, episode]);
+        var steps = new List<FileStep>();
+        await service.DeleteAsync([loose, episode], steps.Add);
+        Assert.StartsWith("Checking qBittorrent", steps[0].Text);
         Assert.Equal([known], Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
         // The empty folder of the release goes, the folder of all downloads stays.
         Assert.False(Directory.Exists(Path.GetDirectoryName(episode)));

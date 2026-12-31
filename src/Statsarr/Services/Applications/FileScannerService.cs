@@ -72,6 +72,7 @@ public class FileScannerService : IFileScannerService
             record.Identity = file.Allocation?.Identity;
             record.Allocated = file.Allocation?.Allocated ?? 0;
             record.HardlinkCount = file.Allocation is { } a ? (int)Math.Max(a.Links, paths[a.Identity]) : 1;
+            record.RecycledAt = UnknownFiles.RecycledAt(directoryPath, file.Path);
             record.LastScanned = now;
             records.Add(record);
         }
@@ -191,6 +192,7 @@ public class FileScannerService : IFileScannerService
         {
             Touch(record);
             (record.Size, record.Identity, record.Allocated, record.LastScanned) = (file.Size, file.Identity, file.Allocated, now);
+            record.RecycledAt = UnknownFiles.RecycledAt(root, record.FilePath);
             links[file.Identity] = file.Links;
             Touch(record);
         }

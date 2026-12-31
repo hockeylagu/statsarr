@@ -8,11 +8,17 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - While it deletes, the delete dialog shows a progress bar, the step it is at, and which app it is busy with.
 - **Delete** asks everything in one view. Tick **Delete for good** below the list, and **Delete** works. The button no longer moves.
+- Replacing copies with hardlinks, and deleting from **Files no app knows** and **Recycle bin**, keep their dialog open with a progress bar, and then say how it went. Closing the dialog does not stop the work. Deleting these files also asks to tick **Delete for good**.
+- **Recycle bin** says how long ago each file was put there. Files that are in it already show that after the next file scan.
+- **Cleaned up** and **Activity** say how long ago, such as "3 days ago", instead of the date. In **Activity**, the exact date is in the tooltip.
+- **Next seasons** lists the show whose next season airs first at the top, and says when that is, so you can stop it in time. The size is now that of an average season, which is about what the next one would take, instead of the whole show.
 - **Connection lost** keeps its spinner between attempts, and only counts down to the next one when the server has not answered for about 30 seconds.
 
 ### Fixed
 
 - **Free up space** no longer starts at the full width of the dashboard and then shrinks when **Next seasons** is loaded.
+- The message with **Undo** after you unlink a user closes by itself after 10 seconds.
+- On a phone, the details of a match have the same labels as on a large screen.
 
 ## [0.5.0] - 2026-12-30
 

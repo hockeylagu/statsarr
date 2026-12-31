@@ -110,7 +110,7 @@
     private string Path => Entry.PlexFile?.FilePath ?? Entry.PlexEpisodeFile?.FilePath ?? (Entry.TorrentFile != null && !string.IsNullOrEmpty(Entry.Torrent?.SavePath)
         ? $"{Entry.Torrent.SavePath.TrimEnd('/', '\\')}/{Entry.TorrentFile.Name}" : Entry.FileName);
 
-    private static string EpisodeName(SonarrEpisodeRecord? e) => e == null ? "" : $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}";
+    private static string EpisodeName(SonarrEpisodeRecord? e) => e == null ? "" : $"{FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)} - {e.Title}";
 
     private static RenderFragment None(string what, string where) => @<MudText Typo="Typo.body2" Class="px-4 py-2">No @what like that in @where</MudText>;
 
@@ -165,7 +165,7 @@
         _plexItems =
         [
             .. _plexMovies.Select(m => new PlexItem(MatchedMediaEntry.MovieTitle(m.Title, m.Year), m.Title, m.PlexKey, true, m.Year)),
-            .. _plexEpisodes.Select(e => new PlexItem($"{shows.GetValueOrDefault(e.ShowPlexKey, "Unknown show")} - S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2} - {e.Title}",
+            .. _plexEpisodes.Select(e => new PlexItem($"{shows.GetValueOrDefault(e.ShowPlexKey, "Unknown show")} - {FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)} - {e.Title}",
                 shows.GetValueOrDefault(e.ShowPlexKey, ""), e.PlexKey, false, Season: e.SeasonNumber, Episode: e.EpisodeNumber))
         ];
 

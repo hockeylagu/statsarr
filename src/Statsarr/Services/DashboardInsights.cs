@@ -26,7 +26,7 @@ public record RemovedTitle(string Title, List<string> From, bool? HadFiles, stri
 public record MissingFile(string Title, int Id, List<(int Season, int Episode)> Episodes, string App, DateTime Since, string? Url)
 {
     /// <summary>Such as "S01E03, S01E04" or "12 episodes".</summary>
-    public string What => Episodes.Count == 0 ? "" : Episodes.Count > 3 ? $"{Episodes.Count:N0} episodes" : string.Join(", ", Episodes.Order().Select(e => $"S{e.Season:00}E{e.Episode:00}"));
+    public string What => Episodes.Count == 0 ? "" : Episodes.Count > 3 ? $"{Episodes.Count:N0} episodes" : string.Join(", ", Episodes.Order().Select(e => FormattingHelper.Episode(e.Season, e.Episode)));
 
     public static string Summary(IReadOnlyCollection<MissingFile> missing)
     {
@@ -36,8 +36,7 @@ public record MissingFile(string Title, int Id, List<(int Season, int Episode)> 
     /// <summary>Such as "2 movies · 1 episode".</summary>
     public static string Summary(int movies, int episodes)
     {
-        static string Count(int n, string unit) => $"{n:N0} {unit}{(n == 1 ? "" : "s")}";
-        return string.Join(" · ", new[] { movies > 0 ? Count(movies, "movie") : null, episodes > 0 ? Count(episodes, "episode") : null }.OfType<string>());
+        return string.Join(" · ", new[] { movies > 0 ? FormattingHelper.Count(movies, "movie") : null, episodes > 0 ? FormattingHelper.Count(episodes, "episode") : null }.OfType<string>());
     }
 }
 
@@ -138,6 +137,17 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             }).ToListAsync();
         return shows.GroupBy(s => RetentionPolicyService.ShowKey(s.Series)).Where(g => g.All(s => s.Finished))
             .Select(g => g.First().Series).OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>When the first season starts that Sonarr waits for, by the number of the show in Statsarr. Without a date it is left out.</summary>
+    public async Task<Dictionary<int, DateTime>> LoadNextAiringAsync()
+    {
+        using var db = await factory.CreateDbContextAsync();
+        var episodes = await db.SonarrEpisodeRecords.AsNoTracking()
+            .Where(e => e.Series!.Monitored && e.Series.EmptySeasons != null && e.Series.EmptySeasons != "" && e.FilePath == null && e.AirDateUtc != null)
+            .Select(e => new { e.SonarrSeriesRecordId, e.SeasonNumber, e.AirDateUtc, e.Series!.EmptySeasons }).ToListAsync();
+        return episodes.Where(e => e.EmptySeasons!.Split(',').Contains(e.SeasonNumber.ToString()))
+            .GroupBy(e => e.SonarrSeriesRecordId).ToDictionary(g => g.Key, g => g.Min(e => e.AirDateUtc!.Value));
     }
 
     /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
@@ -720,12 +730,22 @@ public sealed record UnmonitoredSeasons(int First, int Last, bool Skipped)
     public string Name => First == Last ? $"Season {First}" : $"Seasons {First}–{Last}";
 }
 
-public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long Size)
+/// <param name="SeasonSize">What an average season on the disk takes, so about what the next one will.</param>
+/// <param name="NextAirs">When the season that Sonarr waits for starts, when that is known.</param>
+public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long SeasonSize, DateTime? NextAirs = null)
 {
+    /// <summary>When it has to be stopped, or else when someone last played it, and what that saves.</summary>
+    public string When => string.Join(" · ", new[]
+    {
+        NextAirs is { } airs ? FormattingHelper.FormatAirs(airs) : LastPlayed,
+        SeasonSize > 0 ? $"{FormattingHelper.FormatSize(SeasonSize)} per season" : null
+    }.OfType<string>());
+
+
     /// <summary>How much of the latest season was watched.</summary>
-    public string Progress => Interest == null ? "Never played" : $"Season {Interest.Season}: {Interest.Completed} of {Interest.Total} watched";
+    public string Progress => Interest == null ? "Never played" : $"S{Interest.Season:00} · {Interest.Completed}/{Interest.Total} watched";
     /// <summary>When someone last played the show, unless <see cref="Progress"/> says that nobody did.</summary>
-    public string? LastPlayed => Interest == null ? null : Interest.LastWatched is { } last ? FormattingHelper.FormatAgo(last) : "never played";
+    public string? LastPlayed => Interest == null ? null : Interest.LastWatched is { } last ? $"played {FormattingHelper.FormatAgo(last)}" : "never played";
 
     public string Reason => string.Join(" · ", new[]
     {
@@ -733,9 +753,12 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
         Interest?.LastWatched is { } last ? $"show last played {FormattingHelper.FormatAgo(last)}" : RequestedBy != null ? $"never played, requested by {RequestedBy}" : "never played"
     }.OfType<string>());
 
-    /// <summary>Shows to stop: nobody finished the latest season. The largest first, because their next season is likely large too.</summary>
-    public static List<MonitoringItem> ToStop(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
-        [.. entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now)).OrderByDescending(i => i.Size)];
+    /// <summary>Shows to stop: nobody finished the latest season. The one that airs first is first, so it is stopped in time.
+    /// Then those with a season that has no date yet, and then the largest.</summary>
+    /// <param name="airs">From <see cref="DashboardInsights.LoadNextAiringAsync"/>.</param>
+    public static List<MonitoringItem> ToStop(IEnumerable<MatchedMediaEntry> entries, DateTime now, IReadOnlyDictionary<int, DateTime>? airs = null) =>
+        [.. entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now, airs))
+            .OrderBy(i => i.NextAirs ?? DateTime.MaxValue).ThenByDescending(i => !string.IsNullOrEmpty(i.Series?.EmptySeasons)).ThenByDescending(i => i.SeasonSize)];
 
     /// <summary>Shows that someone keeps up with, while their next season is not downloaded. The last watched first.</summary>
     public static List<MonitoringItem> ToStart(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
@@ -752,11 +775,15 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
     public static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
         show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<SonarrSeriesRecord>();
 
-    private static MonitoringItem Create(List<MatchedMediaEntry> show, DateTime now)
+    private static MonitoringItem Create(List<MatchedMediaEntry> show, DateTime now, IReadOnlyDictionary<int, DateTime>? airs = null)
     {
+        // Specials are not a season to compare with.
+        var seasons = show.Where(e => e.TotalSize > 0 && TitleRow.SeasonOf(e) is > 0).GroupBy(TitleRow.SeasonOf).ToList();
+        DateTime? next = airs == null ? null : SeriesOf(show).Where(s => airs.ContainsKey(s.Id)).Select(s => (DateTime?)airs[s.Id]).Min();
         var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore && !s.OnlyAiring).ThenByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
         return new(series?.Title ?? show[0].FileName, series, SeasonInterest.For(show, now),
-            show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername, show.Sum(e => e.TotalSize));
+            show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername,
+            seasons.Count == 0 ? 0 : seasons.Sum(s => s.Sum(e => e.TotalSize)) / seasons.Count, next);
     }
 }
 

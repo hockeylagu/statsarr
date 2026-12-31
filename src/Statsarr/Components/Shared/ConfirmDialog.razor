@@ -2,10 +2,6 @@
 <MudDialog DefaultFocus="DefaultFocus.FirstChild">
     <DialogContent>
         <MudText Typo="Typo.body2">@Message</MudText>
-        @if (Items.Count > 0)
-        {
-            <FilePaths Paths="Items" />
-        }
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => Dialog.Cancel()">@No</MudButton>
@@ -18,17 +14,14 @@
     [Parameter, EditorRequired] public string Message { get; set; } = "";
     /// <summary>What the filled button does, in one word.</summary>
     [Parameter, EditorRequired] public string Yes { get; set; } = "";
-
-    /// <summary>The files it is about.</summary>
-    [Parameter] public IReadOnlyCollection<string> Items { get; set; } = [];
     [Parameter] public string No { get; set; } = "Cancel";
     /// <summary>Red when something is lost.</summary>
     [Parameter] public Color Color { get; set; } = Color.Error;
 
-    public static async Task<bool> AskAsync(IDialogService dialogs, string title, string message, string yes, string no = "Cancel", Color color = Color.Error, IReadOnlyCollection<string>? items = null)
+    public static async Task<bool> AskAsync(IDialogService dialogs, string title, string message, string yes, string no = "Cancel", Color color = Color.Error)
     {
-        var parameters = new DialogParameters<ConfirmDialog> { { x => x.Message, message }, { x => x.Yes, yes }, { x => x.No, no }, { x => x.Color, color }, { x => x.Items, items ?? [] } };
-        var dialog = await dialogs.ShowAsync<ConfirmDialog>(title, parameters, new DialogOptions { MaxWidth = items == null ? MaxWidth.ExtraSmall : MaxWidth.Small, FullWidth = true });
+        var parameters = new DialogParameters<ConfirmDialog> { { x => x.Message, message }, { x => x.Yes, yes }, { x => x.No, no }, { x => x.Color, color } };
+        var dialog = await dialogs.ShowAsync<ConfirmDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
         return await dialog.Result is { Canceled: false };
     }
 }

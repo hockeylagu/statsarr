@@ -13,82 +13,78 @@
 
 @* One of the lists of files, with what to do about them. The dashboard and Library both have it. *@
 @if ((List == LibraryLists.Copies ? Copies.Count : Others.Count + Kept.Count) == 0) { @Empty }
-<div class="@(Full ? null : "long-list")">
-@if (List == LibraryLists.Copies)
-{
-    @foreach (var item in Copies)
-    {
-        <div class="panel-item" @key="item.Original">
-            <div>
-                <MudText Typo="Typo.body2">@FilePaths.Below(_root, item.Original)</MudText>
-                @foreach (var copy in item.Copies)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FilePaths.Below(_root, copy)</MudText>
-                }
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(item.Size)</MudText>
-            </div>
-            @if (!Files.ReadOnly)
-            {
-                <div class="row-actions">
-                    <RowAction Text="Hardlink" Icon="@Icons.Material.Filled.Link" Disabled="IsChanging" Label="@($"Hardlink the copies of {item.Original}")" OnClick="() => HardlinkAsync([item])" />
-                </div>
-            }
-        </div>
-    }
-}
 else
 {
-    @foreach (var item in Others)
-    {
-        <div class="panel-item" @key="item.Paths[0]">
-            <div>
-                <MudText Typo="Typo.body2">@item.Name</MudText>
-                @foreach (var folder in FoldersOf(item))
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
-                }
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size)</MudText>
-            </div>
-            @if (!Files.ReadOnly || List == LibraryLists.Unknown)
+    <PanelList Scroll="!Full" Count="ToDo" All="All">
+        @if (List == LibraryLists.Copies)
+        {
+            @foreach (var item in Copies)
             {
-                <div class="row-actions">
-                    @if (!Files.ReadOnly)
-                    {
-                        <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="IsChanging" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync([item])" />
-                    }
-                    @if (List == LibraryLists.Unknown)
-                    {
-                        <RowAction Text="Keep" Icon="@DecisionActions.KeepIcon" Disabled="_changing" Label="@($"Keep {item.Name}")" OnClick="() => KeepAsync(item)" />
-                    }
-                </div>
+                <PanelItem @key="item.Original">
+                    <ChildContent>
+                        <MudText Typo="Typo.body2">@FilePaths.Below(_root, item.Original)</MudText>
+                        @foreach (var copy in item.Copies)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@FilePaths.Below(_root, copy)</MudText>
+                        }
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(item.Size)</MudText>
+                    </ChildContent>
+                    <Actions>
+                        @if (!Files.ReadOnly)
+                        {
+                            <RowAction Text="Hardlink" Icon="@Icons.Material.Filled.Link" Disabled="IsChanging" Label="@($"Hardlink the copies of {item.Original}")" OnClick="() => HardlinkAsync([item])" />
+                        }
+                    </Actions>
+                </PanelItem>
             }
-        </div>
-    }
-    @foreach (var item in Kept)
+        }
+        else
+        {
+            @foreach (var item in Others)
+            {
+                <PanelItem @key="item.Paths[0]">
+                    <ChildContent>
+                        <MudText Typo="Typo.body2">@item.Name</MudText>
+                        @foreach (var folder in FoldersOf(item))
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
+                        }
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size)@(item.RecycledAt is { } at ? $" · {FormattingHelper.FormatAgo(at)}" : "")</MudText>
+                    </ChildContent>
+                    <Actions>
+                        @if (!Files.ReadOnly)
+                        {
+                            <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="IsChanging" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync([item])" />
+                        }
+                        @if (List == LibraryLists.Unknown)
+                        {
+                            <RowAction Text="Keep" Icon="@DecisionActions.KeepIcon" Disabled="_changing" Label="@($"Keep {item.Name}")" OnClick="() => KeepAsync(item)" />
+                        }
+                    </Actions>
+                </PanelItem>
+            }
+            @foreach (var item in Kept)
+            {
+                <PanelItem @key="item.Paths[0]">
+                    <ChildContent>
+                        <MudText Typo="Typo.body2">@item.Name</MudText>
+                        @foreach (var folder in FoldersOf(item))
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
+                        }
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size) · Kept@(string.IsNullOrWhiteSpace(item.Kept!.Notes) ? "" : $": {item.Kept.Notes}")@(item.Kept.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
+                    </ChildContent>
+                    <Actions>
+                        <RowAction Text="Stop keeping" Icon="@Icons.Material.Filled.Undo" Disabled="_changing" Label="@($"Stop keeping {item.Name}")" OnClick="() => UnkeepAsync(item)" />
+                    </Actions>
+                </PanelItem>
+            }
+        }
+    </PanelList>
+    @if (Files.ReadOnly && ToDo > 0)
     {
-        <div class="panel-item" @key="item.Paths[0]">
-            <div>
-                <MudText Typo="Typo.body2">@item.Name</MudText>
-                @foreach (var folder in FoldersOf(item))
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
-                }
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size) · Kept@(string.IsNullOrWhiteSpace(item.Kept!.Notes) ? "" : $": {item.Kept.Notes}")@(item.Kept.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
-            </div>
-            <div class="row-actions">
-                <RowAction Text="Stop keeping" Icon="@Icons.Material.Filled.Undo" Disabled="_changing" Label="@($"Stop keeping {item.Name}")" OnClick="() => UnkeepAsync(item)" />
-            </div>
-        </div>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary py-2">Set <strong>Data</strong> to Read/Write in Docker to change these here.</MudText>
     }
-}
-</div>
-@if (List == LibraryLists.Copies)
-{
-    @ForAll(Copies.Count, "Hardlink", Icons.Material.Filled.Link, () => HardlinkAsync(Copies))
-}
-else
-{
-    @ForAll(Others.Count, "Delete", Icons.Material.Filled.Delete, () => DeleteAsync(Others))
 }
 
 @code {
@@ -117,44 +113,42 @@ else
     private List<UnknownFile> Kept => Full && List == LibraryLists.Unknown ? [.. Files.Kept.Where(f => IsFound(f.Paths))] : [];
     private bool IsFound(IEnumerable<string> paths) => string.IsNullOrWhiteSpace(Search) || paths.Any(p => p.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    private RenderFragment ForAll(int count, string text, string icon, Func<Task> action) => @<text>
-        @if (Files.ReadOnly && count > 0)
-        {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary py-2">Set <strong>Data</strong> to Read/Write in Docker to change these here.</MudText>
-        }
-        else if (count > 1)
-        {
-            <div class="panel-more"><MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@icon" Class="row-action ml-auto" Disabled="IsChanging" OnClick="action">@text @(count == 2 ? "both" : $"all {count:N0}")</MudButton></div>
-        }
-    </text>;
+    private int ToDo => List == LibraryLists.Copies ? Copies.Count : Others.Count;
 
-    private async Task HardlinkAsync(List<MissingHardlink> items)
+    private RenderFragment? All => Files.ReadOnly ? null
+        : List == LibraryLists.Copies ? ForAll("Hardlink", Icons.Material.Filled.Link, () => HardlinkAsync(Copies))
+        : ForAll("Delete", Icons.Material.Filled.Delete, () => DeleteAsync(Others));
+
+    private RenderFragment ForAll(string text, string icon, Func<Task> action) =>
+        @<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@icon" Class="row-action ml-auto" Disabled="IsChanging" OnClick="action">@text @(ToDo == 2 ? "both" : $"all {ToDo:N0}")</MudButton>;
+
+    private Task HardlinkAsync(List<MissingHardlink> items)
     {
         var copies = items.SelectMany(i => i.Copies).ToList();
-        if (!await ConfirmDialog.AskAsync(Dialogs, copies.Count == 1 ? "Replace this copy with a hardlink?" : $"Replace these {copies.Count:N0} copies with hardlinks?",
-            $"Frees {FormattingHelper.FormatSize(items.Sum(i => i.Size))}. Every path stays. The files are compared completely first, which can take several minutes.",
-            "Hardlink", color: Color.Primary, items: copies)) return;
-        await ChangeFilesAsync(async () =>
+        return ChangeFilesAsync(copies.Count == 1 ? "Replace a copy with a hardlink" : $"Replace {copies.Count:N0} copies with hardlinks", new()
         {
-            var (made, problems) = await Hardlinks.ReplaceAsync(items);
-            if (made > 0) Snackbar.Add($"{Count(made, "copy", "copies")} replaced with {(made == 1 ? "a hardlink" : "hardlinks")}", Severity.Success);
-            foreach (var problem in problems.Take(3)) Snackbar.Add(problem, Severity.Error);
-            if (problems.Count > 3) Snackbar.Add($"{problems.Count - 3:N0} more failed. See Logs.", Severity.Error);
+            { d => d.Message, $"Frees {FormattingHelper.FormatSize(items.Sum(i => i.Size))}. Every path stays. The files are compared completely first, which can take several minutes." },
+            { d => d.Paths, copies }, { d => d.Yes, "Hardlink" }, { d => d.Icon, Icons.Material.Filled.Link }
+        }, async report =>
+        {
+            var (made, problems) = await Hardlinks.ReplaceAsync(items, report);
+            return new(made == 0 ? "" : $"{FormattingHelper.Count(made, "copy", "copies")} replaced with {(made == 1 ? "a hardlink" : "hardlinks")}", problems);
         });
     }
 
-    private async Task DeleteAsync(List<UnknownFile> items)
+    private Task DeleteAsync(List<UnknownFile> items)
     {
         var recycled = List == LibraryLists.Recycled;
-        var warning = recycled ? "" : " Check that no app outside of Statsarr uses them, such as another qBittorrent.";
         var paths = items.SelectMany(i => i.Paths).ToList();
         var size = items.Sum(i => i.Size);
-        if (!await ConfirmDialog.AskAsync(Dialogs, paths.Count == 1 ? "Delete this file?" : $"Delete these {paths.Count:N0} files?",
-            $"{(size > 0 ? $"Frees {FormattingHelper.FormatSize(size)}. " : "")}This can't be undone.{warning}", "Delete", items: paths)) return;
-        await ChangeFilesAsync(async () =>
+        return ChangeFilesAsync($"Delete {FormattingHelper.Count(paths.Count, "file")}", new()
         {
-            await (recycled ? Disk.DeleteRecycledAsync(paths) : Disk.DeleteAsync(paths));
-            Snackbar.Add($"{Count(paths.Count, "file", "files")} deleted", Severity.Success);
+            { d => d.Message, string.Join(" ", new[] { size > 0 ? $"Frees {FormattingHelper.FormatSize(size)}." : "", recycled ? "" : "Check that no app outside of Statsarr uses them, such as another qBittorrent." }.Where(s => s != "")) },
+            { d => d.Paths, paths }, { d => d.Yes, "Delete" }, { d => d.Icon, Icons.Material.Filled.Delete }, { d => d.Agree, DeleteDialog.Agree }
+        }, async report =>
+        {
+            await (recycled ? Disk.DeleteRecycledAsync(paths, report) : Disk.DeleteAsync(paths, report));
+            return new($"{FormattingHelper.Count(paths.Count, "file")} deleted", []);
         });
     }
 
@@ -182,24 +176,29 @@ else
         }
     }
 
-    private static string Count(int count, string one, string many) => $"{count:N0} {(count == 1 ? one : many)}";
-
-    private async Task ChangeFilesAsync(Func<Task> change)
+    private async Task ChangeFilesAsync(string title, DialogParameters<FileWorkDialog> parameters, Func<Action<FileStep>, Task<FileWorkDialog.Outcome>> change)
     {
+        var started = false;
         _changing = true;
         try
         {
-            await change();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Could not finish changing files on the disk");
-            Snackbar.Add(ex is DeletionStoppedException or IOException or UnauthorizedAccessException ? ex.Message : "Could not finish. See Logs.", Severity.Error);
+            started = await FileWorkDialog.RunAsync(Dialogs, Snackbar, title, parameters, async report =>
+            {
+                try
+                {
+                    return await change(report);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError(ex, "Could not finish changing files on the disk");
+                    return new("", [ex is DeletionStoppedException or IOException or UnauthorizedAccessException ? ex.Message : "Could not finish. See Logs."]);
+                }
+            });
         }
         finally
         {
             _changing = false;
         }
-        await OnChanged.InvokeAsync();
+        if (started) await OnChanged.InvokeAsync();
     }
 }

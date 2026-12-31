@@ -24,46 +24,44 @@
 
         @if (_recommended.Count > 0)
         {
-            <PanelRow Label="Suggested to delete" Value="@($"{Count(_recommended.Count, "title")}{(_savings > 0 ? $" · {FormattingHelper.FormatSize(_savings)}" : "")}")" />
-            @foreach (var item in _recommended.Take(Shown))
-            {
-                @Suggestion(item)
-            }
-        }
-
-        @if (_recommended.Count > 1)
-        {
-            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="panel-more">
-                @if (_recommended.Count > Shown)
-                {
-                    <MudLink Typo="Typo.body2" Href="matching?group=recommended">See all @_recommended.Count.ToString("N0")</MudLink>
-                }
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@DecisionActions.MarkIcon" Class="row-action ml-auto" Disabled="_marking"
-                           OnClick="() => MarkAsync(_recommended, true)">Mark @(_recommended.Count == 2 ? "both" : $"all {_recommended.Count:N0}")</MudButton>
-            </MudStack>
+            <PanelRow Label="Suggested to delete" Value="@($"{FormattingHelper.Count(_recommended.Count, "title")}{(_savings > 0 ? $" · {FormattingHelper.FormatSize(_savings)}" : "")}")" />
+            <PanelList Count="_recommended.Count" Href="matching?group=recommended">
+                <ChildContent>
+                    @foreach (var item in _recommended.Take(Shown))
+                    {
+                        @Suggestion(item)
+                    }
+                </ChildContent>
+                <All>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@DecisionActions.MarkIcon" Class="row-action ml-auto" Disabled="_marking"
+                               OnClick="() => MarkAsync(_recommended, true)">Mark @(_recommended.Count == 2 ? "both" : $"all {_recommended.Count:N0}")</MudButton>
+                </All>
+            </PanelList>
         }
 
         @if (_listWeaker)
         {
-            <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" />
-            @foreach (var item in _weakerItems.Take(Shown))
-            {
-                @Suggestion(item)
-            }
-            @More(_weakerItems.Count, "matching?group=weaker")
+            <PanelRow Label="Weaker suggestions" Value="@FormattingHelper.Count(_weaker, "title")" />
+            <PanelList Count="_weakerItems.Count" Href="matching?group=weaker">
+                @foreach (var item in _weakerItems.Take(Shown))
+                {
+                    @Suggestion(item)
+                }
+            </PanelList>
         }
 
         @if (_marked.Count > 0)
         {
             var size = _marked.Sum(m => m.Size);
-            <PanelRow Label="Marked for deletion" Value="@($"{Count(_marked.Count, "title")}{(size > 0 ? $" · {FormattingHelper.FormatSize(size)}" : "")}")"
+            <PanelRow Label="Marked for deletion" Value="@($"{FormattingHelper.Count(_marked.Count, "title")}{(size > 0 ? $" · {FormattingHelper.FormatSize(size)}" : "")}")"
                       Open="MarkedOpen" Controls="marked" OnToggle="() => _showMarked = !MarkedOpen" />
             <MudCollapse Expanded="MarkedOpen" id="marked">
+            <PanelList Count="_marked.Count" Href="matching?group=marked">
             @foreach (var item in _marked.Take(Shown))
             {
                 var entry = item.Row;
-                <div class="panel-item" @key="entry.Id">
-                    <div>
+                <PanelItem @key="entry.Id">
+                    <ChildContent>
                         <MudLink Href="@TitleLink.Cleanup(entry.FileName, entry.StableKey)">@item.Name</MudLink>
                         @* Something changed since it was marked, such as a new play. *@
                         @if (item.HeldBy is { } heldBy)
@@ -74,20 +72,20 @@
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@Seasons(item)@FormattingHelper.FormatSize(item.Size)</MudText>
                         }
-                    </div>
-                    <div class="row-actions">
+                    </ChildContent>
+                    <Actions>
                         <RowAction Text="Delete" Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Disabled="_deleting" Label="@($"Delete {item.Name}")" OnClick="() => DeleteAsync(item)" />
                         <RowAction Text="Unmark" Icon="@Icons.Material.Filled.Undo" Disabled="_marking" Label="@($"Unmark {item.Name}")" OnClick="() => MarkAsync([item], false)" />
-                    </div>
-                </div>
+                    </Actions>
+                </PanelItem>
             }
-            @More(_marked.Count, "matching?group=marked")
+            </PanelList>
             </MudCollapse>
         }
 
         @if (Disk.Copies.Count > 0)
         {
-            <PanelRow Label="Copies that could be hardlinks" Value="@($"{Count(Disk.Copies.Count, "file")} · {FormattingHelper.FormatSize(Disk.Copies.Sum(m => m.Size))}")"
+            <PanelRow Label="Copies that could be hardlinks" Value="@($"{FormattingHelper.Count(Disk.Copies.Count, "file")} · {FormattingHelper.FormatSize(Disk.Copies.Sum(m => m.Size))}")"
                       Open="_showHardlinks" Controls="missing-hardlinks" OnToggle="() => _showHardlinks = !_showHardlinks" />
             <MudCollapse Expanded="_showHardlinks" id="missing-hardlinks">
                 <DiskFileList List="@LibraryLists.Copies" Files="Disk" OnChanged="OnChanged" />
@@ -100,11 +98,11 @@
                 <DiskFileList List="@LibraryLists.Unknown" Files="Disk" OnChanged="OnChanged" />
             </MudCollapse>
         }
-        @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@Count(_weaker, "title")" Href="matching?group=weaker" /> }
-        @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@Count(_favorites, "title")" Href="matching?group=favorites" /> }
-        @if (_seeding > 0) { <PanelRow Label="Kept while seeding" Value="@($"{Count(_seeding, "title")}{(_seedingSize > 0 ? $" · {FormattingHelper.FormatSize(_seedingSize)}" : "")}")" Href="matching?group=seeding" /> }
+        @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@FormattingHelper.Count(_weaker, "title")" Href="matching?group=weaker" /> }
+        @if (_favorites > 0) { <PanelRow Label="Rewatched, consider keeping" Value="@FormattingHelper.Count(_favorites, "title")" Href="matching?group=favorites" /> }
+        @if (_seeding > 0) { <PanelRow Label="Kept while seeding" Value="@($"{FormattingHelper.Count(_seeding, "title")}{(_seedingSize > 0 ? $" · {FormattingHelper.FormatSize(_seedingSize)}" : "")}")" Href="matching?group=seeding" /> }
         @* The reasons are in Needs attention. *@
-        @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@Count(_paused, "title")" /> }
+        @if (_paused > 0) { <PanelRow Label="Not suggested: sync out of date" Value="@FormattingHelper.Count(_paused, "title")" /> }
         @* Not a suggestion: it empties itself. *@
         @if (Disk.Recycled.Count > 0)
         {
@@ -116,24 +114,24 @@
         @if (Cleaned.Count > 0)
         {
             var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
-            <PanelRow Label="Cleaned up" Value="@(freed.Count > 0 ? $"{Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(c => c.Bytes))}" : $"{Cleaned.Count:N0} waiting")"
+            <PanelRow Label="Cleaned up" Value="@(freed.Count > 0 ? $"{FormattingHelper.Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(c => c.Bytes))}" : $"{Cleaned.Count:N0} waiting")"
                       Open="_showCleaned" Controls="cleaned" OnToggle="() => _showCleaned = !_showCleaned" />
             <MudCollapse Expanded="_showCleaned" id="cleaned">
-            <div class="long-list">
+            <PanelList Scroll="true">
             @foreach (var item in Cleaned)
             {
-                <div class="py-1" style="overflow-wrap:anywhere">
-                    <MudText Typo="Typo.body1">@item.Title</MudText>
+                <PanelItem>
+                    <MudText Typo="Typo.body2">@item.Title</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @FormattingHelper.FormatSize(item.Bytes)@(item.Seasons > 1 ? $" · {item.Seasons} seasons" : "") · @item.Date.ToLocalTime().ToString("yyyy-MM-dd")@(item.Reason != null ? $" · {item.Reason}" : "")
+                        @FormattingHelper.FormatSize(item.Bytes)@(item.Seasons > 1 ? $" · {item.Seasons} seasons" : "") · @FormattingHelper.FormatAgo(item.Date)@(item.Reason != null ? $" · {item.Reason}" : "")
                     </MudText>
                     @if (item.State != CleanedState.Freed)
                     {
                         <MudText Typo="Typo.body2" Color="@(item.State == CleanedState.StillOnDisk ? Color.Warning : Color.Default)">@(item.State == CleanedState.StillOnDisk ? "Files still on disk" : "Waiting for a file scan")</MudText>
                     }
-                </div>
+                </PanelItem>
             }
-            </div>
+            </PanelList>
             </MudCollapse>
         }
     </MudPaper>
@@ -151,27 +149,20 @@
     /// <summary>The dashboard only shows the start of each list. Matching has the rest, in the same order.</summary>
     private const int Shown = CardHeight.Shown;
 
-    private static RenderFragment More(int count, string href) => @<text>
-        @if (count > Shown)
-        {
-            <div class="panel-more"><MudLink Typo="Typo.body2" Href="@href">See all @count.ToString("N0")</MudLink></div>
-        }
-    </text>;
-
     private RenderFragment Suggestion(CleanupItem item) =>
-        @<div class="panel-item" @key="item.Row.Id">
-          <div>
+        @<PanelItem @key="item.Row.Id">
+          <ChildContent>
             <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@FormattingHelper.KeepLastTogether(item.Name)</MudLink>
             @* The title opens in Library, which has the rest. *@
             <MudText Typo="Typo.body2" Class="mud-text-secondary panel-facts" title="@($"{Seasons(item)}{item.Reason}")">
                 <span><MudText Inline="true" Typo="Typo.body2" Color="@Verdict.ColorOf(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "")</span><span class="fact-dot"> · </span><span>@item.ShortReason</span>
             </MudText>
-          </div>
-          <div class="row-actions">
+          </ChildContent>
+          <Actions>
               <RowAction Text="Mark for deletion" Icon="@DecisionActions.MarkIcon" Disabled="_marking" Label="@($"Mark {item.Name} for deletion")" OnClick="() => MarkAsync([item], true)" />
               <RowAction Text="Keep" Icon="@DecisionActions.KeepIcon" Label="@($"Keep {item.Name}")" OnClick="() => KeepAsync(item)" />
-          </div>
-        </div>;
+          </Actions>
+        </PanelItem>;
 
     // Hidden at once, while the suggestions are calculated again.
     private readonly HashSet<(string, string)> _removed = [];
@@ -209,9 +200,7 @@
         + (_marked.Count == 0 ? 0 : _recommended.Count == 0 && !_listWeaker ? CardHeight.List(_marked.Count, false) : CardHeight.Lines(1))
         + CardHeight.Lines(new[] { Disk.Copies.Count, Disk.Unknown.Count, _listWeaker ? 0 : _weaker, _favorites, _seeding, _paused, Disk.Recycled.Count, Cleaned.Count }.Count(n => n > 0));
 
-    private static string Total(List<UnknownFile> files) => $"{Count(files.Sum(f => f.Paths.Count), "file")} · {FormattingHelper.FormatSize(files.Sum(f => f.Size))}";
-    private static string Count(int count, string unit) => $"{count:N0} {unit}{(count == 1 ? "" : "s")}";
-
+    private static string Total(List<UnknownFile> files) => $"{FormattingHelper.Count(files.Sum(f => f.Paths.Count), "file")} · {FormattingHelper.FormatSize(files.Sum(f => f.Size))}";
     private static string Seasons(CleanupItem item) => item.Seasons > 1 ? $"{item.Seasons} seasons · " : item.Versions > 1 ? $"{item.Versions} versions · " : "";
 
     private void Summarize()

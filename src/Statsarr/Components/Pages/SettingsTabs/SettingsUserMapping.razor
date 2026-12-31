@@ -124,6 +124,7 @@
         {
             options.Action = "Undo";
             options.VisibleStateDuration = 10_000;
+            options.RequireInteraction = false;
             options.OnClick = _ => InvokeAsync(async () =>
             {
                 await LinkAsync(mapping.SeerUsername, mapping.TautulliUsername);

@@ -1,0 +1,20 @@
+@* The rows of a list in a card, and how it ends. All space around the rows is set here. *@
+<MudStack Spacing="4" Class="@($"pt-2 {(PanelMore.Shows(Count, Shown, Href, EveryChanged, All) ? "" : "pb-2")} {(Scroll ? "long-list" : "")}")">
+    @ChildContent
+</MudStack>
+<PanelMore Count="Count" Shown="Shown" Href="@Href" Every="Every" EveryChanged="EveryChanged" All="All" />
+
+@code {
+    /// <summary>Each row is a <see cref="PanelItem"/>.</summary>
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    /// <summary>On a large screen it gets its own scrollbar when it is long.</summary>
+    [Parameter] public bool Scroll { get; set; }
+
+    // See PanelMore.
+    [Parameter] public int Count { get; set; }
+    [Parameter] public int Shown { get; set; } = CardHeight.Shown;
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public bool Every { get; set; }
+    [Parameter] public EventCallback<bool> EveryChanged { get; set; }
+    [Parameter] public RenderFragment? All { get; set; }
+}

@@ -8,22 +8,36 @@ public class HardlinkMaker(IFileScannerService scanner, SyncMonitor monitor, ILo
     private const int BufferSize = 4 * 1024 * 1024;
     private static readonly SemaphoreSlim Lock = new(1, 1);
 
+    /// <param name="onStep">Told what is compared, and how much of all the data is behind it.</param>
     /// <returns>How many paths are hardlinks now, and why the others are not.</returns>
-    public async Task<(int Made, List<string> Problems)> ReplaceAsync(IReadOnlyCollection<MissingHardlink> items)
+    public async Task<(int Made, List<string> Problems)> ReplaceAsync(IReadOnlyCollection<MissingHardlink> items, Action<FileStep>? onStep = null)
     {
         var made = 0;
         var problems = new List<string>();
         await monitor.RunAsync("Hardlinks", null, async run =>
         {
+            // The sizes say how long each one takes.
+            var sizes = items.ToDictionary(i => i, i => SizeOf(i.Original));
+            var (done, total, number, count) = (0L, items.Sum(i => sizes[i] * i.Copies.Count), 0, items.Sum(i => i.Copies.Count));
+            void Report(string text, string? detail, long at)
+            {
+                var step = new FileStep(text, at, total);
+                run.Report(new SyncProgress { Operation = "Comparing copies...", Current = (int)step.Percent, Total = 100, Detail = detail ?? "" });
+                onStep?.Invoke(step);
+            }
+
             await Lock.WaitAsync();
             try
             {
                 foreach (var item in items)
                     foreach (var copy in item.Copies)
                     {
+                        var (name, size, before) = (Path.GetFileName(copy), sizes[item], done);
+                        var text = $"Comparing {name}{FileStep.Of(++number, count)}";
+                        Report(text, name, before);
                         try
                         {
-                            Replace(item.Original, copy, part => run.Report(new SyncProgress { Operation = "Comparing copies...", Current = part, Total = 100, Detail = Path.GetFileName(copy) }));
+                            Replace(item.Original, copy, part => Report(text, name, before + size / 100 * part));
                             made++;
                             logger.LogInformation("Replaced {Copy} by a hardlink to {Original}", copy, item.Original);
                         }
@@ -32,13 +46,21 @@ public class HardlinkMaker(IFileScannerService scanner, SyncMonitor monitor, ILo
                             logger.LogWarning(ex, "Could not replace {Copy} by a hardlink to {Original}", copy, item.Original);
                             problems.Add($"{Path.GetFileName(copy)}: {ex.Message}");
                         }
+                        done += size;
                     }
+                Report("Updating the list", null, total);
                 await scanner.UpdateFilesAsync([.. items.SelectMany(i => i.Copies.Append(i.Original))]);
             }
             finally { Lock.Release(); }
             return null;
         });
         return (made, problems);
+    }
+
+    private static long SizeOf(string path)
+    {
+        try { return new FileInfo(path).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0; }
     }
 
     /// <summary>The copy only goes after the hardlink is in its place. When a step fails, the copy is put back.</summary>

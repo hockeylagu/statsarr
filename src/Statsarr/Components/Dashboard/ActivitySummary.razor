@@ -134,20 +134,20 @@
         {
             var details = await Insights.LoadDetailsAsync(Days);
             if (!ReferenceEquals(source, _source)) return; // Another period was chosen meanwhile.
-            _added = details.Added.Select(t => new ActivityList.Row(t.Title, $"{(t.Items > 0 ? $"{Count(t.Items, "episode")} · " : "")}{Day(t.Latest)}", Key: t.Key)).ToList();
-            _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{Count(t.Viewers, "viewer")} · {Count(t.Items, "play")}", Key: t.Key)).ToList();
-            _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {Count(v.Plays, "play")}")).ToList();
-            _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {Day(r.CreatedAt)}", r.InLibrary, r.Key)).ToList();
+            _added = details.Added.Select(t => new ActivityList.Row(t.Title, $"{(t.Items > 0 ? $"{FormattingHelper.Count(t.Items, "episode")} · " : "")}{FormattingHelper.FormatAgo(t.Latest)}", Key: t.Key, Hint: FormattingHelper.FormatDate(t.Latest))).ToList();
+            _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{FormattingHelper.Count(t.Viewers, "viewer")} · {FormattingHelper.Count(t.Items, "play")}", Key: t.Key)).ToList();
+            _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {FormattingHelper.Count(v.Plays, "play")}")).ToList();
+            _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {FormattingHelper.FormatAgo(r.CreatedAt)}", r.InLibrary, r.Key, Hint: FormattingHelper.FormatDate(r.CreatedAt))).ToList();
             _waiting = source.Waiting.Select(r => new ActivityList.Row(r.Title,
-                $"{(r.Failed ? "Failed · " : "")}{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.User} · {Day(r.CreatedAt)}", Page: r.Url)).ToList();
-            _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · since {Day(m.Since)}", m.Url != null, Page: m.Url)).ToList();
+                $"{(r.Failed ? "Failed · " : "")}{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.User} · {FormattingHelper.FormatAgo(r.CreatedAt)}", Page: r.Url, Hint: FormattingHelper.FormatDate(r.CreatedAt))).ToList();
+            _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · {FormattingHelper.FormatAgo(m.Since)}", m.Url != null, Page: m.Url, Hint: $"Since {FormattingHelper.FormatDate(m.Since)}")).ToList();
             _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
                 g.What + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
                 Key: g.Key, Hint: g.Copy)).ToList();
             var start = DateTime.UtcNow.AddDays(-Days);
             _removed = source.Removed.Where(r => r.RemovedAt >= start).Select(r => new ActivityList.Row(r.Title,
-                $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {Day(r.RemovedAt)}",
-                r.InLibrary, r.Key, Hint: $"Last seen {Day(r.LastSeenAt)}")).ToList();
+                $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {FormattingHelper.FormatAgo(r.RemovedAt)}",
+                r.InLibrary, r.Key, Hint: $"Removed {FormattingHelper.FormatDate(r.RemovedAt)}, last seen {FormattingHelper.FormatDate(r.LastSeenAt)}")).ToList();
             _loaded = true;
             _failed = false;
         }
@@ -161,8 +161,4 @@
             _loading = false;
         }
     }
-
-    private static string Count(int n, string noun) => $"{n:N0} {noun}{(n == 1 ? "" : "s")}";
-
-    private static string Day(DateTime utc) => $"{utc.ToLocalTime():yyyy-MM-dd}";
 }

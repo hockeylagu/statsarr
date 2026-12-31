@@ -38,6 +38,12 @@ public static class FormattingHelper
         static string Month(DateTime utc) => utc.ToLocalTime().ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Such as "1 file", "1,200 files" or, with its own plural, "2 copies".</summary>
+    public static string Count(int n, string one, string? many = null) => $"{n:N0} {(n == 1 ? one : many ?? $"{one}s")}";
+
+    /// <summary>Such as S01E02.</summary>
+    public static string Episode(int season, int episode) => $"S{season:00}E{episode:00}";
+
     /// <summary>Days up to two months, then months up to two years, then years. Rounded down.</summary>
     public static string FormatDays(double days) => (int)days switch
     {
@@ -48,6 +54,14 @@ public static class FormattingHelper
     };
 
     public static string FormatAgo(DateTime utc) => (DateTime.UtcNow - utc).TotalDays is var days and >= 1 ? $"{FormatDays(days)} ago" : "today";
+
+    /// <summary>When a season starts, such as "airs in 48 days". One without files can have started already.</summary>
+    public static string FormatAirs(DateTime utc) => (utc - DateTime.UtcNow).TotalDays switch
+    {
+        >= 1 and var days => $"airs in {FormatDays(days)}",
+        <= -1 and var days => $"aired {FormatDays(-days)} ago",
+        _ => "airs today"
+    };
 
     /// <summary>For something that just happened, such as a sync.</summary>
     public static string FormatSince(DateTime utc) => (DateTime.UtcNow - utc) switch

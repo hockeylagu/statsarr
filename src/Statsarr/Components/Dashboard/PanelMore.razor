@@ -1,0 +1,34 @@
+@* What a list in a card ends with: the way to the rest of it, and the button for all of it. *@
+@if (Shows(Count, Shown, Href, EveryChanged, All))
+{
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="panel-more py-3">
+        @if (Count > Shown && Href != null)
+        {
+            <MudLink Typo="Typo.body2" Href="@Href">See all @Count.ToString("N0")</MudLink>
+        }
+        else if (Count > Shown && EveryChanged.HasDelegate)
+        {
+            <button type="button" class="link-button" @onclick="() => EveryChanged.InvokeAsync(!Every)" aria-expanded="@(Every ? "true" : "false")">@(Every ? "Show fewer" : $"See all {Count:N0}")</button>
+        }
+        @if (Count > 1)
+        {
+            @All
+        }
+    </MudStack>
+}
+
+@code {
+    [Parameter, EditorRequired] public int Count { get; set; }
+    /// <summary>How many of them the list shows at first.</summary>
+    [Parameter] public int Shown { get; set; } = CardHeight.Shown;
+    /// <summary>The page with all of them.</summary>
+    [Parameter] public string? Href { get; set; }
+    /// <summary>Without a page, the list itself opens to all of them.</summary>
+    [Parameter] public bool Every { get; set; }
+    [Parameter] public EventCallback<bool> EveryChanged { get; set; }
+    /// <summary>The button for all of them. One row has its own.</summary>
+    [Parameter] public RenderFragment? All { get; set; }
+
+    public static bool Shows(int count, int shown, string? href, EventCallback<bool> every, RenderFragment? all) =>
+        all != null && count > 1 || count > shown && (href != null || every.HasDelegate);
+}

@@ -117,7 +117,7 @@
                 }
                 else
                 {
-                    <MudCheckBox @bind-Value="_sure" Size="Size.Small" Dense="true" Color="Color.Error" Disabled="_busy" Label="Delete for good. This can't be undone." />
+                    <MudCheckBox @bind-Value="_sure" Size="Size.Small" Dense="true" Color="Color.Error" Disabled="_busy" Label="@Agree" />
                 }
             </div>
         }
@@ -144,6 +144,8 @@
 
 @code {
     private const int MaxPaths = 3;
+    /// <summary>What has to be ticked before anything is deleted.</summary>
+    public const string Agree = "Delete for good. This can't be undone.";
 
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
@@ -191,7 +193,7 @@
         DeletionStage.Checking => "Checking what is gone",
         DeletionStage.WaitingForFiles => "Waiting for the files to go",
         _ when step.Places.First() is { App: not "qBittorrent" } place => $"Deleting in {NameOf(place)}",
-        _ => $"Deleting {step.Places.Count:N0} {(step.Places.Count == 1 ? "torrent" : "torrents")} in qBittorrent"
+        _ => $"Deleting {FormattingHelper.Count(step.Places.Count, "torrent")} in qBittorrent"
     };
 
     // The deletion goes on when the dialog is closed.

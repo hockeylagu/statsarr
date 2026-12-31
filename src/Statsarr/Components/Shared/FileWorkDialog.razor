@@ -1,0 +1,115 @@
+@using Statsarr.Services
+@implements IDisposable
+@* Asks before files on the disk are changed, and stays open to show how far it is. Closing it does not stop the work. *@
+<MudDialog>
+    <DialogContent>
+        @if (_outcome is { } outcome)
+        {
+            <div role="status">
+                @if (outcome.Done != "")
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Success">@outcome.Done</MudText>
+                }
+                @foreach (var problem in outcome.Problems.Take(MaxProblems))
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2 break-any">@problem</MudText>
+                }
+                @if (outcome.Problems.Count > MaxProblems)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-2">@((outcome.Problems.Count - MaxProblems).ToString("N0")) more failed. See Logs.</MudText>
+                }
+            </div>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">@Message</MudText>
+            <FilePaths Paths="Paths" Collapse="true" />
+            @* The space is kept for the progress, so the buttons stay where they are. *@
+            <div class="delete-sure d-flex flex-column justify-center mt-2" role="status">
+                @if (_step is { } step)
+                {
+                    <MudText Typo="Typo.body2" Class="break-any">@step.Text</MudText>
+                    <MudProgressLinear Color="Color.Primary" Value="@step.Percent" Class="mt-2" aria-label="@Yes" />
+                }
+                else if (Agree != null)
+                {
+                    <MudCheckBox @bind-Value="_sure" Size="Size.Small" Dense="true" Color="Color.Error" Label="@Agree" />
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_outcome != null)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="() => Dialog.Close()">Close</MudButton>
+        }
+        else
+        {
+            <MudButton OnClick="() => Dialog.Close()">@(_step == null ? "Cancel" : "Close")</MudButton>
+            <MudButton Color="@(Agree == null ? Color.Primary : Color.Error)" Variant="Variant.Filled" StartIcon="@Icon" Disabled="@(_step != null || !IsAgreed)" OnClick="StartAsync">@Yes</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int MaxProblems = 3;
+
+    /// <summary>What was done, and what failed.</summary>
+    public sealed record Outcome(string Done, IReadOnlyList<string> Problems);
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    /// <summary>The files it is about.</summary>
+    [Parameter, EditorRequired] public IReadOnlyCollection<string> Paths { get; set; } = [];
+    /// <summary>What the filled button does, in one word.</summary>
+    [Parameter, EditorRequired] public string Yes { get; set; } = "";
+    [Parameter] public string? Icon { get; set; }
+    /// <summary>What has to be ticked first, when something is lost.</summary>
+    [Parameter] public string? Agree { get; set; }
+    /// <summary>Must not throw: a failure is an outcome too.</summary>
+    [Parameter, EditorRequired] public Func<Action<FileStep>, Task<Outcome>> Work { get; set; } = null!;
+
+    private FileStep? _step;
+    private Outcome? _outcome;
+    private bool _sure, _closed;
+
+    private bool IsAgreed => Agree == null || _sure;
+
+    private async Task StartAsync()
+    {
+        // A second click can arrive before the button is disabled.
+        if (_step != null || _outcome != null || !IsAgreed) return;
+        _step = new("Starting", 0, 1);
+        _outcome = await Work(Show);
+    }
+
+    private void Show(FileStep step)
+    {
+        if (_closed) return;
+        _ = InvokeAsync(() =>
+        {
+            _step = step;
+            StateHasChanged();
+        });
+    }
+
+    /// <summary>Returns once the work is done, also when the dialog was closed before that. Then a message says how it went.</summary>
+    /// <returns>Whether it was started.</returns>
+    public static async Task<bool> RunAsync(IDialogService dialogs, ISnackbar snackbar, string title, DialogParameters<FileWorkDialog> parameters, Func<Action<FileStep>, Task<Outcome>> work)
+    {
+        Task<Outcome>? running = null;
+        parameters.Add(d => d.Work, report => running = work(report));
+        var dialog = await dialogs.ShowAsync<FileWorkDialog>(title, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        await dialog.Result;
+        if (running == null) return false;
+        var seen = running.IsCompleted;
+        var outcome = await running;
+        if (seen) return true;
+        if (outcome.Done != "") snackbar.Add(outcome.Done, Severity.Success);
+        foreach (var problem in outcome.Problems.Take(MaxProblems)) snackbar.Add(problem, Severity.Error);
+        if (outcome.Problems.Count > MaxProblems) snackbar.Add($"{outcome.Problems.Count - MaxProblems:N0} more failed. See Logs.", Severity.Error);
+        return true;
+    }
+
+    public void Dispose() => _closed = true;
+}

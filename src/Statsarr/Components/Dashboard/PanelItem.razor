@@ -1,0 +1,13 @@
+@* A row of a list in a card: what it is, and its buttons at the end. *@
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="2" Class="panel-item">
+    <div>@ChildContent</div>
+    @if (Actions != null)
+    {
+        <div class="row-actions">@Actions</div>
+    }
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

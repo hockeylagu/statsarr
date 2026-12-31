@@ -8,7 +8,8 @@ namespace Statsarr.Services;
 
 /// <param name="Paths">Every path that goes, also the hardlinks between them.</param>
 /// <param name="Kept">Someone chose to keep it.</param>
-public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null)
+/// <param name="RecycledAt">When the last of it was put in a recycle bin, when that is known.</param>
+public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null, DateTime? RecycledAt = null)
 {
     /// <summary>What to keep: each file by its name, so it stays kept in another folder.</summary>
     public List<MatchedMediaRecord> KeepRows => [.. Paths.Select(p => Path.GetFileName(p)).DistinctBy(KeyOf).Select(name => new MatchedMediaRecord { FileName = name, StableKey = KeyOf(name) })];
@@ -54,7 +55,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     });
 
     /// <summary>Deletes these paths, which have to be in a recycle bin.</summary>
-    public Task DeleteRecycledAsync(IReadOnlyCollection<string> paths) => Task.Run(async () =>
+    public Task DeleteRecycledAsync(IReadOnlyCollection<string> paths, Action<FileStep>? onStep = null) => Task.Run(async () =>
     {
         await Lock.WaitAsync();
         try
@@ -64,14 +65,14 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
             foreach (var path in paths)
                 if (!recycled.TryGetValue(path, out var file) || GoneFiles.OnDisk(path) != false && !IsSame(file))
                     throw new DeletionStoppedException($"Nothing was deleted: {Path.GetFileName(path)} changed since the last scan.");
-            await DeleteFilesAsync(db, paths, "from a recycle bin");
+            await DeleteFilesAsync(db, paths, "from a recycle bin", onStep);
         }
         finally { Lock.Release(); }
     });
 
     /// <summary>Deletes these paths. Nothing is deleted when one of them is known by now, or changed.</summary>
     /// <exception cref="DeletionStoppedException">It was not safe, with the reason.</exception>
-    public Task DeleteAsync(IReadOnlyCollection<string> paths) => Task.Run(async () =>
+    public Task DeleteAsync(IReadOnlyCollection<string> paths, Action<FileStep>? onStep = null) => Task.Run(async () =>
     {
         await Lock.WaitAsync();
         try
@@ -83,6 +84,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
             var live = new List<string>();
             foreach (var app in await db.QbittorrentInstances.AsNoTracking().ToListAsync())
             {
+                onStep?.Invoke(new($"Checking {(app.Name.Contains("qBittorrent", StringComparison.OrdinalIgnoreCase) ? app.Name : $"qBittorrent ({app.Name})")}", 0, paths.Count));
                 try
                 {
                     var cookie = await qbittorrent.LoginAsync(app.Url, app.Username, app.Password);
@@ -104,17 +106,18 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
                     throw new DeletionStoppedException($"Nothing was deleted: {Path.GetFileName(path)} changed in the last day or since the last scan.");
             }
 
-            await DeleteFilesAsync(db, paths, "which no app knows");
+            await DeleteFilesAsync(db, paths, "which no app knows", onStep);
         }
         finally { Lock.Release(); }
     });
 
-    private async Task DeleteFilesAsync(AppDbContext db, IReadOnlyCollection<string> paths, string why)
+    private async Task DeleteFilesAsync(AppDbContext db, IReadOnlyCollection<string> paths, string why, Action<FileStep>? onStep)
     {
         try
         {
-            foreach (var path in paths)
+            foreach (var (index, path) in paths.Index())
             {
+                onStep?.Invoke(new($"Deleting {Path.GetFileName(path)}{FileStep.Of(index + 1, paths.Count)}", index, paths.Count));
                 // It can be gone already, with its folder.
                 if (GoneFiles.OnDisk(path) == false) continue;
                 File.Delete(path);
@@ -123,6 +126,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         }
         finally
         {
+            onStep?.Invoke(new("Updating the list", paths.Count, paths.Count));
             var root = Path.GetFullPath(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstAsync());
             foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct().Where(f => Parts(Path.GetRelativePath(root, f)).Length > 2 && !IsRecycleBin(Path.GetFileName(f)))) RemoveIfEmpty(folder);
             await scanner.UpdateFilesAsync(paths);
@@ -159,7 +163,17 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     }
 
     public static List<FileRecord> FindRecycled(IEnumerable<FileRecord> files, string root) =>
-        files.Where(f => f.Identity != null && Parts(Path.GetRelativePath(root, f.FilePath)).SkipLast(1).Any(IsRecycleBin)).ToList();
+        files.Where(f => f.Identity != null && IsRecycled(root, f.FilePath)).ToList();
+
+    private static bool IsRecycled(string root, string path) => Parts(Path.GetRelativePath(root, path)).SkipLast(1).Any(IsRecycleBin);
+
+    /// <summary>Radarr, Sonarr and qBit Manage date a file when they put it there, because they empty the bin by that date.</summary>
+    internal static DateTime? RecycledAt(string root, string path)
+    {
+        if (!IsRecycled(root, path)) return null;
+        try { return File.GetLastWriteTimeUtc(path) is { Year: > 1970 } at ? at : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     // Such as .RecycleBin, $RECYCLE.BIN, #recycle and .Trash-1000.
     internal static bool IsRecycleBin(string folder) => folder[0] is '.' or '$' or '#'
@@ -231,7 +245,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         .GroupBy(g => Path.GetDirectoryName(g.OrderBy(f => f.FilePath, StringComparer.Ordinal).First().FilePath)!)
         .SelectMany(folder => folder.Count() > 1 && LooksLikeRelease(folder) ? [folder.ToList()] : folder.Select(g => new List<IGrouping<string?, FileRecord>> { g }).ToList())
         .Select(g => new UnknownFile(g.Count == 1 ? Path.GetFileName(g[0].First().FilePath) : NameOf(Path.GetDirectoryName(g[0].OrderBy(f => f.FilePath, StringComparer.Ordinal).First().FilePath)!),
-            [.. g.SelectMany(f => f).Select(f => f.FilePath).Order(StringComparer.Ordinal)], g.Sum(f => f.Count() >= f.Max(x => x.HardlinkCount) ? f.First().Allocated : 0)))
+            [.. g.SelectMany(f => f).Select(f => f.FilePath).Order(StringComparer.Ordinal)], g.Sum(f => f.Count() >= f.Max(x => x.HardlinkCount) ? f.First().Allocated : 0), RecycledAt: g.SelectMany(f => f).Max(f => f.RecycledAt)))
         .OrderByDescending(f => f.Size).ToList();
 
     // Not a folder that holds many downloads, such as torrents/movies-4k. The files of a release start like its folder.

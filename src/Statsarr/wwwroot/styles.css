@@ -87,30 +87,12 @@
     margin-inline: 4px 0;
 }
 
-.panel-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-block: 8px;
-}
-
 .panel-item > :first-child {
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
-.panel-more {
-    display: flex;
-    align-items: center;
-    min-height: 37px;
-}
-
-/* As high as the other small buttons, and centred between the lines. */
-.panel-more:has(.mud-button-root) {
-    min-height: 44px;
-}
-
+/* As high as the other small buttons. */
 .panel-more .mud-button-root.row-action {
     position: relative;
     min-height: 32px;
@@ -496,8 +478,7 @@ h1:focus {
         border-top: 1px solid var(--mud-palette-lines-default);
     }
 
-    .library-gaps > .mud-typography-h6,
-    .panel-card > .mud-stack:first-child {
+    .library-gaps > .mud-typography-h6 {
         margin-bottom: 8px !important;
     }
 

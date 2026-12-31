@@ -16,7 +16,7 @@
         <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Next seasons</MudText>
         @if (_count > 0)
         {
-            <PanelRow Label="Nobody finished the latest season" Value="@Count(_count)" />
+            <PanelRow Label="Nobody finished the latest season" Value="@FormattingHelper.Count(_count, "show")" />
         }
         @if (_failed)
         {
@@ -28,53 +28,65 @@
         }
         else
         {
-            @foreach (var item in _stop.Take(Shown))
-            {
-                @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.Size > 0 ? $"{item.LastPlayed}{(item.LastPlayed != null ? " · " : "")}{FormattingHelper.FormatSize(item.Size)}" : item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepMonitored)
-            }
-            @End(_stop.Count, @<MudLink Typo="Typo.body2" Href="matching?group=unmonitor">See all @_stop.Count.ToString("N0")</MudLink>,
-                @<MonitorButton Shows="@([.. _stop.Select(i => i.Series).OfType<SonarrSeriesRecord>().Where(s => s.CanUnmonitorNext)])" OnChanged="OnChanged" />)
+            <PanelList Count="_stop.Count" Href="matching?group=unmonitor">
+                <ChildContent>
+                    @foreach (var item in _stop.Take(Shown))
+                    {
+                        @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.When == "" ? null : item.When, item.Reason, item.Series, KeepDialog.KeepMonitored)
+                    }
+                </ChildContent>
+                <All><MonitorButton Shows="@([.. _stop.Select(i => i.Series).OfType<SonarrSeriesRecord>().Where(s => s.CanUnmonitorNext)])" OnChanged="OnChanged" /></All>
+            </PanelList>
         }
         @if (_start.Count > 0)
         {
             var fitting = Fitting;
             var open = _showStart ?? fitting > 0;
             var shown = fitting > 0 ? fitting : Shown;
-            <PanelRow Label="Watched, next one not monitored" Value="@Count(_start.Count)"
+            <PanelRow Label="Watched, next one not monitored" Value="@FormattingHelper.Count(_start.Count, "show")"
                       Open="open" Controls="shows-to-start" OnToggle="() => _showStart = !open" />
             <MudCollapse Expanded="open" id="shows-to-start">
-                @foreach (var item in _start.Take(_everyStart ? int.MaxValue : shown))
-                {
-                    @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
-                }
-                @End(_start.Count, Toggle(_start.Count, _everyStart, () => _everyStart = !_everyStart),
-                    @<MonitorButton Shows="@([.. _start.Select(i => i.Series).OfType<SonarrSeriesRecord>()])" Monitor="true" OnChanged="OnChanged" />, shown)
+                <PanelList Count="_start.Count" Shown="shown" @bind-Every="_everyStart">
+                    <ChildContent>
+                        @foreach (var item in _start.Take(_everyStart ? int.MaxValue : shown))
+                        {
+                            @Row(item.Title, Link(item.Title, item.Series), item.Progress, item.LastPlayed, item.Reason, item.Series, KeepDialog.KeepUnmonitored, true)
+                        }
+                    </ChildContent>
+                    <All><MonitorButton Shows="@([.. _start.Select(i => i.Series).OfType<SonarrSeriesRecord>()])" Monitor="true" OnChanged="OnChanged" /></All>
+                </PanelList>
             </MudCollapse>
         }
         @if (_finished.Count > 0)
         {
-            <PanelRow Label="Ended, all downloaded" Value="@Count(_finished.Count)"
+            <PanelRow Label="Ended, all downloaded" Value="@FormattingHelper.Count(_finished.Count, "show")"
                       Open="_showFinished" Controls="finished-shows" OnToggle="() => _showFinished = !_showFinished" />
             <MudCollapse Expanded="_showFinished" id="finished-shows">
-                @foreach (var show in _finished.Take(_everyFinished ? int.MaxValue : Shown))
-                {
-                    @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUpgrading, wholeShow: true)
-                }
-                @End(_finished.Count, Toggle(_finished.Count, _everyFinished, () => _everyFinished = !_everyFinished),
-                    @<MonitorButton Shows="_finished" WholeShow="true" OnChanged="OnChanged" />)
+                <PanelList Count="_finished.Count" @bind-Every="_everyFinished">
+                    <ChildContent>
+                        @foreach (var show in _finished.Take(_everyFinished ? int.MaxValue : Shown))
+                        {
+                            @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUpgrading, wholeShow: true)
+                        }
+                    </ChildContent>
+                    <All><MonitorButton Shows="_finished" WholeShow="true" OnChanged="OnChanged" /></All>
+                </PanelList>
             </MudCollapse>
         }
         @if (_blocked.Count > 0)
         {
-            <PanelRow Label="Can't be requested in Seer" Value="@Count(_blocked.Count)"
+            <PanelRow Label="Can't be requested in Seer" Value="@FormattingHelper.Count(_blocked.Count, "show")"
                       Open="_showBlocked" Controls="blocked-shows" OnToggle="() => _showBlocked = !_showBlocked" />
             <MudCollapse Expanded="_showBlocked" id="blocked-shows">
-                @foreach (var show in _blocked.Take(_everyBlocked ? int.MaxValue : Shown))
-                {
-                    @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
-                }
-                @End(_blocked.Count, Toggle(_blocked.Count, _everyBlocked, () => _everyBlocked = !_everyBlocked),
-                    @<MonitorButton Shows="_blocked" Unblock="true" OnChanged="OnChanged" />)
+                <PanelList Count="_blocked.Count" @bind-Every="_everyBlocked">
+                    <ChildContent>
+                        @foreach (var show in _blocked.Take(_everyBlocked ? int.MaxValue : Shown))
+                        {
+                            @Row(show.Title, Link(show.Title, show), null, null, null, show, KeepDialog.KeepUnmonitored, unblock: true)
+                        }
+                    </ChildContent>
+                    <All><MonitorButton Shows="_blocked" Unblock="true" OnChanged="OnChanged" /></All>
+                </PanelList>
             </MudCollapse>
         }
     </MudPaper>
@@ -105,35 +117,17 @@
     private int _count;
     private bool _failed;
 
-    // What a list ends with: the way to the rest of it, and the button for all of it.
-    private static RenderFragment End(int count, RenderFragment more, RenderFragment all, int shown = Shown) => @<text>
-        @if (count > 1)
-        {
-            <div class="panel-more">
-                @if (count > shown)
-                {
-                    @more
-                }
-                @all
-            </div>
-        }
-    </text>;
-
-    // Opens here, because Library has no buttons for all of them.
-    private RenderFragment Toggle(int count, bool all, Action toggle) =>
-        @<button type="button" class="link-button" @onclick="toggle" aria-expanded="@(all ? "true" : "false")">@(all ? "Show fewer" : $"See all {count:N0}")</button>;
-
     private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
 
-    private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false, bool wholeShow = false) => @<div class="panel-item">
-        <div>
+    private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false, bool wholeShow = false) => @<PanelItem>
+        <ChildContent>
             <MudLink Href="@href">@title</MudLink>
             @if (progress != null)
             {
                 <MudText Typo="Typo.body2" Class="mud-text-secondary panel-facts" title="@more"><span>@progress</span>@if (when != null) { <span class="fact-dot"> · </span><span>@when</span> }</MudText>
             }
-        </div>
-        <div class="row-actions">
+        </ChildContent>
+        <Actions>
             @if (series != null)
             {
                 if (monitor || wholeShow || series.CanUnmonitorNext)
@@ -143,8 +137,8 @@
                 var keep = unblock ? "Leave as it is" : monitor ? "Keep unmonitored" : "Keep monitored";
                 <RowAction Text="@keep" Icon="@DecisionActions.KeepIcon" Label="@($"{keep}: {title}")" OnClick="() => SkipAsync(series, keep, reasons)" />
             }
-        </div>
-    </div>;
+        </Actions>
+    </PanelItem>;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -177,8 +171,6 @@
         await OnChanged.InvokeAsync();
     }
 
-    private static string Count(int count) => $"{count:N0} show{(count == 1 ? "" : "s")}";
-
     // It needs the plays of every episode, which the rest of the dashboard does not, so the other cards don't wait for it.
     private async Task LoadAsync()
     {
@@ -189,7 +181,7 @@
             var (stop, start) = await Task.Run(async () =>
             {
                 var entries = await Matching.GetMatchedMediaAsync();
-                return (MonitoringItem.ToStop(entries, DateTime.UtcNow), MonitoringItem.ToStart(entries, DateTime.UtcNow));
+                return (MonitoringItem.ToStop(entries, DateTime.UtcNow, await Insights.LoadNextAiringAsync()), MonitoringItem.ToStart(entries, DateTime.UtcNow));
             });
             // One that people watch is better monitored again than opened for requests.
             var watched = start.Select(i => i.Series?.Id).ToHashSet();

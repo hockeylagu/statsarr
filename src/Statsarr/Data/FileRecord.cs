@@ -21,6 +21,8 @@ public class FileRecord
     public string? CopyOf { get; set; }
     /// <summary>When the file last changed and a fingerprint of its content, so a sleeping disk isn't woken to read it again.</summary>
     public string? Fingerprint { get; set; }
+    /// <summary>When it was put in a recycle bin. Null for a file anywhere else.</summary>
+    public DateTime? RecycledAt { get; set; }
     /// <summary><see cref="Gone"/> when it was looked up after the scan and no longer there. The next scan removes it.</summary>
     public DateTime LastScanned { get; set; }
     public static readonly DateTime Gone = DateTime.UnixEpoch;

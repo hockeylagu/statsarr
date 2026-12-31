@@ -43,8 +43,8 @@
                         <OpenInApp Href="@row.Link" App="@row.Service" />
                     </div>
                 </MudTd>
-                <MudTd DataLabel="Details" Class="break-any">@row.Details</MudTd>
-                <MudTd DataLabel="Info">
+                <MudTd DataLabel="Item" Class="break-any">@row.Details</MudTd>
+                <MudTd DataLabel="Path">
                     <div class="break-any">
                         @foreach (var line in row.FileInfo.Split('\n', StringSplitOptions.RemoveEmptyEntries))
                         {
@@ -158,8 +158,8 @@
         // Sonarr
         if (entry.SonarrHistory != null || entry.SonarrEpisode != null)
         {
-            var ep1 = entry.SonarrEpisode != null ? $"S{entry.SonarrEpisode.SeasonNumber:D2}E{entry.SonarrEpisode.EpisodeNumber:D2}" : "";
-            var ep2 = entry.SonarrEpisode2 != null ? $", S{entry.SonarrEpisode2.SeasonNumber:D2}E{entry.SonarrEpisode2.EpisodeNumber:D2}" : "";
+            var ep1 = entry.SonarrEpisode != null ? FormattingHelper.Episode(entry.SonarrEpisode.SeasonNumber, entry.SonarrEpisode.EpisodeNumber) : "";
+            var ep2 = entry.SonarrEpisode2 != null ? $", {FormattingHelper.Episode(entry.SonarrEpisode2.SeasonNumber, entry.SonarrEpisode2.EpisodeNumber)}" : "";
             var details = $"{ep1}{ep2}";
             if (string.IsNullOrEmpty(details)) details = "Unknown";
 

@@ -1,3 +1,4 @@
+using Statsarr.Helpers;
 using Statsarr.Data;
 
 namespace Statsarr.Models;
@@ -79,7 +80,7 @@ public sealed class WatchProgress
                     .Select(g => (Episode: g.Key, Percent: g.Max(h => h.PercentComplete))).OrderBy(p => p.Episode).ToList();
                 var (at, percent) = parts[^1];
                 return new ViewerProgress(plays.Key, parts.Count(p => p.Percent >= CompletedPercent), total,
-                    isShow ? $"S{at.Season:D2}E{at.Episode:D2}" : null, percent, plays.Max(h => h.WatchedAt),
+                    isShow ? FormattingHelper.Episode(at.Season, at.Episode) : null, percent, plays.Max(h => h.WatchedAt),
                     parts.Where(p => p.Percent >= CompletedPercent).GroupBy(p => p.Episode.Season).Any(s => seasons.TryGetValue(s.Key, out var count) && s.Count() == count))
                 {
                     Name = plays.MaxBy(h => h.WatchedAt)!.Viewer,

@@ -712,7 +712,7 @@ public class MediaMatchingService : IMediaMatchingService
                 matchedSonarrSeriesIds.Add(episode.Series?.Id ?? episode.SonarrSeriesRecordId);
                 results.Add(new MatchedMediaEntry
                 {
-                    FileName = $"{episode.Series?.Title} - S{episode.SeasonNumber:D2}E{episode.EpisodeNumber:D2} - {episode.Title}",
+                    FileName = $"{episode.Series?.Title} - {FormattingHelper.Episode(episode.SeasonNumber, episode.EpisodeNumber)} - {episode.Title}",
                     SonarrSeries = episode.Series,
                     SonarrEpisode = episode,
                     SeasonNumber = episode.SeasonNumber,
@@ -898,7 +898,7 @@ public class MediaMatchingService : IMediaMatchingService
                 {
                     matchedSeries = byTvdb;
                     method = MatchMethod.ExternalId;
-                    detail = $"Matched by TVDB ID {tvdbId.Value} + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
+                    detail = $"Matched by TVDB ID {tvdbId.Value} + {FormattingHelper.Episode(entry.PlexEpisode.SeasonNumber, entry.PlexEpisode.EpisodeNumber)}";
                 }
                 else if (!string.IsNullOrEmpty(entry.PlexEpisodeFile?.FilePath))
                 {
@@ -910,7 +910,7 @@ public class MediaMatchingService : IMediaMatchingService
                         {
                             matchedSeries = byFolder;
                             method = MatchMethod.FolderPath;
-                            detail = $"Matched by series folder '{segments[i]}' + S{entry.PlexEpisode.SeasonNumber:D2}E{entry.PlexEpisode.EpisodeNumber:D2}";
+                            detail = $"Matched by series folder '{segments[i]}' + {FormattingHelper.Episode(entry.PlexEpisode.SeasonNumber, entry.PlexEpisode.EpisodeNumber)}";
                             break;
                         }
                     }

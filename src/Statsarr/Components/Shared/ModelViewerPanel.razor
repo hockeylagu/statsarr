@@ -272,8 +272,8 @@
         var oneOf = Entry.GroupedEntries.Count > 1 ? $", one of {Entry.GroupedEntries.Count:N0}" : "";
         var episode = (Entry.PlexEpisode, Entry.SonarrEpisode) switch
         {
-            ({ } e, _) => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}",
-            (_, { } e) => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}",
+            ({ } e, _) => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber),
+            (_, { } e) => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber),
             _ => ""
         };
         var episodeLabel = $"Episode {episode}{oneOf}".Replace("  ", " ");
@@ -285,7 +285,7 @@
                 builder.OpenComponent<WatchHistoryList>(0);
                 builder.AddAttribute(1, "History", Entry.TautulliHistory);
                 builder.AddAttribute(2, "Episodes", Entry.GroupedEntries.Append(Entry).SelectMany(e => e.AdditionalPlexEpisodes.Append(e.PlexEpisode))
-                    .OfType<Statsarr.Data.PlexEpisodeRecord>().DistinctBy(e => e.PlexKey).ToDictionary(e => e.PlexKey, e => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}"));
+                    .OfType<Statsarr.Data.PlexEpisodeRecord>().DistinctBy(e => e.PlexKey).ToDictionary(e => e.PlexKey, e => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)));
                 builder.CloseComponent();
             });
         }

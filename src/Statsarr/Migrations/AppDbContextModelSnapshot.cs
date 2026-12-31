@@ -250,6 +250,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime>("LastScanned")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("RecycledAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Size")
                         .HasColumnType("INTEGER");
 

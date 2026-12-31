@@ -19,13 +19,13 @@
         var copies = Files.Count(f => f.Copy != null && !f.CopySeeds);
         if (!await ConfirmDialog.AskAsync(Dialogs, "Empty Plex trash?",
             $"Plex stops listing {(Files.Count == 1 ? "this file" : $"these {Files.Count:N0} files")} and any others it can't find. Nothing is deleted from the disk"
-            + (copies == 0 ? "." : $", so {Count(copies, "old copy stays", "old copies stay")} there."), "Empty", color: Color.Primary)) return;
+            + (copies == 0 ? "." : $", so {FormattingHelper.Count(copies, "old copy stays", "old copies stay")} there."), "Empty", color: Color.Primary)) return;
         _busy = true;
         try
         {
             var left = await Trash.EmptyAsync();
             if (left == 0) Snackbar.Add("Plex trash emptied", Severity.Success);
-            else Snackbar.Add($"Plex still lists {Count(left, "file", "files")}. Scan the library files in Plex, then try again.", Severity.Warning);
+            else Snackbar.Add($"Plex still lists {FormattingHelper.Count(left, "file")}. Scan the library files in Plex, then try again.", Severity.Warning);
         }
         catch (Exception ex)
         {
@@ -37,6 +37,4 @@
             _busy = false;
         }
     }
-
-    private static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
 }

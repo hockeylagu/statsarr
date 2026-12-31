@@ -1,3 +1,4 @@
+using Statsarr.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Statsarr.Data;
@@ -67,7 +68,7 @@ public class ManualMatchService : IManualMatchService
             var episodes = await db.SonarrEpisodeRecords.Where(e => e.Series!.SonarrInstanceId == match.SonarrInstanceId && e.Series.SonarrSeriesId == series
                     && (e.SonarrEpisodeId == match.SonarrEpisodeId || e.SonarrEpisodeId == match.SonarrEpisodeId2))
                 .OrderBy(e => e.EpisodeNumber).Select(e => new { e.SeasonNumber, e.EpisodeNumber }).ToListAsync(ct);
-            parts.Add(string.Join(" ", episodes.Select(e => $"S{e.SeasonNumber:D2}E{e.EpisodeNumber:D2}").Prepend("Sonarr " + title)));
+            parts.Add(string.Join(" ", episodes.Select(e => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)).Prepend("Sonarr " + title)));
         }
         if (!string.IsNullOrEmpty(match.PlexKey))
             parts.Add("Plex " + (await db.PlexMovieRecords.Where(m => m.PlexKey == match.PlexKey).Select(m => m.Title).FirstOrDefaultAsync(ct)

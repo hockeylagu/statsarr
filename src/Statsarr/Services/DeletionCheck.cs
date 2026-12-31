@@ -178,7 +178,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
     }
 
     // Without files nothing takes space, but what is monitored comes back.
-    private static PlaceResult Listed(int files, bool monitored) => files > 0 ? new(PlaceState.Left, files == 1 ? "1 file left" : $"{files} files left")
+    private static PlaceResult Listed(int files, bool monitored) => files > 0 ? new(PlaceState.Left, $"{FormattingHelper.Count(files, "file")} left")
         : monitored ? new(PlaceState.Left, "No files, but still monitored") : new(PlaceState.Deleted, "Still listed, without files");
 
     private async Task<HashSet<string>> ListedAsync(QbittorrentInstance instance, List<DeletePlace> places, CancellationToken ct)
@@ -199,7 +199,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         // A title without files is not listed by a sync either.
         db.PlexMovieFileRecords.RemoveRange(await db.PlexMovieFileRecords.Where(f => f.Movie!.PlexKey == place.Key && gone.Contains(f.FilePath)).ToListAsync(ct));
         db.PlexEpisodeFileRecords.RemoveRange(await db.PlexEpisodeFileRecords.Where(f => f.Episode!.ShowPlexKey == place.Key && gone.Contains(f.FilePath)).ToListAsync(ct));
-        return left.Count == 0 ? Gone : new(PlaceState.Left, left.Count == 1 ? "1 file left" : $"{left.Count} files left");
+        return left.Count == 0 ? Gone : new(PlaceState.Left, $"{FormattingHelper.Count(left.Count, "file")} left");
     }
 
     private static async Task<PlaceResult> CheckFilesAsync(AppDbContext db, DeletePlace place, CancellationToken ct)

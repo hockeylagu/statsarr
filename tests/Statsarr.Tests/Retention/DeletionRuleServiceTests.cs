@@ -541,6 +541,58 @@ public class DeletionRuleServiceTests
         Assert.Equal((listed, listed), (item != null, item?.Series?.CanUnmonitorNext == true));
     }
 
+    [Fact]
+    public async Task TheShowThatAirsFirstIsStoppedFirst()
+    {
+        var all = new List<MatchedMediaEntry>();
+        foreach (var (id, empty, size) in new[] { (1, "", 900), (2, "4", 10), (3, "4", 20), (4, "4", 5), (5, "", 1000) })
+        {
+            var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
+            foreach (var season in seasons)
+            {
+                foreach (var part in season.GroupedEntries) part.PlexEpisodeFile!.Size = size;
+                season.SonarrSeries = new() { Id = id, TvdbId = 100 + id, Title = $"Show {id}", Status = "continuing", Monitored = true, MonitorsNext = true, MonitorsNewSeasons = true, EmptySeasons = empty };
+                foreach (var part in season.GroupedEntries.Append(season)) if (part.PlexEpisode != null) part.PlexEpisode.ShowPlexKey = $"show{id}";
+            }
+            Watch(seasons[0].GroupedEntries[0], "Alice", 200);
+            await CreateService().PopulateDeletionPrioritiesAsync(seasons);
+            all.AddRange(seasons);
+        }
+
+        var now = DateTime.UtcNow;
+        var items = MonitoringItem.ToStop(all, now, new Dictionary<int, DateTime> { [2] = now.AddDays(48.5), [4] = now.AddDays(3.5) });
+        // By date, then the one that waits for a season without a date, then by size.
+        Assert.Equal(["Show 4", "Show 2", "Show 3", "Show 5", "Show 1"], items.Select(i => i.Title));
+        Assert.Equal($"airs in 3 days · {Statsarr.Helpers.FormattingHelper.FormatSize(10)} per season", items[0].When);
+        Assert.StartsWith("played ", items[2].When);
+        Assert.EndsWith($" ago · {Statsarr.Helpers.FormattingHelper.FormatSize(40)} per season", items[2].When);
+    }
+
+    [Fact]
+    public async Task OnlyASeasonThatSonarrWaitsForHasADateToStopIt()
+    {
+        using var factory = TestDbContextFactory.CreateSqlite();
+        var (now, later) = (DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(40));
+        using (var db = factory.CreateDbContext())
+        {
+            db.SonarrInstances.Add(new() { Id = 1, Name = "TV" });
+            db.SonarrSeriesRecords.AddRange(
+                new() { Id = 1, SonarrInstanceId = 1, SonarrSeriesId = 1, Title = "Waits", Monitored = true, EmptySeasons = "5,6", AiringSeasons = "4" },
+                new() { Id = 2, SonarrInstanceId = 1, SonarrSeriesId = 2, Title = "No date", Monitored = true, EmptySeasons = "2" },
+                new() { Id = 3, SonarrInstanceId = 1, SonarrSeriesId = 3, Title = "Off", Monitored = false, EmptySeasons = "2" });
+            void Add(int show, int season, int number, DateTime? airs) => db.SonarrEpisodeRecords.Add(new() { SonarrEpisodeId = show * 100 + season * 10 + number, SonarrSeriesRecordId = show, SeasonNumber = season, EpisodeNumber = number, AirDateUtc = airs });
+            Add(1, 4, 9, now.AddDays(1));
+            Add(1, 5, 1, later);
+            Add(1, 5, 2, later.AddDays(7));
+            Add(1, 6, 1, null);
+            Add(2, 2, 1, null);
+            Add(3, 2, 1, later);
+            db.SaveChanges();
+        }
+        var airs = await new DashboardInsights(factory, null!).LoadNextAiringAsync();
+        Assert.Equal((1, later), (Assert.Single(airs).Key, airs[1]));
+    }
+
     [Theory]
     [InlineData(100, false)]
     [InlineData(5, true)]
@@ -582,8 +634,8 @@ public class DeletionRuleServiceTests
         else
         {
             var item = Assert.Single(items); // One line for the whole show.
-            Assert.Equal(("Show", seasons.Sum(s => s.TotalSize)), (item.Title, item.Size));
-            Assert.Equal("Season 3: 0 of 2 watched", item.Progress);
+            Assert.Equal(("Show", seasons.Sum(s => s.TotalSize) / 3), (item.Title, item.SeasonSize));
+            Assert.Equal("S03 · 0/2 watched", item.Progress);
             Assert.EndsWith(daysAgo == 0 ? "never played" : " ago", item.LastPlayed);
             Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · show last played ", item.Reason);
         }

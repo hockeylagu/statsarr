@@ -25,10 +25,7 @@
                 <MudText Typo="Typo.body2" Class="mud-text-secondary activity-detail" title="@row.Hint">@row.Detail</MudText>
             </div>
         }
-        @if (Rows.Count > Shown)
-        {
-            <div class="panel-more"><button type="button" class="link-button" @onclick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")">@(_all ? "Show fewer" : $"See all {Rows.Count:N0}")</button></div>
-        }
+        <PanelMore Count="Rows.Count" Shown="Shown" @bind-Every="_all" />
     </MudItem>
 }
 
