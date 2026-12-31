@@ -15,27 +15,49 @@ public record FileUse(string[] Apps, string? Link)
 /// <summary>What each scanned file is for. The names of one file, such as a download and its hardlink in the library, are for the same.</summary>
 public class FileApps(IDbContextFactory<AppDbContext> factory)
 {
-    private sealed record Source(string App, ILookup<string, int> Files, Func<int, TitleRef?> TitleOf);
+    private sealed record Source(string App, List<(string Path, int Id)> Files, Func<int, TitleRef?> TitleOf);
     private sealed record TitleRef(string Name, string Key);
+    private sealed record Match(Source Source, string Path, int Id);
 
     /// <summary>By the id of the file, without the files that no app has. Reads nothing from the disk.</summary>
     public Task<Dictionary<int, FileUse>> LoadAsync() => Task.Run(async () =>
     {
         using var db = await factory.CreateDbContextAsync();
         var sources = await LoadSourcesAsync(db);
-        var files = await db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone).Select(f => new { f.Id, f.FilePath, f.Identity }).ToListAsync();
+        var files = await db.FileRecords.Select(f => new { f.Id, f.FilePath, f.Identity, IsGone = f.LastScanned == FileRecord.Gone }).ToListAsync();
+        var byEnd = files.ToLookup(f => EndOf(f.FilePath), StringComparer.OrdinalIgnoreCase);
+        // Every disc has a BDMV/STREAM/00001.m2ts, so a file of an app is the scanned one with the most folders in common.
+        var matches = sources.SelectMany(s => s.Files.SelectMany(f => Closest(byEnd[EndOf(f.Path)], x => x.FilePath, f.Path).Select(x => (x.Id, Match: new Match(s, f.Path, f.Id)))))
+            .ToLookup(m => m.Id, m => m.Match);
+
         var found = new Dictionary<int, FileUse>();
-        foreach (var names in files.GroupBy(f => f.Identity ?? $"{f.Id}"))
+        foreach (var names in files.Where(f => !f.IsGone).GroupBy(f => f.Identity ?? $"{f.Id}"))
         {
-            var ends = names.Select(f => EndOf(f.FilePath)).ToList();
-            var known = sources.Select(s => (Source: s, Ids: ends.SelectMany(e => s.Files[e]).ToList())).Where(s => s.Ids.Count > 0).ToList();
+            var known = sources.Where(s => names.Any(f => matches[f.Id].Any(m => m.Source == s))).ToList();
             if (known.Count == 0) continue;
-            var title = known.SelectMany(s => s.Ids.Select(s.Source.TitleOf)).FirstOrDefault(t => t != null);
-            var use = new FileUse([.. known.Select(s => s.Source.App).Distinct()], title == null ? null : TitleLink.Cleanup(title.Name, title.Key));
+            var title = known.SelectMany(s => names.Select(f => TitleOf(f.FilePath, matches[f.Id].Where(m => m.Source == s)))).FirstOrDefault(t => t != null);
+            var use = new FileUse([.. known.Select(s => s.App).Distinct()], title == null ? null : TitleLink.Cleanup(title.Name, title.Key));
             foreach (var file in names) found[file.Id] = use;
         }
         return found;
     });
+
+    /// <summary>None when other files fit as well and are for another title.</summary>
+    private static TitleRef? TitleOf(string path, IEnumerable<Match> matches)
+    {
+        var closest = Closest(matches, m => m.Path, path);
+        var titles = closest.Select(m => m.Source.TitleOf(m.Id)).OfType<TitleRef>().DistinctBy(t => t.Key).ToList();
+        return titles.Count > 1 && closest.DistinctBy(m => string.Join('/', Parts(m.Path)), StringComparer.OrdinalIgnoreCase).Count() > 1 ? null : titles.FirstOrDefault();
+    }
+
+    /// <summary>The files, of those with the same end, that have the most folders in common with the path.</summary>
+    private static List<T> Closest<T>(IEnumerable<T> files, Func<T, string> pathOf, string path)
+    {
+        var all = files.ToList();
+        if (all.Count < 2) return all;
+        var parts = Parts(path);
+        return all.GroupBy(f => Parts(pathOf(f)).Reverse().Zip(parts.Reverse()).TakeWhile(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)).Count()).MaxBy(g => g.Key)!.ToList();
+    }
 
     /// <summary>The files of each app, with the surest way to the title first.</summary>
     private static async Task<Source[]> LoadSourcesAsync(AppDbContext db)
@@ -64,13 +86,13 @@ public class FileApps(IDbContextFactory<AppDbContext> factory)
 
         return
         [
-            new("Plex", ByEnd((await db.PlexMovieFileRecords.Select(f => new { f.FilePath, f.Id }).ToListAsync()).Select(f => (f.FilePath, f.Id))), By(titles.Select(t => (t.PlexMovieFileId, t.Id)))),
-            new("Plex", ByEnd((await db.PlexEpisodeFileRecords.Select(f => new { f.FilePath, f.Id }).ToListAsync()).Select(f => (f.FilePath, f.Id))),
+            new("Plex", [.. (await db.PlexMovieFileRecords.Select(f => new { f.FilePath, f.Id }).ToListAsync()).Select(f => (f.FilePath, f.Id))], By(titles.Select(t => (t.PlexMovieFileId, t.Id)))),
+            new("Plex", [.. (await db.PlexEpisodeFileRecords.Select(f => new { f.FilePath, f.Id }).ToListAsync()).Select(f => (f.FilePath, f.Id))],
                 By(titles.Select(t => (t.PlexEpisodeFileId, t.Id)).Concat(parts.Select(p => (p.PlexEpisodeFileId, p.TitleId))))),
-            new("Radarr", ByEnd((await db.RadarrMovieRecords.Where(m => m.FilePath != null).Select(m => new { m.FilePath, m.Id }).ToListAsync()).Select(m => (m.FilePath!, m.Id))), By(titles.Select(t => (t.RadarrMovieId, t.Id)))),
-            new("Sonarr", ByEnd((await db.SonarrEpisodeRecords.Where(e => e.FilePath != null).Select(e => new { e.FilePath, e.Id }).ToListAsync()).Select(e => (e.FilePath!, e.Id))),
+            new("Radarr", [.. (await db.RadarrMovieRecords.Where(m => m.FilePath != null).Select(m => new { m.FilePath, m.Id }).ToListAsync()).Select(m => (m.FilePath!, m.Id))], By(titles.Select(t => (t.RadarrMovieId, t.Id)))),
+            new("Sonarr", [.. (await db.SonarrEpisodeRecords.Where(e => e.FilePath != null).Select(e => new { e.FilePath, e.Id }).ToListAsync()).Select(e => (e.FilePath!, e.Id))],
                 By(titles.Select(t => (t.SonarrEpisodeId, t.Id)).Concat(parts.Select(p => (p.SonarrEpisodeId, p.TitleId))))),
-            new("qBittorrent", ByEnd(torrents.Select(f => (f.Path, f.Id))), TorrentTitle)
+            new("qBittorrent", [.. torrents.Select(f => (f.Path, f.Id))], TorrentTitle)
         ];
     }
 
@@ -80,13 +102,9 @@ public class FileApps(IDbContextFactory<AppDbContext> factory)
         return one is { } id ? ids.Append(id) : ids;
     }
 
-    private static ILookup<string, int> ByEnd(IEnumerable<(string Path, int Id)> files) => files.ToLookup(f => EndOf(f.Path), f => f.Id, StringComparer.OrdinalIgnoreCase);
+    // Each app has the files under another folder (/data/tv in Plex, /data/media/tv in Sonarr), so at least the last folder and the name are the same.
+    private static string EndOf(string path) => string.Join('/', Parts(path).TakeLast(2));
 
-    // Each app has the files under another folder (/data/tv in Plex, /data/media/tv in Sonarr), so only the last folder and the name are compared.
-    private static string EndOf(string path)
-    {
-        path = path.Replace('\\', '/');
-        var name = path.LastIndexOf('/');
-        return name <= 0 ? path : path[(path.LastIndexOf('/', name - 1) + 1)..];
-    }
+    // The save path of a torrent can end with a slash, which gives two of them before the name.
+    private static string[] Parts(string path) => path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
 }
