@@ -243,7 +243,7 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
         catch (Exception ex)
         {
             Logger.LogError(ex, "Could not load the list {List}", list);
-            _loadFailed = true;
+            if (list == Group) _loadFailed = true;
         }
     }
 
@@ -351,29 +351,8 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
             {
                 (_loadedOnce, _titlesLoaded) = (true, false);
                 await LoadListAsync();
-                return;
             }
-            // Not on the thread of the page, which answers clicks meanwhile.
-            var open = (_table?.OpenKeys ?? []).Concat(_detailsOpen && _selectedEntry != null ? [_selectedEntry.StableKey] : []).ToHashSet();
-            var (matches, files) = await Task.Run(async () => (await MatchingService.GetLibraryAsync(), await LoadFilesAsync(open)));
-            // It may miss a choice made since, which would seem undone for a moment.
-            if (load != _lastLoad) return;
-            var unmarked = JustMarked.Unmarked(FilteredMatches.SelectMany(PartsOf));
-            (_matches, _files) = (matches, files);
-            Statsarr.Services.CleanupItem.Rank(_matches);
-            _justMarked.Update(unmarked, _matches);
-            _hasPlays = _matches.Any(m => m.Watched.Best != null);
-            _titles = TitleRow.Group(_matches);
-            _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
-            _totals = [CleanupTotals.For("recommended", _titles), CleanupTotals.For("marked", _titles)];
-            _loadedOnce = _titlesLoaded = true;
-            await LoadListAsync();
-            // The same titles, as they are now.
-            var keys = _selected.Select(SelectionKey).ToHashSet();
-            _selected = keys.Count == 0 ? [] : _titles.Select(t => t.Entry).Where(e => CleanupTotals.CanSelect(e) && keys.Contains(SelectionKey(e))).ToHashSet();
-            if (_selectedEntry is { } selected)
-                _selectedEntry = OpenTitle.Find(_files.GetValueOrDefault(selected.StableKey) ?? [], selected.StableKey, [selected.FileName], joined: false)?.Entry;
-            _seasons = SeasonsOf(_selectedEntry);
+            else await LoadTitlesAsync(load);
         }
         catch (Exception ex)
         {
@@ -387,6 +366,31 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
         }
         // Titles were chosen while a list of files loaded.
         if (load == _lastLoad && !_titlesLoaded && !_loadFailed && !LibraryLists.IsFiles(Group)) await LoadMatches();
+    }
+
+    private async Task LoadTitlesAsync(int load)
+    {
+        // Not on the thread of the page, which answers clicks meanwhile.
+        var open = (_table?.OpenKeys ?? []).Concat(_detailsOpen && _selectedEntry != null ? [_selectedEntry.StableKey] : []).ToHashSet();
+        var (matches, files) = await Task.Run(async () => (await MatchingService.GetLibraryAsync(), await LoadFilesAsync(open)));
+        // It may miss a choice made since, which would seem undone for a moment.
+        if (load != _lastLoad) return;
+        var unmarked = JustMarked.Unmarked(FilteredMatches.SelectMany(PartsOf));
+        (_matches, _files) = (matches, files);
+        Statsarr.Services.CleanupItem.Rank(_matches);
+        _justMarked.Update(unmarked, _matches);
+        _hasPlays = _matches.Any(m => m.Watched.Best != null);
+        _titles = TitleRow.Group(_matches);
+        _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
+        _totals = [CleanupTotals.For("recommended", _titles), CleanupTotals.For("marked", _titles)];
+        _loadedOnce = _titlesLoaded = true;
+        await LoadListAsync();
+        // The same titles, as they are now.
+        var keys = _selected.Select(SelectionKey).ToHashSet();
+        _selected = keys.Count == 0 ? [] : _titles.Select(t => t.Entry).Where(e => CleanupTotals.CanSelect(e) && keys.Contains(SelectionKey(e))).ToHashSet();
+        if (_selectedEntry is { } selected)
+            _selectedEntry = OpenTitle.Find(_files.GetValueOrDefault(selected.StableKey) ?? [], selected.StableKey, [selected.FileName], joined: false)?.Entry;
+        _seasons = SeasonsOf(_selectedEntry);
     }
 
     /// <summary>Those for this view, and any other that a link turned on.</summary>
