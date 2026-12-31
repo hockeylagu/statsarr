@@ -8,12 +8,14 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - Marking, unmarking and keeping are about 20 times faster and use much less memory. Only the titles that a choice can change are calculated again, instead of the whole library.
 - A title can be deleted right after it is marked.
+- The dashboard loads the recycle bin list with much less memory.
 - Library loads about three times faster with a third of the memory. The files of a title load when you open it.
 - The first start after this update calculates all suggestions again, from what is already synced. Marks and keeps stay as they are.
 
 ### Fixed
 
-- The delete dialog opens at once. It shows that it is loading while it looks up where the title is.
+- The delete dialog opens at once. It only shows that it is loading when looking up where the title is takes a moment.
+- **Delete** first looks whether something changed since the dialog was opened. When the title was unmarked, or another one that shares its torrent was kept, nothing is deleted and the dialog shows the new list.
 - The delete dialog no longer has two lines above the files.
 
 ## [0.5.1] - 2026-12-30

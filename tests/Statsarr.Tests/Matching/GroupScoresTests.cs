@@ -238,6 +238,26 @@ public sealed class GroupScoresTests : IDisposable
     }
 
     [Fact]
+    public async Task AMatchByHandIsNeverSavedWithoutLinkingAgain()
+    {
+        await _library.Matching.UpdateMatchesAsync();
+        var before = await _library.Store.GetStateAsync();
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            db.ManualMatches.AddRange(new ManualMatch { Id = 1, FileName = "a.mkv" }, new ManualMatch { Id = 2, FileName = "b.mkv" });
+            await _library.Store.SaveLinksAsync(db);
+        }
+        var after = await _library.Store.GetStateAsync();
+        Assert.Equal((true, before.Revision + 1), (after.AreLinksStale, after.Revision));
+
+        // What can't be saved changes nothing.
+        using var failing = _library.Factory.CreateDbContext();
+        failing.ManualMatches.Add(new ManualMatch { Id = 1, FileName = "c.mkv" });
+        await Assert.ThrowsAsync<DbUpdateException>(() => _library.Store.SaveLinksAsync(failing));
+        Assert.Equal(after.Revision, (await _library.Store.GetStateAsync()).Revision);
+    }
+
+    [Fact]
     public async Task AnotherUserServiceOrDayGivesNewScoresToAll()
     {
         Assert.DoesNotContain("REQUESTER", (await RowAsync("Right.2004.mkv")).DeletionRule);
@@ -402,11 +422,20 @@ public sealed class GroupScoresTests : IDisposable
     {
         // Two movies share a torrent. Keeping one also keeps the torrent.
         var links = new AppLinkService(_library.Factory);
-        async Task<bool> KeepsTorrentAsync() => (await links.WhereToDeleteAsync("tmdb:3", new HashSet<string> { "Left.2003.mkv" }, false, await _library.Matching.GetGroupsAsync(["tmdb:3"]))).Single(p => p.App == "qBittorrent").HasOthers;
+        async Task<List<DeletePlace>> FindAsync() => await links.WhereToDeleteAsync("tmdb:3", new HashSet<string> { "Left.2003.mkv" }, false, await _library.Matching.GetGroupsAsync(["tmdb:3"]));
         var titles = await _library.Matching.GetGroupsAsync(["tmdb:3"]);
         foreach (var title in titles) await _library.Policies.MarkForDeletionAsync(title);
-        Assert.False(await KeepsTorrentAsync());
+        var seen = await FindAsync();
+        Assert.True(seen.Single(p => p.App == "qBittorrent").IsSuggested);
+        Assert.True(TitleDeletion.IsCurrent(seen, await FindAsync(), false));
         await _library.Policies.SetPolicyAsync(titles.Single(t => t.StableKey == "tmdb:4"), RetentionPolicyType.KeepForever);
-        Assert.True(await KeepsTorrentAsync());
+        var now = await FindAsync();
+        Assert.False(now.Single(p => p.App == "qBittorrent").IsSuggested);
+        Assert.False(TitleDeletion.IsCurrent(seen, now, false));
+        // Without the torrent it can still go.
+        Assert.True(TitleDeletion.IsCurrent(seen.Where(p => p.App == "Radarr"), now, false));
+
+        await _library.Policies.SetPolicyAsync(titles.Single(t => t.StableKey == "tmdb:3"), RetentionPolicyType.KeepForever);
+        Assert.Empty(await FindAsync());
     }
 }

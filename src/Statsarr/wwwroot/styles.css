@@ -66,6 +66,15 @@
     min-height: 190px;
 }
 
+/* Usually the list is there before anyone could read this. */
+.delete-loading > * {
+    animation: appear 0s 0.3s backwards;
+}
+
+@keyframes appear {
+    from { visibility: hidden; }
+}
+
 /* The first folder of a list of files. What is above it brings its own line. */
 .long-list > :first-child > .panel-row {
     border-top: 0;

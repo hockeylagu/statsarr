@@ -38,6 +38,7 @@ public sealed class TitleDeletionTests : IDisposable
     private readonly List<string> _changes = [];
     private readonly TitleDeletion _deletion;
     private Action<string> _onChange = _ => { };
+    private static Task<bool> Current() => Task.FromResult(true);
 
     private static string Episode(int id, int season, int file) =>
         $$"""{"id":{{id}},"seasonNumber":{{season}},"episodeNumber":{{id}},"monitored":true,"episodeFile":{"id":{{file}},"path":"/tv/{{file}}.mkv"} }""";
@@ -89,7 +90,7 @@ public sealed class TitleDeletionTests : IDisposable
     private static DeletePlace Torrent(string hash) => new("qBittorrent", hash, "", null) { InstanceId = 1, Key = hash };
 
     private async Task<IReadOnlyDictionary<DeletePlace, PlaceResult>> DeleteAsync(DeletePlace[] chosen, params DeletePlace[] kept) =>
-        (await _deletion.DeleteAsync("Title", [.. chosen, .. kept], chosen)).Results;
+        (await _deletion.DeleteAsync("Title", [.. chosen, .. kept], chosen, Current)).Results;
 
     [Fact]
     public async Task AWholeMovieGoesWithItsFolder_AndLeavesStatsarr()
@@ -106,8 +107,32 @@ public sealed class TitleDeletionTests : IDisposable
         _onChange = change => { if (change.Contains("/movie/5")) _answers.Remove("http://r1/api/v3/movie/5"); };
         var steps = new List<(string Text, int Done, int Total, int Changes)>();
         DeletePlace[] places = [Movie, Torrent("aa")];
-        await _deletion.DeleteAsync("Up", places, places, s => steps.Add((DeleteDialog.Describe(s), s.Done, s.Total, _changes.Count)));
-        Assert.Equal([("Deleting in Radarr (Movies)", 0, 3, 0), ("Deleting 1 torrent in qBittorrent", 1, 3, 1), ("Checking what is gone", 2, 3, 2)], steps);
+        await _deletion.DeleteAsync("Up", places, places, Current, s => steps.Add((DeleteDialog.Describe(s), s.Done, s.Total, _changes.Count)));
+        Assert.Equal([("Checking that nothing changed", 0, 3, 0), ("Deleting in Radarr (Movies)", 0, 3, 0), ("Deleting 1 torrent in qBittorrent", 1, 3, 1), ("Checking what is gone", 2, 3, 2)], steps);
+    }
+
+    [Fact]
+    public async Task NothingIsDeletedWhenItIsNotWhatThePersonSawAnyMore()
+    {
+        DeletePlace[] places = [Movie, Torrent("aa")];
+        await Assert.ThrowsAsync<DeletionStoppedException>(() => _deletion.DeleteAsync("Up", places, places, () => Task.FromResult(false)));
+        Assert.Empty(_changes);
+        // It does not hold up the next one.
+        Assert.NotEmpty((await _deletion.DeleteAsync("Up", places, places, Current)).Results);
+    }
+
+    [Fact]
+    public void OnlyWhatADeletionDoesIsCompared()
+    {
+        var torrent = Torrent("aa");
+        DeletePlace[] seen = [Movie, torrent];
+        Assert.True(TitleDeletion.IsCurrent(seen, [Movie, torrent with { Detail = "Seeding", IsInUse = true }, Torrent("bb")], false));
+        Assert.False(TitleDeletion.IsCurrent(seen, [Movie, torrent with { HasOthers = true }], false));
+        Assert.False(TitleDeletion.IsCurrent(seen, [Movie with { IsWhole = !Movie.IsWhole }, torrent], false));
+        Assert.False(TitleDeletion.IsCurrent(seen, [], false));
+        // After a try that deleted the movie, its torrent can be a title of its own. One that got another owner still stays.
+        Assert.True(TitleDeletion.IsCurrent([torrent], [], true));
+        Assert.False(TitleDeletion.IsCurrent([torrent], [torrent with { HasOthers = true }], true));
     }
 
     [Fact]
@@ -270,15 +295,15 @@ public sealed class TitleDeletionTests : IDisposable
         }
         var (library, download) = (Put("Up"), Put("dl"));
         var files = new DeletePlace(DeletePlace.Files, "Files", "", null) { Parts = $"{download}\n{library}", Key = "/data/movies/Up/up.mkv" };
-        var results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie])).Results;
+        var results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Left, results[files].State);
         Assert.DoesNotContain(Torrent("aa"), results.Keys);
 
         File.Delete(library);
-        results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie])).Results;
+        results = (await _deletion.DeleteAsync("Up", [Movie, Torrent("aa"), files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Kept, results[files].State);
         // Without a kept torrent the same file is left over.
-        results = (await _deletion.DeleteAsync("Up", [Movie, files], [Movie])).Results;
+        results = (await _deletion.DeleteAsync("Up", [Movie, files], [Movie], Current)).Results;
         Assert.Equal(PlaceState.Left, results[files].State);
         Assert.True(File.Exists(download));
     }

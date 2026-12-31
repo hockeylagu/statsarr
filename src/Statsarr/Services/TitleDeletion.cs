@@ -9,7 +9,7 @@ namespace Statsarr.Services;
 /// <summary>Nothing was deleted there, because it would not do what the person saw. The message says why.</summary>
 public sealed class DeletionStoppedException(string message) : InvalidOperationException(message);
 
-public enum DeletionStage { Waiting, Deleting, Checking, WaitingForFiles }
+public enum DeletionStage { Waiting, Comparing, Deleting, Checking, WaitingForFiles }
 
 /// <summary>What a deletion does now.</summary>
 /// <param name="Places">Those it is busy with.</param>
@@ -31,9 +31,11 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
     /// <param name="places">Everywhere the title is.</param>
     /// <param name="chosen">The ones to delete.</param>
+    /// <param name="isCurrent">Whether those are still what the person saw. Asked when nothing else is being deleted any more.</param>
     /// <param name="onStep">Told at the start of each step.</param>
+    /// <exception cref="DeletionStoppedException">They are not, so nothing was deleted.</exception>
     /// <returns>The state of each place that was not kept, and whether something stored changed.</returns>
-    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> DeleteAsync(string title, IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen, Action<DeletionStep>? onStep = null)
+    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> DeleteAsync(string title, IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen, Func<Task<bool>> isCurrent, Action<DeletionStep>? onStep = null)
     {
         var failed = new Dictionary<DeletePlace, string>();
         var notes = new Dictionary<DeletePlace, string>();
@@ -51,6 +53,8 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         }
         try
         {
+            Report(DeletionStage.Comparing, []);
+            if (!await isCurrent()) throw new DeletionStoppedException($"Nothing was deleted: {title} changed since it was listed.");
             foreach (var place in library)
             {
                 Report(DeletionStage.Deleting, [place]);
@@ -93,6 +97,15 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         // An app that did not answer in time can have deleted it all the same.
         foreach (var (place, reason) in failed) if (results[place].State != PlaceState.Deleted) results[place] = new(PlaceState.Left, reason);
         return (WithKept(results, kept), changed);
+    }
+
+    /// <summary>Whether these places would still do what the person saw, or someone kept the title, or another one with the same torrent, meanwhile.</summary>
+    /// <param name="now">Where the title is now.</param>
+    /// <param name="partlyDeleted">An earlier try deleted some of it, and Statsarr may not know the rest as this title any more.</param>
+    public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted)
+    {
+        static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", IsInUse = false };
+        return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) : partlyDeleted);
     }
 
     /// <summary>Files that are only left under the name of a torrent someone kept are not left over.</summary>

@@ -120,7 +120,11 @@ public class AppLinksTests
         TitleSummary Record(MatchedMediaEntry row) => new() { StableKey = RetentionPolicyService.Keys(row).First(), FileName = row.FileName, IsSeasonGroup = true, SeasonNumber = row.SeasonNumber };
         foreach (var season in new[] { first, second }) season.GroupedEntries = [new() { PlexEpisode = season.PlexEpisode, PlexEpisodeFile = new() { Size = 1 } }];
         MatchedMediaEntry[] matches = [first, second, new() { FileName = "Other" }];
+        second.RetentionPolicy = RetentionPolicyType.Delete;
         Assert.Equal(one, await service.WhereToDeleteAsync(new CleanupItem(Record(second), [Record(second)]), matches));
+        // The first one is not marked any more, so it stays.
+        Assert.Equal(one, await service.WhereToDeleteAsync(new CleanupItem(Record(first), [Record(first), Record(second)]), matches));
+        first.RetentionPolicy = RetentionPolicyType.Delete;
         Assert.Equal(all, await service.WhereToDeleteAsync(new CleanupItem(Record(first), [Record(first), Record(second)]), matches));
     }
 

@@ -20,6 +20,10 @@
         else
         {
         <div role="status">
+            @if (_changed && Places.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-2">Nothing was deleted, because this changed since you opened it. Look at it again.</MudText>
+            }
             @if (_failed)
             {
                 <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2">Could not finish. Check again to see what is left.</MudText>
@@ -27,6 +31,10 @@
             else if (IsDone)
             {
                 <MudText Typo="Typo.body2" Color="Color.Success" Class="mb-2">@(_kept.Count > 0 ? "Deleted, except what you kept" : "Deleted everywhere")</MudText>
+            }
+            else if (Places.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mb-2">Nothing to delete. It is not marked any more.</MudText>
             }
             else if (Places.All(p => p.App == DeletePlace.Files))
             {
@@ -163,9 +171,9 @@
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     /// <summary>What it frees, when that is known.</summary>
     [Parameter] public long Bytes { get; set; }
-    /// <summary>Lists every place. It reads the whole library, so the dialog is there before that is done.</summary>
+    /// <summary>Lists every place, again before it deletes. After a sync that can first calculate all titles, so the dialog is there before that is done.</summary>
     [Parameter, EditorRequired] public Func<Task<List<DeletePlace>>> Find { get; set; } = null!;
-    /// <summary>Something is gone, so the lists behind the dialog are old.</summary>
+    /// <summary>Something is gone or changed, so the lists behind the dialog are old.</summary>
     [Parameter] public Action? Changed { get; set; }
 
     private IReadOnlyList<DeletePlace> Places = [];
@@ -176,7 +184,7 @@
     // What was left out of the last deletion.
     private List<DeletePlace> _kept = [];
     private DeletionStep? _step;
-    private bool _checking, _deleting, _sure, _failed;
+    private bool _checking, _deleting, _sure, _failed, _changed;
 
     private bool _busy => _loading || _checking || _deleting;
 
@@ -205,6 +213,7 @@
     public static string Describe(DeletionStep step) => step.Stage switch
     {
         DeletionStage.Waiting => "Waiting for another deletion",
+        DeletionStage.Comparing => "Checking that nothing changed",
         DeletionStage.Checking => "Checking what is gone",
         DeletionStage.WaitingForFiles => "Waiting for the files to go",
         _ when step.Places.First() is { App: not "qBittorrent" } place => $"Deleting in {NameOf(place)}",
@@ -227,8 +236,7 @@
         try
         {
             // SQLite reads block, which would hold up the dialog.
-            Places = await Task.Run(Find);
-            _chosen.UnionWith(Places.Where(p => p.IsSuggested));
+            await ListAsync();
         }
         catch (Exception ex)
         {
@@ -241,6 +249,14 @@
         }
     }
 
+    private async Task ListAsync()
+    {
+        Places = await Task.Run(Find);
+        (_results, _kept) = (new Dictionary<DeletePlace, PlaceResult>(), []);
+        _chosen.Clear();
+        _chosen.UnionWith(Places.Where(p => p.IsSuggested));
+    }
+
     private void Choose(DeletePlace place, bool on)
     {
         if (on) _chosen.Add(place);
@@ -249,7 +265,7 @@
         _sure = false;
     }
 
-    /// <summary>Shows the list until it is closed, and says whether a check found something deleted.</summary>
+    /// <summary>Shows the list until it is closed, and says whether the lists behind it are old.</summary>
     public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, Func<Task<List<DeletePlace>>> find)
     {
         var changed = false;
@@ -265,14 +281,32 @@
         // A second click can arrive before the button is disabled.
         if (_busy || !_sure) return;
         var going = ToDelete.ToList();
-        (_sure, _deleting, _failed) = (false, true, false);
+        (_sure, _deleting, _failed, _changed) = (false, true, false, false);
+        var partlyDeleted = _results.Values.Any(r => r.State == PlaceState.Deleted);
         // What went before is not kept.
         var kept = Places.Where(p => p.CanDelete && !going.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted).ToList();
         try
         {
-            var (results, changed) = await Titles.DeleteAsync(Name, Places, [.. Places.Where(p => p.CanDelete).Except(kept)], Show);
+            var (results, changed) = await Titles.DeleteAsync(Name, Places, [.. Places.Where(p => p.CanDelete).Except(kept)],
+                async () => TitleDeletion.IsCurrent(going, await Task.Run(Find), partlyDeleted), Show);
             (_results, _kept) = (results, kept);
             if (changed) Changed?.Invoke();
+        }
+        catch (DeletionStoppedException ex)
+        {
+            Logger.LogWarning("{Reason}", ex.Message);
+            _changed = true;
+            // The page behind it is old too.
+            Changed?.Invoke();
+            try
+            {
+                await ListAsync();
+            }
+            catch (Exception listing)
+            {
+                Logger.LogError(listing, "Could not list where to delete {Title}", Name);
+                _notListed = true;
+            }
         }
         catch (Exception ex)
         {
@@ -287,7 +321,7 @@
 
     private async Task CheckAsync()
     {
-        (_checking, _failed, _sure) = (true, false, false);
+        (_checking, _failed, _changed, _sure) = (true, false, false, false);
         try
         {
             var (results, changed) = await Deletion.CheckAsync(Places, _closed.Token);

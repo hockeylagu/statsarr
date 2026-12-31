@@ -62,14 +62,14 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
     public Task<List<DeletePlace>> WhereToDeleteAsync(CleanupItem item, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default) =>
         WhereToDeleteAsync(item.Row.StableKey, item.Parts.Select(p => p.FileName).ToHashSet(), false, matches, ct);
 
-    /// <param name="names">The files or seasons of the title with this <paramref name="key"/> to delete.</param>
+    /// <param name="names">The files or seasons of the title with this <paramref name="key"/> to delete. Those that are not marked any more stay.</param>
     /// <param name="onlyThese">The title stays, also when it has nothing else.</param>
     public Task<List<DeletePlace>> WhereToDeleteAsync(string key, IReadOnlySet<string> names, bool onlyThese, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default)
     {
         var title = matches.Where(m => m.StableKey == key).ToList();
-        var rows = title.Where(m => names.Contains(m.FileName)).ToList();
+        var rows = title.Where(m => names.Contains(m.FileName) && m.RetentionPolicy == RetentionPolicyType.Delete).ToList();
         var others = title.Where(m => m.IsDownloaded && !rows.Contains(m)).ToList();
-        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), !onlyThese && others.Count == 0, matches, ct);
+        return rows.Count == 0 ? Task.FromResult(new List<DeletePlace>()) : WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), !onlyThese && others.Count == 0, matches, ct);
     }
 
     /// <summary>Everywhere to delete these rows: Radarr or Sonarr, each torrent, and Plex for what the first two don't have.</summary>
