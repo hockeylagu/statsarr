@@ -6,7 +6,6 @@ public record DeletionReason(string Code, string Description, int ScoreDelta);
 
 public class DeletionRuleOptions
 {
-    public int MinWatchPercentComplete { get; set; } = 80;
     public int InProgressMinPercent { get; set; } = 20;
     public int InProgressProtectionDays { get; set; } = 30;
     public int AddedGraceDays { get; set; } = 45;

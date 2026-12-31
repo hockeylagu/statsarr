@@ -453,13 +453,13 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .GroupBy(i => (i.Title, i.IsEpisode))
             .Select(g => new ActivityTitle(g.Key.Title, g.Key.IsEpisode ? g.Count() : 0, 0, g.Max(i => i.Added), g.First().TitleKey))
             .OrderByDescending(t => t.Latest).ToList();
-        var watched = plays.Where(p => p.PercentComplete >= 80 && byKey.ContainsKey(p.PlexKey))
+        var watched = plays.Where(p => p.IsFinished && byKey.ContainsKey(p.PlexKey))
             .GroupBy(p => (byKey[p.PlexKey].Title, byKey[p.PlexKey].IsEpisode))
             .Select(g => new ActivityTitle(g.Key.Title, g.Count(), g.Select(p => p.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(), g.Max(p => p.WatchedAt), byKey[g.First().PlexKey].TitleKey))
             .OrderByDescending(t => t.Viewers).ThenByDescending(t => t.Items).ThenBy(t => t.Title).ToList();
         var viewers = plays.Where(p => !string.IsNullOrWhiteSpace(p.User))
             .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new ActivityViewer(g.MaxBy(p => p.WatchedAt)!.Viewer, g.Count(p => p.PercentComplete >= 80), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
+            .Select(g => new ActivityViewer(g.MaxBy(p => p.WatchedAt)!.Viewer, g.Count(p => p.IsFinished), TimeSpan.FromSeconds(g.Sum(p => (long)p.Duration))))
             .OrderByDescending(v => v.Time).ToList();
         // The ones not fulfilled come first, as they explain the number above the list. The ones that wait for someone have their own list.
         var made = requests.Where(r => !IsWaiting(r)).OrderBy(r => IsFulfilled(r) ? 3 : states?.GetValueOrDefault(r) is Airing or NotReleased ? 2 : r.Status is 3 or 5 ? 1 : 0).ThenByDescending(r => r.CreatedAt)
@@ -505,12 +505,12 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             if (recent) added++;
             if (!canMeasure || !Known(item, plays)) continue;
             known++;
-            var earliest = plays[item.Key].Where(w => w.PercentComplete >= 80 && w.WatchedAt <= now)
+            var earliest = plays[item.Key].Where(w => w.IsFinished && w.WatchedAt <= now)
                 .Min(w => (DateTime?)w.WatchedAt);
             if (earliest == null) continue;
             watched++;
             if (earliest >= start) first++;
-            if (recent && plays[item.Key].Any(w => w.PercentComplete >= 80 && w.WatchedAt >= item.Added && w.WatchedAt <= now)) cohort++;
+            if (recent && plays[item.Key].Any(w => w.IsFinished && w.WatchedAt >= item.Added && w.WatchedAt <= now)) cohort++;
         }
         return new(added, first, cohort, watched, known, seen.Count + items.Count(i => string.IsNullOrWhiteSpace(i.Key)) - known);
     }
@@ -606,7 +606,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             else continue;
             if (required.Count == 0 || required.Any(i => !Known(i, plays))) continue;
             known++;
-            if (required.All(i => plays[i.Key].Any(w => w.PercentComplete >= 80 && w.WatchedAt >= r.FulfilledAt &&
+            if (required.All(i => plays[i.Key].Any(w => w.IsFinished && w.WatchedAt >= r.FulfilledAt &&
                 string.Equals(user, w.User, StringComparison.OrdinalIgnoreCase)))) completed++;
         }
         return new(records.Count, available.Count, times.Count == 0 ? null : times.Average(), times.Count, completed, known, unmapped, records.Count(r => states?.GetValueOrDefault(r) == Airing), records.Count(r => states?.GetValueOrDefault(r) == NotReleased), records.Count(IsWaiting));

@@ -13,7 +13,10 @@ public sealed record SeasonInterest(int Season, int Completed, int Total, string
     /// <summary>A season does not count before its last episode is this old, and a play this recent means that someone still watches.</summary>
     public const int RecentDays = 30;
 
-    public bool IsFinished => Completed * 100 >= Total * WatchProgress.CompletedPercent;
+    /// <summary>How many of the episodes make a finished season.</summary>
+    private const int FinishedPercent = 80;
+
+    public bool IsFinished => Completed * 100 >= Total * FinishedPercent;
 
     public bool IsWatchedNow(DateTime now) => LastWatched > now.AddDays(-RecentDays);
 
@@ -28,7 +31,7 @@ public sealed record SeasonInterest(int Season, int Completed, int Total, string
 
         foreach (var season in episodes.Values.GroupBy(e => e.SeasonNumber).OrderByDescending(s => s.Key))
         {
-            var best = plays.Where(h => h.PercentComplete >= WatchProgress.CompletedPercent && episodes[h.PlexKey].SeasonNumber == season.Key)
+            var best = plays.Where(h => h.IsFinished && episodes[h.PlexKey].SeasonNumber == season.Key)
                 .GroupBy(h => string.IsNullOrWhiteSpace(h.User) ? "Unknown" : h.User, StringComparer.OrdinalIgnoreCase)
                 .Select(p => (User: p.First().Viewer, Count: p.Select(h => episodes[h.PlexKey].EpisodeNumber).Distinct().Count()))
                 .OrderByDescending(p => p.Count).FirstOrDefault();

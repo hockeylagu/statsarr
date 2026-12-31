@@ -25,6 +25,8 @@ public class TautulliHistoryRecord
     public DateTime WatchedAt { get; set; }
     public int Duration { get; set; } // in seconds
     public int PercentComplete { get; set; }
+    /// <summary>They saw enough of it to count it as watched, everywhere in the app.</summary>
+    [NotMapped] public bool IsFinished => PercentComplete >= Models.WatchProgress.CompletedPercent;
     public string MediaType { get; set; } = string.Empty; // movie, episode
 
     /// <summary>The movie or show, which still says what was played when its Plex id is gone.</summary>

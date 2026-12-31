@@ -281,7 +281,7 @@ public class DeletionRuleService : IDeletionRuleService
                     ? entry.GroupedEntries.SelectMany(e => e.TautulliHistory).ToList()
                     : entry.TautulliHistory;
 
-            var completedWatches = historySource.Where(IsCompletedWatch).ToList();
+            var completedWatches = historySource.Where(h => h.IsFinished).ToList();
             var inProgressWatches = historySource.Where(IsInProgressWatch).ToList();
 
             // A few episodes tried long ago, and nothing since: the show counts as unwatched.
@@ -701,16 +701,7 @@ public class DeletionRuleService : IDeletionRuleService
         foreach (var part in parts.Where(p => IsKeptForSeeding(p) && (p.RetentionPolicy != RetentionPolicyType.Delete || parts.All(o => o.RetentionPolicy == RetentionPolicyType.Delete)))) part.DeletionReasons = show.DeletionReasons;
     }
 
-    private bool IsCompletedWatch(TautulliHistoryRecord h)
-    {
-        return h.PercentComplete >= _options.MinWatchPercentComplete;
-    }
-
-    private bool IsInProgressWatch(TautulliHistoryRecord h)
-    {
-        return h.PercentComplete >= _options.InProgressMinPercent &&
-               h.PercentComplete < _options.MinWatchPercentComplete;
-    }
+    private bool IsInProgressWatch(TautulliHistoryRecord h) => h.PercentComplete >= _options.InProgressMinPercent && !h.IsFinished;
 
     private (int TotalRepeatCount, bool MultipleViewersRepeated, bool IsSeasonalFavorite) AnalyzeReplayValue(List<TautulliHistoryRecord> completedWatches)
     {
@@ -766,7 +757,7 @@ public class DeletionRuleService : IDeletionRuleService
     private ILookup<string, ShowPlay> CollectShowPlays(List<MatchedMediaEntry> entries) => entries
         .SelectMany(entry => ShowKeys(entry).SelectMany(key => Episodes(entry)
             .SelectMany(e => e.TautulliHistory
-                .Where(h => !string.IsNullOrWhiteSpace(h.User) && (IsCompletedWatch(h) || IsInProgressWatch(h)))
+                .Where(h => !string.IsNullOrWhiteSpace(h.User) && (h.IsFinished || IsInProgressWatch(h)))
                 .Select(h => (Key: key, Play: new ShowPlay(h.User, e.PlexEpisode!.SeasonNumber, e.PlexEpisode.EpisodeNumber, h.WatchedAt))))))
         .ToLookup(x => x.Key, x => x.Play);
 
@@ -789,12 +780,12 @@ public class DeletionRuleService : IDeletionRuleService
         var keys = EpisodeKeys(seasonEntry);
         var cutoff = now.AddDays(-_options.ActiveSeasonProgressionDays);
         return Viewers(seasonEntry).Any(g => g.Any(h => h.WatchedAt > cutoff) &&
-            !keys.IsSubsetOf(g.Where(IsCompletedWatch).Select(h => h.PlexKey)));
+            !keys.IsSubsetOf(g.Where(h => h.IsFinished).Select(h => h.PlexKey)));
     }
 
     private IEnumerable<IGrouping<string, TautulliHistoryRecord>> Viewers(MatchedMediaEntry season) =>
         season.GroupedEntries.SelectMany(e => e.TautulliHistory)
-            .Where(h => !string.IsNullOrWhiteSpace(h.User) && (IsCompletedWatch(h) || IsInProgressWatch(h)))
+            .Where(h => !string.IsNullOrWhiteSpace(h.User) && (h.IsFinished || IsInProgressWatch(h)))
             .GroupBy(h => h.User, StringComparer.OrdinalIgnoreCase);
 
     private bool HaveAllViewersFinishedSeason(MatchedMediaEntry seasonEntry)
@@ -802,7 +793,7 @@ public class DeletionRuleService : IDeletionRuleService
         var keys = EpisodeKeys(seasonEntry);
         var viewers = Viewers(seasonEntry).ToList();
         return keys.Count >= Math.Max(2, seasonEntry.EpisodeCount) && viewers.Count > 0 &&
-            viewers.All(g => keys.IsSubsetOf(g.Where(IsCompletedWatch).Select(h => h.PlexKey)));
+            viewers.All(g => keys.IsSubsetOf(g.Where(h => h.IsFinished).Select(h => h.PlexKey)));
     }
 
     private static int Strength(RetentionPolicyType policy) => policy switch

@@ -395,6 +395,26 @@ public class DeletionRuleServiceTests
         Assert.False(DashboardFilter.Includes(movie, "recommended") || DashboardFilter.Includes(movie, "weaker") || DashboardFilter.Includes(movie, "favorites"));
     }
 
+    [Theory]
+    [InlineData(79, false)]
+    [InlineData(80, true)]
+    public async Task APlayCountsAsWatchedFromTheSamePointEverywhere(int percent, bool watched)
+    {
+        var now = DateTime.UtcNow;
+        var movie = CreateMovieEntry();
+        TautulliHistoryRecord play = new() { User = "Alice", PlexKey = "1", PercentComplete = percent, Duration = 100, WatchedAt = now.AddDays(-5) };
+        movie.TautulliHistory = [play];
+
+        await CreateService().PopulateDeletionPrioritiesAsync([movie]);
+        var usage = DashboardInsights.Summarize([new("1", now.AddYears(-1), 1, null, 0, 0)], new[] { play }.ToLookup(h => h.PlexKey), now, 30, true);
+
+        Assert.Equal(watched, play.IsFinished);
+        Assert.Equal(watched, WatchProgress.For(movie).State == WatchState.Watched);
+        Assert.Equal(watched, new WatchedPlay(null, null, play.WatchedAt, percent).IsFinished);
+        Assert.Equal(watched ? 1 : 0, usage.Watched);
+        Assert.Equal(!watched, movie.DeletionRule.Contains("Playback in progress"));
+    }
+
     [Fact]
     public async Task ASeedingTitleWatchedLatelyScoresNothingAndSaysWhy()
     {

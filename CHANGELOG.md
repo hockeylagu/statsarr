@@ -13,6 +13,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Removed
 
 - The setting for a folder that Radarr or Sonarr has under another name. Statsarr finds that itself.
+- The `Deletion__MinWatchPercentComplete` variable, which only changed the score. A movie or episode counts as watched from 80% everywhere.
 
 ### Fixed
 

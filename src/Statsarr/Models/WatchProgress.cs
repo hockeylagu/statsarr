@@ -42,6 +42,7 @@ public sealed record ViewerProgress(string User, int Completed, int Total, strin
 /// <summary>Who watched a movie, a season or a whole show, and how far they got.</summary>
 public sealed class WatchProgress
 {
+    /// <summary>How much of a movie or an episode counts as watched.</summary>
     public const int CompletedPercent = 80;
 
     public int Total { get; private init; }
@@ -92,8 +93,8 @@ public sealed class WatchProgress
                 {
                     Name = theirs.MaxBy(h => h.WatchedAt)!.Viewer,
                     FirstWatched = theirs.Min(h => h.WatchedAt),
-                    Repeats = isShow ? theirs.Where(h => h.PercentComplete >= CompletedPercent).GroupBy(h => episodes[h.PlexKey]).Count(e => e.Count() > 1)
-                        : theirs.Count(h => h.PercentComplete >= CompletedPercent)
+                    Repeats = isShow ? theirs.Where(h => h.IsFinished).GroupBy(h => episodes[h.PlexKey]).Count(e => e.Count() > 1)
+                        : theirs.Count(h => h.IsFinished)
                 };
             })
             .OrderByDescending(v => v.Completed).ThenByDescending(v => v.LastWatched).ToList();
