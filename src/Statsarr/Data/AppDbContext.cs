@@ -45,6 +45,7 @@ public class AppDbContext : DbContext
     public DbSet<TitleFileRecord> TitleFiles { get; set; }
     public DbSet<TitleKeyRecord> TitleKeys { get; set; }
     public DbSet<TitleScoreRecord> TitleScores { get; set; }
+    public DbSet<NextSeasonRecord> NextSeasons { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -181,6 +182,7 @@ public class AppDbContext : DbContext
         {
             entity.HasOne(t => t.Score).WithOne().HasForeignKey<TitleScoreRecord>(s => s.TitleId);
             entity.HasMany(t => t.Files).WithOne().HasForeignKey(f => f.TitleId);
+            entity.HasOne<NextSeasonRecord>().WithOne().HasForeignKey<NextSeasonRecord>(n => n.TitleId);
         });
         // The keys of a choice are compared without regard to case.
         modelBuilder.Entity<TitleKeyRecord>().Property(k => k.Key).UseCollation("NOCASE");

@@ -2,7 +2,6 @@
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
-@inject IMediaMatchingService Matching
 @inject DashboardInsights Insights
 @inject IRetentionPolicyService Policies
 @inject IDialogService Dialogs
@@ -171,18 +170,13 @@
         await OnChanged.InvokeAsync();
     }
 
-    // It needs the plays of every episode, which the rest of the dashboard does not, so the other cards don't wait for it.
     private async Task LoadAsync()
     {
         var source = _source;
         _failed = false;
         try
         {
-            var (stop, start) = await Task.Run(async () =>
-            {
-                var entries = await Matching.GetMatchedMediaAsync();
-                return (MonitoringItem.ToStop(entries, DateTime.UtcNow, await Insights.LoadNextAiringAsync()), MonitoringItem.ToStart(entries, DateTime.UtcNow));
-            });
+            var (stop, start) = await Task.Run(Insights.LoadNextSeasonsAsync);
             // One that people watch is better monitored again than opened for requests.
             var watched = start.Select(i => i.Series?.Id).ToHashSet();
             var blocked = (await Insights.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();

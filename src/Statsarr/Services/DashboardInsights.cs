@@ -151,6 +151,25 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .GroupBy(e => e.SonarrSeriesRecordId).ToDictionary(g => g.Key, g => MonitoringItem.NextOf(g.Select(e => e.AirDateUtc!.Value), now)!.Value);
     }
 
+    /// <summary>The shows to stop and to start again, as they were calculated with the scores.</summary>
+    public async Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextSeasonsAsync()
+    {
+        var airs = await LoadNextAiringAsync();
+        using var db = await factory.CreateDbContextAsync();
+        var rows = await db.NextSeasons.AsNoTracking().Join(db.Titles, n => n.TitleId, t => t.Id, (n, t) => new { Show = n, t.FileName, t.StableKey }).ToListAsync();
+        var series = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).ToListAsync();
+        var (byId, byShow, now) = (series.ToDictionary(s => s.Id), series.ToLookup(RetentionPolicyService.ShowKey), DateTime.UtcNow);
+        var items = rows.Select(r =>
+        {
+            var show = r.Show.SonarrSeriesId is { } id ? byId.GetValueOrDefault(id) : null;
+            // Each Sonarr can wait for another season of it.
+            var next = MonitoringItem.NextOf(byShow[r.StableKey].Where(s => airs.ContainsKey(s.Id)).Select(s => airs[s.Id]), now);
+            return (r.Show.Stop, Item: new MonitoringItem(show?.Title ?? r.FileName, show,
+                r.Show.Season is { } season ? new(season, r.Show.Completed, r.Show.Total, r.Show.User, r.Show.LastWatched) : null, r.Show.RequestedBy, r.Show.SeasonSize, r.Show.Stop ? next : null) { TitleId = r.Show.TitleId });
+        }).ToLookup(i => i.Stop, i => i.Item);
+        return (MonitoringItem.InOrder(items[true], now), [.. items[false].OrderByDescending(i => i.Interest!.LastWatched)]);
+    }
+
     /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
     public async Task<DateTime?> LoadHistoryStartAsync()
     {
@@ -735,6 +754,9 @@ public sealed record UnmonitoredSeasons(int First, int Last, bool Skipped)
 /// <param name="NextAirs">When the season that Sonarr waits for airs, when that is known. In the past when nothing is to come.</param>
 public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long SeasonSize, DateTime? NextAirs = null)
 {
+    /// <summary>The first title of the show.</summary>
+    public int TitleId { get; init; }
+
     /// <summary>When it has to be stopped, or else when someone last played it, and what that saves.</summary>
     public string When => string.Join(" · ", new[]
     {
@@ -757,8 +779,10 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
     /// Then those that wait for a season without a date to come, and then the largest.</summary>
     /// <param name="airs">From <see cref="DashboardInsights.LoadNextAiringAsync"/>.</param>
     public static List<MonitoringItem> ToStop(IEnumerable<MatchedMediaEntry> entries, DateTime now, IReadOnlyDictionary<int, DateTime>? airs = null) =>
-        [.. entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now, airs))
-            .OrderBy(i => i.NextAirs >= now ? i.NextAirs : DateTime.MaxValue).ThenByDescending(i => !string.IsNullOrEmpty(i.Series?.EmptySeasons)).ThenByDescending(i => i.SeasonSize)];
+        InOrder(entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now, airs)), now);
+
+    internal static List<MonitoringItem> InOrder(IEnumerable<MonitoringItem> toStop, DateTime now) =>
+        [.. toStop.OrderBy(i => i.NextAirs >= now ? i.NextAirs : DateTime.MaxValue).ThenByDescending(i => !string.IsNullOrEmpty(i.Series?.EmptySeasons)).ThenByDescending(i => i.SeasonSize)];
 
     /// <summary>Shows that someone keeps up with, while their next season is not downloaded. The last watched first.</summary>
     public static List<MonitoringItem> ToStart(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
@@ -790,7 +814,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
         var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore && !s.OnlyAiring).ThenByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
         return new(series?.Title ?? show[0].FileName, series, SeasonInterest.For(show, now),
             show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername,
-            seasons.Count == 0 ? 0 : seasons.Sum(s => s.Sum(e => e.TotalSize)) / seasons.Count, next);
+            seasons.Count == 0 ? 0 : seasons.Sum(s => s.Sum(e => e.TotalSize)) / seasons.Count, next) { TitleId = show[0].Id };
     }
 }
 

@@ -4,7 +4,7 @@ using Statsarr.Models;
 
 namespace Statsarr.Data;
 
-// These four tables are calculated from what the syncs stored, so nothing is lost with them.
+// These tables are calculated from what the syncs stored, so nothing is lost with them.
 
 /// <summary>What the apps know about a title or one of its files, as the ids of their own rows.</summary>
 public abstract class LinkedRecord
@@ -112,4 +112,25 @@ public class TitleScoreRecord
     public RetentionPolicyType RetentionPolicy { get; set; }
     public DateOnly? RetentionKeepUntil { get; set; }
     public string RetentionSource { get; set; } = string.Empty;
+}
+
+/// <summary>A show to decide about before its next season comes. Calculated with the scores, for <see cref="MonitoringItem"/>.</summary>
+public class NextSeasonRecord
+{
+    /// <summary>One of the titles of the show.</summary>
+    [Key]
+    public int TitleId { get; set; }
+    /// <summary>Nobody finished the latest season, so the next one is not worth downloading. Otherwise someone did, and it won't download.</summary>
+    public bool Stop { get; set; }
+    public int? SonarrSeriesId { get; set; }
+
+    // SeasonInterest, when there is any.
+    public int? Season { get; set; }
+    public int Completed { get; set; }
+    public int Total { get; set; }
+    public string? User { get; set; }
+    public DateTime? LastWatched { get; set; }
+
+    public string? RequestedBy { get; set; }
+    public long SeasonSize { get; set; }
 }

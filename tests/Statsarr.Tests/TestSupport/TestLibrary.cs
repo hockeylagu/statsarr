@@ -105,11 +105,11 @@ internal sealed class TestLibrary : IDisposable
         Torrent("unknown", "Nowhere.1999", "stoppedUP", ("Nowhere.1999.mkv", ++size));
         Scan("/data/torrents/Nowhere.1999.mkv", size);
 
-        void Show(string title, int tvdb, bool inSonarr, bool continuing, int seasons, bool missing)
+        void Show(string title, int tvdb, bool inSonarr, bool continuing, int seasons, bool missing, bool monitored = true)
         {
             var show = $"s{tvdb}";
             db.PlexShowRecords.Add(new() { PlexKey = show, Title = title, TvdbId = tvdb, LibraryKey = "2" });
-            var series = !inSonarr ? null : db.SonarrSeriesRecords.Add(new() { SonarrInstanceId = 1, SonarrSeriesId = tvdb, TvdbId = tvdb, Title = title, Path = $"/data/tv/{title}", Monitored = continuing, Status = continuing ? "continuing" : "ended" }).Entity;
+            var series = !inSonarr ? null : db.SonarrSeriesRecords.Add(new() { SonarrInstanceId = 1, SonarrSeriesId = tvdb, TvdbId = tvdb, Title = title, Path = $"/data/tv/{title}", Monitored = continuing && monitored, Status = continuing ? "continuing" : "ended" }).Entity;
             db.SaveChanges();
             for (int season = 1; season <= seasons + (missing ? 1 : 0); season++)
             {
@@ -118,7 +118,7 @@ internal sealed class TestLibrary : IDisposable
                 {
                     var name = $"{title}.S{season:00}E{episode:00}.mkv";
                     var there = season <= seasons;
-                    if (series != null) db.SonarrEpisodeRecords.Add(new() { SonarrSeriesRecordId = series.Id, SonarrEpisodeId = tvdb * 100 + season * 10 + episode, SeasonNumber = season, EpisodeNumber = episode, Title = $"E{episode}", Monitored = continuing, FilePath = there ? $"/data/tv/{title}/{name}" : null });
+                    if (series != null) db.SonarrEpisodeRecords.Add(new() { SonarrSeriesRecordId = series.Id, SonarrEpisodeId = tvdb * 100 + season * 10 + episode, SeasonNumber = season, EpisodeNumber = episode, Title = $"E{episode}", Monitored = continuing && monitored, FilePath = there ? $"/data/tv/{title}/{name}" : null });
                     if (!there) continue;
                     db.PlexEpisodeRecords.Add(new() { PlexKey = $"{show}e{season}{episode}", ShowPlexKey = show, Title = $"E{episode}", SeasonNumber = season, EpisodeNumber = episode, AddedAt = Ago(1000 - season * 10), MediaFiles = [new() { FilePath = $"/data/tv/{title}/{name}", Size = ++size }] });
                     Scan($"/data/tv/{title}/{name}", size, $"/data/torrents/{title}/{name}");
@@ -134,6 +134,8 @@ internal sealed class TestLibrary : IDisposable
         Show("Ended", 11, inSonarr: true, continuing: false, seasons: 3, missing: false);
         Show("Running", 12, inSonarr: true, continuing: true, seasons: 2, missing: true);
         Show("Plexonly", 13, inSonarr: false, continuing: false, seasons: 2, missing: false);
+        // Someone finished it, and more is to come that nobody downloads.
+        Show("Followed", 14, inSonarr: true, continuing: true, seasons: 1, missing: false, monitored: false);
 
         void Play(string key, string user, int days, int percent) =>
             db.TautulliHistoryRecords.Add(new() { TautulliRowId = days, PlexKey = key, User = user, WatchedAt = Ago(days), PercentComplete = percent, Duration = 100 });
@@ -142,6 +144,8 @@ internal sealed class TestLibrary : IDisposable
         Play("m4", "bob", 300, 40);
         Play("s11e11", "ann", 800, 95);
         Play("s12e11", "bob", 700, 95);
+        Play("s14e11", "ann", 210, 95);
+        Play("s14e12", "ann", 209, 95);
         db.SeerRequestRecords.Add(new() { ExternalId = 1, Title = "Right", MediaType = "movie", TmdbId = 4, Status = 5, RequestedByUsername = "carl", CreatedAt = Ago(1100) });
         db.SaveChanges();
     }

@@ -33,7 +33,7 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
     }
 
     /// <summary>The keys of the titles that the dashboard has in this list.</summary>
-    public async Task<HashSet<string>> LoadTitlesAsync(string list, IReadOnlyCollection<MatchedMediaEntry> entries)
+    public async Task<HashSet<string>> LoadTitlesAsync(string list)
     {
         if (list == Missing) return [.. (await insights.LoadMissingAsync()).Where(m => m.Id > 0).Select(m => $"{(m.Episodes.Count == 0 ? "tmdb" : "tvdb")}:{m.Id}")];
         if (list == Gone) return [.. (await insights.LoadGoneAsync()).Select(g => g.Key).OfType<string>()];
@@ -43,7 +43,7 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
         if (list == Finished) shows = await insights.LoadFinishedShowsAsync();
         else
         {
-            shows = [.. MonitoringItem.ToStart(entries, DateTime.UtcNow).Select(i => i.Series).OfType<SonarrSeriesRecord>()];
+            shows = [.. (await insights.LoadNextSeasonsAsync()).Start.Select(i => i.Series).OfType<SonarrSeriesRecord>()];
             if (list == Blocked)
             {
                 // One that people watch is better monitored again than opened for requests.

@@ -11,7 +11,7 @@ using Statsarr.Data;
 namespace Statsarr.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261231050837_SplitTitlesAndScores")]
+    [Migration("20261231051625_SplitTitlesAndScores")]
     partial class SplitTitlesAndScores
     {
         /// <inheritdoc />
@@ -324,6 +324,43 @@ namespace Statsarr.Migrations
                         .IsUnique();
 
                     b.ToTable("ManualMatches");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.NextSeasonRecord", b =>
+                {
+                    b.Property<int>("TitleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Completed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastWatched")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Season")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("SeasonSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SonarrSeriesId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Stop")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("User")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("TitleId");
+
+                    b.ToTable("NextSeasons");
                 });
 
             modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>
@@ -1677,6 +1714,15 @@ namespace Statsarr.Migrations
                         .HasForeignKey("DirectoryRecordId");
 
                     b.Navigation("Directory");
+                });
+
+            modelBuilder.Entity("Statsarr.Data.NextSeasonRecord", b =>
+                {
+                    b.HasOne("Statsarr.Data.TitleRecord", null)
+                        .WithOne()
+                        .HasForeignKey("Statsarr.Data.NextSeasonRecord", "TitleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Statsarr.Data.PlexEpisodeFileRecord", b =>

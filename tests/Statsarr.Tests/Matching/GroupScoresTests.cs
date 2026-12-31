@@ -32,12 +32,26 @@ public sealed class GroupScoresTests : IDisposable
         .Select(r => JsonSerializer.Serialize(new { r.StableKey, r.FileName, r.Title, r.TotalSize, r.VerifiedBytes, r.DeletionScore, r.DeletionLevel, r.DeletionRule, r.TopDeletionReason, r.RetentionPolicy, r.RetentionKeepUntil, r.IsPolicyProtected, r.ShouldUnmonitor }))
         .Order(StringComparer.Ordinal)];
 
+    private Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new DashboardInsights(_library.Factory, _library.Health.Object).LoadNextSeasonsAsync();
+
+    private async Task<string> NextSeasonsAsync()
+    {
+        var (stop, start) = await LoadNextAsync();
+        static string Text(MonitoringItem i) => $"{i.Title}|{i.Series?.Id}|{i.When}|{i.Progress}|{i.Reason}|{i.NextAirs}";
+        return string.Join("\n", stop.Select(Text).Append("start").Concat(start.Select(Text)));
+    }
+
     /// <returns>The titles as they are now, which are the same as after a full calculation.</returns>
     private async Task<List<string>> CheckAsync()
     {
-        var (now, rows) = (await NowAsync(), await RowsAsync());
+        var (now, rows, next) = (await NowAsync(), await RowsAsync(), await NextSeasonsAsync());
         await _library.Store.MarkStaleAsync();
         Assert.Equal(await NowAsync(), now);
+        Assert.Equal(await NextSeasonsAsync(), next);
+        // The same as from the titles themselves.
+        var all = await _library.Matching.GetMatchedMediaAsync();
+        Assert.Equal(MonitoringItem.ToStop(all, DateTime.UtcNow).Select(i => (i.Title, i.Progress, i.SeasonSize)), (await LoadNextAsync()).Stop.Select(i => (i.Title, i.Progress, i.SeasonSize)));
+        Assert.Equal(MonitoringItem.ToStart(all, DateTime.UtcNow).Select(i => (i.Title, i.Reason, i.SeasonSize)), (await LoadNextAsync()).Start.Select(i => (i.Title, i.Reason, i.SeasonSize)));
         Assert.Equal(await RowsAsync(), rows);
         return now;
     }
@@ -48,7 +62,9 @@ public sealed class GroupScoresTests : IDisposable
         var policies = _library.Policies;
         var start = await CheckAsync();
         var rows = (await _library.Matching.GetMatchSummaryAsync()).Where(r => r.TotalSize > 0).ToList();
-        Assert.Equal(15, rows.Count);
+        Assert.Equal(16, rows.Count);
+        var (stop, begin) = await LoadNextAsync();
+        Assert.Equal(("Running", "Followed"), (Assert.Single(stop).Title, Assert.Single(begin).Title));
         // One title protects another here, or a season waits for its show.
         Assert.Contains(start, t => t.Contains("Leftover download"));
 

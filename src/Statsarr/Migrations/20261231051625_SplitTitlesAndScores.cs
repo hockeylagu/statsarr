@@ -99,6 +99,32 @@ namespace Statsarr.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "NextSeasons",
+                columns: table => new
+                {
+                    TitleId = table.Column<int>(type: "INTEGER", nullable: false),
+                    Stop = table.Column<bool>(type: "INTEGER", nullable: false),
+                    SonarrSeriesId = table.Column<int>(type: "INTEGER", nullable: true),
+                    Season = table.Column<int>(type: "INTEGER", nullable: true),
+                    Completed = table.Column<int>(type: "INTEGER", nullable: false),
+                    Total = table.Column<int>(type: "INTEGER", nullable: false),
+                    User = table.Column<string>(type: "TEXT", nullable: true),
+                    LastWatched = table.Column<DateTime>(type: "TEXT", nullable: true),
+                    RequestedBy = table.Column<string>(type: "TEXT", nullable: true),
+                    SeasonSize = table.Column<long>(type: "INTEGER", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_NextSeasons", x => x.TitleId);
+                    table.ForeignKey(
+                        name: "FK_NextSeasons_Titles_TitleId",
+                        column: x => x.TitleId,
+                        principalTable: "Titles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "TitleFiles",
                 columns: table => new
                 {
@@ -193,6 +219,9 @@ namespace Statsarr.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "NextSeasons");
+
             migrationBuilder.DropTable(
                 name: "TitleFiles");
 

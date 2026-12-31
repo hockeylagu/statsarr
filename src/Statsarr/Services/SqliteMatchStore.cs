@@ -93,6 +93,7 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             await db.BulkInsertAsync(titles.SelectMany(t => t.Files), ct);
             await db.BulkInsertAsync(titles.Select(t => t.Score!), ct);
             await db.BulkInsertAsync(keys, ct);
+            await db.BulkInsertAsync(NextSeasonsOf(entries), ct);
 
             var now = DateTime.UtcNow;
             if (await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set
@@ -123,6 +124,8 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.TitleScores.Where(s => all || EF.Parameter(ids).Contains(s.TitleId)).ExecuteDeleteAsync(ct);
         await db.BulkInsertAsync(entries.Select(e => ScoreOf(e, state.Choices)), ct);
+        await db.NextSeasons.Where(n => all || EF.Parameter(ids).Contains(n.TitleId)).ExecuteDeleteAsync(ct);
+        await db.BulkInsertAsync(NextSeasonsOf(entries), ct);
         if (all) await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set
             .SetProperty(c => c.MatchesScoresKey, c => c.MatchesChoices == state.Choices ? state.ScoresKey : null), ct);
         await tx.CommitAsync(ct);
@@ -397,6 +400,18 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         RetentionKeepUntil = entry.RetentionKeepUntil,
         RetentionSource = entry.RetentionSource
     };
+
+    private static List<NextSeasonRecord> NextSeasonsOf(List<MatchedMediaEntry> entries)
+    {
+        var now = DateTime.UtcNow;
+        return [.. MonitoringItem.ToStop(entries, now).Select(i => Of(i, true)), .. MonitoringItem.ToStart(entries, now).Select(i => Of(i, false))];
+
+        static NextSeasonRecord Of(MonitoringItem item, bool stop) => new()
+        {
+            TitleId = item.TitleId, Stop = stop, SonarrSeriesId = IdOf(item.Series?.Id), RequestedBy = item.RequestedBy, SeasonSize = item.SeasonSize,
+            Season = item.Interest?.Season, Completed = item.Interest?.Completed ?? 0, Total = item.Interest?.Total ?? 0, User = item.Interest?.User, LastWatched = item.Interest?.LastWatched
+        };
+    }
 
     // Rows that are not stored have no id.
     private static int? IdOf(int? id) => id > 0 ? id : null;

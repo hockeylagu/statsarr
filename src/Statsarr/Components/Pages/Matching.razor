@@ -228,7 +228,7 @@ else if (_matches.Any())
         try
         {
             var disk = LibraryLists.IsFiles(list) ? await Lists.LoadFilesAsync() : null;
-            var listed = LibraryLists.IsTitles(list) ? await Lists.LoadTitlesAsync(list!, _matches) : null;
+            var listed = LibraryLists.IsTitles(list) ? await Lists.LoadTitlesAsync(list!) : null;
             // Another list was chosen meanwhile.
             if (list == Group) (_disk, _listed, _loadedList) = (disk, listed, list);
         }
