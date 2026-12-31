@@ -17,7 +17,7 @@
     animation: reconnect-appear 0.2s 0.7s both;
 }
 
-/* Only spins while it really tries. */
+/* Once the break takes long, it only spins while it really tries. */
 #components-reconnect-modal:not(.waiting) .reconnect-waiting,
 #components-reconnect-modal.waiting .reconnect-trying {
     display: none !important;

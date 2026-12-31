@@ -8,6 +8,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - While it deletes, the delete dialog shows a progress bar, the step it is at, and which app it is busy with.
 - **Delete** asks everything in one view. Tick **Delete for good** below the list, and **Delete** works. The button no longer moves.
+- **Connection lost** keeps its spinner between attempts, and only counts down to the next one when the server has not answered for about 30 seconds.
 
 ### Fixed
 
