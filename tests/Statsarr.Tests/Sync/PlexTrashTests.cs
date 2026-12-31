@@ -191,6 +191,14 @@ public class PlexTrashTests : IDisposable
         }
         file = Assert.Single(await ListAsync());
         Assert.Equal((0L, true), (file.CopyBytes, file.CopySeeds));
+
+        // The copy was deleted since the last scan.
+        using (var db = Db())
+        {
+            foreach (var copy in db.FileRecords) copy.LastScanned = FileRecord.Gone;
+            db.SaveChanges();
+        }
+        Assert.Null(Assert.Single(await ListAsync()).Copy);
     }
 
     [Fact]

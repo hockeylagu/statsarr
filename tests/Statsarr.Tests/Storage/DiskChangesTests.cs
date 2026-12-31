@@ -204,6 +204,16 @@ public sealed class DiskChangesTests : IDisposable
         Assert.Equal(2, (await insights.LoadMissingHardlinksAsync()).Count);
         var item = Assert.Single(await insights.LoadMissingHardlinksAsync(new HashSet<string> { "/data/b", "/data/x" }));
         Assert.Equal(("/data/a", "/data/c", 7L), (item.Original, Assert.Single(item.Copies), item.Size));
+
+        // Deleted since the last scan: one copy, and the file that the other is a copy of.
+        using (var db = factory.CreateDbContext())
+        {
+            db.FileRecords.Single(f => f.FilePath == "/data/b").LastScanned = FileRecord.Gone;
+            db.FileRecords.Add(new() { FilePath = "/data/x", Identity = "1:4", LastScanned = FileRecord.Gone });
+            db.SaveChanges();
+        }
+        item = Assert.Single(await insights.LoadMissingHardlinksAsync());
+        Assert.Equal(("/data/a", "/data/c"), (item.Original, Assert.Single(item.Copies)));
     }
 
     [Fact]

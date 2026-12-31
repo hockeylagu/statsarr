@@ -99,7 +99,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     public async Task<List<MissingHardlink>> LoadMissingHardlinksAsync(IReadOnlySet<string>? without = null)
     {
         using var db = await factory.CreateDbContextAsync();
-        var copies = await db.FileRecords.AsNoTracking().Where(f => f.CopyOf != null).ToListAsync();
+        var copies = await db.FileRecords.AsNoTracking().Where(f => f.CopyOf != null && f.LastScanned != FileRecord.Gone
+            && !db.FileRecords.Any(o => o.FilePath == f.CopyOf && o.LastScanned == FileRecord.Gone)).ToListAsync();
         if (without != null) copies.RemoveAll(f => without.Contains(f.FilePath) || without.Contains(f.CopyOf!));
         return copies.GroupBy(f => f.CopyOf!)
             .Select(g => new MissingHardlink(g.Key, g.Select(f => f.FilePath).Order(StringComparer.Ordinal).ToList(),
@@ -265,7 +266,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         ];
 
         var sizes = gone.Select(g => g.Size).Distinct().ToList();
-        var copies = (await db.FileRecords.Where(f => sizes.Contains(f.Size)).ToListAsync()).ToLookup(f => (NameOf(f.FilePath), f.Size));
+        var copies = (await db.FileRecords.Where(f => sizes.Contains(f.Size) && f.LastScanned != FileRecord.Gone).ToListAsync()).ToLookup(f => (NameOf(f.FilePath), f.Size));
         var seeding = (await (from f in db.TorrentFileRecords.Where(f => sizes.Contains(f.Size))
                 join t in db.TorrentRecords on f.TorrentRecordId equals t.Id
                 select new { f.Name, f.Size, Torrent = t }).ToListAsync())
