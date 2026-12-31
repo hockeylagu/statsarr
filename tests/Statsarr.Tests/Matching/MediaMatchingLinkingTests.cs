@@ -615,14 +615,18 @@ public class MediaMatchingLinkingTests
         Assert.DoesNotContain(results, e => e.FileName == "deleted scenes.mkv");
     }
 
-    [Fact]
-    public async Task SameTorrentOnTwoInstances_IsMatchedOnce()
+    [Theory]
+    [InlineData("stoppedUP", "")]
+    // The tracker of the first one reports an error, so it seeds to nobody.
+    [InlineData("stalledUP", "issue")]
+    public async Task SameTorrentOnTwoInstances_IsMatchedOnce(string state, string tags)
     {
         var (service, db, _) = CreateService();
         db.PlexMovieRecords.Add(new PlexMovieRecord { PlexKey = "p1", Title = "Film", MediaFiles = [new() { FilePath = "/data/movies/Film/film.mkv", Size = 100 }] });
         AddTorrent(db, 1, "hash", ("film.mkv", 100));
         AddTorrent(db, 2, "hash", ("film.mkv", 100));
-        db.TorrentRecords.Local.Single(t => t.Id == 1).State = "stoppedUP";
+        var first = db.TorrentRecords.Local.Single(t => t.Id == 1);
+        (first.State, first.Tags) = (state, tags);
         await db.SaveChangesAsync();
 
         var entry = Assert.Single(await service.GetMatchedMediaAsync());

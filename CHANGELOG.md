@@ -21,6 +21,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - Deleting torrents in two qBittorrents at once no longer leaves a part of their files behind.
 - The delete dialog no longer ticks a stopped torrent with a label to keep, such as `lts` or `upload`. It shows the label instead.
 - A file that was just deleted is no longer offered for a hardlink or named as the copy of a missing file.
+- When both qBittorrents have the same torrent and one has a tracker error, the title counts as seeding if the other still seeds.
 
 ## [0.5.4] - 2026-12-31
 

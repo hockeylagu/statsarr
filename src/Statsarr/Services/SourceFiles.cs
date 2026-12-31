@@ -101,7 +101,7 @@ public static class SourceFiles
         // Two instances can hold the same torrent. It counts as seeding when either one seeds it.
         var torrentLookup = sources.Torrents
             .GroupBy(t => t.Hash, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.IsActive).First(), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.IsInUse).First(), StringComparer.OrdinalIgnoreCase);
         var qbitByFile = new Dictionary<string, List<QbitMappedFile>>(StringComparer.OrdinalIgnoreCase);
         var packed = sources.TorrentFiles.GroupBy(f => f.TorrentHash, StringComparer.OrdinalIgnoreCase)
             .Where(g => torrentLookup.TryGetValue(g.Key, out var t) && PackedRelease.Is(t.Name, g.Select(f => (f.Name, f.Size, MediaPath.IsVideo(f.Name))).ToList()))
