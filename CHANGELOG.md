@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
 ### Changed
 
 - While it deletes, the delete dialog shows a progress bar, the step it is at, and which app it is busy with.
@@ -394,7 +396,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/hockeylagu/statsarr/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/hockeylagu/statsarr/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/hockeylagu/statsarr/compare/v0.4.0...v0.4.1
