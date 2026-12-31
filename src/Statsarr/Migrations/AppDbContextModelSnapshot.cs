@@ -1340,12 +1340,10 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT")
                         .UseCollation("NOCASE");
 
-                    b.Property<int>("TitleId")
+                    b.Property<int>("GroupId")
                         .HasColumnType("INTEGER");
 
-                    b.HasKey("Key", "TitleId");
-
-                    b.HasIndex("TitleId");
+                    b.HasKey("Key", "GroupId");
 
                     b.ToTable("TitleKeys");
                 });
@@ -1773,15 +1771,6 @@ namespace Statsarr.Migrations
                 {
                     b.HasOne("Statsarr.Data.TitleRecord", null)
                         .WithMany("Files")
-                        .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Statsarr.Data.TitleKeyRecord", b =>
-                {
-                    b.HasOne("Statsarr.Data.TitleRecord", null)
-                        .WithMany()
                         .HasForeignKey("TitleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

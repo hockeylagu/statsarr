@@ -11,7 +11,7 @@ using Statsarr.Data;
 namespace Statsarr.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261231045814_SplitTitlesAndScores")]
+    [Migration("20261231050837_SplitTitlesAndScores")]
     partial class SplitTitlesAndScores
     {
         /// <inheritdoc />
@@ -1343,12 +1343,10 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT")
                         .UseCollation("NOCASE");
 
-                    b.Property<int>("TitleId")
+                    b.Property<int>("GroupId")
                         .HasColumnType("INTEGER");
 
-                    b.HasKey("Key", "TitleId");
-
-                    b.HasIndex("TitleId");
+                    b.HasKey("Key", "GroupId");
 
                     b.ToTable("TitleKeys");
                 });
@@ -1776,15 +1774,6 @@ namespace Statsarr.Migrations
                 {
                     b.HasOne("Statsarr.Data.TitleRecord", null)
                         .WithMany("Files")
-                        .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Statsarr.Data.TitleKeyRecord", b =>
-                {
-                    b.HasOne("Statsarr.Data.TitleRecord", null)
-                        .WithMany()
                         .HasForeignKey("TitleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

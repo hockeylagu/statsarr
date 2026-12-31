@@ -61,7 +61,7 @@ public class DeletionRuleService : IDeletionRuleService
         return await _retentionPolicyService.GetPoliciesAsync(ct);
     }
 
-    public void ApplyChoices(List<MatchedMediaEntry> entries, IReadOnlyCollection<RetentionPolicyRecord> policies)
+    private void ApplyChoices(List<MatchedMediaEntry> entries, IReadOnlyCollection<RetentionPolicyRecord> policies)
     {
         var todayLocal = DateOnly.FromDateTime(DateTime.Now);
         var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
@@ -98,10 +98,23 @@ public class DeletionRuleService : IDeletionRuleService
         }
     }
 
-    public Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default) =>
-        PopulateDeletionPrioritiesAsync(entries, verifyAllocation: true, ct);
+    public async Task<DateTime?> FindFactsAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
+    {
+        var shows = GroupShows(entries);
+        if (_verifier != null) await _verifier.VerifyAsync(entries, shows.Select(s => s.Show).ToList(), ct);
+        var library = new LibraryTitles(entries);
+        foreach (var entry in entries)
+        {
+            (entry.Frees, entry.ShowFrees) = (entry.VerifiedBytes, null);
+            entry.IsInLibrary = entry.Status == MatchStatus.QbitOnly && library.Has(entry);
+        }
+        foreach (var (show, parts) in shows.Where(s => s.Parts.Count > 1))
+            foreach (var part in parts) part.ShowFrees = show.VerifiedBytes;
+        var plays = entries.SelectMany(e => e.TautulliHistory).Select(h => h.WatchedAt).Where(d => d > DateTime.MinValue);
+        return plays.Any() ? plays.Min() : null;
+    }
 
-    public async Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, bool verifyAllocation, CancellationToken ct = default)
+    public async Task ScoreAsync(List<MatchedMediaEntry> entries, DateTime? firstPlay, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
         var todayLocal = DateOnly.FromDateTime(DateTime.Now);
@@ -117,11 +130,10 @@ public class DeletionRuleService : IDeletionRuleService
             ? _appConfigService.GetConfigAsync(ct).ContinueWith<AppConfig?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
             : Task.FromResult<AppConfig?>(null);
         var shows = GroupShows(entries);
-        var verifyTask = verifyAllocation && _verifier != null
-            ? _verifier.VerifyAsync(entries, shows.Select(s => s.Show).ToList(), ct)
-            : Task.CompletedTask;
+        foreach (var entry in entries) entry.VerifiedBytes = entry.Frees;
+        foreach (var (show, parts) in shows.Where(s => s.Parts.Count > 1)) show.VerifiedBytes = parts[0].ShowFrees;
 
-        await Task.WhenAll(mappingsTask, policiesTask, healthTask, configTask, verifyTask);
+        await Task.WhenAll(mappingsTask, policiesTask, healthTask, configTask);
 
         var userMappings = await mappingsTask;
         var mappingDict = userMappings
@@ -152,11 +164,9 @@ public class DeletionRuleService : IDeletionRuleService
         }
 
         // Nothing is known about plays before the first recorded one, so unwatched days start there at the earliest.
-        var historyStart = entries.SelectMany(e => e.TautulliHistory).Select(h => h.WatchedAt)
-            .Where(d => d > DateTime.MinValue).DefaultIfEmpty(DateTime.MinValue).Min();
+        var historyStart = firstPlay ?? DateTime.MinValue;
 
         var showPlays = CollectShowPlays(entries);
-        var library = new LibraryTitles(entries);
 
         // Continuing shows that nobody watches and that get no more episodes, so nothing is left to wait for.
         var finishedWith = new HashSet<MatchedMediaEntry>();
@@ -416,7 +426,7 @@ public class DeletionRuleService : IDeletionRuleService
                 // and one that is not in the library can be the only copy, so neither is recommended.
                 var stopped = entry.Torrent?.IsActive == true ? ", tracker error" : "";
                 var (points, reason) = entry.IsSeeding ? (45, "Not in Plex, Radarr or Sonarr")
-                    : !library.Has(entry) ? (45, "Stopped seeding, not found in your library")
+                    : !entry.IsInLibrary ? (45, "Stopped seeding, not found in your library")
                     : entry.HasVerifiedSavings ? (100, "Leftover download" + stopped)
                     : (60, "Stopped seeding, not in Plex, Radarr or Sonarr");
                 reasons.Add(new DeletionReason("ORPHAN_QBIT", reason, points));
@@ -615,11 +625,6 @@ public class DeletionRuleService : IDeletionRuleService
 
         foreach (var entry in entries.Except(shows.SelectMany(s => s.Parts))) Evaluate(entry);
         foreach (var (show, parts) in shows) EvaluateShow(show, parts, Evaluate);
-
-        var summary = entries.GroupBy(e => e.DeletionLevel)
-            .Select(g => new { Level = g.Key, Count = g.Count() })
-            .OrderByDescending(s => s.Level);
-        _logger.LogInformation("Matched {Count} titles. Deletion priority: {Levels}", entries.Count, string.Join(", ", summary.Select(s => $"{s.Level} {s.Count}")));
     }
 
     /// <summary>

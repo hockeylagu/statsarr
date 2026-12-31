@@ -61,7 +61,7 @@ public class TitleRecord : LinkedRecord
     /// <summary>The same for titles that can change each other's score: they share an identity or a torrent, directly or through others.</summary>
     public int GroupId { get; set; }
 
-    // What the score needs from outside of its group.
+    // What the score needs to know from outside of its group.
     /// <summary>What deleting it with its own torrents frees, by the last scan. Null when that is not sure.</summary>
     public long? Frees { get; set; }
     /// <summary>The same for all of its show together, when that has more than one title.</summary>
@@ -83,12 +83,12 @@ public class TitleFileRecord : LinkedRecord
     public int TitleId { get; set; }
 }
 
-/// <summary>A key by which a choice can be about the title, so that a choice finds what it changes.</summary>
-[PrimaryKey(nameof(Key), nameof(TitleId))]
+/// <summary>A key by which a choice can be about a title of the group, so that a choice finds what it changes.</summary>
+[PrimaryKey(nameof(Key), nameof(GroupId))]
 public class TitleKeyRecord
 {
     public string Key { get; set; } = string.Empty;
-    public int TitleId { get; set; }
+    public int GroupId { get; set; }
 }
 
 /// <summary>What the rules and the choices say about a title.</summary>

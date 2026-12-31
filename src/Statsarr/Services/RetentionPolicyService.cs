@@ -46,6 +46,15 @@ public class RetentionPolicyService : IRetentionPolicyService
         };
     }
 
+    // Every title that a choice was about, or is now, gets another score.
+    private Task SaveAsync(AppDbContext db, CancellationToken ct)
+    {
+        var keys = db.ChangeTracker.Entries<RetentionPolicyRecord>().Where(e => e.State != EntityState.Unchanged)
+            .SelectMany(e => e.State == EntityState.Added ? PolicyKeys(e.Entity) : PolicyKeys(e.Entity).Concat(PolicyKeys((RetentionPolicyRecord)e.OriginalValues.ToObject())))
+            .Distinct().ToList();
+        return _matchStore.SaveAsync(db, keys, ct);
+    }
+
     public async Task<List<RetentionPolicyRecord>> GetPoliciesAsync(CancellationToken ct = default)
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
@@ -82,9 +91,8 @@ public class RetentionPolicyService : IRetentionPolicyService
             if (existing != null) db.RetentionPolicies.Remove(existing);
             if (existing != null || kept.Count > 0)
             {
-                await db.SaveChangesAsync(ct);
+                await SaveAsync(db, ct);
                 LogRemoved(existing != null ? kept.Append(existing) : kept);
-                if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
             }
             return;
         }
@@ -114,10 +122,9 @@ public class RetentionPolicyService : IRetentionPolicyService
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(db, ct);
         LogRemoved(kept);
         LogSet(existing, before);
-        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
     }
 
     public Task<string> KeepAsync(TitleSummary row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
@@ -133,6 +140,8 @@ public class RetentionPolicyService : IRetentionPolicyService
     public static string SkipKey(SonarrSeriesRecord series) => SkipKey(ShowKey(series));
 
     public static string ShowKey(SonarrSeriesRecord series) => series.TvdbId > 0 ? $"tvdb:{series.TvdbId}" : $"sonarr:{series.SonarrInstanceId}:{series.SonarrSeriesId}";
+
+    public static string MovieKey(RadarrMovieRecord movie) => movie.TmdbId > 0 ? $"tmdb:{movie.TmdbId}" : $"radarr:{movie.RadarrInstanceId}:{movie.RadarrMovieId}";
 
     public static string SkipKey(string stableKey) => SkipPrefix + stableKey;
 
@@ -179,9 +188,8 @@ public class RetentionPolicyService : IRetentionPolicyService
         record.KeepUntilDate = until;
         record.Notes = notes;
         record.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(db, ct);
         LogSet(record, before);
-        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
         return record.StableKey;
     }
 
@@ -202,9 +210,8 @@ public class RetentionPolicyService : IRetentionPolicyService
             .Where(p => PolicyKeys(p).Any(keys.Contains)).ToList();
         if (marks.Count == 0) return;
         db.RetentionPolicies.RemoveRange(marks);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(db, ct);
         LogRemoved(marks);
-        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
     }
 
     public async Task<Func<Task>> ChangeTogetherAsync(Func<Task> change)
@@ -258,10 +265,9 @@ public class RetentionPolicyService : IRetentionPolicyService
             (current.Policy, current.KeepUntilDate, current.Notes, current.UpdatedAt) = (record.Policy, record.KeepUntilDate, record.Notes, record.UpdatedAt);
             restored.Add((current, was));
         }
-        await db.SaveChangesAsync();
+        if (removed.Count + restored.Count > 0) await SaveAsync(db, CancellationToken.None);
         LogRemoved(removed);
         foreach (var (record, was) in restored) LogSet(record, was);
-        if (_matchStore != null && removed.Count + restored.Count > 0) await _matchStore.MarkChoicesStaleAsync();
         if (skipped.Count > 0)
             throw new InvalidOperationException($"{(skipped.Count == 1 ? skipped[0] : $"{skipped.Count} titles")} changed again since, so nothing was undone there.");
     }
@@ -273,9 +279,8 @@ public class RetentionPolicyService : IRetentionPolicyService
         if (existing != null)
         {
             db.RetentionPolicies.Remove(existing);
-            await db.SaveChangesAsync(ct);
+            await SaveAsync(db, ct);
             LogRemoved([existing]);
-            if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
         }
     }
 

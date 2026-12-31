@@ -436,13 +436,13 @@ public class ArrServiceTests : IDisposable
         var service = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance, store);
 
         Movies(Movie(1));
-        await store.SaveAsync([], "state-1", await store.GetRevisionAsync());
+        await store.SaveAsync([], "state-1");
         Assert.True(await store.IsFreshAsync("state-1"));
         await service.SyncInstanceAsync(1);
         Assert.False(await store.IsFreshAsync("state-1"));
 
         Movies();
-        await store.SaveAsync([], "state-1", await store.GetRevisionAsync());
+        await store.SaveAsync([], "state-1");
         await Assert.ThrowsAsync<InvalidDataException>(() => service.SyncInstanceAsync(1));
         Assert.False(await store.IsFreshAsync("state-1"));
     }
@@ -451,10 +451,10 @@ public class ArrServiceTests : IDisposable
     public async Task AChangeWhileMatchesAreCalculatedIsNotForgotten()
     {
         var store = new SqliteMatchStore(_factory);
-        var revision = await store.GetRevisionAsync();
+        var before = await store.GetStateAsync();
         await store.MarkStaleAsync();
 
-        await store.SaveAsync([], "state-1", revision);
+        await store.SaveAsync([], before with { LinksKey = "state-1", ScoresKey = "state-1" });
 
         Assert.False(await store.IsFreshAsync("state-1"));
     }

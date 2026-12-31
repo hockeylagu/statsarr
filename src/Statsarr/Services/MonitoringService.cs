@@ -246,8 +246,7 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         async Task StoreAsync(bool value)
         {
             record.Monitored = value;
-            await db.SaveChangesAsync(ct);
-            if (matchStore != null) await matchStore.MarkStaleAsync(ct);
+            await matchStore.SaveAsync(db, [RetentionPolicyService.MovieKey(record)], ct);
         }
 
         var now = await Read();
@@ -279,8 +278,11 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         async Task StoreAsync(JsonObject json)
         {
             record.SetMonitoring(json.Deserialize<SonarrSeriesResource>()!);
-            await db.SaveChangesAsync(ct);
-            if (matchStore != null) await matchStore.MarkStaleAsync(ct);
+            db.ChangeTracker.DetectChanges();
+            // A monitored episode without a file is a title of its own, so that can add or remove some.
+            var changesTitles = db.ChangeTracker.Entries<SonarrEpisodeRecord>().Any(e => e.State == EntityState.Modified);
+            await matchStore.SaveAsync(db, [RetentionPolicyService.ShowKey(record)], ct);
+            if (changesTitles && matchStore != null) await matchStore.MarkStaleAsync(ct);
         }
 
         var json = await Read();

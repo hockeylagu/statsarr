@@ -55,8 +55,8 @@ public class UserMappingService : IUserMappingService
         var linked = await db.UserMappings.Select(m => m.SeerUsername).ToListAsync();
         if (linked.Contains(mapping.SeerUsername, StringComparer.OrdinalIgnoreCase)) return false;
         db.UserMappings.Add(mapping);
-        await db.SaveChangesAsync();
-        if (_matchStore != null) await _matchStore.MarkStaleAsync();
+        // Anyone can have requested any title.
+        await _matchStore.SaveAsync(db, null);
         _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
         return true;
     }
@@ -69,8 +69,7 @@ public class UserMappingService : IUserMappingService
         {
             var seerUser = mapping.SeerUsername;
             db.UserMappings.Remove(mapping);
-            await db.SaveChangesAsync();
-            if (_matchStore != null) await _matchStore.MarkStaleAsync();
+            await _matchStore.SaveAsync(db, null);
             _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }

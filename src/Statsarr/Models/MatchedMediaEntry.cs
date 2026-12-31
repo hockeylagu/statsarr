@@ -4,6 +4,8 @@ namespace Statsarr.Models;
 
 public class MatchedMediaEntry
 {
+    /// <summary>The id of its <see cref="TitleRecord"/>. 0 when it is not stored.</summary>
+    public int Id { get; set; }
     public string FileName { get; set; } = string.Empty;
     public PlexMovieRecord? PlexMovie { get; set; }
     public PlexMovieFileRecord? PlexFile { get; set; }
@@ -156,6 +158,12 @@ public class MatchedMediaEntry
     public int WatchedPercent => Watched.Best is { } best ? Math.Max(1, best.Total > 1 ? best.Completed * 100 / best.Total : best.Percent) : 0;
     /// <summary>The last file scan covered this download's folder and did not find it.</summary>
     public bool IsMissingOnDisk { get; set; }
+    /// <summary>What deleting it frees, before the rules decide whether that counts.</summary>
+    public long? Frees { get; set; }
+    /// <summary>What deleting all of its show together frees, when that has more than one title.</summary>
+    public long? ShowFrees { get; set; }
+    /// <summary>A download of a title that the library has in another file.</summary>
+    public bool IsInLibrary { get; set; }
     public bool HasVerifiedSavings => VerifiedBytes > 0;
     public int? PlexShowTvdbId { get; set; }
     /// <summary>A tag in Radarr or Sonarr keeps it, so it can only be released there.</summary>

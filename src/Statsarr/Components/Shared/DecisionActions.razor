@@ -82,7 +82,7 @@ else if (Entry.IsDownloaded)
             var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
             var (rows, kept) = (Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList());
             if (await DeleteDialog.ShowAsync(Dialogs, Name, rows.Sum(r => r.VerifiedBytes ?? 0),
-                async () => await Links.WhereToDeleteAsync(rows, kept, whole, await Matching.GetLinkedMediaAsync()))) await OnChanged.InvokeAsync();
+                async () => await Links.WhereToDeleteAsync(rows, kept, whole, await Matching.GetGroupAsync(RetentionPolicyService.Keys(Entry).First())))) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {

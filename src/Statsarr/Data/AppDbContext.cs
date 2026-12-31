@@ -181,7 +181,6 @@ public class AppDbContext : DbContext
         {
             entity.HasOne(t => t.Score).WithOne().HasForeignKey<TitleScoreRecord>(s => s.TitleId);
             entity.HasMany(t => t.Files).WithOne().HasForeignKey(f => f.TitleId);
-            entity.HasMany<TitleKeyRecord>().WithOne().HasForeignKey(k => k.TitleId);
         });
         // The keys of a choice are compared without regard to case.
         modelBuilder.Entity<TitleKeyRecord>().Property(k => k.Key).UseCollation("NOCASE");

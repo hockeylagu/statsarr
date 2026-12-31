@@ -49,7 +49,7 @@ public class SqliteMatchStoreTests : IDisposable
         ];
 
         using var factory = TestDbContextFactory.CreateSqlite();
-        await new SqliteMatchStore(factory).SaveAsync(entries, "key", 0);
+        await new SqliteMatchStore(factory).SaveAsync(entries, "key");
 
         using var db = factory.CreateDbContext();
         var titles = await db.Titles.AsNoTracking().Include(t => t.Score).Include(t => t.Files).OrderBy(t => t.Id).ToListAsync();
@@ -88,9 +88,9 @@ public class SqliteMatchStoreTests : IDisposable
             GroupedEntries = [new() { FileName = "Show.S01E01.mkv", SonarrEpisode = episode, Torrent = torrent, LinkedTorrents = [torrent, crossSeed], TautulliHistory = [play] }]
         };
         var store = new SqliteMatchStore(factory);
-        await store.SaveAsync([Season()], "old", 0);
+        await store.SaveAsync([Season()], "old");
         // Saving again replaces what was there.
-        await store.SaveAsync([Season()], "key", 0);
+        await store.SaveAsync([Season()], "key");
 
         var season = Assert.Single(await store.LoadHydratedAsync());
         Assert.Equal(("Show", 30, "Not watched"), (season.SonarrSeries?.Title, season.DeletionScore, Assert.Single(season.DeletionReasons).Description));
@@ -121,7 +121,7 @@ public class SqliteMatchStoreTests : IDisposable
             db.SaveChanges();
         }
         var store = new SqliteMatchStore(factory);
-        await store.SaveAsync([new() { FileName = "Movie.mkv", RadarrMovie = movie, RadarrHistory = movieImport, TorrentFile = file }, new() { FileName = "Episode.mkv", SonarrHistory = episodeImport }], "key", 0);
+        await store.SaveAsync([new() { FileName = "Movie.mkv", RadarrMovie = movie, RadarrHistory = movieImport, TorrentFile = file }, new() { FileName = "Episode.mkv", SonarrHistory = episodeImport }], "key");
 
         var rows = await store.LoadHydratedAsync();
         Assert.Equal(("Radarr 4K", "/movie", "Radarr 4K", "Movie.mkv"),

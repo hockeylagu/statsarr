@@ -1,4 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -84,5 +89,209 @@ public sealed class GroupScoresTests : IDisposable
 
         await _library.Policies.UnkeepAsync([Row(rows, "Left.2003.mkv")]);
         Assert.True(Row(await _library.Matching.GetMatchSummaryAsync(), "Right.2004.mkv").DeletionScore > 0);
+    }
+
+    private async Task<TitleSummary> RowAsync(string file) => (await _library.Matching.GetMatchSummaryAsync()).Single(r => r.FileName == file);
+
+    private async Task<Dictionary<string, long>> CalculatedAsync()
+    {
+        using var db = _library.Factory.CreateDbContext();
+        return await db.Titles.Select(t => new { t.FileName, t.Score!.Choices }).ToDictionaryAsync(t => t.FileName, t => t.Choices);
+    }
+
+    [Fact]
+    public async Task AChoiceOnlyCalculatesTheTitlesItCanChange()
+    {
+        var left = await RowAsync("Left.2003.mkv");
+        Assert.All((await CalculatedAsync()).Values, c => Assert.Equal(0, c));
+
+        await _library.Policies.KeepAsync(left, null);
+        Assert.True(await _library.Matching.UpdateMatchesAsync());
+        Assert.False(await _library.Matching.UpdateMatchesAsync());
+        Assert.Equal(["Left.2003.mkv", "Right.2004.mkv"], (await CalculatedAsync()).Where(c => c.Value > 0).Select(c => c.Key).Order());
+
+        // A show has its seasons, and what is listed of it without a file.
+        await _library.Policies.SkipNextSeasonsAsync(new SonarrSeriesRecord { TvdbId = 12, Title = "Running" }, null);
+        await _library.Matching.UpdateMatchesAsync();
+        Assert.All((await CalculatedAsync()).Where(c => c.Value == 2), c => Assert.StartsWith("Running", c.Key));
+        Assert.Equal(2, (await CalculatedAsync()).Values.Max());
+    }
+
+    [Fact]
+    public async Task DeletingOnlyLoadsTheTitleAndWhatSharesItsTorrent()
+    {
+        await _library.Policies.MarkForDeletionAsync(await RowAsync("Left.2003.mkv"));
+
+        var group = await _library.Matching.GetGroupAsync("TMDB:3");
+
+        Assert.Equal([("Left.2003.mkv", RetentionPolicyType.Delete), ("Right.2004.mkv", RetentionPolicyType.Standard)], group.Select(e => (e.FileName, e.RetentionPolicy)));
+        Assert.All(group, e => Assert.Equal("Pack", e.Torrent?.Name));
+        Assert.Empty(await _library.Matching.GetGroupAsync("tmdb:404"));
+        // A sync can change what belongs together, so that is found out first.
+        await _library.Store.MarkStaleAsync();
+        Assert.Equal(2, (await _library.Matching.GetGroupAsync("tmdb:3")).Count);
+        Assert.False((await _library.Store.GetStateAsync()).AreLinksStale);
+    }
+
+    [Fact]
+    public async Task AChoiceMadeDuringACalculationIsNotForgotten()
+    {
+        var left = await RowAsync("Left.2003.mkv");
+        // As when it is made while everything is calculated, and the app stops right after.
+        var (before, entries) = (await _library.Store.GetStateAsync(), await _library.Matching.GetMatchedMediaAsync());
+        await _library.Policies.KeepAsync(left, null);
+        await _library.Store.SaveAsync(entries, before);
+        _library.Restart();
+        Assert.Equal("Protected: Keep forever", (await RowAsync("Left.2003.mkv")).DeletionRule);
+        await CheckAsync();
+
+        // The same for one that is made while the scores of its group are calculated.
+        (before, entries) = (await _library.Store.GetStateAsync(), await _library.Matching.GetGroupAsync("tmdb:3"));
+        await _library.Policies.UnkeepAsync([left]);
+        await _library.Store.SaveScoresAsync(entries, before, all: false);
+        _library.Restart();
+        Assert.True((await RowAsync("Left.2003.mkv")).DeletionScore > 0);
+        await CheckAsync();
+    }
+
+    [Fact]
+    public async Task AChoiceThatCannotBeSavedChangesNothing()
+    {
+        await _library.Matching.UpdateMatchesAsync();
+        using var db = _library.Factory.CreateDbContext();
+        db.RetentionPolicies.AddRange(new RetentionPolicyRecord { StableKey = "tmdb:1", MediaType = "movie", Title = "Alone" }, new RetentionPolicyRecord { StableKey = "tmdb:1", MediaType = "movie", Title = "Alone" });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => _library.Store.SaveChoiceAsync(db, ["tmdb:1"]));
+
+        Assert.Equal(0, (await _library.Store.GetStateAsync()).Choices);
+        Assert.False(await _library.Matching.UpdateMatchesAsync());
+    }
+
+    [Fact]
+    public async Task AnotherUserServiceOrDayGivesNewScoresToAll()
+    {
+        Assert.DoesNotContain("REQUESTER", (await RowAsync("Right.2004.mkv")).DeletionRule);
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            db.TautulliHistoryRecords.Add(new() { TautulliRowId = 9000, PlexKey = "m5", User = "plexcarl", WatchedAt = DateTime.UtcNow.AddDays(-600), PercentComplete = 95, Duration = 100 });
+            db.SaveChanges();
+        }
+        await _library.Store.MarkStaleAsync();
+        var before = (await RowAsync("Right.2004.mkv")).DeletionRule;
+        await _library.Users.AddMappingAsync(new() { SeerUsername = "carl", TautulliUsername = "plexcarl" });
+        Assert.NotEqual(before, (await RowAsync("Right.2004.mkv")).DeletionRule);
+        await CheckAsync();
+
+        _library.SetHealth(SourceHealthState.Failed);
+        Assert.True(await _library.Matching.UpdateMatchesAsync());
+        await CheckAsync();
+        _library.SetHealth(SourceHealthState.Healthy);
+        await CheckAsync();
+
+        // A keep that ended. The scores were made on another day.
+        await _library.Policies.KeepAsync(await RowAsync("Alone.2001.mkv"), null, DateOnly.FromDateTime(DateTime.Now));
+        Assert.StartsWith("Protected: Keep until", (await RowAsync("Alone.2001.mkv")).DeletionRule);
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            await db.RetentionPolicies.ExecuteUpdateAsync(set => set.SetProperty(p => p.KeepUntilDate, DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
+            await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesScoresKey, "yesterday"));
+        }
+        Assert.True((await RowAsync("Alone.2001.mkv")).DeletionScore > 0);
+        await CheckAsync();
+    }
+
+    [Fact]
+    public async Task CleanupsAreTheSameWhenOnlyTheGroupIsCalculated()
+    {
+        async Task<List<string>> CleanupsAsync()
+        {
+            using var db = _library.Factory.CreateDbContext();
+            return [.. (await db.CleanupRecords.ToListAsync()).Select(r => $"{r.StableKey}|{r.Season}|{r.FileName}|{r.Title}|{r.Reason}|{r.Files}|{r.GoneAt != null}|{r.FreedAt != null}").Order(StringComparer.Ordinal)];
+        }
+        async Task CheckCleanupsAsync(int count)
+        {
+            await _library.Matching.UpdateMatchesAsync();
+            var now = await CleanupsAsync();
+            Assert.Equal(count, now.Count);
+            await _library.Store.MarkStaleAsync();
+            await _library.Matching.UpdateMatchesAsync();
+            Assert.Equal(await CleanupsAsync(), now);
+        }
+        // Another movie is the same file on the disk under another name, without a torrent in common.
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            var file = db.FileRecords.Single(f => f.FilePath.EndsWith("Twice.2002.2160p.mkv"));
+            file.HardlinkCount = 2;
+            db.FileRecords.Add(new() { FilePath = "/data/movies/Again/Again.2001.mkv", Size = file.Size, Allocated = file.Allocated, Identity = file.Identity, HardlinkCount = 2 });
+            db.PlexMovieRecords.Add(new() { PlexKey = "m9", Title = "Again", Year = 2001, TmdbId = 99, LibraryKey = "1", AddedAt = DateTime.UtcNow.AddYears(-2), MediaFiles = [new() { FilePath = "/data/movies/Again/Again.2001.mkv", Size = file.Size }] });
+            db.SaveChanges();
+        }
+        await _library.Store.MarkStaleAsync();
+        var rows = await _library.Matching.GetMatchSummaryAsync();
+        var (one, again) = (rows.Single(r => r.StableKey == "tmdb:2" && r.FileName.Contains("2160p")), rows.Single(r => r.StableKey == "tmdb:99"));
+        one.IsVersion = true;
+        var ended = rows.Where(r => r.StableKey == "tvdb:11").ToList();
+        Assert.Equal(3, ended.Count);
+
+        await _library.Policies.MarkForDeletionAsync(one);
+        await CheckCleanupsAsync(1);
+        // The file counts once.
+        await _library.Policies.MarkForDeletionAsync(again);
+        await CheckCleanupsAsync(1);
+        // Still marked by the other one.
+        await _library.Policies.UnmarkAsync([one]);
+        await CheckCleanupsAsync(1);
+        foreach (var season in ended) await _library.Policies.MarkForDeletionAsync(season);
+        await CheckCleanupsAsync(4);
+        await _library.Policies.UnmarkAsync([again]);
+        await CheckCleanupsAsync(3);
+        await _library.Policies.UnmarkAsync(ended);
+        await CheckCleanupsAsync(0);
+    }
+
+    [Fact]
+    public async Task MonitoringChangesScoresAndTheEpisodesThatAreListedWithoutAFile()
+    {
+        var url = "http://sonarr";
+        var json = JsonNode.Parse("""
+            {"id":12,"title":"Running","tvdbId":12,"path":"/data/tv/Running","status":"continuing","monitored":true,"monitorNewItems":"all","seasons":[
+              {"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":2}},{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":2}},{"seasonNumber":3,"monitored":true,"statistics":{"episodeFileCount":0}}]}
+            """)!.AsObject();
+        var sonarr = new Mock<ISonarrClient>();
+        sonarr.Setup(c => c.GetSeriesJsonAsync(url, "key", 12, It.IsAny<CancellationToken>())).ReturnsAsync(() => json.DeepClone().AsObject());
+        sonarr.Setup(c => c.UpdateSeriesAsync(url, "key", 12, It.IsAny<JsonObject>(), It.IsAny<CancellationToken>())).Callback((string _, string _, int _, JsonObject sent, CancellationToken _) => json = sent.DeepClone().AsObject()).Returns(Task.CompletedTask);
+        var monitored = true;
+        var radarr = new Mock<IRadarrClient>();
+        radarr.Setup(c => c.GetMovieAsync("http://radarr", "key", 2, It.IsAny<CancellationToken>())).ReturnsAsync(() => new RadarrMovieResource { Id = 2, TmdbId = 2, Title = "Twice", Monitored = monitored, MovieFile = new() { Id = 2 } });
+        radarr.Setup(c => c.SetMonitoredAsync("http://radarr", "key", 2, It.IsAny<bool>(), It.IsAny<CancellationToken>())).Callback((string _, string _, int _, bool to, CancellationToken _) => monitored = to).Returns(Task.CompletedTask);
+        SonarrSeriesRecord show;
+        RadarrMovieRecord record;
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            show = db.SonarrSeriesRecords.Single(s => s.TvdbId == 12);
+            show.SetMonitoring(json.Deserialize<SonarrSeriesResource>()!);
+            db.SaveChanges();
+            record = db.RadarrMovieRecords.Single(m => m.TmdbId == 2);
+        }
+        var service = new MonitoringService(_library.Factory, sonarr.Object, radarr.Object, Mock.Of<ISeerClient>(), NullLogger<MonitoringService>.Instance, _library.Store);
+        async Task<int> MissingAsync() => (await _library.Matching.GetMatchSummaryAsync()).Count(r => r.StableKey == "tvdb:12" && r.TotalSize == 0);
+        var start = await CheckAsync();
+        var missing = await MissingAsync();
+        Assert.True(missing > 0);
+
+        var undo = await service.UnmonitorAsync(show);
+        Assert.Equal(0, await MissingAsync());
+        await CheckAsync();
+        await undo();
+        Assert.Equal(missing, await MissingAsync());
+        Assert.Equal(start, await CheckAsync());
+
+        // Only a score, so nothing is linked again.
+        var undoMovie = await service.UnmonitorAsync([record]);
+        Assert.False((await _library.Store.GetStateAsync()).AreLinksStale);
+        Assert.Contains("Not monitored in Radarr", (await RowAsync("Twice.2002.1080p.mkv")).DeletionRule);
+        await CheckAsync();
+        await undoMovie();
+        Assert.Equal(start, await CheckAsync());
     }
 }

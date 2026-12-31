@@ -76,7 +76,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" OnHeight="height => _cleanupHeight = height" />
+        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" OnFilesChanged="ReloadFiles" OnHeight="height => _cleanupHeight = height" />
         <UnmonitorPanel Matches="_matches" Beside="_cleanupHeight" OnChanged="ReloadMatches" />
     </div>
 }
@@ -116,6 +116,7 @@ else if (_activity.Busy)
     private List<CleanedTitle> _cleaned = [];
     private bool _matchesLoaded;
     private int _reloads;
+    private bool _readDisk = true, _decidedOnFiles;
 
     private DashboardPanel[] _panels = [];
     private DashboardPanel _sources = null!, _storage = null!, _library = null!, _matching = null!, _activity = null!;
@@ -152,13 +153,24 @@ else if (_activity.Busy)
             }),
             _matching = new("matching and cleanup", async () =>
             {
-                var reload = _reloads;
-                // Not on the thread of the page, which answers clicks meanwhile.
-                var (disk, matches, cleaned) = await Task.Run(async () => (await Lists.LoadFilesAsync(), await MatchingService.GetMatchSummaryAsync(), await Cleanups.GetAsync()));
-                // These miss a choice made since, which would seem undone for a moment. The next load has it.
-                if (reload != _reloads && _matchesLoaded) return;
-                (_disk, _matches, _cleaned) = (disk, matches, cleaned);
-                _matchesLoaded = true;
+                var (reload, readDisk) = (_reloads, _readDisk);
+                _readDisk = false;
+                try
+                {
+                    // Not on the thread of the page, which answers clicks meanwhile. A choice about a title changes no file.
+                    var disk = readDisk ? Task.Run(Lists.LoadFilesAsync) : Task.FromResult(_disk);
+                    var (matches, cleaned) = await Task.Run(async () => (await MatchingService.GetMatchSummaryAsync(), await Cleanups.GetAsync()));
+                    _disk = await disk;
+                    // These miss a choice made since, which would seem undone for a moment. The next load has it.
+                    if (reload != _reloads && _matchesLoaded) return;
+                    (_matches, _cleaned) = (matches, cleaned);
+                    _matchesLoaded = true;
+                }
+                catch
+                {
+                    _readDisk |= readDisk;
+                    throw;
+                }
             }),
             _activity = new("activity", async () =>
             {
@@ -233,6 +245,12 @@ else if (_activity.Busy)
         }
     }
 
+    private Task ReloadFiles()
+    {
+        _readDisk = _decidedOnFiles = true;
+        return ReloadMatches();
+    }
+
     private async Task ReloadMatches()
     {
         var reload = ++_reloads;
@@ -279,13 +297,14 @@ else if (_activity.Busy)
         {
             while (_panels.Any(p => p.Busy)) await Task.Delay(100);
             // The rest is the same after a quick sync that found nothing.
+            _readDisk |= run.HasChanges;
             if (run.HasChanges) await Task.WhenAll(_panels.Select(Refresh));
             else await Refresh(_sources);
         }
         StateHasChanged();
     });
 
-    private Task OnUndone() => InvokeAsync(ReloadMatches);
+    private Task OnUndone() => InvokeAsync(_decidedOnFiles ? ReloadFiles : ReloadMatches);
 
     public void Dispose()
     {

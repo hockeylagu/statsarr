@@ -36,56 +36,74 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             .SetProperty(c => c.MatchesRevision, c => c.MatchesRevision + 1), ct);
     }
 
-    // Without the revision: matches that are calculated right now keep their links, and their key names the choices they used.
-    public async Task MarkChoicesStaleAsync(CancellationToken ct = default)
+    public async Task SaveChoiceAsync(AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default)
     {
-        using var db = await factory.CreateDbContextAsync(ct);
-        await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStateKey, ""), ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesChoices, c => c.MatchesChoices + 1), ct);
+        if (keys == null) await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesScoresKey, (string?)null), ct);
+        else
+        {
+            var groups = GroupsOf(db, keys);
+            var choices = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.MatchesChoices).FirstOrDefaultAsync(ct);
+            await db.Titles.Where(t => groups.Contains(t.GroupId)).ExecuteUpdateAsync(set => set.SetProperty(t => t.ChangedAt, choices), ct);
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
-    public async Task<bool> AreLinksFreshAsync(CancellationToken ct = default)
+    private static IQueryable<int> GroupsOf(AppDbContext db, IReadOnlyCollection<string> keys)
     {
-        using var db = await factory.CreateDbContextAsync(ct);
-        return await db.AppConfigs.AnyAsync(c => c.Id == 1 && !c.MatchesStale && c.MatchesComputedAtUtc != null, ct);
+        var all = keys.ToArray();
+        return db.TitleKeys.Where(k => EF.Parameter(all).Contains(k.Key)).Select(k => k.GroupId).Distinct();
     }
 
-    public async Task<long> GetRevisionAsync(CancellationToken ct = default)
+    public async Task<int[]> FindGroupsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        return await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.MatchesRevision).FirstOrDefaultAsync(ct);
+        return await GroupsOf(db, keys).ToArrayAsync(ct);
     }
 
-    public async Task<bool> IsFreshAsync(string stateKey, CancellationToken ct = default)
+    public async Task<MatchState> GetStateAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
-        var config = await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct);
-        if (config == null || config.MatchesStale || config.MatchesComputedAtUtc == null) return false;
-        if (!string.Equals(config.MatchesStateKey, stateKey, StringComparison.Ordinal)) return false;
-        return true;
+        var config = await db.AppConfigs.Where(c => c.Id == 1).Select(c => new
+        {
+            IsStale = c.MatchesStale || c.MatchesComputedAtUtc == null, c.MatchesStateKey, c.MatchesScoresKey, c.MatchesFirstPlay, c.MatchesRevision, c.MatchesChoices
+        }).FirstOrDefaultAsync(ct);
+        if (config == null) return new(true, null, null, null, 0, 0, []);
+        var changed = await db.Titles.Where(t => t.ChangedAt > t.Score!.Choices).Select(t => t.GroupId).Distinct().ToArrayAsync(ct);
+        return new(config.IsStale, config.MatchesStateKey, config.MatchesScoresKey, config.MatchesFirstPlay, config.MatchesRevision, config.MatchesChoices, changed);
     }
 
-    public async Task SaveAsync(List<MatchedMediaEntry> entries, string stateKey, long revision, CancellationToken ct = default)
+    public async Task SaveAsync(List<MatchedMediaEntry> entries, MatchState state, CancellationToken ct = default)
     {
-        var titles = Records(entries);
+        var titles = Records(entries, state.Choices);
+        var keys = titles.Zip(entries).SelectMany(x => TitleGroups.KeysOf(x.Second).Select(key => (Key: key.ToLowerInvariant(), x.First.GroupId))).Distinct()
+            .Select(k => new TitleKeyRecord { Key = k.Key, GroupId = k.GroupId });
 
         await WriteLock.WaitAsync(ct);
         try
         {
             using var db = await factory.CreateDbContextAsync(ct);
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            // The rest goes with the titles.
+            // Their files and scores go with them.
             await db.Titles.ExecuteDeleteAsync(ct);
+            await db.TitleKeys.ExecuteDeleteAsync(ct);
             await db.BulkInsertAsync(titles, ct);
             await db.BulkInsertAsync(titles.SelectMany(t => t.Files), ct);
             await db.BulkInsertAsync(titles.Select(t => t.Score!), ct);
+            await db.BulkInsertAsync(keys, ct);
 
             var now = DateTime.UtcNow;
             if (await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set
-                .SetProperty(c => c.MatchesStale, c => c.MatchesRevision != revision)
+                .SetProperty(c => c.MatchesStale, c => c.MatchesRevision != state.Revision)
                 .SetProperty(c => c.MatchesComputedAtUtc, now)
-                .SetProperty(c => c.MatchesStateKey, stateKey), ct) == 0)
+                .SetProperty(c => c.MatchesStateKey, state.LinksKey)
+                // A choice made meanwhile could not be noted on these titles, so they all get new scores.
+                .SetProperty(c => c.MatchesScoresKey, c => c.MatchesChoices == state.Choices ? state.ScoresKey : null)
+                .SetProperty(c => c.MatchesFirstPlay, state.FirstPlay), ct) == 0)
             {
-                db.AppConfigs.Add(new AppConfig { Id = 1, MatchesStale = false, MatchesComputedAtUtc = now, MatchesStateKey = stateKey });
+                db.AppConfigs.Add(new AppConfig { Id = 1, MatchesStale = false, MatchesComputedAtUtc = now, MatchesStateKey = state.LinksKey, MatchesScoresKey = state.ScoresKey, MatchesFirstPlay = state.FirstPlay });
                 await db.SaveChangesAsync(ct);
             }
             await tx.CommitAsync(ct);
@@ -96,6 +114,18 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         {
             WriteLock.Release();
         }
+    }
+
+    public async Task SaveScoresAsync(List<MatchedMediaEntry> entries, MatchState state, bool all, CancellationToken ct = default)
+    {
+        var ids = entries.Select(e => e.Id).ToArray();
+        using var db = await factory.CreateDbContextAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.TitleScores.Where(s => all || EF.Parameter(ids).Contains(s.TitleId)).ExecuteDeleteAsync(ct);
+        await db.BulkInsertAsync(entries.Select(e => ScoreOf(e, state.Choices)), ct);
+        if (all) await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set
+            .SetProperty(c => c.MatchesScoresKey, c => c.MatchesChoices == state.Choices ? state.ScoresKey : null), ct);
+        await tx.CommitAsync(ct);
     }
 
     public async Task<List<TitleSummary>> LoadTopLevelAsync(CancellationToken ct = default)
@@ -129,41 +159,41 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         return [.. rows.Select(r => r.Title)];
     }
 
-    public async Task<List<MatchedMediaEntry>> LoadHydratedAsync(CancellationToken ct = default)
+    public async Task<List<MatchedMediaEntry>> LoadHydratedAsync(int[]? groups = null, CancellationToken ct = default)
     {
         List<TitleRecord> titles;
         List<TitleFileRecord> files;
         MovieNames names;
         using (var db = await factory.CreateDbContextAsync(ct))
         {
-            titles = await db.Titles.AsNoTracking().Include(t => t.Score).OrderBy(t => t.SortOrder).ToListAsync(ct);
-            files = await db.TitleFiles.AsNoTracking().OrderBy(f => f.SortOrder).ToListAsync(ct);
+            var some = db.Titles.AsNoTracking().Where(t => groups == null || EF.Parameter(groups).Contains(t.GroupId));
+            titles = await some.Include(t => t.Score).OrderBy(t => t.SortOrder).ToListAsync(ct);
+            files = await db.TitleFiles.AsNoTracking().Where(f => groups == null || some.Select(t => t.Id).Contains(f.TitleId)).OrderBy(f => f.SortOrder).ToListAsync(ct);
             names = await MovieNames.LoadAsync(db, ct);
         }
         if (titles.Count == 0) return [];
 
-        // Most rows of these three belong to no match.
         List<LinkedRecord> rows = [.. titles, .. files];
-        var radarrHistoryIds = titles.Select(t => t.RadarrHistoryId).OfType<int>().Distinct().ToArray();
-        var sonarrHistoryIds = rows.Select(r => r.SonarrHistoryId).OfType<int>().Distinct().ToArray();
-        var torrentFileIds = rows.Select(r => r.TorrentFileId).OfType<int>().Distinct().ToArray();
-
-        // Load referenced entity tables concurrently
-        var radarrTask = LoadDictAsync(db => db.RadarrInstances.AsNoTracking(), x => x.Id, ct);
-        var sonarrTask = LoadDictAsync(db => db.SonarrInstances.AsNoTracking(), x => x.Id, ct);
-        var plexMoviesTask = LoadDictAsync(db => db.PlexMovieRecords.AsNoTracking(), x => x.Id, ct);
-        var plexMovieFilesTask = LoadDictAsync(db => db.PlexMovieFileRecords.AsNoTracking(), x => x.Id, ct);
-        var plexEpisodesTask = LoadDictAsync(db => db.PlexEpisodeRecords.AsNoTracking(), x => x.Id, ct);
-        var plexEpisodeFilesTask = LoadDictAsync(db => db.PlexEpisodeFileRecords.AsNoTracking(), x => x.Id, ct);
-        var radarrMoviesTask = LoadDictAsync(db => db.RadarrMovieRecords.AsNoTracking(), x => x.Id, ct);
-        var radarrHistoryTask = LoadDictAsync(db => db.RadarrHistoryRecords.AsNoTracking().Where(h => EF.Parameter(radarrHistoryIds).Contains(h.Id)), x => x.Id, ct);
-        var sonarrSeriesTask = LoadDictAsync(db => db.SonarrSeriesRecords.AsNoTracking(), x => x.Id, ct);
-        var sonarrEpisodesTask = LoadDictAsync(db => db.SonarrEpisodeRecords.AsNoTracking(), x => x.Id, ct);
-        var sonarrHistoryTask = LoadDictAsync(db => db.SonarrHistoryRecords.AsNoTracking().Where(h => EF.Parameter(sonarrHistoryIds).Contains(h.Id)), x => x.Id, ct);
-        var torrentsTask = LoadDictAsync(db => db.TorrentRecords.AsNoTracking(), x => x.Id, ct);
-        var torrentFilesTask = LoadDictAsync(db => db.TorrentFileRecords.AsNoTracking().Where(f => EF.Parameter(torrentFileIds).Contains(f.Id)), x => x.Id, ct);
-        var tautulliTask = LoadDictAsync(db => db.TautulliHistoryRecords.AsNoTracking(), x => x.Id, ct);
-        var seerTask = LoadDictAsync(db => db.SeerRequestRecords.AsNoTracking(), x => x.Id, ct);
+        // Most plays, imports and files of torrents belong to no title. The other tables are read whole when all titles are.
+        int[] Ids(params Func<LinkedRecord, IEnumerable<int?>>[] of) => [.. rows.SelectMany(r => of.SelectMany(f => f(r))).OfType<int>().Distinct()];
+        int[] TitleIds(Func<TitleRecord, int?> of) => [.. titles.Select(of).OfType<int>().Distinct()];
+        int[]? Some(Func<int[]> ids) => groups == null ? null : ids();
+        var radarrTask = LoadAsync<RadarrInstance>(null, ct);
+        var sonarrTask = LoadAsync<SonarrInstance>(null, ct);
+        var plexMoviesTask = LoadAsync<PlexMovieRecord>(Some(() => TitleIds(t => t.PlexMovieId)), ct);
+        var plexMovieFilesTask = LoadAsync<PlexMovieFileRecord>(Some(() => TitleIds(t => t.PlexMovieFileId)), ct);
+        var plexEpisodesTask = LoadAsync<PlexEpisodeRecord>(Some(() => Ids(r => [r.PlexEpisodeId], r => Listed(r.AdditionalPlexEpisodeIdsJson))), ct);
+        var plexEpisodeFilesTask = LoadAsync<PlexEpisodeFileRecord>(Some(() => Ids(r => [r.PlexEpisodeFileId])), ct);
+        var radarrMoviesTask = LoadAsync<RadarrMovieRecord>(Some(() => TitleIds(t => t.RadarrMovieId)), ct);
+        var radarrHistoryTask = LoadAsync<RadarrHistoryRecord>(TitleIds(t => t.RadarrHistoryId), ct);
+        var sonarrEpisodesTask = LoadAsync<SonarrEpisodeRecord>(Some(() => Ids(r => [r.SonarrEpisodeId, r.SonarrEpisode2Id], r => Listed(r.AdditionalSonarrEpisodeIdsJson))), ct);
+        // A row can have an episode without its show.
+        var sonarrSeriesTask = LoadAsync<SonarrSeriesRecord>(groups == null ? null : [.. Ids(r => [r.SonarrSeriesId]).Union((await sonarrEpisodesTask).Values.Select(e => e.SonarrSeriesRecordId))], ct);
+        var sonarrHistoryTask = LoadAsync<SonarrHistoryRecord>(Ids(r => [r.SonarrHistoryId]), ct);
+        var torrentsTask = LoadAsync<TorrentRecord>(Some(() => Ids(r => [r.TorrentId], r => Listed(r.LinkedTorrentIdsJson))), ct);
+        var torrentFilesTask = LoadAsync<TorrentFileRecord>(Ids(r => [r.TorrentFileId]), ct);
+        var tautulliTask = LoadAsync<TautulliHistoryRecord>(Some(() => Ids(r => Listed(r.TautulliHistoryIdsJson))), ct);
+        var seerTask = LoadAsync<SeerRequestRecord>(Some(() => TitleIds(t => t.SeerRequestId)), ct);
 
         await Task.WhenAll(
             plexMoviesTask, plexMovieFilesTask, plexEpisodesTask, plexEpisodeFilesTask,
@@ -198,6 +228,11 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         foreach (var title in titles)
         {
             var entry = Linked(title);
+            entry.Id = title.Id;
+            entry.Frees = title.Frees;
+            entry.ShowFrees = title.ShowFrees;
+            entry.IsMissingOnDisk = title.IsMissingOnDisk;
+            entry.IsInLibrary = title.IsInLibrary;
             entry.IsSeasonGroup = title.IsSeasonGroup;
             entry.IsTorrentGroup = title.IsTorrentGroup;
             entry.IncompleteSeason = title.IncompleteSeason;
@@ -254,13 +289,18 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         };
     }
 
-    private async Task<Dictionary<int, T>> LoadDictAsync<T>(Func<AppDbContext, IQueryable<T>> query, Func<T, int> keySelector, CancellationToken ct) => await Task.Run(async () =>
+    /// <param name="ids">Only these rows, or null for all of them.</param>
+    private async Task<Dictionary<int, T>> LoadAsync<T>(int[]? ids, CancellationToken ct) where T : class => ids is [] ? [] : await Task.Run(async () =>
     {
         // SQLite reads on the thread that asks, so each table needs its own.
         using var db = await factory.CreateDbContextAsync(ct);
-        var list = await query(db).ToListAsync(ct);
-        return list.ToDictionary(keySelector);
+        var id = db.Model.FindEntityType(typeof(T))!.FindPrimaryKey()!.Properties.Single();
+        var rows = db.Set<T>().AsNoTracking();
+        if (ids != null) rows = rows.Where(x => EF.Parameter(ids).Contains(EF.Property<int>(x, "Id")));
+        return (await rows.ToListAsync(ct)).ToDictionary(x => (int)id.GetGetter().GetClrValue(x)!);
     }, ct);
+
+    private static IEnumerable<int?> Listed(string? json) => DeserializeList<int>(json).Select(id => (int?)id);
 
     private static List<T> HydrateList<T>(string? json, Dictionary<int, T> lookup) where T : class
     {
@@ -278,15 +318,16 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
     private static List<T> DeserializeList<T>(string? json) =>
         string.IsNullOrEmpty(json) ? [] : JsonSerializer.Deserialize<List<T>>(json, JsonOptions) ?? [];
 
-    private static List<TitleRecord> Records(List<MatchedMediaEntry> entries)
+    private static List<TitleRecord> Records(List<MatchedMediaEntry> entries, long choices)
     {
+        var groups = TitleGroups.Find(entries);
         var titles = new List<TitleRecord>(entries.Count);
         var files = 0;
         foreach (var entry in entries)
         {
             var title = Linked(new TitleRecord
             {
-                Id = titles.Count + 1,
+                Id = entry.Id = titles.Count + 1,
                 SortOrder = titles.Count,
                 IsSeasonGroup = entry.IsSeasonGroup,
                 IsTorrentGroup = entry.IsTorrentGroup,
@@ -301,9 +342,14 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 TotalSize = entry.TotalSize,
                 IsSeeding = entry.IsSeeding,
                 IsDownloaded = entry.IsDownloaded,
-                StableKey = RetentionPolicyService.Keys(entry).First()
+                StableKey = RetentionPolicyService.Keys(entry).First(),
+                GroupId = groups[titles.Count],
+                Frees = entry.Frees,
+                ShowFrees = entry.ShowFrees,
+                IsMissingOnDisk = entry.IsMissingOnDisk,
+                IsInLibrary = entry.IsInLibrary
             }, entry);
-            title.Score = ScoreOf(entry, title.Id);
+            title.Score = ScoreOf(entry, choices);
             title.Files = [.. entry.GroupedEntries.Select(file => Linked(new TitleFileRecord { Id = ++files, TitleId = title.Id, SortOrder = files }, file))];
             titles.Add(title);
         }
@@ -333,9 +379,10 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         return row;
     }
 
-    private static TitleScoreRecord ScoreOf(MatchedMediaEntry entry, int titleId) => new()
+    private static TitleScoreRecord ScoreOf(MatchedMediaEntry entry, long choices) => new()
     {
-        TitleId = titleId,
+        TitleId = entry.Id,
+        Choices = choices,
         VerifiedBytes = entry.VerifiedBytes,
         IsSuggestedFavorite = entry.IsSuggestedFavorite,
         IsDeletionPausedDueToStaleSync = entry.IsDeletionPausedDueToStaleSync,

@@ -26,8 +26,25 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
         public bool IsSameAs(TrackedFile other) => Id == other.Id || Size == other.Size && Names.Intersect(other.Names, StringComparer.OrdinalIgnoreCase).Any();
     }
 
+    /// <summary>These groups of titles, and the others with a file that is remembered together with one of theirs.</summary>
+    public async Task<int[]> WithSharedFilesAsync(int[] groups, CancellationToken ct = default)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        var open = (await db.CleanupRecords.AsNoTracking().Where(r => r.FreedAt == null).ToListAsync(ct)).Select(NamesOf).ToList();
+        if (open.Count == 0) return groups;
+        var names = open.SelectMany(n => n).ToArray();
+        var found = await db.Titles.Where(t => EF.Parameter(names).Contains(EF.Functions.Collate(t.FileName, "NOCASE"))).Select(t => new { t.FileName, t.GroupId })
+            .Concat(db.TitleFiles.Where(f => EF.Parameter(names).Contains(EF.Functions.Collate(f.FileName, "NOCASE"))).Join(db.Titles, f => f.TitleId, t => t.Id, (f, t) => new { f.FileName, t.GroupId }))
+            .ToListAsync(ct);
+        var byName = found.ToLookup(f => f.FileName, f => f.GroupId, StringComparer.OrdinalIgnoreCase);
+        return [.. open.Select(n => n.SelectMany(name => byName[name]).ToHashSet()).Where(g => g.Overlaps(groups)).SelectMany(g => g).Union(groups)];
+    }
+
+    private static List<string> NamesOf(CleanupRecord record) => [.. Read(record).SelectMany(f => f.Names).Append(record.FileName).Distinct(StringComparer.OrdinalIgnoreCase)];
+
     /// <summary>Compares the marked titles with the current matches and the last file scan.</summary>
-    public async Task UpdateAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
+    /// <param name="all">These are all the titles. If not, only a choice changed, so nothing is gone from the disk because of it.</param>
+    public async Task UpdateAsync(List<MatchedMediaEntry> entries, bool all = true, CancellationToken ct = default)
     {
         await Lock.WaitAsync(ct);
         try
@@ -37,14 +54,16 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
             var marked = entries.Where(e => e.RetentionPolicy == RetentionPolicyType.Delete && e.IsDownloaded).ToList();
             if (open.Count == 0 && marked.Count == 0) return;
             if ((await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct))?.FilesAsOf is not { } scannedAt) return;
-            var scanned = await db.FileRecords.AsNoTracking().Select(f => new FileRecord
+            // The size finds the few files of the marked titles, with all their other names.
+            var sizes = all ? [] : marked.SelectMany(AllocationVerifier.Leaves).Select(AllocationVerifier.SizeOf).OfType<long>().Distinct().ToArray();
+            var scanned = await db.FileRecords.AsNoTracking().Where(f => all || EF.Parameter(sizes).Contains(f.Size)).Select(f => new FileRecord
             {
                 Id = f.Id, FilePath = f.FilePath, Size = f.Size, Identity = f.Identity, Allocated = f.Allocated, HardlinkCount = f.HardlinkCount
             }).ToListAsync(ct);
-            if (scanned.Count == 0) return;
+            if (all && scanned.Count == 0) return;
 
             var alreadyGone = open.Where(r => r.GoneAt != null).ToHashSet();
-            Settle(db, open, entries, scanned, scannedAt);
+            Settle(db, open, entries, scanned, scannedAt, all);
             Remember(db, open.Where(r => db.Entry(r).State != EntityState.Deleted && r.FreedAt == null).ToList(), marked, scanned);
             await db.SaveChangesAsync(ct);
             foreach (var record in open.Where(r => r.FreedAt != null || r.GoneAt != null && !alreadyGone.Contains(r)))
@@ -58,7 +77,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
     }
 
     // Finds out which titles are gone, which are still there and which were unmarked.
-    private static void Settle(AppDbContext db, List<CleanupRecord> open, List<MatchedMediaEntry> entries, List<FileRecord> scanned, DateTime scannedAt)
+    private static void Settle(AppDbContext db, List<CleanupRecord> open, List<MatchedMediaEntry> entries, List<FileRecord> scanned, DateTime scannedAt, bool all)
     {
         if (open.Count == 0) return;
         var leaves = entries.SelectMany(e => AllocationVerifier.Leaves(e).Select(l => (Leaf: l, Entry: e))).ToLookup(x => x.Leaf.FileName, StringComparer.OrdinalIgnoreCase);
@@ -69,8 +88,8 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
         foreach (var record in open)
         {
             var files = Read(record);
-            var present = files.SelectMany(f => f.Names).Append(record.FileName).Distinct(StringComparer.OrdinalIgnoreCase)
-                .SelectMany(n => leaves[n]).Where(x => !record.InLibrary || InLibrary(x.Leaf)).ToList();
+            var present = NamesOf(record).SelectMany(n => leaves[n]).Where(x => !record.InLibrary || InLibrary(x.Leaf)).ToList();
+            if (present.Count == 0 && !all) continue;
             // The same movie or season came back in another file, such as a better one, so nothing was cleaned up.
             var replaced = titles[record.StableKey].Any(e => TitleRow.SeasonOf(e) == record.Season && AllocationVerifier.Leaves(e).Any(InLibrary)
                 && !(e.AddedDate <= record.MarkedAt));

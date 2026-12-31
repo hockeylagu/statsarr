@@ -268,53 +268,6 @@ public sealed class MediaMatchingOptimizationTests : IDisposable
     }
 
     [Fact]
-    public async Task DeletingUsesTheChoicesOfNowWithoutNewScores()
-    {
-        using (var db = CreateContext())
-        {
-            foreach (var name in new[] { "a", "b" })
-                db.PlexMovieRecords.Add(new() { PlexKey = name, Title = name, TmdbId = name[0], AddedAt = DateTime.UtcNow.AddYears(-3), MediaFiles = [new() { FilePath = $"{name}.mkv", Size = 100 }] });
-            await db.SaveChangesAsync();
-        }
-        var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
-        dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
-        dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
-        var store = new SqliteMatchStore(dbFactory.Object);
-        var policies = new RetentionPolicyService(dbFactory.Object, store);
-        var service = CreateService(store, policies: policies,
-            deletionOverride: new DeletionRuleService(_mappingService.Object, NullLogger<DeletionRuleService>.Instance, retentionPolicyService: policies));
-        async Task<List<RetentionPolicyType>> ChoicesAsync() => (await service.GetLinkedMediaAsync()).OrderBy(m => m.FileName).Select(m => m.RetentionPolicy).ToList();
-        TitleSummary Record(string name) => new() { FileName = $"{name}.mkv", StableKey = $"tmdb:{(int)name[0]}" };
-
-        await policies.MarkForDeletionAsync(Record("a"));
-        Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Standard], await ChoicesAsync());
-        Assert.True(await store.AreLinksFreshAsync());
-
-        // The stored titles still say that a is marked. It must not lose a torrent that it shares with b.
-        await policies.UnmarkAsync([Record("a")]);
-        await policies.MarkForDeletionAsync(Record("b"));
-        Assert.True(await store.AreLinksFreshAsync());
-        Assert.Equal([RetentionPolicyType.Standard, RetentionPolicyType.Delete], await ChoicesAsync());
-        Assert.Equal(RetentionPolicyType.Delete, (await store.LoadHydratedAsync()).Single(m => m.FileName == "a.mkv").RetentionPolicy);
-        // The scores are still calculated again.
-        Assert.True(await service.UpdateMatchesAsync());
-        Assert.False(await service.UpdateMatchesAsync());
-
-        // A mark during a calculation that had not seen it.
-        var revision = await store.GetRevisionAsync();
-        await policies.UnmarkAsync([Record("b")]);
-        await store.SaveAsync(await store.LoadHydratedAsync(), "before the mark", revision);
-        Assert.True(await service.UpdateMatchesAsync());
-
-        // A sync can change the links, so they are read again.
-        await store.MarkStaleAsync();
-        await policies.MarkForDeletionAsync(Record("a"));
-        Assert.False(await store.AreLinksFreshAsync());
-        Assert.Equal([RetentionPolicyType.Delete, RetentionPolicyType.Standard], await ChoicesAsync());
-        Assert.True(await store.AreLinksFreshAsync());
-    }
-
-    [Fact]
     public async Task MaterializedScoreRechecksTimeAndFailure()
     {
         using (var db = CreateContext())

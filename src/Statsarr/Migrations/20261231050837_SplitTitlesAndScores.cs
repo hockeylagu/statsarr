@@ -36,6 +36,18 @@ namespace Statsarr.Migrations
                 nullable: true);
 
             migrationBuilder.CreateTable(
+                name: "TitleKeys",
+                columns: table => new
+                {
+                    Key = table.Column<string>(type: "TEXT", nullable: false, collation: "NOCASE"),
+                    GroupId = table.Column<int>(type: "INTEGER", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_TitleKeys", x => new { x.Key, x.GroupId });
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Titles",
                 columns: table => new
                 {
@@ -125,24 +137,6 @@ namespace Statsarr.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "TitleKeys",
-                columns: table => new
-                {
-                    Key = table.Column<string>(type: "TEXT", nullable: false, collation: "NOCASE"),
-                    TitleId = table.Column<int>(type: "INTEGER", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_TitleKeys", x => new { x.Key, x.TitleId });
-                    table.ForeignKey(
-                        name: "FK_TitleKeys_Titles_TitleId",
-                        column: x => x.TitleId,
-                        principalTable: "Titles",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "TitleScores",
                 columns: table => new
                 {
@@ -183,11 +177,6 @@ namespace Statsarr.Migrations
             migrationBuilder.CreateIndex(
                 name: "IX_TitleFiles_TitleId",
                 table: "TitleFiles",
-                column: "TitleId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_TitleKeys_TitleId",
-                table: "TitleKeys",
                 column: "TitleId");
 
             migrationBuilder.CreateIndex(

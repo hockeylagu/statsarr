@@ -88,14 +88,14 @@
             <PanelRow Label="Copies that could be hardlinks" Value="@($"{FormattingHelper.Count(Disk.Copies.Count, "file")} · {FormattingHelper.FormatSize(Disk.Copies.Sum(m => m.Size))}")"
                       Open="_showHardlinks" Controls="missing-hardlinks" OnToggle="() => _showHardlinks = !_showHardlinks" />
             <MudCollapse Expanded="_showHardlinks" id="missing-hardlinks">
-                <DiskFileList List="@LibraryLists.Copies" Files="Disk" OnChanged="OnChanged" />
+                <DiskFileList List="@LibraryLists.Copies" Files="Disk" OnChanged="OnFilesChanged" />
             </MudCollapse>
         }
         @if (Disk.Unknown.Count > 0)
         {
             <PanelRow Label="Files no app knows" Value="@Total(Disk.Unknown)" Open="_showUnknown" Controls="unknown-files" OnToggle="() => _showUnknown = !_showUnknown" />
             <MudCollapse Expanded="_showUnknown" id="unknown-files">
-                <DiskFileList List="@LibraryLists.Unknown" Files="Disk" OnChanged="OnChanged" />
+                <DiskFileList List="@LibraryLists.Unknown" Files="Disk" OnChanged="OnFilesChanged" />
             </MudCollapse>
         }
         @if (_weaker > 0 && !_listWeaker) { <PanelRow Label="Weaker suggestions" Value="@FormattingHelper.Count(_weaker, "title")" Href="matching?group=weaker" /> }
@@ -108,7 +108,7 @@
         {
             <PanelRow Label="Recycle bin" Value="@Total(Disk.Recycled)" Open="_showRecycled" Controls="recycled-files" OnToggle="() => _showRecycled = !_showRecycled" />
             <MudCollapse Expanded="_showRecycled" id="recycled-files">
-                <DiskFileList List="@LibraryLists.Recycled" Files="Disk" OnChanged="OnChanged" />
+                <DiskFileList List="@LibraryLists.Recycled" Files="Disk" OnChanged="OnFilesChanged" />
             </MudCollapse>
         }
         @if (Cleaned.Count > 0)
@@ -141,8 +141,10 @@
     [Parameter, EditorRequired] public List<TitleSummary> Matches { get; set; } = [];
     [Parameter] public DiskLists Disk { get; set; } = DiskLists.Empty;
     [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
-    /// <summary>Why suggestions are paused, each with the tab of the settings that can fix it.</summary>
+    /// <summary>Something was marked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>What is on the disk changed, or what is decided about files that are in no title.</summary>
+    [Parameter] public EventCallback OnFilesChanged { get; set; }
     /// <summary>How tall the lists are, for the card beside this one.</summary>
     [Parameter] public EventCallback<int> OnHeight { get; set; }
 
@@ -278,7 +280,7 @@
         _deleting = true;
         try
         {
-            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, async () => await Links.WhereToDeleteAsync(item, await MatchingService.GetLinkedMediaAsync()))) await OnChanged.InvokeAsync();
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, async () => await Links.WhereToDeleteAsync(item, await MatchingService.GetGroupAsync(item.Row.StableKey)))) await OnFilesChanged.InvokeAsync();
         }
         catch (Exception ex)
         {

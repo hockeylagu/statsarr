@@ -168,6 +168,9 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         }
     }
 
+    /// <summary>The size that <see cref="LocateFile"/> looks for.</summary>
+    internal static long? SizeOf(MatchedMediaEntry leaf) => leaf.PlexFile?.Size ?? leaf.PlexEpisodeFile?.Size ?? leaf.TorrentFile?.Size;
+
     internal static FileRecord? LocateFile(MatchedMediaEntry leaf, ScanIndex index)
     {
         var path = leaf.PlexFile?.FilePath ?? leaf.PlexEpisodeFile?.FilePath;
