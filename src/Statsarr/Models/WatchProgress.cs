@@ -62,31 +62,38 @@ public sealed class WatchProgress
     public static WatchProgress For(params IEnumerable<MatchedMediaEntry> entries)
     {
         var all = entries.SelectMany(e => e.GroupedEntries.Append(e)).ToList();
+        return For(EpisodesOf(all), all.SelectMany(e => e.TautulliHistory).Distinct());
+    }
+
+    public static IEnumerable<EpisodeKey> EpisodesOf(IEnumerable<MatchedMediaEntry> files) =>
+        files.SelectMany(e => e.AdditionalPlexEpisodes.Append(e.PlexEpisode)).OfType<PlexEpisodeRecord>().Select(e => new EpisodeKey(e.PlexKey, e.SeasonNumber, e.EpisodeNumber));
+
+    /// <param name="known">The episodes of a show, or none for a movie.</param>
+    public static WatchProgress For(IEnumerable<EpisodeKey> known, IEnumerable<TautulliHistoryRecord> plays)
+    {
         var episodes = new Dictionary<string, (int Season, int Episode)>();
-        foreach (var episode in all.SelectMany(e => e.AdditionalPlexEpisodes.Append(e.PlexEpisode)).OfType<PlexEpisodeRecord>())
-            episodes[episode.PlexKey] = (episode.SeasonNumber, episode.EpisodeNumber);
+        foreach (var episode in known) episodes[episode.PlexKey] = (episode.Season, episode.Episode);
         var isShow = episodes.Count > 0;
         var total = Math.Max(1, episodes.Values.Distinct().Count());
 
         var seasons = episodes.Values.Distinct().GroupBy(e => e.Season).Where(s => s.Key > 0 && s.Count() > 1).ToDictionary(s => s.Key, s => s.Count());
 
-        var viewers = all.SelectMany(e => e.TautulliHistory).Distinct()
-            .Where(h => !isShow || episodes.ContainsKey(h.PlexKey))
+        var viewers = plays.Where(h => !isShow || episodes.ContainsKey(h.PlexKey))
             .GroupBy(h => NameOf(h.User), StringComparer.OrdinalIgnoreCase)
-            .Select(plays =>
+            .Select(theirs =>
             {
                 // A movie can have several versions, each with its own key.
-                var parts = plays.GroupBy(h => isShow ? episodes[h.PlexKey] : default)
+                var parts = theirs.GroupBy(h => isShow ? episodes[h.PlexKey] : default)
                     .Select(g => (Episode: g.Key, Percent: g.Max(h => h.PercentComplete))).OrderBy(p => p.Episode).ToList();
                 var (at, percent) = parts[^1];
-                return new ViewerProgress(plays.Key, parts.Count(p => p.Percent >= CompletedPercent), total,
-                    isShow ? FormattingHelper.Episode(at.Season, at.Episode) : null, percent, plays.Max(h => h.WatchedAt),
+                return new ViewerProgress(theirs.Key, parts.Count(p => p.Percent >= CompletedPercent), total,
+                    isShow ? FormattingHelper.Episode(at.Season, at.Episode) : null, percent, theirs.Max(h => h.WatchedAt),
                     parts.Where(p => p.Percent >= CompletedPercent).GroupBy(p => p.Episode.Season).Any(s => seasons.TryGetValue(s.Key, out var count) && s.Count() == count))
                 {
-                    Name = plays.MaxBy(h => h.WatchedAt)!.Viewer,
-                    FirstWatched = plays.Min(h => h.WatchedAt),
-                    Repeats = isShow ? plays.Where(h => h.PercentComplete >= CompletedPercent).GroupBy(h => episodes[h.PlexKey]).Count(e => e.Count() > 1)
-                        : plays.Count(h => h.PercentComplete >= CompletedPercent)
+                    Name = theirs.MaxBy(h => h.WatchedAt)!.Viewer,
+                    FirstWatched = theirs.Min(h => h.WatchedAt),
+                    Repeats = isShow ? theirs.Where(h => h.PercentComplete >= CompletedPercent).GroupBy(h => episodes[h.PlexKey]).Count(e => e.Count() > 1)
+                        : theirs.Count(h => h.PercentComplete >= CompletedPercent)
                 };
             })
             .OrderByDescending(v => v.Completed).ThenByDescending(v => v.LastWatched).ToList();

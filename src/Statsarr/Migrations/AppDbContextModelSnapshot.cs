@@ -1391,6 +1391,9 @@ namespace Statsarr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("AddedDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("AdditionalPlexEpisodeIdsJson")
                         .HasColumnType("TEXT");
 
@@ -1403,14 +1406,30 @@ namespace Statsarr.Migrations
                     b.Property<int>("EpisodeCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("EpisodeCountText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FileCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("FileName")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileSeriesIdsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileTorrentIdsJson")
                         .HasColumnType("TEXT");
 
                     b.Property<long?>("Frees")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("GroupId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("HasFile")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IncompleteSeason")
@@ -1451,6 +1470,9 @@ namespace Statsarr.Migrations
 
                     b.Property<int?>("PlexEpisodeId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlexEpisodes")
+                        .HasColumnType("TEXT");
 
                     b.Property<int?>("PlexMovieFileId")
                         .HasColumnType("INTEGER");

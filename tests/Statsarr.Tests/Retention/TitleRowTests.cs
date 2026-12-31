@@ -90,7 +90,7 @@ public class TitleRowTests
         Assert.Equal("A Bug's Life (1998)", movie.Title);
         movie.VersionCount = 2;
         Assert.Equal("A Bug's Life (1998) · 1080p", TitleRow.NameOf(movie));
-        Assert.Equal("Unknown.mkv", TitleRow.NameOf(new() { FileName = "Unknown.mkv" }));
+        Assert.Equal("Unknown.mkv", TitleRow.NameOf(new MatchedMediaEntry { FileName = "Unknown.mkv" }));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public class TitleRowTests
     [InlineData("Movie.mkv", "1080", "1080p")]
     [InlineData("Movie.mkv", null, "Movie.mkv")]
     public void AVersionIsNamedByItsQuality(string name, string? plex, string expected) =>
-        Assert.Equal(expected, MediaQuality.Of(new() { FileName = name, PlexFile = new() { Resolution = plex! } }));
+        Assert.Equal(expected, MediaQuality.Of(new MatchedMediaEntry { FileName = name, PlexFile = new() { Resolution = plex! } }));
 
     [Theory]
     [InlineData("2160p", 2, "1080p + 4K")]

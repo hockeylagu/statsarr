@@ -22,13 +22,13 @@
 </MudPaper>
 
 @code {
-    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Selected { get; set; } = [];
-    [Parameter, EditorRequired] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
+    [Parameter, EditorRequired] public IReadOnlyCollection<LibraryTitle> Selected { get; set; } = [];
+    [Parameter, EditorRequired] public Func<LibraryTitle, List<LibraryTitle>> PartsOf { get; set; } = e => [e];
     [Parameter] public EventCallback OnCancel { get; set; }
     /// <summary>The selected titles were marked, unmarked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
-    private List<MatchedMediaEntry> _open = [], _marked = [];
+    private List<LibraryTitle> _open = [], _marked = [];
     private long _bytes;
     private bool _busy;
 
@@ -39,7 +39,7 @@
         _bytes = Selected.Sum(e => e.VerifiedBytes ?? 0);
     }
 
-    private static string Name(List<MatchedMediaEntry> titles) => titles.Count == 1 ? TitleRow.NameOf(titles[0]) : $"{titles.Count:N0} titles";
+    private static string Name(List<LibraryTitle> titles) => titles.Count == 1 ? TitleRow.NameOf(titles[0]) : $"{titles.Count:N0} titles";
 
     private Task MarkAsync()
     {
@@ -47,13 +47,13 @@
         return ChangeAsync(titles, $"Marked {Name(titles)} for deletion", async () =>
         {
             foreach (var row in titles.SelectMany(t => Decisions.MarkRows(t, PartsOf(t)))) await Policies.MarkForDeletionAsync(row);
-        }, RetentionPolicyType.Delete);
+        });
     }
 
     private Task UnmarkAsync()
     {
         var titles = _marked;
-        return ChangeAsync(titles, $"Unmarked {Name(titles)}", () => Policies.UnmarkAsync(Decisions.Records(titles.SelectMany(PartsOf))), RetentionPolicyType.Standard);
+        return ChangeAsync(titles, $"Unmarked {Name(titles)}", () => Policies.UnmarkAsync(Decisions.Records(titles.SelectMany(PartsOf))));
     }
 
     private async Task KeepAsync()
@@ -63,18 +63,15 @@
         await ChangeAsync(titles, $"Kept {Name(titles)}", async () =>
         {
             foreach (var row in titles.SelectMany(t => Decisions.KeepRows(t, PartsOf(t)))) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-        }, choice.Until == null ? RetentionPolicyType.KeepForever : RetentionPolicyType.KeepUntilDate, choice.Until);
+        });
     }
 
-    private async Task ChangeAsync(List<MatchedMediaEntry> titles, string done, Func<Task> change, RetentionPolicyType policy, DateOnly? until = null)
+    private async Task ChangeAsync(List<LibraryTitle> titles, string done, Func<Task> change)
     {
         _busy = true;
         try
         {
-            var shown = titles.Concat(titles.SelectMany(PartsOf)).ToList();
-            if (!await Choices.ChangeAsync(Name(titles), done, change)) return;
-            foreach (var row in shown) row.Decide(policy, until);
-            await OnChanged.InvokeAsync();
+            if (await Choices.ChangeAsync(Name(titles), done, change)) await OnChanged.InvokeAsync();
         }
         finally
         {

@@ -9,7 +9,7 @@ public sealed record RowFilter(int? LargerThanGb, string? Watched, int? AddedMon
     public static readonly int[] Months = [3, 6, 12, 24, 36];
 
     /// <param name="hasPlays">Tautulli has plays. Without any, nobody can say that a title was never watched.</param>
-    public bool Fits(MatchedMediaEntry row, bool hasPlays, DateTime now) =>
+    public bool Fits(TitleInfo row, bool hasPlays, DateTime now) =>
         (LargerThanGb is not { } size || row.TotalSize > size * 1024L * 1024 * 1024)
         && (AddedMonthsAgo is not { } months || row.AddedDate < now.AddMonths(-months))
         && Watched switch

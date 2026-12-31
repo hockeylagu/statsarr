@@ -36,11 +36,9 @@ else if (Entry.IsDownloaded)
     public const string MarkIcon = Icons.Material.Outlined.Delete;
     public const string KeepIcon = Icons.Material.Outlined.Shield;
 
-    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public TitleInfo Entry { get; set; } = null!;
     /// <summary>The seasons of a show, the files of a movie, or the title alone.</summary>
-    [Parameter, EditorRequired] public List<MatchedMediaEntry> Rows { get; set; } = [];
-    /// <summary>All rows of the same show, when <see cref="Rows"/> can be only some of them.</summary>
-    [Parameter] public List<MatchedMediaEntry> Show { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<TitleInfo> Rows { get; set; } = [];
     [Parameter] public bool Compact { get; set; }
     /// <summary>For one version of a movie: the other choices are about the whole movie.</summary>
     [Parameter] public bool OnlyMark { get; set; }
@@ -68,9 +66,9 @@ else if (Entry.IsDownloaded)
     private Task MarkAsync() => ChangeAsync($"Marked {Name} for deletion", async () =>
     {
         foreach (var row in Decisions.MarkRows(Entry, Rows, OnlyThis)) await Policies.MarkForDeletionAsync(row);
-    }, RetentionPolicyType.Delete);
+    });
 
-    private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis), RetentionPolicyType.Standard);
+    private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis));
 
     // Lists where to delete it, and shows the title as it is now once some of that is done.
     private async Task DeleteAsync()
@@ -78,11 +76,10 @@ else if (Entry.IsDownloaded)
         _busy = true;
         try
         {
-            var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
-            var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
-            var (rows, kept) = (Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList());
-            if (await DeleteDialog.ShowAsync(Dialogs, Name, rows.Sum(r => r.VerifiedBytes ?? 0),
-                async () => await Links.WhereToDeleteAsync(rows, kept, whole, await Matching.GetGroupAsync(RetentionPolicyService.Keys(Entry).First())))) await OnChanged.InvokeAsync();
+            var (key, names) = (Entry.StableKey, Rows.Select(r => r.FileName).ToHashSet());
+            // As they are now: another title can keep a torrent since.
+            if (await DeleteDialog.ShowAsync(Dialogs, Name, Rows.Sum(r => r.VerifiedBytes ?? 0),
+                async () => await Links.WhereToDeleteAsync(key, names, OnlyThis, await Matching.GetGroupsAsync([key])))) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
@@ -95,7 +92,7 @@ else if (Entry.IsDownloaded)
         }
     }
 
-    private Task UnkeepAsync() => ChangeAsync($"Stopped keeping {Name}", () => Policies.UnkeepAsync(Decisions.Records(Rows), OnlyThis), RetentionPolicyType.Standard);
+    private Task UnkeepAsync() => ChangeAsync($"Stopped keeping {Name}", () => Policies.UnkeepAsync(Decisions.Records(Rows), OnlyThis));
 
     private async Task KeepAsync()
     {
@@ -104,20 +101,15 @@ else if (Entry.IsDownloaded)
             await ChangeAsync($"Kept {name}", async () =>
             {
                 foreach (var row in rows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-            }, choice.Until == null ? RetentionPolicyType.KeepForever : RetentionPolicyType.KeepUntilDate, choice.Until);
+            });
     }
 
-    private async Task ChangeAsync(string done, Func<Task> change, RetentionPolicyType policy, DateOnly? until = null)
+    private async Task ChangeAsync(string done, Func<Task> change)
     {
         _busy = true;
         try
         {
-            var shown = Rows.Append(Entry).ToList();
-            if (!await Choices.ChangeAsync(Name, done, change)) return;
-            // Shown at once, while the suggestions are calculated again.
-            foreach (var row in shown) row.Decide(policy, until);
-            _busy = false;
-            await OnChanged.InvokeAsync();
+            if (await Choices.ChangeAsync(Name, done, change)) await OnChanged.InvokeAsync();
         }
         finally
         {

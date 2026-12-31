@@ -11,7 +11,7 @@
         @* The row has no room for this on phones. *@
         <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
         <div class="row-actions decision-actions">
-            <DecisionActions Entry="Entry" Rows="Rows" Show="Show" OnChanged="OnChanged" />
+            <DecisionActions Entry="Entry" Rows="Rows" OnChanged="OnChanged" />
             @* With several seasons or versions, each one has its own in the list below. *@
             @if (Rows.Count == 1)
             {

@@ -36,6 +36,8 @@ public interface IMatchStore
     /// <summary>The groups with a title that has one of these keys.</summary>
     Task<int[]> FindGroupsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
     Task<List<TitleSummary>> LoadTopLevelAsync(CancellationToken ct = default);
+    /// <summary>Every title for the list of the Library, without its files.</summary>
+    Task<List<LibraryTitle>> LoadLibraryAsync(CancellationToken ct = default);
     /// <param name="groups">Only the titles of these groups (<see cref="TitleRecord.GroupId"/>), or null for all of them.</param>
     Task<List<MatchedMediaEntry>> LoadHydratedAsync(int[]? groups = null, CancellationToken ct = default);
 }

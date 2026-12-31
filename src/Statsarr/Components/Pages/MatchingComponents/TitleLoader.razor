@@ -1,0 +1,32 @@
+@namespace Statsarr.Components.Pages.MatchingComponents
+@using Statsarr.Components.Shared
+@* The list has no files, so a title gets them when its row opens. *@
+@if (_open != null)
+{
+    @ChildContent(_open)
+}
+else if (_failed)
+{
+    <LoadError Resource="this title" Retry="Retry" />
+}
+
+@code {
+    [Parameter, EditorRequired] public LibraryTitle Title { get; set; } = null!;
+    /// <summary>Gives null when the title is not there any more.</summary>
+    [Parameter, EditorRequired] public Func<LibraryTitle, Task<OpenTitle?>> Load { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment<OpenTitle> ChildContent { get; set; } = null!;
+    [Parameter] public EventCallback Retry { get; set; }
+
+    private LibraryTitle? _title;
+    private OpenTitle? _open;
+    private bool _failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_title, Title)) return;
+        var title = _title = Title;
+        var open = await Load(title);
+        if (!ReferenceEquals(title, _title)) return;
+        (_open, _failed) = (open, open == null);
+    }
+}

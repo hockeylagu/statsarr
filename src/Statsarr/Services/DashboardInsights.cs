@@ -256,7 +256,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 
         List<GoneFile> gone =
         [
-            .. movies.Select(m => new GoneFile(names.Of(m.Title, m.Year), MediaQuality.Of(new() { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
+            .. movies.Select(m => new GoneFile(names.Of(m.Title, m.Year), MediaQuality.Of(new MatchedMediaEntry { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
                 m.FilePath, m.Size, m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : null, m.PlexKey)),
             // One file can hold several episodes.
             .. episodes.GroupBy(e => e.FilePath).Select(g => (First: g.OrderBy(e => e.EpisodeNumber).First(), Numbers: g.Select(e => e.EpisodeNumber).Distinct().Order().ToList()))
@@ -614,7 +614,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 
 public static class DashboardFilter
 {
-    public static bool Includes(MatchedMediaEntry m, string? filter) =>
+    public static bool Includes(TitleInfo m, string? filter) =>
         Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
 
     public static bool Includes(TitleSummary m, string? filter) =>
@@ -667,7 +667,7 @@ public static class DashboardFilter
         _ => true
     };
 
-    public static long Savings(IEnumerable<MatchedMediaEntry> entries) => entries
+    public static long Savings(IEnumerable<TitleInfo> entries) => entries
         .Where(e => Includes(e, "recommended") && !e.IsPolicyProtected && !e.IsSeeding)
         .Sum(e => e.VerifiedBytes ?? 0);
 }
@@ -710,11 +710,11 @@ public sealed record CleanupItem(TitleSummary Row, List<TitleSummary> Parts)
     }
 
     /// <summary>Ranks rows for the Cleanup table: suggested titles first, then by the score that shows, then by the space the whole title frees. The rows of a title stay together.</summary>
-    public static void Rank(IEnumerable<MatchedMediaEntry> entries)
+    public static void Rank(IEnumerable<TitleInfo> entries)
     {
         var rank = 0;
         foreach (var entry in entries
-            .GroupBy(e => TitleRow.KeyOf(RetentionPolicyService.Keys(e).First(), e.RetentionPolicy, e.IsPolicyProtected, e.DeletionLevel, e.TotalSize, e))
+            .GroupBy(e => TitleRow.KeyOf(e.StableKey, e.RetentionPolicy, e.IsPolicyProtected, e.DeletionLevel, e.TotalSize, e))
             .OrderByDescending(g => g.Max(e => e.DeletionScore)).ThenByDescending(g => g.Max(e => e.ShownScore))
             .ThenByDescending(g => g.Sum(e => e.VerifiedBytes ?? 0)).ThenByDescending(g => g.Sum(e => e.TotalSize))
             .SelectMany(g => g.OrderBy(e => e.SeasonNumber ?? e.PlexEpisode?.SeasonNumber)))

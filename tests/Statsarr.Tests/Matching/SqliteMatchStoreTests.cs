@@ -35,8 +35,8 @@ public class SqliteMatchStoreTests : IDisposable
                 SeerRequest = new() { Id = 27, Title = "Movie" },
                 MatchReasons = [new("Plex", MatchMethod.ExactSize, "match")], DeletionReasons = [new("rule", "delete", 55)]
             },
-            new() { FileName = "season", IsSeasonGroup = true, GroupedEntries = [new() { FileName = "episode" }] },
-            new() { FileName = "torrent", IsTorrentGroup = true },
+            new() { FileName = "season", IsSeasonGroup = true, GroupedEntries = [new() { FileName = "episode", SonarrSeries = new() { Id = 28, Title = "Show" } }] },
+            new() { FileName = "torrent", IsTorrentGroup = true, GroupedEntries = [new() { FileName = "a", Torrent = new() { Id = 29, Hash = "a", Name = "A" } }, new() { FileName = "b" }] },
             new() { FileName = "incomplete", IncompleteSeason = true },
             new() { FileName = "manual", IsManualMatch = true },
             new() { FileName = "favorite", IsSuggestedFavorite = true },
@@ -45,6 +45,7 @@ public class SqliteMatchStoreTests : IDisposable
             new() { FileName = "unmonitor", ShouldUnmonitor = true },
             new() { FileName = "seeding", Torrent = new() { Hash = "s", Name = "S", State = "uploading" } },
             new() { FileName = "downloaded", PlexFile = new() { FilePath = "/d.mkv" } },
+            new() { FileName = "only in Radarr", RadarrMovie = new() { Title = "R", FilePath = "/r.mkv" } },
             new() { FileName = "kept", RetentionPolicy = RetentionPolicyType.KeepForever }
         ];
 
@@ -53,7 +54,7 @@ public class SqliteMatchStoreTests : IDisposable
 
         using var db = factory.CreateDbContext();
         var titles = await db.Titles.AsNoTracking().Include(t => t.Score).Include(t => t.Files).OrderBy(t => t.Id).ToListAsync();
-        Assert.Equal((12, "episode"), (titles.Count, Assert.Single(titles.SelectMany(t => t.Files)).FileName));
+        Assert.Equal((13, "episode, a, b"), (titles.Count, string.Join(", ", titles.SelectMany(t => t.Files).Select(f => f.FileName))));
         // A new column needs a value above that no other column has. These two are filled later, or the same by nature.
         AssertAllDiffer(titles, nameof(TitleRecord.SortOrder), nameof(TitleRecord.GroupId), nameof(TitleRecord.Frees), nameof(TitleRecord.ShowFrees), nameof(TitleRecord.IsMissingOnDisk), nameof(TitleRecord.IsInLibrary), nameof(TitleRecord.ChangedAt));
         AssertAllDiffer(titles.Select(t => t.Score!).ToList(), nameof(TitleScoreRecord.Choices));

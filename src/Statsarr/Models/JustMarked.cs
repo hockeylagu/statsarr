@@ -1,5 +1,4 @@
 using Statsarr.Data;
-using Statsarr.Services;
 
 namespace Statsarr.Models;
 
@@ -11,18 +10,18 @@ public sealed class JustMarked
 {
     private readonly Dictionary<(string, string), int> _ranks = [];
 
-    private static (string, string) KeyOf(MatchedMediaEntry row) => (RetentionPolicyService.Keys(row).First(), row.FileName);
+    private static (string, string) KeyOf(TitleInfo row) => (row.StableKey, row.FileName);
 
-    public bool Contains(MatchedMediaEntry row) => _ranks.Count > 0 && _ranks.ContainsKey(KeyOf(row));
+    public bool Contains(TitleInfo row) => _ranks.Count > 0 && _ranks.ContainsKey(KeyOf(row));
 
     public void Clear() => _ranks.Clear();
 
     /// <summary>The listed rows that were not marked when they were loaded, with their place. Take it before the rows are loaded again.</summary>
-    public static Dictionary<(string, string), int> Unmarked(IEnumerable<MatchedMediaEntry> listed) =>
-        listed.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete || r.JustDecided).DistinctBy(KeyOf).ToDictionary(KeyOf, r => r.CleanupRank);
+    public static Dictionary<(string, string), int> Unmarked(IEnumerable<TitleInfo> listed) =>
+        listed.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).DistinctBy(KeyOf).ToDictionary(KeyOf, r => r.CleanupRank);
 
     /// <summary>Remembers which of the listed rows are marked now, and gives them their earlier place.</summary>
-    public void Update(Dictionary<(string, string), int> unmarked, IEnumerable<MatchedMediaEntry> rows)
+    public void Update(Dictionary<(string, string), int> unmarked, IEnumerable<TitleInfo> rows)
     {
         var marked = rows.Where(r => r.RetentionPolicy == RetentionPolicyType.Delete).ToLookup(KeyOf);
         foreach (var key in _ranks.Keys.Where(k => !marked.Contains(k)).ToList()) _ranks.Remove(key);

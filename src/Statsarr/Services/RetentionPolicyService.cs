@@ -286,7 +286,7 @@ public class RetentionPolicyService : IRetentionPolicyService
 
     public string ResolveStableKey(MatchedMediaEntry entry) => Keys(entry).First();
 
-    public static IEnumerable<string> Keys(MatchedMediaEntry entry)
+    public static IEnumerable<string> Keys(TitleInfo entry)
     {
         var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
         if (series?.TvdbId > 0) yield return $"tvdb:{series.TvdbId}";

@@ -5,7 +5,7 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : IMatchStore
+public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : IMatchStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new();
     private static readonly SemaphoreSlim WriteLock = new(1, 1);
@@ -247,27 +247,11 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             entry.RadarrHistory = Of(title.RadarrHistoryId, radarrHistory);
             entry.SeerRequest = Of(title.SeerRequestId, seer);
             entry.GroupedEntries.AddRange(parts[title.Id].Select(Linked));
-            if (title.Score is { } score)
-            {
-                entry.VerifiedBytes = score.VerifiedBytes;
-                entry.IsSuggestedFavorite = score.IsSuggestedFavorite;
-                entry.IsDeletionPausedDueToStaleSync = score.IsDeletionPausedDueToStaleSync;
-                entry.IsDropped = score.IsDropped;
-                entry.ShouldUnmonitor = score.ShouldUnmonitor;
-                entry.DeletionLevel = score.DeletionLevel;
-                entry.DeletionScore = score.DeletionScore;
-                entry.DeletionRule = score.DeletionRule;
-                entry.DeletionReasons = DeserializeList<DeletionReason>(score.DeletionReasonsJson);
-                entry.RetentionPolicy = score.RetentionPolicy;
-                entry.RetentionKeepUntil = score.RetentionKeepUntil;
-                entry.RetentionSource = score.RetentionSource;
-            }
+            SetScore(entry, title.Score);
             entries.Add(entry);
         }
         names.Apply(entries);
         return entries;
-
-        static T? Of<T>(int? id, Dictionary<int, T> all) where T : class => id is { } key ? all.GetValueOrDefault(key) : null;
 
         MatchedMediaEntry Linked(LinkedRecord row) => new()
         {
@@ -291,6 +275,25 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
             MatchReasons = DeserializeList<MatchReason>(row.MatchReasonsJson)
         };
     }
+
+    private static void SetScore(TitleInfo entry, TitleScoreRecord? score)
+    {
+        if (score == null) return;
+        entry.VerifiedBytes = score.VerifiedBytes;
+        entry.IsSuggestedFavorite = score.IsSuggestedFavorite;
+        entry.IsDeletionPausedDueToStaleSync = score.IsDeletionPausedDueToStaleSync;
+        entry.IsDropped = score.IsDropped;
+        entry.ShouldUnmonitor = score.ShouldUnmonitor;
+        entry.DeletionLevel = score.DeletionLevel;
+        entry.DeletionScore = score.DeletionScore;
+        entry.DeletionRule = score.DeletionRule;
+        entry.DeletionReasons = DeserializeList<DeletionReason>(score.DeletionReasonsJson);
+        entry.RetentionPolicy = score.RetentionPolicy;
+        entry.RetentionKeepUntil = score.RetentionKeepUntil;
+        entry.RetentionSource = score.RetentionSource;
+    }
+
+    private static T? Of<T>(int? id, Dictionary<int, T> all) where T : class => id is { } key ? all.GetValueOrDefault(key) : null;
 
     /// <param name="ids">Only these rows, or null for all of them.</param>
     private async Task<Dictionary<int, T>> LoadAsync<T>(int[]? ids, CancellationToken ct) where T : class => ids is [] ? [] : await Task.Run(async () =>
@@ -345,7 +348,14 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
                 TotalSize = entry.TotalSize,
                 IsSeeding = entry.IsSeeding,
                 IsDownloaded = entry.IsDownloaded,
-                StableKey = RetentionPolicyService.Keys(entry).First(),
+                HasFile = entry.HasFile,
+                FileCount = entry.GroupedEntries.Count,
+                AddedDate = entry.AddedDate,
+                EpisodeCountText = entry.EpisodeCountText,
+                PlexEpisodes = EpisodeKey.Write(WatchProgress.EpisodesOf(entry.GroupedEntries.Append(entry))),
+                FileTorrentIdsJson = SerializeIds(entry.AllTorrents.Select(t => t.Id).Except(entry.LinkedTorrents.Append(entry.Torrent).OfType<TorrentRecord>().Select(t => t.Id))),
+                FileSeriesIdsJson = SerializeIds(entry.AllSeries.Select(s => s.Id).Except(entry.Series is { } own ? [own.Id] : [])),
+                StableKey = entry.StableKey,
                 GroupId = groups[titles.Count],
                 Frees = entry.Frees,
                 ShowFrees = entry.ShowFrees,

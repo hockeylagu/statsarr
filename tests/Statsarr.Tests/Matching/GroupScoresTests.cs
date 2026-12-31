@@ -32,6 +32,15 @@ public sealed class GroupScoresTests : IDisposable
         .Select(r => JsonSerializer.Serialize(new { r.StableKey, r.FileName, r.Title, r.TotalSize, r.VerifiedBytes, r.DeletionScore, r.DeletionLevel, r.DeletionRule, r.TopDeletionReason, r.RetentionPolicy, r.RetentionKeepUntil, r.IsPolicyProtected, r.ShouldUnmonitor }))
         .Order(StringComparer.Ordinal)];
 
+    // What the rows of the Library show, sort and search: shows as one row, and each season by itself.
+    private static List<string> Listed<T>(List<T> titles) where T : TitleInfo, new()
+    {
+        CleanupItem.Rank(titles);
+        return [.. TitleRow.Group(titles).Select(r => (TitleInfo)r.Entry).Concat(titles).Select(t => string.Join("|", TitleRow.NameOf(t), t.FullTitle, t.StableKey, t.Status, t.PlexTitle, t.ArrTitle, t.HasFile, t.IsMonitored, t.IsSeeding,
+            t.IsDownloaded, t.TotalSize, t.AddedDate, t.Watched.Best, t.WatchedPercent, t.Watched.LastWatched, t.CleanupRank, Verdict.InList(t), Verdict.MainReason(t), t.SeerRequest?.Id,
+            string.Join(",", AppLinks.Torrents([t]).Select(x => x.Name)), string.Join(",", RetentionPolicyService.Keys(t))))];
+    }
+
     private Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new DashboardInsights(_library.Factory, _library.Health.Object).LoadNextSeasonsAsync();
 
     private async Task<string> NextSeasonsAsync()
@@ -50,6 +59,7 @@ public sealed class GroupScoresTests : IDisposable
         Assert.Equal(await NextSeasonsAsync(), next);
         // The same as from the titles themselves.
         var all = await _library.Matching.GetMatchedMediaAsync();
+        Assert.Equal(Listed(all), Listed(await _library.Matching.GetLibraryAsync()));
         Assert.Equal(MonitoringItem.ToStop(all, DateTime.UtcNow).Select(i => (i.Title, i.Progress, i.SeasonSize)), (await LoadNextAsync()).Stop.Select(i => (i.Title, i.Progress, i.SeasonSize)));
         Assert.Equal(MonitoringItem.ToStart(all, DateTime.UtcNow).Select(i => (i.Title, i.Reason, i.SeasonSize)), (await LoadNextAsync()).Start.Select(i => (i.Title, i.Reason, i.SeasonSize)));
         Assert.Equal(await RowsAsync(), rows);
@@ -138,14 +148,14 @@ public sealed class GroupScoresTests : IDisposable
     {
         await _library.Policies.MarkForDeletionAsync(await RowAsync("Left.2003.mkv"));
 
-        var group = await _library.Matching.GetGroupAsync("TMDB:3");
+        var group = await _library.Matching.GetGroupsAsync(["TMDB:3"]);
 
         Assert.Equal([("Left.2003.mkv", RetentionPolicyType.Delete), ("Right.2004.mkv", RetentionPolicyType.Standard)], group.Select(e => (e.FileName, e.RetentionPolicy)));
         Assert.All(group, e => Assert.Equal("Pack", e.Torrent?.Name));
-        Assert.Empty(await _library.Matching.GetGroupAsync("tmdb:404"));
+        Assert.Empty(await _library.Matching.GetGroupsAsync(["tmdb:404"]));
         // A sync can change what belongs together, so that is found out first.
         await _library.Store.MarkStaleAsync();
-        Assert.Equal(2, (await _library.Matching.GetGroupAsync("tmdb:3")).Count);
+        Assert.Equal(2, (await _library.Matching.GetGroupsAsync(["tmdb:3"])).Count);
         Assert.False((await _library.Store.GetStateAsync()).AreLinksStale);
     }
 
@@ -162,7 +172,7 @@ public sealed class GroupScoresTests : IDisposable
         await CheckAsync();
 
         // The same for one that is made while the scores of its group are calculated.
-        (before, entries) = (await _library.Store.GetStateAsync(), await _library.Matching.GetGroupAsync("tmdb:3"));
+        (before, entries) = (await _library.Store.GetStateAsync(), await _library.Matching.GetGroupsAsync(["tmdb:3"]));
         await _library.Policies.UnkeepAsync([left]);
         await _library.Store.SaveScoresAsync(entries, before, all: false);
         _library.Restart();
@@ -309,5 +319,50 @@ public sealed class GroupScoresTests : IDisposable
         await CheckAsync();
         await undoMovie();
         Assert.Equal(start, await CheckAsync());
+    }
+    [Fact]
+    public async Task ARowOfTheLibraryOpensWithItsFiles()
+    {
+        var list = await _library.Matching.GetLibraryAsync();
+        foreach (var row in TitleRow.Group(list))
+        {
+            var files = await _library.Matching.GetGroupsAsync([row.Entry.StableKey]);
+            var open = OpenTitle.Find(files, row.Entry.StableKey, [.. row.Parts.Select(p => p.FileName)], joined: true)!;
+            Assert.Equal(TitleRow.NameOf(row.Entry), TitleRow.NameOf(open.Entry));
+            Assert.Equal(row.Parts.Select(p => p.FileName), open.Rows.Select(p => p.FileName));
+            var one = OpenTitle.Find(files, row.Entry.StableKey, [row.Parts[^1].FileName], joined: false)!;
+            Assert.Equal((row.Parts[^1].FileName, 1), (one.Entry.FileName, one.Rows.Count));
+            // All of the show or movie, also for one part of it.
+            Assert.Equal(open.Show.Select(p => p.FileName), one.Show.Select(p => p.FileName));
+        }
+
+        // A choice can split a row while it is open.
+        var show = TitleRow.Group(list).First(r => r.Parts.Count > 1 && RetentionPolicyService.IsShowKey(r.Entry.StableKey));
+        await _library.Policies.MarkForDeletionAsync((await _library.Matching.GetGroupsAsync([show.Entry.StableKey])).First(t => t.FileName == show.Parts[0].FileName));
+        var rest = OpenTitle.Find(await _library.Matching.GetGroupsAsync([show.Entry.StableKey]), show.Entry.StableKey, [.. show.Parts.Skip(1).Select(p => p.FileName)], joined: true)!;
+        Assert.Equal(show.Parts.Skip(1).Select(p => p.FileName), rest.Rows.Select(p => p.FileName));
+        Assert.Null(OpenTitle.Find([], "tmdb:404", ["gone.mkv"], joined: true));
+    }
+
+    [Fact]
+    public async Task ARowOpensWithTheScoresOfTheListItIsIn()
+    {
+        var row = (await _library.Matching.GetLibraryAsync()).Single(t => t.StableKey == "tmdb:1" && t.PlexMovie != null);
+        _library.SetHealth(SourceHealthState.Failed);
+        Assert.Equal(row.DeletionRule, (await _library.Matching.LoadTitlesAsync(["tmdb:1"])).Single(t => t.FileName == row.FileName).DeletionRule);
+        Assert.True((await _library.Matching.GetGroupsAsync(["tmdb:1"])).Single(t => t.FileName == row.FileName).IsDeletionPausedDueToStaleSync);
+    }
+
+    [Fact]
+    public async Task WhereToDeleteFollowsAChoiceMadeWhileTheDialogIsOpen()
+    {
+        // Two movies share a torrent. Keeping one also keeps the torrent.
+        var links = new AppLinkService(_library.Factory);
+        async Task<bool> KeepsTorrentAsync() => (await links.WhereToDeleteAsync("tmdb:3", new HashSet<string> { "Left.2003.mkv" }, false, await _library.Matching.GetGroupsAsync(["tmdb:3"]))).Single(p => p.App == "qBittorrent").HasOthers;
+        var titles = await _library.Matching.GetGroupsAsync(["tmdb:3"]);
+        foreach (var title in titles) await _library.Policies.MarkForDeletionAsync(title);
+        Assert.False(await KeepsTorrentAsync());
+        await _library.Policies.SetPolicyAsync(titles.Single(t => t.StableKey == "tmdb:4"), RetentionPolicyType.KeepForever);
+        Assert.True(await KeepsTorrentAsync());
     }
 }

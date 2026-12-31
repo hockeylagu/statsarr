@@ -20,13 +20,13 @@
 }
 
 @code {
-    [Parameter] public List<MatchedMediaEntry> Matches { get; set; } = new();
+    [Parameter] public List<LibraryTitle> Matches { get; set; } = new();
     /// <summary>The list that is on now. Each status has its own.</summary>
     [Parameter] public string? Active { get; set; }
     [Parameter] public EventCallback<string?> OnChanged { get; set; }
     [Parameter] public EventCallback OnClear { get; set; }
 
-    private List<MatchedMediaEntry>? _previous;
+    private List<LibraryTitle>? _previous;
     private Dictionary<MatchStatus, int> _counts = [];
 
     protected override void OnParametersSet()

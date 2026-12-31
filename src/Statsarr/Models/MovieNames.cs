@@ -41,10 +41,12 @@ public sealed partial class MovieNames
     {
         foreach (var entry in entries)
         {
-            entry.ShowsYear = Shorten(entry.FullTitle) == entry.FullTitle;
+            Apply(entry);
             Apply(entry.GroupedEntries);
         }
     }
+
+    public void Apply(TitleInfo title) => title.ShowsYear = Shorten(title.FullTitle) == title.FullTitle;
 
     public static string WithoutYear(string title) => YearAtEnd().Replace(title, "", 1);
 

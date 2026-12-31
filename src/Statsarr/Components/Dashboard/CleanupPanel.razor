@@ -280,7 +280,7 @@
         _deleting = true;
         try
         {
-            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, async () => await Links.WhereToDeleteAsync(item, await MatchingService.GetGroupAsync(item.Row.StableKey)))) await OnFilesChanged.InvokeAsync();
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, async () => await Links.WhereToDeleteAsync(item, await MatchingService.GetGroupsAsync([item.Row.StableKey])))) await OnFilesChanged.InvokeAsync();
         }
         catch (Exception ex)
         {

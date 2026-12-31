@@ -31,7 +31,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     };
 
     /// <param name="size">Of the whole title, when the entry is only a part of it.</param>
-    public static Verdict For(MatchedMediaEntry entry, long? size = null)
+    public static Verdict For(TitleInfo entry, long? size = null)
     {
         var rule = entry.DeletionRule;
         var why = Lower(rule.Replace("Protected: ", "").Replace("Review required: ", "").Replace("Paused: ", "").Replace("Not watched: ", ""));
@@ -78,7 +78,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     };
 
     /// <summary>What speaks most for deleting it, and the space that frees.</summary>
-    public static string MainReason(MatchedMediaEntry entry)
+    public static string MainReason(TitleInfo entry)
     {
         var frees = entry.HasVerifiedSavings ? $"Frees {FormattingHelper.FormatSize(entry.VerifiedBytes!.Value)}" : null;
         var reason = entry.DeletionReasons.Where(r => r.Code != "SIZE" && r.ScoreDelta > 0).MaxBy(r => r.ScoreDelta)?.Description;
@@ -86,7 +86,7 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     }
 
     /// <summary>The answer for the "Delete it?" column. Null when there is nothing to say.</summary>
-    public static string? InList(MatchedMediaEntry entry)
+    public static string? InList(TitleInfo entry)
     {
         if (entry.RetentionPolicy == RetentionPolicyType.Delete) return "Marked";
         if (entry.IsPolicyProtected) return "Kept";

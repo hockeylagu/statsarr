@@ -37,7 +37,7 @@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@scope.Title.RetentionSource</MudText>
                         }
                     </div>
-                    <DecisionActions Entry="scope.Title" Rows="scope.Rows" Show="Seasons" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
+                    <DecisionActions Entry="scope.Title" Rows="scope.Rows" Choice="scope.Choice" Scoped="true" OnChanged="OnPolicyChanged" />
                     @if (scope.Choice == RetentionPolicyType.Standard)
                     {
                         <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@(scope.Part != null ? $"More for the {whole.ToLowerInvariant()}" : "More")" Disabled="_isSavingPolicy">
@@ -68,7 +68,7 @@
                             {
                                 <MudText Typo="Typo.body2" Class="mud-width-full">@(part.IsPolicyProtected ? $"Kept · {part.RetentionSource}" : "Marked for deletion")</MudText>
                             }
-                            <DecisionActions Entry="part" Rows="[part]" Show="Seasons" Choice="scope.PartChoice" OnlyThis="true" Scoped="true" OnChanged="OnPolicyChanged" />
+                            <DecisionActions Entry="part" Rows="[part]" Choice="scope.PartChoice" OnlyThis="true" Scoped="true" OnChanged="OnPolicyChanged" />
                         }
                     </div>
                 }

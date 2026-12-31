@@ -56,6 +56,15 @@ public class TitleRecord : LinkedRecord
     public long TotalSize { get; set; }
     public bool IsSeeding { get; set; }
     public bool IsDownloaded { get; set; }
+    public bool HasFile { get; set; }
+    public int FileCount { get; set; }
+    public DateTime? AddedDate { get; set; }
+    public string EpisodeCountText { get; set; } = string.Empty;
+    /// <summary>The episodes in Plex, see <see cref="EpisodeKey"/>.</summary>
+    public string? PlexEpisodes { get; set; }
+    // What its files have besides what the title has itself.
+    public string? FileTorrentIdsJson { get; set; }
+    public string? FileSeriesIdsJson { get; set; }
     public string StableKey { get; set; } = string.Empty;
 
     /// <summary>The same for titles that can change each other's score: they share an identity or a torrent, directly or through others.</summary>

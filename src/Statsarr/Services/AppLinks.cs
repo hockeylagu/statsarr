@@ -59,14 +59,17 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory)
     }
 
     /// <summary>Everywhere to delete a title of the dashboard, looked up in the current matches.</summary>
-    public Task<List<DeletePlace>> WhereToDeleteAsync(CleanupItem item, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default)
+    public Task<List<DeletePlace>> WhereToDeleteAsync(CleanupItem item, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default) =>
+        WhereToDeleteAsync(item.Row.StableKey, item.Parts.Select(p => p.FileName).ToHashSet(), false, matches, ct);
+
+    /// <param name="names">The files or seasons of the title with this <paramref name="key"/> to delete.</param>
+    /// <param name="onlyThese">The title stays, also when it has nothing else.</param>
+    public Task<List<DeletePlace>> WhereToDeleteAsync(string key, IReadOnlySet<string> names, bool onlyThese, IReadOnlyCollection<MatchedMediaEntry> matches, CancellationToken ct = default)
     {
-        var key = item.Row.StableKey;
-        var names = item.Parts.Select(p => p.FileName).ToHashSet();
-        var title = matches.Where(m => RetentionPolicyService.Keys(m).First() == key).ToList();
+        var title = matches.Where(m => m.StableKey == key).ToList();
         var rows = title.Where(m => names.Contains(m.FileName)).ToList();
         var others = title.Where(m => m.IsDownloaded && !rows.Contains(m)).ToList();
-        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), others.Count == 0, matches, ct);
+        return WhereToDeleteAsync(rows, others.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete).ToList(), !onlyThese && others.Count == 0, matches, ct);
     }
 
     /// <summary>Everywhere to delete these rows: Radarr or Sonarr, each torrent, and Plex for what the first two don't have.</summary>
@@ -180,15 +183,14 @@ public class AppLinks
     }
 
     /// <summary>Every app that has this title, and each of its torrents.</summary>
-    public IReadOnlyCollection<AppLink> For(MatchedMediaEntry entry)
+    public IReadOnlyCollection<AppLink> For(TitleInfo entry)
     {
-        var parts = entry.GroupedEntries.Append(entry).ToList();
         var plexKey = entry.PlexMovie?.PlexKey ?? (entry.IsSeasonGroup ? entry.PlexEpisode?.ShowPlexKey : entry.PlexEpisode?.PlexKey);
         var links = new List<(string Name, string? Url, TorrentLink? Torrent)>
         {
             ("Plex", Plex(plexKey), null),
             ("Radarr", Radarr(entry.RadarrMovie), null),
-            ("Sonarr", Sonarr(parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null)), null)
+            ("Sonarr", Sonarr(entry.AllSeries.FirstOrDefault()), null)
         };
         var torrents = TorrentLinks([entry]);
         if (torrents.Count == 1) links.Add(("qBittorrent", torrents[0].Url, null));
@@ -199,13 +201,14 @@ public class AppLinks
         return links.Where(l => l.Url != null).Select(l => new AppLink(l.Name, l.Url!, l.Torrent)).ToList();
     }
 
-    public static List<TorrentRecord> Torrents(IEnumerable<MatchedMediaEntry> parts) => parts.SelectMany(p => p.LinkedTorrents.Prepend(p.Torrent)).OfType<TorrentRecord>()
+    /// <summary>Every torrent of these titles and of their files, once.</summary>
+    public static List<TorrentRecord> Torrents(IEnumerable<TitleInfo> titles) => titles.SelectMany(t => t.AllTorrents)
         .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).OrderBy(t => t.Name).ToList();
 
     /// <summary>Every torrent of these rows.</summary>
-    public List<TorrentLink> TorrentLinks(IEnumerable<MatchedMediaEntry> rows)
+    public List<TorrentLink> TorrentLinks(IEnumerable<TitleInfo> rows)
     {
-        var torrents = TorrentLabels.Of(Torrents(rows.SelectMany(r => r.GroupedEntries.Append(r))));
+        var torrents = TorrentLabels.Of(Torrents(rows));
         var instances = torrents.Select(t => t.Torrent.QbittorrentInstanceId).Distinct().Count();
         var categories = torrents.Select(t => t.Torrent.Category).Distinct().Count();
         return torrents.Select(t => TorrentLink(t.Torrent) with

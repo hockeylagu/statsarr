@@ -10,7 +10,7 @@ public static class TitleLink
     public static string Cleanup(string title, string? key = null) => $"matching?q={Uri.EscapeDataString(title)}&open={Uri.EscapeDataString(key ?? title)}";
 
     /// <summary>The rows that a link to Cleanup is about, or none when they are not there any more.</summary>
-    public static List<MatchedMediaEntry> Opened(IReadOnlyCollection<MatchedMediaEntry> rows, Func<MatchedMediaEntry, List<MatchedMediaEntry>> partsOf, string? open, string? title)
+    public static List<T> Opened<T>(IReadOnlyCollection<T> rows, Func<T, List<T>> partsOf, string? open, string? title) where T : TitleInfo
     {
         if (string.IsNullOrEmpty(open)) return [];
         bool Same(string? a, string? b) => !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

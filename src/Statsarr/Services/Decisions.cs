@@ -56,28 +56,28 @@ public sealed class Decisions(IRetentionPolicyService policies, ISnackbar snackb
 
     /// <summary>What to mark for a title: a show as a whole, and each file of a movie, so that a file added later is not marked with them.</summary>
     /// <param name="onlyThis">Decides on these rows alone, and not on their whole show.</param>
-    public static List<TitleSummary> MarkRows(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false) =>
+    public static List<TitleSummary> MarkRows(TitleInfo title, IReadOnlyCollection<TitleInfo> rows, bool onlyThis = false) =>
         IsShow(title, onlyThis) ? [Whole(title, rows)] : Records(rows);
 
     /// <summary>What to keep. With all of its files it is the movie, and with it a better file that comes later.</summary>
-    public static List<TitleSummary> KeepRows(MatchedMediaEntry title, IReadOnlyList<MatchedMediaEntry> rows, bool onlyThis = false) =>
+    public static List<TitleSummary> KeepRows(TitleInfo title, IReadOnlyList<TitleInfo> rows, bool onlyThis = false) =>
         IsShow(title, onlyThis) || rows.Count == rows[0].VersionCount ? [Whole(title, rows, onlyThis)] : Records(rows);
 
-    public static List<TitleSummary> Records(IEnumerable<MatchedMediaEntry> rows) => rows.Select(row => new TitleSummary
+    public static List<TitleSummary> Records(IEnumerable<TitleInfo> rows) => rows.Select(row => new TitleSummary
     {
-        FileName = row.FileName, StableKey = RetentionPolicyService.Keys(row).First(), IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber, IsVersion = row.IsVersion
+        FileName = row.FileName, StableKey = row.StableKey, IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber, IsVersion = row.IsVersion
     }).ToList();
 
-    public static bool IsShow(MatchedMediaEntry title, bool onlyThis = false) => !onlyThis && RetentionPolicyService.IsShowKey(RetentionPolicyService.Keys(title).First());
+    public static bool IsShow(TitleInfo title, bool onlyThis = false) => !onlyThis && RetentionPolicyService.IsShowKey(title.StableKey);
 
     /// <summary>The title as a whole.</summary>
-    public static TitleSummary Whole(MatchedMediaEntry title, IReadOnlyCollection<MatchedMediaEntry> rows, bool onlyThis = false)
+    public static TitleSummary Whole(TitleInfo title, IReadOnlyCollection<TitleInfo> rows, bool onlyThis = false)
     {
         var isShow = IsShow(title, onlyThis);
         return new()
         {
             FileName = isShow ? System.Text.RegularExpressions.Regex.Replace(title.FileName, @" - Season \d+$", "") : rows.Count > 1 ? title.Title : title.FileName,
-            StableKey = RetentionPolicyService.Keys(title).First(),
+            StableKey = title.StableKey,
             IsWholeShow = isShow
         };
     }

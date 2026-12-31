@@ -107,11 +107,21 @@ public class MediaMatchingService : IMediaMatchingService
         return (await UpdateAsync(_matchStore, ct)).All ?? await _matchStore.LoadHydratedAsync(ct: ct);
     }
 
-    public async Task<List<MatchedMediaEntry>> GetGroupAsync(string stableKey, CancellationToken ct = default)
+    public async Task<List<MatchedMediaEntry>> GetGroupsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
     {
         if (_matchStore == null) return (await ComputeMatchesAsync(ct)).Entries;
         await UpdateAsync(_matchStore, ct);
-        return await _matchStore.LoadHydratedAsync(await _matchStore.FindGroupsAsync([stableKey], ct), ct);
+        return await LoadTitlesAsync(keys, ct);
+    }
+
+    public async Task<List<MatchedMediaEntry>> LoadTitlesAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default) =>
+        _matchStore == null || keys.Count == 0 ? [] : await _matchStore.LoadHydratedAsync(await _matchStore.FindGroupsAsync(keys, ct), ct);
+
+    public async Task<List<LibraryTitle>> GetLibraryAsync(CancellationToken ct = default)
+    {
+        var store = _matchStore ?? throw new InvalidOperationException("Only stored titles can be listed.");
+        await UpdateAsync(store, ct);
+        return await store.LoadLibraryAsync(ct);
     }
 
     public async Task<List<TitleSummary>> GetMatchSummaryAsync(CancellationToken ct = default)

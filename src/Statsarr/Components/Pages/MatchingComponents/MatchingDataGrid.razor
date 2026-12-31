@@ -14,12 +14,12 @@
 </div>
 @if (ViewMode == MatchViewMode.Matches)
 {
-    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row files-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+    <MudDataGrid @ref="_grid" @key="@ViewMode" RowClass="cursor-pointer match-row files-row" RowClick="ToggleAsync" Items="@FilteredMatches" T="LibraryTitle" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="false" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            <HierarchyColumn T="LibraryTitle" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
             <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" CellClass="cell-title" InitialDirection="SortDirection.Ascending">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
@@ -58,32 +58,32 @@
             </PropertyColumn>
             <PropertyColumn Property="x => x.QbitName" Title="qBittorrent" Resizable="true" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
-                    <AppTitle Icon="@ServiceIcons.QBittorrent" Text="@(context.Item.Torrent == null ? null : context.Item.Torrent.Name + (context.Item.IsTorrentGroup ? $" ({context.Item.GroupedEntries.Count} files)" : ""))" />
+                    <AppTitle Icon="@ServiceIcons.QBittorrent" Text="@(context.Item.Torrent == null ? null : context.Item.Torrent.Name + (context.Item.IsTorrentGroup ? $" ({context.Item.FileCount} files)" : ""))" />
                 </CellTemplate>
             </PropertyColumn>
         </Columns>
         <ChildRowContent>
-            <MatchedMediaEntryDetail Entry="@context.Item" 
-                                     OnDetailsClick="OnShowDetails" 
-                                     OnFixMatchClick="OpenFixMatchDialog" />
+            <TitleLoader Title="@context.Item" Load="Load" Retry="OnChanged" Context="open">
+                <MatchedMediaEntryDetail Entry="open.Entry" OnDetailsClick="OnShowDetails" OnFixMatchClick="OpenFixMatchDialog" />
+            </TitleLoader>
         </ChildRowContent>
         <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
-            <MudDataGridPager T="MatchedMediaEntry" />
+            <MudDataGridPager T="LibraryTitle" />
         </PagerContent>
     </MudDataGrid>
 }
 else
 {
-    <MudDataGrid @ref="_grid" @key="@ViewMode" Class="@(Selecting ? "cleanup-grid selecting" : "cleanup-grid")" RowClass="cursor-pointer match-row cleanup-row" RowClick="ClickAsync" Items="@FilteredMatches" T="MatchedMediaEntry" Hover="true" Elevation="0"
+    <MudDataGrid @ref="_grid" @key="@ViewMode" Class="@(Selecting ? "cleanup-grid selecting" : "cleanup-grid")" RowClass="cursor-pointer match-row cleanup-row" RowClick="ClickAsync" Items="@FilteredMatches" T="LibraryTitle" Hover="true" Elevation="0"
                  QuickFilter="@QuickFilter" Filterable="false" ShowColumnOptions="false" SortMode="SortMode.Multiple" Dense="true" RowsPerPage="100"
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  MultiSelection="true" SelectOnRowClick="false" SelectedItems="Selected" SelectedItemsChanged="SelectedChanged"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            <HierarchyColumn T="LibraryTitle" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
             @* Always here, because a column that comes later is put last. The style sheet hides it. *@
-            <SelectColumn T="MatchedMediaEntry" Size="Size.Small" ShowInFooter="false" DisabledFunc="e => !CleanupTotals.CanSelect(e)" AriaLabelFunc="@(e => $"Select {TitleRow.NameOf(e)}")" />
+            <SelectColumn T="LibraryTitle" Size="Size.Small" ShowInFooter="false" DisabledFunc="e => !CleanupTotals.CanSelect(e)" AriaLabelFunc="@(e => $"Select {TitleRow.NameOf(e)}")" />
             <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" CellClass="cell-title">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
@@ -98,10 +98,10 @@ else
             <TemplateColumn Title="Matches" Resizable="true" HeaderClass="hide-below-narrow" CellClass="hide-below-narrow">
                 <CellTemplate>
                     <span class="match-status d-flex align-center gap-2" role="img" aria-label="@DescribeMatch(context.Item)">
-                        <MudTooltip Text="@(HasFile(context.Item) ? "File present" : "File missing")">
+                        <MudTooltip Text="@(context.Item.HasFile ? "File present" : "File missing")">
                             <MudIcon Icon="@Icons.Material.Filled.FilePresent"
-                                     Color="@(HasFile(context.Item) ? Color.Success : Color.Default)"
-                                     Size="Size.Small" Class="@MatchIcon(HasFile(context.Item))" />
+                                     Color="@(context.Item.HasFile ? Color.Success : Color.Default)"
+                                     Size="Size.Small" Class="@MatchIcon(context.Item.HasFile)" />
                         </MudTooltip>
                         <MudTooltip Text="@(HasPlex(context.Item) ? "Plex present" : "Plex missing")">
                             <MudIcon Icon="@ServiceIcons.Plex"
@@ -186,18 +186,20 @@ else
             </TemplateColumn>
         </Columns>
         <ChildRowContent>
-            <DecisionDetail Entry="@context.Item" Rows="@PartsOf(context.Item)" Show="@ShowOf(context.Item)"
-                            Apps="@(_links?.For(context.Item) ?? [])" OnDetailsClick="OnShowDetails" OnHistoryClick="OnShowHistory" OnChanged="OnChanged" />
+            <TitleLoader Title="@context.Item" Load="Load" Retry="OnChanged" Context="open">
+                <DecisionDetail Entry="open.Entry" Rows="open.Rows" Show="open.Show"
+                                Apps="@(_links?.For(context.Item) ?? [])" OnDetailsClick="OnShowDetails" OnHistoryClick="OnShowHistory" OnChanged="OnChanged" />
+            </TitleLoader>
         </ChildRowContent>
         <NoRecordsContent>@Empty</NoRecordsContent>
         <PagerContent>
-            <MudDataGridPager T="MatchedMediaEntry" />
+            <MudDataGridPager T="LibraryTitle" />
         </PagerContent>
     </MudDataGrid>
 }
 
 @code {
-    private static string? ArrTitleOf(MatchedMediaEntry item) => item switch
+    private static string? ArrTitleOf(LibraryTitle item) => item switch
     {
         { RadarrMovie: { } movie } => movie.Title ?? "",
         { SonarrEpisode: not null, IsSeasonGroup: true } => item.ArrTitle ?? "",
@@ -205,8 +207,8 @@ else
         _ => null
     };
 
-    [Parameter] public IEnumerable<MatchedMediaEntry> FilteredMatches { get; set; } = Enumerable.Empty<MatchedMediaEntry>();
-    [Parameter] public Func<MatchedMediaEntry, bool> QuickFilter { get; set; } = _ => true;
+    [Parameter] public IEnumerable<LibraryTitle> FilteredMatches { get; set; } = Enumerable.Empty<LibraryTitle>();
+    [Parameter] public Func<LibraryTitle, bool> QuickFilter { get; set; } = _ => true;
     /// <summary>What to show when no title fits.</summary>
     [Parameter] public RenderFragment? Empty { get; set; }
     [Parameter] public MatchViewMode ViewMode { get; set; } = MatchViewMode.Cleanup;
@@ -216,8 +218,8 @@ else
     [Parameter] public EventCallback<MatchedMediaEntry> OnShowHistory { get; set; }
     [Parameter] public EventCallback OnRefresh { get; set; }
     /// <summary>The titles to decide on together, in Cleanup.</summary>
-    [Parameter] public HashSet<MatchedMediaEntry> Selected { get; set; } = [];
-    [Parameter] public EventCallback<HashSet<MatchedMediaEntry>> SelectedChanged { get; set; }
+    [Parameter] public HashSet<LibraryTitle> Selected { get; set; } = [];
+    [Parameter] public EventCallback<HashSet<LibraryTitle>> SelectedChanged { get; set; }
     /// <summary>A click on a title selects it, instead of opening it.</summary>
     [Parameter] public bool Selecting { get; set; }
 
@@ -225,9 +227,9 @@ else
     [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
 
     /// <summary>The seasons of a show, or the title alone.</summary>
-    [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> PartsOf { get; set; } = e => [e];
-    /// <summary>All rows of the same show, or the title alone.</summary>
-    [Parameter] public Func<MatchedMediaEntry, List<MatchedMediaEntry>> ShowOf { get; set; } = e => [e];
+    [Parameter] public Func<LibraryTitle, List<LibraryTitle>> PartsOf { get; set; } = e => [e];
+    /// <summary>Gives a title with its files.</summary>
+    [Parameter, EditorRequired] public Func<LibraryTitle, Task<OpenTitle?>> Load { get; set; } = null!;
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>The title that a link asked for. The page then only gives its rows, which start open.</summary>
     [Parameter] public string? Open { get; set; }
@@ -237,7 +239,10 @@ else
     // The two views are two tables. A row that is open in one is open in the other, and an open season opens its show.
     private readonly HashSet<(string, string)> _open = [];
 
-    private sealed record SortChoice(string Label, string Column = "", SortDirection Direction = SortDirection.None, Func<MatchedMediaEntry, object>? By = null);
+    /// <summary>The titles with an open row, by <see cref="TitleInfo.StableKey"/>.</summary>
+    public IEnumerable<string> OpenKeys => _open.Select(row => row.Item1);
+
+    private sealed record SortChoice(string Label, string Column = "", SortDirection Direction = SortDirection.None, Func<LibraryTitle, object>? By = null);
     private static readonly SortChoice[] CleanupSorts =
     [
         new("Delete it?", "Delete it?", SortDirection.Descending, x => -x.CleanupRank),
@@ -264,22 +269,22 @@ else
 
     private static string MatchIcon(bool present) => present ? "match-icon" : "match-icon match-missing";
 
-    private static (string, string) Key(MatchedMediaEntry entry) => (Statsarr.Services.RetentionPolicyService.Keys(entry).First(), entry.FileName);
-    private MudDataGrid<MatchedMediaEntry>? _grid;
+    private static (string, string) Key(LibraryTitle entry) => (entry.StableKey, entry.FileName);
+    private MudDataGrid<LibraryTitle>? _grid;
 
     // A click anywhere on the row. The buttons in it keep theirs to themselves.
-    private Task ToggleAsync(DataGridRowClickEventArgs<MatchedMediaEntry> click) => _grid?.ToggleHierarchyVisibilityAsync(click.Item) ?? Task.CompletedTask;
+    private Task ToggleAsync(DataGridRowClickEventArgs<LibraryTitle> click) => _grid?.ToggleHierarchyVisibilityAsync(click.Item) ?? Task.CompletedTask;
 
-    private async Task ClickAsync(DataGridRowClickEventArgs<MatchedMediaEntry> click)
+    private async Task ClickAsync(DataGridRowClickEventArgs<LibraryTitle> click)
     {
         if (!Selecting) await ToggleAsync(click);
         else if (CleanupTotals.CanSelect(click.Item))
             await SelectedChanged.InvokeAsync(Selected.Contains(click.Item) ? [.. Selected.Where(e => e != click.Item)] : [.. Selected, click.Item]);
     }
 
-    private bool IsOpen(MatchedMediaEntry entry) => _open.Contains(Key(entry)) || PartsOf(entry).Any(p => _open.Contains(Key(p)));
+    private bool IsOpen(LibraryTitle entry) => _open.Contains(Key(entry)) || PartsOf(entry).Any(p => _open.Contains(Key(p)));
 
-    private void Remember(MatchedMediaEntry entry, bool open)
+    private void Remember(LibraryTitle entry, bool open)
     {
         if (open) _open.Add(Key(entry));
         else _open.ExceptWith(PartsOf(entry).Append(entry).Select(Key));
@@ -308,21 +313,19 @@ else
         if (await FixMatchDialog.ShowAsync(DialogService, entry)) await OnRefresh.InvokeAsync();
     }
 
-    private string DescribeMatch(MatchedMediaEntry item) => string.Join(", ",
-        HasFile(item) ? "File present" : "File missing",
+    private string DescribeMatch(LibraryTitle item) => string.Join(", ",
+        item.HasFile ? "File present" : "File missing",
         HasPlex(item) ? "Plex present" : "Plex missing",
         (IsTv(item) ? "Sonarr" : "Radarr") + (HasArrs(item) ? " present" : " missing"),
         item.IsMonitored ? "Monitored" : "Not monitored",
         HasQbit(item) ? "Torrent present" : "Torrent missing",
         item.SeerRequest != null ? "Requested" : "No request");
 
-    private bool HasFile(MatchedMediaEntry entry) => entry.PlexFile != null || entry.PlexEpisodeFile != null ||
-entry.TorrentFile != null || (entry.GroupedEntries.Any() && entry.GroupedEntries.Any(HasFile));
-    private bool HasPlex(MatchedMediaEntry entry) => entry.PlexMovie != null || entry.PlexEpisode != null;
-    private bool HasArrs(MatchedMediaEntry entry) => entry.RadarrMovie != null || entry.SonarrSeries != null ||
+    private bool HasPlex(LibraryTitle entry) => entry.PlexMovie != null || entry.PlexEpisode != null;
+    private bool HasArrs(LibraryTitle entry) => entry.RadarrMovie != null || entry.SonarrSeries != null ||
 entry.SonarrEpisode != null;
-    private bool HasQbit(MatchedMediaEntry entry) => entry.Torrent != null;
-    private bool IsTv(MatchedMediaEntry entry) => entry.SonarrSeries != null || entry.SonarrEpisode != null ||
+    private bool HasQbit(LibraryTitle entry) => entry.Torrent != null;
+    private bool IsTv(LibraryTitle entry) => entry.SonarrSeries != null || entry.SonarrEpisode != null ||
 entry.PlexEpisode != null;
 
     // Orange stands out: only one app knows the title.

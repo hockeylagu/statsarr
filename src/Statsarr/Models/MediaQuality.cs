@@ -5,7 +5,7 @@ namespace Statsarr.Models;
 /// <summary>Names the version of a file, such as "4K REMUX", from its name or else from what Plex reports.</summary>
 public static partial class MediaQuality
 {
-    public static string Of(MatchedMediaEntry entry)
+    public static string Of(TitleInfo entry)
     {
         var kind = string.Concat(Kind().Matches(entry.FileName).Select(m => m.Value.ToUpperInvariant()).Distinct().Select(k => " " + k));
         return Resolution(entry) is { } resolution ? resolution + kind : kind.Length > 0 ? kind[1..] : entry.FileName;
@@ -24,7 +24,7 @@ public static partial class MediaQuality
         return qualities.Count > 1 ? string.Join(" + ", qualities) : $"{qualities.FirstOrDefault()} × {repeated.Max(g => g.Count())}".Trim();
     }
 
-    private static string? Resolution(MatchedMediaEntry entry)
+    private static string? Resolution(TitleInfo entry)
     {
         var text = InName().Match(entry.FileName) is { Success: true } name ? name.Value : entry.PlexFile?.Resolution ?? entry.PlexEpisodeFile?.Resolution;
         if (string.IsNullOrWhiteSpace(text)) return null;
