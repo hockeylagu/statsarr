@@ -1533,6 +1533,9 @@ namespace Statsarr.Migrations
                     b.Property<long>("Choices")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("ChosenBy")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("DeletionLevel")
                         .HasColumnType("INTEGER");
 
@@ -1544,6 +1547,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("DeletionScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Hold")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsDeletionPausedDueToStaleSync")

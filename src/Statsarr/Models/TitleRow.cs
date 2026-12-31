@@ -83,8 +83,8 @@ public static partial class TitleRow
 
     /// <summary>What holds one season back holds the show back, and the other seasons only say that they wait for it.</summary>
     public static T Decides<T>(IReadOnlyCollection<T> onDisk) where T : TitleInfo =>
-        onDisk.Where(p => p.DeletionLevel == DeletionPriority.None && !p.DeletionRule.StartsWith(DeletionRuleService.WaitingForShow))
-            .OrderByDescending(p => p.DeletionRule == DeletionRuleService.SeedingRule).ThenByDescending(p => p.ShownScore).FirstOrDefault() ?? onDisk.MaxBy(p => p.DeletionScore)!;
+        onDisk.Where(p => p.DeletionLevel == DeletionPriority.None && p.Hold != HoldReason.RestOfShow)
+            .OrderByDescending(p => p.Hold == HoldReason.Seeding).ThenByDescending(p => p.ShownScore).FirstOrDefault() ?? onDisk.MaxBy(p => p.DeletionScore)!;
 
     private static T Total<T>(T title, List<T> parts) where T : TitleInfo
     {
@@ -99,10 +99,12 @@ public static partial class TitleRow
         title.LinkedTorrents = torrents.Skip(1).ToList();
         title.DeletionLevel = decides.DeletionLevel;
         title.DeletionScore = decides.DeletionScore;
+        title.Hold = decides.Hold;
         title.DeletionRule = decides.DeletionRule;
         title.DeletionReasons = decides.DeletionReasons;
         title.RetentionPolicy = decides.RetentionPolicy;
         title.RetentionKeepUntil = decides.RetentionKeepUntil;
+        title.ChosenBy = decides.ChosenBy;
         title.RetentionSource = decides.RetentionSource;
         title.IsSuggestedFavorite = parts.Any(p => p.IsSuggestedFavorite);
         title.IsDeletionPausedDueToStaleSync = parts.Any(p => p.IsDeletionPausedDueToStaleSync);

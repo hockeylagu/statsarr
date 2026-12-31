@@ -115,11 +115,13 @@ public class TitleScoreRecord
     public bool ShouldUnmonitor { get; set; }
     public DeletionPriority DeletionLevel { get; set; }
     public int DeletionScore { get; set; }
+    public HoldReason Hold { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
     public string? TopDeletionReason { get; set; }
     public string? DeletionReasonsJson { get; set; }
     public RetentionPolicyType RetentionPolicy { get; set; }
     public DateOnly? RetentionKeepUntil { get; set; }
+    public ChoiceOrigin ChosenBy { get; set; }
     public string RetentionSource { get; set; } = string.Empty;
 }
 

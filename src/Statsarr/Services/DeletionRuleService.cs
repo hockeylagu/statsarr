@@ -9,13 +9,8 @@ public class DeletionRuleService : IDeletionRuleService
     /// <summary>Titles that score less are not suggested.</summary>
     public const int LowestScore = 20;
 
-    public const string SeedingRule = "Protected: Actively seeding";
-    public const string WaitingForShow = "Waiting for the rest of the show";
-    private const string KeptLabel = "Protected: Torrent marked";
-    private const string ContinuingRule = "Protected: Show is still continuing";
     /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 25;
-    public const string UnmonitorRule = "Not watched: unmonitor the next season first";
+    public const int RulesVersion = 26;
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
@@ -70,6 +65,7 @@ public class DeletionRuleService : IDeletionRuleService
         {
             entry.RetentionPolicy = RetentionPolicyType.Standard;
             entry.RetentionKeepUntil = null;
+            entry.ChosenBy = ChoiceOrigin.None;
             entry.RetentionSource = string.Empty;
             var matches = RetentionPolicyService.Identities(entry).Concat(RetentionPolicyService.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
             foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
@@ -80,7 +76,7 @@ public class DeletionRuleService : IDeletionRuleService
                 if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
                 entry.RetentionPolicy = rec.Policy;
                 entry.RetentionKeepUntil = rec.KeepUntilDate;
-                entry.RetentionSource = string.IsNullOrWhiteSpace(rec.Notes) ? $"Manual ({rec.MediaType})" : rec.Notes;
+                (entry.ChosenBy, entry.RetentionSource) = string.IsNullOrWhiteSpace(rec.Notes) ? (ChoiceOrigin.Person, $"Manual ({rec.MediaType})") : (ChoiceOrigin.PersonWithReason, rec.Notes);
             }
             var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
             var source = entry.RadarrMovie is { } movie ? $"Radarr-{movie.RadarrInstanceId}" : $"Sonarr-{series?.SonarrInstanceId}";
@@ -92,7 +88,7 @@ public class DeletionRuleService : IDeletionRuleService
                     && policy != RetentionPolicyType.KeepUntilDate && Strength(policy) > Strength(entry.RetentionPolicy))
                 {
                     entry.RetentionPolicy = policy;
-                    entry.RetentionSource = $"{source} tag {tag}";
+                    (entry.ChosenBy, entry.RetentionSource) = (ChoiceOrigin.Tag, $"{source} tag {tag}");
                 }
             }
         }
@@ -200,19 +196,25 @@ public class DeletionRuleService : IDeletionRuleService
         bool Evaluate(MatchedMediaEntry entry)
         {
             var free = Judge(entry, out var kept);
-            if (kept == null) return free;
+            if (kept is not { } keeps) return free;
             if (entry.IsDeletionPausedDueToStaleSync) entry.DeletionReasons = [];
-            else if (!free) entry.DeletionReasons = [new DeletionReason("WANTED", entry.DeletionRule.Replace("Protected: ", ""), 0)];
+            else if (!free) entry.DeletionReasons = [Wanted(entry)];
             entry.IsDeletionPausedDueToStaleSync = false;
             entry.DeletionLevel = DeletionPriority.None;
             entry.DeletionScore = 0;
             entry.VerifiedBytes = null;
-            entry.DeletionRule = kept;
+            (entry.Hold, entry.DeletionRule) = keeps;
             return false;
         }
 
-        bool Judge(MatchedMediaEntry entry, out string? kept)
+        bool Judge(MatchedMediaEntry entry, out (HoldReason, string)? kept)
         {
+            bool Hold(HoldReason why, string sentence)
+            {
+                (entry.Hold, entry.DeletionRule) = (why, sentence);
+                return false;
+            }
+
             kept = null;
             ct.ThrowIfCancellationRequested();
 
@@ -220,58 +222,51 @@ public class DeletionRuleService : IDeletionRuleService
             entry.DeletionScore = 0;
             var verifiedBytes = scanCurrent ? entry.VerifiedBytes : null;
             entry.VerifiedBytes = null;
-            entry.DeletionRule = string.Empty;
+            (entry.Hold, entry.DeletionRule) = (HoldReason.None, string.Empty);
             entry.DeletionReasons = new List<DeletionReason>();
 
             // Stage 0 — No files on disk
             if (entry.TotalSize <= 0 || entry.IsMissingOnDisk)
             {
-                entry.DeletionRule = entry.TotalSize <= 0 ? "No files on disk (0 B)" : "No files on disk";
-                return false;
+                return Hold(HoldReason.NoFiles, entry.TotalSize <= 0 ? "No files on disk (0 B)" : "No files on disk");
             }
 
             // Stage 1A — Explicit Retention Policy Protections
             if (entry.RetentionPolicy == RetentionPolicyType.KeepForever)
             {
-                entry.DeletionRule = "Protected: Keep forever";
-                return false;
+                return Hold(HoldReason.Kept, "Protected: Keep forever");
             }
 
             if (entry.RetentionPolicy == RetentionPolicyType.HighReplayValue)
             {
-                entry.DeletionRule = "Protected: High replay value (manual review only)";
-                return false;
+                return Hold(HoldReason.Kept, "Protected: High replay value (manual review only)");
             }
 
             if (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate &&
                 entry.RetentionKeepUntil.HasValue &&
                 todayLocal <= entry.RetentionKeepUntil.Value)
             {
-                entry.DeletionRule = $"Protected: Keep until {entry.RetentionKeepUntil.Value:yyyy-MM-dd}";
-                return false;
+                return Hold(HoldReason.Kept, $"Protected: Keep until {entry.RetentionKeepUntil.Value:yyyy-MM-dd}");
             }
 
             // Shared torrent/pack protection
             if (RetentionPolicyService.IsAmbiguous(entry) ||
                 (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate && !entry.RetentionKeepUntil.HasValue))
             {
-                entry.DeletionRule = "Review required: uncertain identity or retention date";
-                return false;
+                return Hold(HoldReason.Uncertain, "Review required: uncertain identity or retention date");
             }
             if (SharesProtectedTorrent(entry, protectedTorrentHashes))
             {
-                entry.DeletionRule = "Protected: Shares torrent pack with a protected title";
-                return false;
+                return Hold(HoldReason.SharesProtectedTorrent, "Protected: Shares torrent pack with a protected title");
             }
 
             // Stage 1B — Active seeding / transfer protection
-            if (_options.ProtectActiveSeeding && entry.IsSeeding) kept = SeedingRule;
-            else if (KeptTorrentLabel(entry) is { } keepLabel) kept = $"{KeptLabel} {keepLabel}";
+            if (_options.ProtectActiveSeeding && entry.IsSeeding) kept = (HoldReason.Seeding, "Protected: Actively seeding");
+            else if (KeptTorrentLabel(entry) is { } keepLabel) kept = (HoldReason.TorrentLabel, $"Protected: Torrent marked {keepLabel}");
 
             if (_options.ProtectMonitored && entry.IsMonitored)
             {
-                entry.DeletionRule = $"Protected: Monitored in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}";
-                return false;
+                return Hold(HoldReason.Monitored, $"Protected: Monitored in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}");
             }
 
             // Gather watch history
@@ -320,14 +315,13 @@ public class DeletionRuleService : IDeletionRuleService
                 (hasPlexIdentity && historySource.Any(h => h.PercentComplete == 0 && h.Duration == 0)))
             {
                 entry.IsDeletionPausedDueToStaleSync = true;
-                entry.DeletionRule = blocker != null ? $"Paused: {blocker.Name} {blocker.State switch
+                return Hold(HoldReason.Paused, blocker != null ? $"Paused: {blocker.Name} {blocker.State switch
                 {
                     SourceHealthState.Failed => "did not sync",
                     SourceHealthState.NeverSynced => "never synced",
                     SourceHealthState.Disconnected => "is not connected",
                     _ => "is out of date"
-                }}" : "Paused: Tautulli viewing history is incomplete or stale";
-                return false;
+                }}" : "Paused: Tautulli viewing history is incomplete or stale");
             }
 
             // Stage 1C — Recency & Active-Viewing Safeguards
@@ -336,24 +330,21 @@ public class DeletionRuleService : IDeletionRuleService
                 && !finishedWith.Contains(entry)
                 && entry.GroupedEntries.Append(entry).Any(e => (e.SonarrSeries ?? e.SonarrEpisode?.Series)?.IsContinuing == true))
             {
-                entry.DeletionRule = stopFirst.Contains(entry) ? UnmonitorRule : ContinuingRule;
-                return false;
+                return stopFirst.Contains(entry) ? Hold(HoldReason.UnmonitorFirst, "Not watched: unmonitor the next season first") : Hold(HoldReason.Continuing, "Protected: Show is still continuing");
             }
 
             if (entry.AddedDate.HasValue &&
                 entry.AddedDate.Value > DateTime.MinValue &&
                 entry.AddedDate.Value > now.AddDays(-_options.AddedGraceDays))
             {
-                entry.DeletionRule = $"Protected: Added within {FormattingHelper.FormatDays(_options.AddedGraceDays)}";
-                return false;
+                return Hold(HoldReason.Added, $"Protected: Added within {FormattingHelper.FormatDays(_options.AddedGraceDays)}");
             }
 
             if (entry.SeerRequest != null &&
                 entry.SeerRequest.CreatedAt > DateTime.MinValue &&
                 entry.SeerRequest.CreatedAt > now.AddDays(-_options.RequestGraceDays))
             {
-                entry.DeletionRule = $"Protected: Requested within {FormattingHelper.FormatDays(_options.RequestGraceDays)}";
-                return false;
+                return Hold(HoldReason.Requested, $"Protected: Requested within {FormattingHelper.FormatDays(_options.RequestGraceDays)}");
             }
 
             if (completedWatches.Count > 0)
@@ -361,8 +352,7 @@ public class DeletionRuleService : IDeletionRuleService
                 var latestCompleted = completedWatches.Max(h => h.WatchedAt);
                 if (latestCompleted > now.AddDays(-_options.RecentWatchProtectionDays))
                 {
-                    entry.DeletionRule = $"Protected: Watched within {FormattingHelper.FormatDays(_options.RecentWatchProtectionDays)}";
-                    return false;
+                    return Hold(HoldReason.Watched, $"Protected: Watched within {FormattingHelper.FormatDays(_options.RecentWatchProtectionDays)}");
                 }
             }
 
@@ -371,22 +361,19 @@ public class DeletionRuleService : IDeletionRuleService
                 var latestPartial = inProgressWatches.Max(h => h.WatchedAt);
                 if (latestPartial > now.AddDays(-_options.InProgressProtectionDays))
                 {
-                    entry.DeletionRule = $"Protected: Playback in progress within {FormattingHelper.FormatDays(_options.InProgressProtectionDays)}";
-                    return false;
+                    return Hold(HoldReason.InProgress, $"Protected: Playback in progress within {FormattingHelper.FormatDays(_options.InProgressProtectionDays)}");
                 }
             }
 
             // Active season progression safeguard: protect a season if any viewer is partway through it recently
             if (entry.IsSeasonGroup && entry.GroupedEntries.Count > 1 && IsAnyViewerProgressingThroughSeason(entry, now))
             {
-                entry.DeletionRule = $"Protected: Viewer actively progressing through season";
-                return false;
+                return Hold(HoldReason.InProgress, $"Protected: Viewer actively progressing through season");
             }
 
             if (IsNextForAViewer(entry, showPlays, completedWatches, now))
             {
-                entry.DeletionRule = $"Protected: Earlier part of the show watched within {FormattingHelper.FormatDays(_options.ShowProgressionDays)}";
-                return false;
+                return Hold(HoldReason.InProgress, $"Protected: Earlier part of the show watched within {FormattingHelper.FormatDays(_options.ShowProgressionDays)}");
             }
 
             // Files that still seed free nothing.
@@ -660,8 +647,8 @@ public class DeletionRuleService : IDeletionRuleService
 
         if (held.Count > 0)
         {
-            var rule = (held.FirstOrDefault(p => p.DeletionRule == SeedingRule) ?? held[0]).DeletionRule;
-            show.DeletionRule = $"{WaitingForShow}: {rule.Replace("Protected: ", "")}";
+            var decides = held.FirstOrDefault(p => p.Hold == HoldReason.Seeding) ?? held[0];
+            (show.Hold, show.DeletionRule) = (HoldReason.RestOfShow, $"Waiting for the rest of the show: {WithoutProtected(decides.DeletionRule)}");
             show.DeletionScore = 0;
             show.DeletionLevel = DeletionPriority.None;
             show.VerifiedBytes = null;
@@ -682,20 +669,26 @@ public class DeletionRuleService : IDeletionRuleService
         {
             part.DeletionScore = show.DeletionScore;
             part.DeletionLevel = show.DeletionLevel;
-            part.DeletionRule = show.DeletionRule;
+            (part.Hold, part.DeletionRule) = (show.Hold, show.DeletionRule);
             part.DeletionReasons = show.DeletionReasons;
             if (show.VerifiedBytes == null) part.VerifiedBytes = null;
         }
     }
 
-    private static bool IsKeptForSeeding(MatchedMediaEntry entry) => entry.DeletionRule == SeedingRule || entry.DeletionRule.StartsWith(KeptLabel);
+    private static bool IsKeptForSeeding(MatchedMediaEntry entry) => entry.Hold is HoldReason.Seeding or HoldReason.TorrentLabel;
+
+    /// <summary>Says instead of a score that someone still wants it.</summary>
+    private static DeletionReason Wanted(MatchedMediaEntry entry) => new("WANTED", WithoutProtected(entry.DeletionRule), 0, entry.Hold);
+
+    /// <summary>The sentence for where it is clear already that the title stays.</summary>
+    public static string WithoutProtected(string sentence) => sentence.Replace("Protected: ", "");
 
     /// <summary>The seasons that seed show how much the whole show is watched, because it is decided as a whole.</summary>
     private static void ScoreSeedingShow(MatchedMediaEntry show, List<MatchedMediaEntry> parts, List<MatchedMediaEntry> held, Func<MatchedMediaEntry, bool> evaluate)
     {
         // Someone still wants one of the other seasons. That more episodes are coming says nothing about who watches.
-        if (held.FirstOrDefault(p => !IsKeptForSeeding(p) && p.DeletionRule is not (ContinuingRule or UnmonitorRule)) is { } wanted)
-            show.DeletionReasons = wanted.IsDeletionPausedDueToStaleSync ? [] : [new DeletionReason("WANTED", wanted.DeletionRule.Replace("Protected: ", ""), 0)];
+        if (held.FirstOrDefault(p => !IsKeptForSeeding(p) && p.Hold is not (HoldReason.Continuing or HoldReason.UnmonitorFirst)) is { } wanted)
+            show.DeletionReasons = wanted.IsDeletionPausedDueToStaleSync ? [] : [Wanted(wanted)];
         else
             evaluate(show);
         foreach (var part in parts.Where(p => IsKeptForSeeding(p) && (p.RetentionPolicy != RetentionPolicyType.Delete || parts.All(o => o.RetentionPolicy == RetentionPolicyType.Delete)))) part.DeletionReasons = show.DeletionReasons;

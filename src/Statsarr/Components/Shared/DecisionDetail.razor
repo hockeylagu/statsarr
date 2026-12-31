@@ -7,7 +7,7 @@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
-        <MudText Typo="Typo.subtitle1" Class="mr-auto verdict"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+        <MudText Typo="Typo.subtitle1" Class="mr-auto verdict"><MudText Inline="true" Typo="Typo.subtitle1" Color="@VerdictColors.Of(_verdict.Kind)"><strong>@(_next != null ? _verdict.AboutDeleting : _verdict.Answer)</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
         @* The row has no room for this on phones. *@
         <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
         <div class="row-actions decision-actions">
@@ -38,7 +38,7 @@
                 @if (Entry.IsScoredOnly)
                 {
                     <div class="d-flex justify-space-between gap-4 py-1">
-                        <MudText Typo="Typo.body2">@Entry.DeletionRule.Replace("Protected: ", "")</MudText>
+                        <MudText Typo="Typo.body2">@DeletionRuleService.WithoutProtected(Entry.DeletionRule)</MudText>
                         <MudText Typo="Typo.body2" Class="flex-none"><strong>Not suggested</strong></MudText>
                     </div>
                 }

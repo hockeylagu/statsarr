@@ -18,7 +18,7 @@ public abstract class GroupScoresTestBase : IDisposable
     private static string Text(MatchedMediaEntry e) => JsonSerializer.Serialize(new
     {
         Key = RetentionPolicyService.Keys(e).First(), e.FileName, e.Title, e.Status, e.TotalSize, e.IsMonitored, Files = e.GroupedEntries.Select(g => g.FileName), Plays = e.TautulliHistory.Count,
-        e.DeletionLevel, e.DeletionScore, e.ShownScore, e.DeletionRule, e.DeletionReasons, e.VerifiedBytes, e.RetentionPolicy, e.RetentionKeepUntil, e.RetentionSource,
+        e.DeletionLevel, e.DeletionScore, e.ShownScore, e.Hold, e.DeletionRule, e.DeletionReasons, e.VerifiedBytes, e.RetentionPolicy, e.RetentionKeepUntil, e.ChosenBy, e.RetentionSource,
         e.IsSuggestedFavorite, e.IsDeletionPausedDueToStaleSync, e.IsDropped, e.ShouldUnmonitor
     });
 

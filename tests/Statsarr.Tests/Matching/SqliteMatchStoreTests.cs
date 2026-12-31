@@ -22,8 +22,8 @@ public class SqliteMatchStoreTests : IDisposable
             new()
             {
                 FileName = "Movie.mkv", Status = MatchStatus.AllThreeRadarr, MatchConfidence = MatchConfidence.Heuristic, SeasonNumber = 3, EpisodeCount = 4,
-                VerifiedBytes = 5, PlexShowTvdbId = 6, DeletionLevel = DeletionPriority.Important, DeletionScore = 55, DeletionRule = "rule",
-                RetentionPolicy = RetentionPolicyType.KeepUntilDate, RetentionKeepUntil = new DateOnly(2031, 2, 3), RetentionSource = "source",
+                VerifiedBytes = 5, PlexShowTvdbId = 6, DeletionLevel = DeletionPriority.Important, DeletionScore = 55, Hold = HoldReason.Paused, DeletionRule = "rule",
+                RetentionPolicy = RetentionPolicyType.KeepUntilDate, RetentionKeepUntil = new DateOnly(2031, 2, 3), ChosenBy = ChoiceOrigin.PersonWithReason, RetentionSource = "source",
                 PlexMovie = new() { Id = 11, PlexKey = "p", Title = "Movie" }, PlexFile = new() { Id = 12, FilePath = "/Movie.mkv", Size = 1 },
                 RadarrMovie = new() { Id = 13, Title = "Movie" }, RadarrHistory = new() { Id = 14 },
                 PlexEpisode = new() { Id = 15, PlexKey = "e", Title = "E" }, PlexEpisodeFile = new() { Id = 16, FilePath = "/E.mkv" },

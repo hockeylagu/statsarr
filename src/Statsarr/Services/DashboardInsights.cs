@@ -616,10 +616,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 public static class DashboardFilter
 {
     public static bool Includes(TitleInfo m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.Hold, filter);
 
     public static bool Includes(TitleSummary m, string? filter) =>
-        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.DeletionRule, filter);
+        Includes(m.Status, m.IsDownloaded, m.DeletionScore, m.IsPolicyProtected, m.IsSuggestedFavorite, m.IsDeletionPausedDueToStaleSync, m.RetentionPolicy == RetentionPolicyType.Delete, m.ShouldUnmonitor, m.DeletionLevel, m.Hold, filter);
 
     /// <summary>The list with every title of one status, such as "plex-only".</summary>
     public static string ListOf(MatchStatus status) => status switch
@@ -638,7 +638,7 @@ public static class DashboardFilter
         _ => throw new ArgumentOutOfRangeException(nameof(status))
     };
 
-    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, bool shouldUnmonitor, DeletionPriority level, string rule, string? filter) => filter switch
+    private static bool Includes(MatchStatus status, bool isDownloaded, int deletionScore, bool isPolicyProtected, bool isSuggestedFavorite, bool isDeletionPaused, bool isMarked, bool shouldUnmonitor, DeletionPriority level, HoldReason hold, string? filter) => filter switch
     {
         "matched" => status is MatchStatus.AllThreeRadarr or MatchStatus.AllThreeSonarr,
         "missing-plex" => status is MatchStatus.RadarrAndQbit or MatchStatus.SonarrAndQbit,
@@ -662,7 +662,7 @@ public static class DashboardFilter
         "weaker" => level != DeletionPriority.None && deletionScore < 60 && !isMarked,
         "marked" => isMarked,
         "unmonitor" => shouldUnmonitor,
-        "seeding" => rule == DeletionRuleService.SeedingRule,
+        "seeding" => hold == HoldReason.Seeding,
         "protected" => isPolicyProtected,
         "favorites" => isSuggestedFavorite && !isPolicyProtected && !isDeletionPaused,
         _ => true

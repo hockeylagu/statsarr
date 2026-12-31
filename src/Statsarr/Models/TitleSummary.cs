@@ -29,6 +29,7 @@ public class TitleSummary
     public bool ShouldUnmonitor { get; set; }
     public DeletionPriority DeletionLevel { get; set; }
     public int DeletionScore { get; set; }
+    public HoldReason Hold { get; set; }
     public string DeletionRule { get; set; } = string.Empty;
     public string? TopDeletionReason { get; set; }
     public RetentionPolicyType RetentionPolicy { get; set; }
@@ -49,7 +50,7 @@ public class TitleSummary
         EpisodeCount = e.EpisodeCount, TotalSize = e.TotalSize, VerifiedBytes = e.VerifiedBytes, PlexShowTvdbId = e.PlexShowTvdbId, IsSeeding = e.IsSeeding,
         IsDownloaded = e.IsDownloaded, IsSuggestedFavorite = e.IsSuggestedFavorite, IsDeletionPausedDueToStaleSync = e.IsDeletionPausedDueToStaleSync,
         IsDropped = e.IsDropped, ShouldUnmonitor = e.ShouldUnmonitor, DeletionLevel = e.DeletionLevel, DeletionScore = e.DeletionScore,
-        DeletionRule = e.DeletionRule, TopDeletionReason = e.TopDeletionReason, RetentionPolicy = e.RetentionPolicy, RetentionKeepUntil = e.RetentionKeepUntil,
+        Hold = e.Hold, DeletionRule = e.DeletionRule, TopDeletionReason = e.TopDeletionReason, RetentionPolicy = e.RetentionPolicy, RetentionKeepUntil = e.RetentionKeepUntil,
         RetentionSource = e.RetentionSource, StableKey = Services.RetentionPolicyService.Keys(e).First()
     };
 }

@@ -2,7 +2,8 @@ using Statsarr.Data;
 
 namespace Statsarr.Models;
 
-public record DeletionReason(string Code, string Description, int ScoreDelta);
+/// <param name="Hold">What <paramref name="Description"/> is about, when it says that someone still wants the title and not a part of its score.</param>
+public record DeletionReason(string Code, string Description, int ScoreDelta, HoldReason Hold = HoldReason.None);
 
 public class DeletionRuleOptions
 {

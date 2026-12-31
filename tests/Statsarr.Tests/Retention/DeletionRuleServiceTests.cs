@@ -320,7 +320,7 @@ public class DeletionRuleServiceTests
     {
         MatchedMediaEntry Seeding(string name, int score, long? frees, long size) => new()
         {
-            FileName = name, PlexMovie = new() { PlexKey = name, Title = name }, DeletionRule = DeletionRuleService.SeedingRule,
+            FileName = name, PlexMovie = new() { PlexKey = name, Title = name }, Hold = HoldReason.Seeding,
             DeletionReasons = [new("X", "Never watched", score)], VerifiedBytes = frees, PlexFile = new() { FilePath = name, Size = size }
         };
         MatchedMediaEntry suggested = new() { FileName = "suggested", PlexMovie = new() { PlexKey = "s", Title = "s" }, DeletionScore = 60, DeletionLevel = DeletionPriority.Important };
@@ -371,7 +371,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
-        Assert.Equal(isProtected, movie.DeletionRule == DeletionRuleService.SeedingRule);
+        Assert.Equal(isProtected, movie.Hold == HoldReason.Seeding);
     }
 
     [Fact]
@@ -388,7 +388,7 @@ public class DeletionRuleServiceTests
         Assert.True(movie.IsScoredOnly);
         Assert.True(movie.ShownScore > 0);
         Assert.Equal(stopped.DeletionReasons.Where(r => !r.Code.StartsWith("SIZE")), movie.DeletionReasons);
-        Assert.Equal((0, DeletionPriority.None, DeletionRuleService.SeedingRule), (movie.DeletionScore, movie.DeletionLevel, movie.DeletionRule));
+        Assert.Equal((0, DeletionPriority.None, HoldReason.Seeding, "Protected: Actively seeding"), (movie.DeletionScore, movie.DeletionLevel, movie.Hold, movie.DeletionRule));
         Assert.Null(movie.VerifiedBytes);
         Assert.DoesNotContain(movie.DeletionReasons, r => r.Code.StartsWith("SIZE"));
         Assert.Equal(VerdictKind.NotYet, Verdict.For(movie).Kind);
@@ -424,9 +424,9 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
-        Assert.Equal("Watched within 2 months", Assert.Single(movie.DeletionReasons).Description);
+        Assert.Equal(new("WANTED", "Watched within 2 months", 0, HoldReason.Watched), Assert.Single(movie.DeletionReasons));
         Assert.Equal(0, movie.ShownScore);
-        Assert.Equal(DeletionRuleService.SeedingRule, movie.DeletionRule);
+        Assert.Equal(HoldReason.Seeding, movie.Hold);
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public class DeletionRuleServiceTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([movie]);
 
-        Assert.Equal(DeletionRuleService.SeedingRule, movie.DeletionRule);
+        Assert.Equal(HoldReason.Seeding, movie.Hold);
     }
 
     [Fact]
@@ -456,7 +456,7 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync([stopped, seeding, CreateMovieEntry("Movie")]);
 
         Assert.True(DashboardFilter.Includes(stopped, "recommended"));
-        Assert.Equal(DeletionRuleService.SeedingRule, seeding.DeletionRule);
+        Assert.Equal(HoldReason.Seeding, seeding.Hold);
     }
 
     [Theory]

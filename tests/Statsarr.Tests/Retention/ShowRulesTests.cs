@@ -83,7 +83,7 @@ public class ShowRulesTests
         first.GroupedEntries[0].Torrent = new TorrentRecord { Hash = "h1", State = "stalledUP" };
 
         await CreateService().PopulateDeletionPrioritiesAsync([first, second]);
-        Assert.Equal(DeletionRuleService.SeedingRule, first.DeletionRule);
+        Assert.Equal(HoldReason.Seeding, first.Hold);
         Assert.Equal("Waiting for the rest of the show: Actively seeding", second.DeletionRule);
         Assert.Equal(0, second.DeletionScore);
 
@@ -201,7 +201,7 @@ public class ShowRulesTests
 
         Assert.All(seasons, s => Assert.Equal(listed, s.ShouldUnmonitor));
         // It still gets episodes, so it is not suggested for deletion either.
-        Assert.All(seasons, s => Assert.Equal((0, listed ? DeletionRuleService.UnmonitorRule : "Protected: Show is still continuing"), (s.DeletionScore, s.DeletionRule)));
+        Assert.All(seasons, s => Assert.Equal((0, listed ? HoldReason.UnmonitorFirst : HoldReason.Continuing), (s.DeletionScore, s.Hold)));
         var item = MonitoringItem.ToStop(seasons, DateTime.UtcNow).SingleOrDefault();
         Assert.Equal((listed, listed), (item != null, item?.Series?.CanUnmonitorNext == true));
     }
@@ -265,13 +265,13 @@ public class ShowRulesTests
 
     [Theory]
     // Played in the last 30 days, in the last 90 days, dropped, and never played.
-    [InlineData(20, true, false, "Protected: Show is still continuing")]
-    [InlineData(80, true, true, "Protected: Show is still continuing")]
-    [InlineData(200, true, true, DeletionRuleService.UnmonitorRule)]
-    [InlineData(200, false, false, null)]
-    [InlineData(0, true, true, DeletionRuleService.UnmonitorRule)]
-    [InlineData(0, false, false, null)]
-    public async Task AContinuingShowNobodyWatchesIsUnmonitoredBeforeItIsSuggested(int daysAgo, bool monitorsNext, bool unmonitor, string? rule)
+    [InlineData(20, true, false, HoldReason.Continuing)]
+    [InlineData(80, true, true, HoldReason.Continuing)]
+    [InlineData(200, true, true, HoldReason.UnmonitorFirst)]
+    [InlineData(200, false, false, HoldReason.None)]
+    [InlineData(0, true, true, HoldReason.UnmonitorFirst)]
+    [InlineData(0, false, false, HoldReason.None)]
+    public async Task AContinuingShowNobodyWatchesIsUnmonitoredBeforeItIsSuggested(int daysAgo, bool monitorsNext, bool unmonitor, HoldReason hold)
     {
         var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
         foreach (var season in seasons) season.SonarrSeries = new() { Title = "Show", Status = "continuing", Monitored = true, MonitorsNext = monitorsNext };
@@ -291,8 +291,7 @@ public class ShowRulesTests
             Assert.EndsWith(daysAgo == 0 ? "never played" : " ago", item.LastPlayed);
             Assert.StartsWith(daysAgo == 0 ? "Season 3: 0 of 2 watched · never played" : "Season 3: 0 of 2 watched · show last played ", item.Reason);
         }
-        if (rule != null) Assert.All(seasons, s => Assert.Equal(rule, s.DeletionRule));
-        else Assert.All(seasons, s => Assert.DoesNotContain("continuing", s.DeletionRule));
+        Assert.All(seasons, s => Assert.Equal(hold, s.Hold));
     }
 
     [Fact]

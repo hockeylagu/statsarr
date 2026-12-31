@@ -67,7 +67,7 @@ public class CleanupTotalsTests
     public void TheListSaysNotYetForWhatWaitsForAnotherStep()
     {
         var entry = Season(1, 1, 0);
-        (entry.DeletionRule, entry.DeletionReasons) = (DeletionRuleService.UnmonitorRule, [new("X", "Never watched", 70)]);
+        (entry.Hold, entry.DeletionReasons) = (HoldReason.UnmonitorFirst, [new("X", "Never watched", 70)]);
         Assert.Equal("Not yet · 70", Verdict.InList(entry));
     }
 }

@@ -162,7 +162,7 @@ else
                     else if (context.Item.DeletionLevel != DeletionPriority.None)
                     {
                         <MudTooltip Text="@Verdict.MainReason(context.Item)">
-                            <MudChip T="string" Size="Size.Small" Color="@Verdict.ColorOf(context.Item.DeletionLevel)" Variant="Variant.Text">@answer</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@VerdictColors.Of(context.Item.DeletionLevel)" Variant="Variant.Text">@answer</MudChip>
                         </MudTooltip>
                     }
                     else

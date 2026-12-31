@@ -26,13 +26,13 @@
                 <div class="d-flex align-center flex-wrap gap-2">
                     <div class="mud-width-full">
                         <div class="d-flex justify-space-between align-center flex-wrap gap-2">
-                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@_verdict.Color"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
+                        <MudText Typo="Typo.subtitle1"><MudText Inline="true" Typo="Typo.subtitle1" Color="@VerdictColors.Of(_verdict.Kind)"><strong>@_verdict.AboutDeleting</strong></MudText>@(_verdict.Why is { } why ? $" · {why}" : "")</MudText>
                         @if (Entry.IsSuggestedFavorite)
                         {
                             <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0" Icon="@Icons.Material.Filled.Star">Suggested favorite</MudChip>
                         }
                         </div>
-                        @if (scope.Title.IsPolicyProtected && !scope.Title.RetentionSource.StartsWith("Manual"))
+                        @if (scope.Title.IsPolicyProtected && scope.Title.ChosenBy != ChoiceOrigin.Person)
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@scope.Title.RetentionSource</MudText>
                         }

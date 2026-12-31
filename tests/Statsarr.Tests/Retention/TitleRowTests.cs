@@ -7,10 +7,10 @@ namespace Statsarr.Tests.Retention;
 
 public class TitleRowTests
 {
-    private static MatchedMediaEntry Season(int show, int number, string rule = "", int score = 0, RetentionPolicyType policy = RetentionPolicyType.Standard) => new()
+    private static MatchedMediaEntry Season(int show, int number, HoldReason hold = HoldReason.None, int score = 0, RetentionPolicyType policy = RetentionPolicyType.Standard) => new()
     {
         FileName = $"Show {show} - Season {number:D2}", IsSeasonGroup = true, SeasonNumber = number, EpisodeCount = 1, PlexShowTvdbId = show,
-        DeletionRule = rule, DeletionScore = score, DeletionLevel = score > 0 ? DeletionPriority.Critical : DeletionPriority.None, RetentionPolicy = policy,
+        Hold = hold, DeletionScore = score, DeletionLevel = score > 0 ? DeletionPriority.Critical : DeletionPriority.None, RetentionPolicy = policy,
         VerifiedBytes = 10, CleanupRank = number,
         GroupedEntries = [new() { PlexEpisode = new() { PlexKey = $"{show}-{number}", SeasonNumber = number, EpisodeNumber = 1 }, PlexEpisodeFile = new() { Size = 100 } }]
     };
@@ -19,7 +19,7 @@ public class TitleRowTests
     public void AShowIsOneRowWithTheTotalsOfItsSeasons()
     {
         var movie = new MatchedMediaEntry { FileName = "Movie.mkv" };
-        var rows = TitleRow.Group([Season(1, 1, "old", 90), movie, Season(1, 2, "old", 90), Season(2, 1)]);
+        var rows = TitleRow.Group([Season(1, 1, score: 90), movie, Season(1, 2, score: 90), Season(2, 1)]);
 
         Assert.Equal(["Show 1", "Movie.mkv", "Show 2 - Season 01"], rows.Select(r => r.Entry.FileName));
         var show = rows[0].Entry;
@@ -46,8 +46,8 @@ public class TitleRowTests
     [Fact]
     public void TheSeasonThatHoldsTheShowBackGivesTheReason()
     {
-        var show = Assert.Single(TitleRow.Group([Season(1, 1, $"{DeletionRuleService.WaitingForShow}: Actively seeding"), Season(1, 2, DeletionRuleService.SeedingRule)])).Entry;
-        Assert.Equal(DeletionRuleService.SeedingRule, show.DeletionRule);
+        var show = Assert.Single(TitleRow.Group([Season(1, 1, HoldReason.RestOfShow), Season(1, 2, HoldReason.Seeding)])).Entry;
+        Assert.Equal(HoldReason.Seeding, show.Hold);
         Assert.Equal(VerdictKind.NotYet, Verdict.For(show).Kind);
     }
 
@@ -65,9 +65,9 @@ public class TitleRowTests
         Assert.Equal(["Show 1", "Show 1 - Season 03"], rows.Select(r => r.Entry.FileName));
     }
 
-    private static MatchedMediaEntry File(string name, long size, string rule = DeletionRuleService.SeedingRule, int score = 0, RetentionPolicyType policy = RetentionPolicyType.Standard, int percent = 0) => new()
+    private static MatchedMediaEntry File(string name, long size, HoldReason hold = HoldReason.Seeding, int score = 0, RetentionPolicyType policy = RetentionPolicyType.Standard, int percent = 0) => new()
     {
-        FileName = name, PlexMovie = new() { Title = "1917", TmdbId = 1, PlexKey = "m" }, PlexFile = new() { Size = size }, DeletionRule = rule,
+        FileName = name, PlexMovie = new() { Title = "1917", TmdbId = 1, PlexKey = "m" }, PlexFile = new() { Size = size }, Hold = hold,
         DeletionScore = score, DeletionLevel = score > 0 ? DeletionPriority.Critical : DeletionPriority.None, RetentionPolicy = policy,
         TautulliHistory = percent > 0 ? [new() { User = "Alice", PlexKey = "m", PercentComplete = percent, WatchedAt = DateTime.UtcNow.AddDays(-200) }] : []
     };
@@ -79,18 +79,18 @@ public class TitleRowTests
         var rows = TitleRow.Group([File("1917.1080p.mkv", 30), File("1917.2160p.REMUX.mkv", 70), wanted]);
 
         Assert.Equal(2, rows.Count);
-        Assert.Equal(("1917", 2, 100L, DeletionRuleService.SeedingRule), (rows[0].Entry.FileName, rows[0].Entry.Versions, rows[0].Entry.TotalSize, rows[0].Entry.DeletionRule));
+        Assert.Equal(("1917", 2, 100L, HoldReason.Seeding), (rows[0].Entry.FileName, rows[0].Entry.Versions, rows[0].Entry.TotalSize, rows[0].Entry.Hold));
         Assert.All(rows[0].Parts, p => Assert.True(p.IsVersion));
         Assert.False(wanted.IsVersion);
     }
 
     [Theory]
-    [InlineData("", 90, RetentionPolicyType.Standard)]
-    [InlineData(DeletionRuleService.SeedingRule, 0, RetentionPolicyType.Delete)]
-    [InlineData("Protected: Keep forever", 0, RetentionPolicyType.KeepForever)]
-    public void AFileWithAnotherAnswerStandsOnItsOwn(string rule, int score, RetentionPolicyType policy)
+    [InlineData(HoldReason.None, 90, RetentionPolicyType.Standard)]
+    [InlineData(HoldReason.Seeding, 0, RetentionPolicyType.Delete)]
+    [InlineData(HoldReason.Kept, 0, RetentionPolicyType.KeepForever)]
+    public void AFileWithAnotherAnswerStandsOnItsOwn(HoldReason hold, int score, RetentionPolicyType policy)
     {
-        var rows = TitleRow.Group([File("a.1080p.mkv", 1), File("b.2160p.mkv", 1), File("c.1080p.mkv", 1, rule, score, policy)]);
+        var rows = TitleRow.Group([File("a.1080p.mkv", 1), File("b.2160p.mkv", 1), File("c.1080p.mkv", 1, hold, score, policy)]);
         Assert.Equal(["1917", "c.1080p.mkv"], rows.Select(r => r.Entry.FileName));
         Assert.Equal(3, rows[1].Entry.VersionCount);
     }

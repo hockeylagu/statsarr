@@ -73,15 +73,21 @@ public abstract class TitleInfo
 
     public DeletionPriority DeletionLevel { get; set; } = DeletionPriority.None;
     public int DeletionScore { get; set; }
+    /// <summary>What keeps it from being suggested, if anything does.</summary>
+    public HoldReason Hold { get; set; }
+    /// <summary>The same as a sentence, or else its score. Only to show.</summary>
     public string DeletionRule { get; set; } = string.Empty;
     public List<DeletionReason> DeletionReasons { get; set; } = new();
     /// <summary>It is scored, but something else, such as seeding, keeps it from being suggested.</summary>
-    public bool IsScoredOnly => DeletionReasons.Count > 0 && DeletionLevel == DeletionPriority.None && !DeletionRule.Contains("[Score:");
+    public bool IsScoredOnly => DeletionReasons.Count > 0 && Hold != HoldReason.None;
     /// <summary>The score to show. <see cref="DeletionScore"/> stays 0 for a title that is only scored, so no list suggests it.</summary>
     public int ShownScore => IsScoredOnly ? Math.Clamp(DeletionReasons.Sum(r => r.ScoreDelta), 0, 100) : DeletionScore;
 
     public RetentionPolicyType RetentionPolicy { get; set; } = RetentionPolicyType.Standard;
     public DateOnly? RetentionKeepUntil { get; set; }
+    /// <summary>Who made the choice in <see cref="RetentionPolicy"/>.</summary>
+    public ChoiceOrigin ChosenBy { get; set; }
+    /// <summary>The reason someone gave, or which tag it is. Only to show.</summary>
     public string RetentionSource { get; set; } = string.Empty;
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }
@@ -96,7 +102,7 @@ public abstract class TitleInfo
     public int WatchedPercent => Watched.Best is { } best ? Math.Max(1, best.Total > 1 ? best.Completed * 100 / best.Total : best.Percent) : 0;
     public bool HasVerifiedSavings => VerifiedBytes > 0;
     /// <summary>A tag in Radarr or Sonarr keeps it, so it can only be released there.</summary>
-    public bool IsKeptByTag => IsPolicyProtected && System.Text.RegularExpressions.Regex.IsMatch(RetentionSource, @"^(Radarr|Sonarr)-\d+ tag \d+$");
+    public bool IsKeptByTag => IsPolicyProtected && ChosenBy == ChoiceOrigin.Tag;
 
     public bool IsPolicyProtected => RetentionPolicy is RetentionPolicyType.KeepForever or RetentionPolicyType.HighReplayValue or RetentionPolicyType.KeepUntilDate;
 }

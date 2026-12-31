@@ -49,8 +49,8 @@ public class TitleSearchTests
     [Fact]
     public void ListsWhatIsKeptWhileSeeding()
     {
-        Assert.True(DashboardFilter.Includes(new MatchedMediaEntry { DeletionRule = DeletionRuleService.SeedingRule }, "seeding"));
-        Assert.False(DashboardFilter.Includes(new MatchedMediaEntry { DeletionRule = "Protected: Added recently" }, "seeding"));
+        Assert.True(DashboardFilter.Includes(new MatchedMediaEntry { Hold = HoldReason.Seeding }, "seeding"));
+        Assert.False(DashboardFilter.Includes(new MatchedMediaEntry { Hold = HoldReason.Added }, "seeding"));
     }
 
     [Fact]

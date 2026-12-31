@@ -382,6 +382,25 @@ public class RetentionPolicyServiceTests
         Assert.Null(Assert.Single(await policies.GetPoliciesAsync()).Notes);
     }
 
+    [Theory]
+    [InlineData("Radarr-1 tag 5", ChoiceOrigin.PersonWithReason)]
+    [InlineData("Manually checked", ChoiceOrigin.PersonWithReason)]
+    [InlineData(null, ChoiceOrigin.Person)]
+    [InlineData("", ChoiceOrigin.Tag)]
+    public async Task ANoteCanSayAnything_AndOnlyATagIsATag(string? note, ChoiceOrigin origin)
+    {
+        using var factory = TestDbContextFactory.CreateInMemory();
+        var policies = Parts.Policies(factory);
+        var movie = CreateMovie("up.mkv", 5);
+        movie.RadarrMovie = new() { Title = "Up", TmdbId = 5, RadarrInstanceId = 1, TagIds = "5" };
+        if (origin != ChoiceOrigin.Tag) await policies.KeepAsync([Row(movie)], note);
+        await CreateRuleService(policies, new() { RetentionTags = { ["Radarr-1-5"] = "HighReplayValue" } }).PopulateDeletionPrioritiesAsync([movie]);
+
+        Assert.Equal((origin, HoldReason.Kept), (movie.ChosenBy, movie.Hold));
+        // A tag can only be removed in Radarr, so only then there is no button to stop keeping it.
+        Assert.Equal(origin == ChoiceOrigin.Tag, movie.IsKeptByTag);
+    }
+
     [Fact]
     public async Task UndoTakesBackAllChoicesThatWereMadeTogether()
     {

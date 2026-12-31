@@ -133,7 +133,7 @@
             <MudLink Href="@TitleLink.Cleanup(item.Row.FileName, item.Row.StableKey)">@FormattingHelper.KeepLastTogether(item.Name)</MudLink>
             @* The title opens in Library, which has the rest. *@
             <MudText Typo="Typo.body2" Class="mud-text-secondary panel-facts" title="@($"{Seasons(item)}{item.Reason}")">
-                <span><MudText Inline="true" Typo="Typo.body2" Color="@Verdict.ColorOf(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "")</span><span class="fact-dot"> · </span><span>@item.ShortReason</span>
+                <span><MudText Inline="true" Typo="Typo.body2" Color="@VerdictColors.Of(item.Level)">@Verdict.Label(item.Level) · @item.Score</MudText>@(item.Size > 0 ? $" · {FormattingHelper.FormatSize(item.Size)}" : "")</span><span class="fact-dot"> · </span><span>@item.ShortReason</span>
             </MudText>
           </ChildContent>
           <Actions>

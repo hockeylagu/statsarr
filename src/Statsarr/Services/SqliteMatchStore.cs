@@ -152,7 +152,7 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
                 PlexShowTvdbId = t.PlexShowTvdbId, IsSeeding = t.IsSeeding, IsDownloaded = t.IsDownloaded, StableKey = t.StableKey,
                 VerifiedBytes = t.Score!.VerifiedBytes, IsSuggestedFavorite = t.Score.IsSuggestedFavorite, IsDeletionPausedDueToStaleSync = t.Score.IsDeletionPausedDueToStaleSync,
                 IsDropped = t.Score.IsDropped, ShouldUnmonitor = t.Score.ShouldUnmonitor, DeletionLevel = t.Score.DeletionLevel, DeletionScore = t.Score.DeletionScore,
-                DeletionRule = t.Score.DeletionRule, TopDeletionReason = t.Score.TopDeletionReason, RetentionPolicy = t.Score.RetentionPolicy,
+                Hold = t.Score.Hold, DeletionRule = t.Score.DeletionRule, TopDeletionReason = t.Score.TopDeletionReason, RetentionPolicy = t.Score.RetentionPolicy,
                 RetentionKeepUntil = t.Score.RetentionKeepUntil, RetentionSource = t.Score.RetentionSource
             }
         }).ToListAsync(ct);
@@ -294,10 +294,12 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
         entry.ShouldUnmonitor = score.ShouldUnmonitor;
         entry.DeletionLevel = score.DeletionLevel;
         entry.DeletionScore = score.DeletionScore;
+        entry.Hold = score.Hold;
         entry.DeletionRule = score.DeletionRule;
         entry.DeletionReasons = DeserializeList<DeletionReason>(score.DeletionReasonsJson);
         entry.RetentionPolicy = score.RetentionPolicy;
         entry.RetentionKeepUntil = score.RetentionKeepUntil;
+        entry.ChosenBy = score.ChosenBy;
         entry.RetentionSource = score.RetentionSource;
     }
 
@@ -411,11 +413,13 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
         ShouldUnmonitor = entry.ShouldUnmonitor,
         DeletionLevel = entry.DeletionLevel,
         DeletionScore = entry.DeletionScore,
+        Hold = entry.Hold,
         DeletionRule = entry.DeletionRule,
         TopDeletionReason = entry.TopDeletionReason,
         DeletionReasonsJson = entry.DeletionReasons.Count > 0 ? JsonSerializer.Serialize(entry.DeletionReasons, JsonOptions) : null,
         RetentionPolicy = entry.RetentionPolicy,
         RetentionKeepUntil = entry.RetentionKeepUntil,
+        ChosenBy = entry.ChosenBy,
         RetentionSource = entry.RetentionSource
     };
 
