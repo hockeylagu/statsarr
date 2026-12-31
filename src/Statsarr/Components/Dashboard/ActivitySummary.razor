@@ -2,7 +2,8 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + _cleaned.Count > 0)
+@* What was cleaned up counts for any period, or choosing a shorter one would take the buttons away. *@
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
