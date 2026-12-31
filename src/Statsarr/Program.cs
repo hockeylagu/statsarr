@@ -84,6 +84,7 @@ try
     builder.Services.AddScoped<Decisions>();
     builder.Services.AddScoped<AllocationVerifier>();
     builder.Services.AddSingleton<GoneFiles>();
+    builder.Services.AddSingleton<AppPaths>();
     builder.Services.AddScoped<PlexTrash>();
     builder.Services.AddScoped<CleanupHistory>();
     builder.Services.AddScoped<MonitoringService>();

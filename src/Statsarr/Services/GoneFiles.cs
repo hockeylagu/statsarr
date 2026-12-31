@@ -74,40 +74,15 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
 
     internal sealed record PlexFile(int Id, bool IsMovie, string Path, long Size, string Library, bool IsGone);
 
-    /// <summary>
-    /// Plex sees the same folders under another name than Statsarr, so the files that both have say how to translate a path.
-    /// </summary>
     /// <param name="folders">The folders of each library, as Plex names them.</param>
     /// <param name="onDisk">Null when that can't be told now.</param>
     /// <returns>Whether each file is gone, for those where that is certain, and the libraries whose folders are all in view.</returns>
     internal static (Dictionary<PlexFile, bool> Gone, HashSet<string> Seen) Look(IReadOnlyCollection<PlexFile> files, IEnumerable<(string Path, long Size)> scanned,
         IReadOnlyDictionary<string, string[]> folders, Func<string, bool?> onDisk, CancellationToken ct = default)
     {
-        var paths = scanned.Select(f => (f.Path, f.Size, Parts: Split(f.Path))).Where(f => f.Parts.Length > 0).ToList();
-        var known = paths.Select(f => string.Join('/', f.Parts)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var byName = paths.ToLookup(f => (f.Parts[^1].ToUpperInvariant(), f.Size));
-
-        // The start of a path in Plex, and what it is here. The last folder has to be the same too, or a download would do.
-        var starts = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in files)
-        {
-            var parts = Split(file.Path);
-            if (parts.Length < 2) continue;
-            var same = byName[(parts[^1].ToUpperInvariant(), file.Size)].Select(f => (f.Path, f.Parts, Shared: SharedEnd(parts, f.Parts))).Where(f => f.Shared >= 2).ToList();
-            if (same.Count == 0) continue;
-            var most = same.Max(f => f.Shared);
-            var start = string.Join('/', parts[..^most]);
-            if (!starts.TryGetValue(start, out var here)) starts[start] = here = new(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in same.Where(f => f.Shared == most))
-                here.Add(f.Path[..^(f.Parts[^most..].Sum(p => p.Length) + most - 1)]);
-        }
-
-        List<string> Translate(string path)
-        {
-            var parts = Split(path);
-            return Enumerable.Range(0, parts.Length).SelectMany(n => starts.GetValueOrDefault(string.Join('/', parts[..n]), [])
-                .Select(start => start + string.Join(start.Contains('\\') ? '\\' : '/', parts[n..]))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        }
+        var paths = scanned.ToList();
+        var known = paths.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var appFolders = AppFolders.Learn(files.Select(f => AppPath.Plex(f.Path, f.Size)), paths);
 
         var gone = new Dictionary<PlexFile, bool>();
         var missing = new List<(PlexFile File, List<string> Paths, (string, string) Folder)>();
@@ -118,8 +93,8 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
             ct.ThrowIfCancellationRequested();
             if (FolderOf(file, folders) is not { } folder) { unplaced.Add(file.Library); continue; }
             if (!present.TryGetValue((file.Library, folder), out var there)) present[(file.Library, folder)] = there = [];
-            var here = Translate(file.Path);
-            if (here.Find(p => known.Contains(string.Join('/', Split(p)))) is { } found)
+            var here = appFolders.Places(AppPath.Plex(file.Path)).ToList();
+            if (here.Find(known.Contains) is { } found)
             {
                 there.Add(found);
                 gone[file] = false;
@@ -156,11 +131,4 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
     }
 
     private static string[] Split(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-
-    private static int SharedEnd(string[] a, string[] b)
-    {
-        int n = 0;
-        while (n < a.Length && n < b.Length && string.Equals(a[^(n + 1)], b[^(n + 1)], StringComparison.OrdinalIgnoreCase)) n++;
-        return n;
-    }
 }
