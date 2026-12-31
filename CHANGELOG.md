@@ -6,6 +6,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
+- **Cleaned up** moved from **Free up space** to **Activity**. It has the titles and freed space of the chosen period, and its list is under **Details** with the others. A title whose files are still on disk stays on top, whatever the period.
 - Marking, unmarking and keeping are about 20 times faster and use much less memory. Only the titles that a choice can change are calculated again, instead of the whole library.
 - A title can be deleted right after it is marked.
 - The dashboard loads **Files no app knows** and the recycle bin faster and with much less memory.

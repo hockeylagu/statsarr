@@ -76,7 +76,7 @@ else if (_storage.Ready)
 {
     @* Each panel hides itself when it has nothing to show; the other then takes the full width. *@
     <div class="panel-grid gap-4 mb-4">
-        <CleanupPanel Matches="_matches" Disk="_disk" Cleaned="_cleaned" OnChanged="ReloadMatches" OnFilesChanged="ReloadFiles" OnHeight="height => _cleanupHeight = height" />
+        <CleanupPanel Matches="_matches" Disk="_disk" OnChanged="ReloadMatches" OnFilesChanged="ReloadFiles" OnHeight="height => _cleanupHeight = height" />
         <UnmonitorPanel Matches="_matches" Beside="_cleanupHeight" OnChanged="ReloadMatches" />
     </div>
 }
@@ -90,7 +90,7 @@ else if (_matching.Busy)
 
 @if (_usage != null)
 {
-    <ActivitySummary Value="_usage" Days="_days" DaysChanged="ChangePeriod" />
+    <ActivitySummary Value="_usage" Cleaned="_cleaned" Days="_days" DaysChanged="ChangePeriod" />
 }
 else if (_activity.Busy)
 {

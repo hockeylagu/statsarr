@@ -185,4 +185,30 @@ public sealed class CleanupHistoryTests : IDisposable
         Assert.Equal("Cleaned up: Up (2009), its space is not free yet", log[0]);
         Assert.Matches("^Cleaned up: Up \\(2009\\), 4.* freed$", log[1]);
     }
+
+    [Fact]
+    public async Task ACleanupIsKeptForGood_AndShownInItsPeriod()
+    {
+        using (var db = _factory.CreateDbContext())
+        {
+            CleanupRecord Gone(string title, int days, bool freed) => new()
+            {
+                StableKey = $"tmdb:{title}", Title = title, FileName = $"{title}.mkv", MarkedAt = DateTime.UtcNow.AddDays(-days), GoneAt = DateTime.UtcNow.AddDays(-days),
+                FreedAt = freed ? DateTime.UtcNow.AddDays(-days) : null, FreedBytes = freed ? 1024 : 0,
+                // Another name for a file that is still there.
+                Files = freed ? "[]" : """[{"Id":"other","Size":100,"Allocated":4096,"Names":["other.mkv"]}]"""
+            };
+            db.CleanupRecords.AddRange(Gone("Old", 2000, true), Gone("New", 3, true), Gone("Stuck", 400, false));
+            await db.SaveChangesAsync();
+        }
+        await ScanAsync();
+        await _history.UpdateAsync([]);
+
+        var all = await _history.GetAsync();
+        Assert.Equal(["New", "Old", "Stuck"], all.Select(t => t.Title).Order());
+        var month = CleanedTitle.Since(all, DateTime.UtcNow.AddDays(-30));
+        Assert.Equal(["Stuck", "New"], month.Select(t => t.Title));
+        Assert.Equal($"1 title · {Statsarr.Helpers.FormattingHelper.FormatSize(1024)}", CleanedTitle.Summary(month));
+        Assert.Equal("1 waiting", CleanedTitle.Summary(CleanedTitle.Since(all, DateTime.UtcNow)));
+    }
 }

@@ -2,12 +2,24 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Statsarr.Data;
+using Statsarr.Helpers;
 using Statsarr.Models;
 
 namespace Statsarr.Services;
 
 /// <summary>One line of what was cleaned up. The seasons of a show are one title.</summary>
-public sealed record CleanedTitle(string Title, int Seasons, string? Reason, DateTime Date, long Bytes, CleanedState State);
+public sealed record CleanedTitle(string Title, int Seasons, string? Reason, DateTime Date, long Bytes, CleanedState State)
+{
+    /// <summary>Those of a period. One whose space is not free yet stays on top until it is.</summary>
+    public static List<CleanedTitle> Since(IEnumerable<CleanedTitle> titles, DateTime start) =>
+        [.. titles.Where(t => t.State != CleanedState.Freed || t.Date >= start).OrderBy(t => t.State == CleanedState.Freed)];
+
+    public static string Summary(IReadOnlyCollection<CleanedTitle> titles)
+    {
+        var freed = titles.Where(t => t.State == CleanedState.Freed).ToList();
+        return freed.Count > 0 ? $"{FormattingHelper.Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(t => t.Bytes))}" : $"{titles.Count:N0} waiting";
+    }
+}
 
 public enum CleanedState { Freed, StillOnDisk, WaitingForScan }
 
@@ -68,7 +80,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, ILo
             await db.SaveChangesAsync(ct);
             foreach (var record in open.Where(r => r.FreedAt != null || r.GoneAt != null && !alreadyGone.Contains(r)))
                 logger.LogInformation("Cleaned up: {Title}{Season}, {Result}", record.Title, record.Season is { } season ? $" - Season {season:D2}" : "",
-                    record.FreedAt != null ? $"{Helpers.FormattingHelper.FormatSize(record.FreedBytes)} freed" : "its space is not free yet");
+                    record.FreedAt != null ? $"{FormattingHelper.FormatSize(record.FreedBytes)} freed" : "its space is not free yet");
         }
         finally
         {

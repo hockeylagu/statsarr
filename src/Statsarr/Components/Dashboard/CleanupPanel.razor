@@ -11,7 +11,7 @@
 @inject IMediaMatchingService MatchingService
 @using Statsarr.Components.Shared
 
-@if (Disk.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding + Cleaned.Count > 0)
+@if (Disk.Count + _recommended.Count + _marked.Count + _paused + _weaker + _favorites + _seeding > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
@@ -111,36 +111,12 @@
                 <DiskFileList List="@LibraryLists.Recycled" Files="Disk" OnChanged="OnFilesChanged" />
             </MudCollapse>
         }
-        @if (Cleaned.Count > 0)
-        {
-            var freed = Cleaned.Where(c => c.State == CleanedState.Freed).ToList();
-            <PanelRow Label="Cleaned up" Value="@(freed.Count > 0 ? $"{FormattingHelper.Count(freed.Count, "title")} · {FormattingHelper.FormatSize(freed.Sum(c => c.Bytes))}" : $"{Cleaned.Count:N0} waiting")"
-                      Open="_showCleaned" Controls="cleaned" OnToggle="() => _showCleaned = !_showCleaned" />
-            <MudCollapse Expanded="_showCleaned" id="cleaned">
-            <PanelList Scroll="true">
-            @foreach (var item in Cleaned)
-            {
-                <PanelItem>
-                    <MudText Typo="Typo.body2">@item.Title</MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @FormattingHelper.FormatSize(item.Bytes)@(item.Seasons > 1 ? $" · {item.Seasons} seasons" : "") · @FormattingHelper.FormatAgo(item.Date)@(item.Reason != null ? $" · {item.Reason}" : "")
-                    </MudText>
-                    @if (item.State != CleanedState.Freed)
-                    {
-                        <MudText Typo="Typo.body2" Color="@(item.State == CleanedState.StillOnDisk ? Color.Warning : Color.Default)">@(item.State == CleanedState.StillOnDisk ? "Files still on disk" : "Waiting for a file scan")</MudText>
-                    }
-                </PanelItem>
-            }
-            </PanelList>
-            </MudCollapse>
-        }
     </MudPaper>
 }
 
 @code {
     [Parameter, EditorRequired] public List<TitleSummary> Matches { get; set; } = [];
     [Parameter] public DiskLists Disk { get; set; } = DiskLists.Empty;
-    [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     /// <summary>Something was marked or kept.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
     /// <summary>What is on the disk changed, or what is decided about files that are in no title.</summary>
@@ -171,7 +147,7 @@
 
     private List<TitleSummary>? _source;
     private List<CleanupItem> _recommended = [], _marked = [], _weakerItems = [];
-    private bool _showHardlinks, _showCleaned, _showUnknown, _showRecycled, _deleting, _marking;
+    private bool _showHardlinks, _showUnknown, _showRecycled, _deleting, _marking;
     /// <summary>What was chosen here, if anything.</summary>
     private bool? _showMarked;
     /// <summary>Weaker titles are listed once nothing is suggested or marked. They stay when one of them is marked, so that the next one can be.</summary>
@@ -200,7 +176,7 @@
     // Without what someone opens, so that the card beside this one doesn't change with it.
     private int Height => CardHeight.List(_recommended.Count, true) + (_listWeaker ? CardHeight.List(_weakerItems.Count, false) : 0)
         + (_marked.Count == 0 ? 0 : _recommended.Count == 0 && !_listWeaker ? CardHeight.List(_marked.Count, false) : CardHeight.Lines(1))
-        + CardHeight.Lines(new[] { Disk.Copies.Count, Disk.Unknown.Count, _listWeaker ? 0 : _weaker, _favorites, _seeding, _paused, Disk.Recycled.Count, Cleaned.Count }.Count(n => n > 0));
+        + CardHeight.Lines(new[] { Disk.Copies.Count, Disk.Unknown.Count, _listWeaker ? 0 : _weaker, _favorites, _seeding, _paused, Disk.Recycled.Count }.Count(n => n > 0));
 
     private static string Total(List<UnknownFile> files) => $"{FormattingHelper.Count(files.Sum(f => f.Paths.Count), "file")} · {FormattingHelper.FormatSize(files.Sum(f => f.Size))}";
     private static string Seasons(CleanupItem item) => item.Seasons > 1 ? $"{item.Seasons} seasons · " : item.Versions > 1 ? $"{item.Versions} versions · " : "";

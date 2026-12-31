@@ -2,7 +2,7 @@
 @inject DashboardInsights Insights
 @inject ILogger<ActivitySummary> Logger
 
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count > 0)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + _cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -61,9 +61,16 @@
                     <MudText Typo="Typo.h6" HtmlTag="p">@r.Summary</MudText>
                 </MudItem>
             }
+            @if (_cleaned.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Cleaned up</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@CleanedTitle.Summary(_cleaned)</MudText>
+                </MudItem>
+            }
         </MudGrid>
 
-        <div class="activity-toggle"><PanelRow Label="Titles, viewers and requests" Open="_open" Controls="activity-details" OnToggle="ToggleAsync" /></div>
+        <div class="activity-toggle"><PanelRow Label="Details" Open="_open" Controls="activity-details" OnToggle="ToggleAsync" /></div>
         <MudCollapse Expanded="_open" id="activity-details">
             @if (_failed)
             {
@@ -91,6 +98,7 @@
                     {
                         <ActivityList Title="Requests" Linked="true" Rows="_requests" />
                     }
+                    <ActivityList Title="Cleaned up" Rows="_cleaned.Select(RowOf).ToList()" />
                     <ActivityList Title="Removed" Linked="true" Rows="_removed" />
                 </MudGrid>
             }
@@ -104,21 +112,32 @@
 
 @code {
     [Parameter, EditorRequired] public Activity Value { get; set; } = default!;
+    /// <summary>What was marked for deletion and is gone, of any time.</summary>
+    [Parameter] public List<CleanedTitle> Cleaned { get; set; } = [];
     [Parameter] public int Days { get; set; }
     [Parameter] public EventCallback<int> DaysChanged { get; set; }
 
     // Four next to each other would be too narrow on a tablet.
-    private int Width => ToDo > 0 ? 6 : 4;
-    // One more makes four in a row. More than that go on a second row.
-    private int WideWidth => ToDo == 1 ? 3 : 4;
-    private int ToDo => new[] { Value.Waiting.Count, Value.Missing.Count, Value.Gone.Count }.Count(n => n > 0);
+    private int Width => Numbers > 3 ? 6 : 4;
+    // Four in a row, unless that leaves only one or two for the next.
+    private int WideWidth => Numbers is 4 or > 6 ? 3 : 4;
+    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.PlexCurrent, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
 
     private bool _open, _loading, _loaded, _failed;
     private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [], _removed = [];
+    private List<CleanedTitle> _cleaned = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
-    protected override Task OnParametersSetAsync() => _open && !ReferenceEquals(_source, Value) ? LoadAsync() : Task.CompletedTask;
+    protected override Task OnParametersSetAsync()
+    {
+        _cleaned = CleanedTitle.Since(Cleaned, DateTime.UtcNow.AddDays(-Days));
+        return _open && !ReferenceEquals(_source, Value) ? LoadAsync() : Task.CompletedTask;
+    }
+
+    private static ActivityList.Row RowOf(CleanedTitle c) => new(c.Title,
+        $"{(c.State == CleanedState.Freed ? "" : c.State == CleanedState.StillOnDisk ? "Files still on disk · " : "Waiting for a file scan · ")}{FormattingHelper.FormatSize(c.Bytes)}{(c.Seasons > 1 ? $" · {c.Seasons} seasons" : "")} · {FormattingHelper.FormatAgo(c.Date)}",
+        Hint: $"{FormattingHelper.FormatDate(c.Date)}{(c.Reason != null ? $", {c.Reason}" : "")}", NeedsLook: c.State == CleanedState.StillOnDisk);
 
     private Task ToggleAsync()
     {
