@@ -104,6 +104,50 @@ public sealed class GroupScoresTests : IDisposable
     }
 
     [Fact]
+    public async Task ATorrentThatTwoClientsHaveCountsForBoth()
+    {
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            var first = db.TorrentRecords.Include(t => t.Files).AsNoTracking().Single(t => t.Hash == "pack");
+            db.QbittorrentInstances.Add(new() { Id = 2, Name = "Second", Url = "http://second" });
+            db.TorrentRecords.Add(new() { Hash = "pack", Name = first.Name, State = "stalledUP", SavePath = first.SavePath, ContentPath = "", Category = "", Tags = "", QbittorrentInstanceId = 2, Size = first.Size, AddedOn = first.AddedOn, CompletionOn = 1,
+                Files = [.. first.Files.Select(f => new TorrentFileRecord { TorrentHash = "pack", Name = f.Name, Size = f.Size })] });
+            await db.SaveChangesAsync();
+        }
+        await _library.Store.MarkStaleAsync();
+        await CheckAsync();
+        foreach (var file in new[] { "Left.2003.mkv", "Right.2004.mkv" })
+        {
+            await _library.Policies.MarkForDeletionAsync(await RowAsync(file));
+            await CheckAsync();
+        }
+        await _library.Policies.KeepAsync(await RowAsync("Left.2003.mkv"), null);
+        await CheckAsync();
+    }
+
+    [Fact]
+    public async Task AChoiceStaysWithATitleThatGetsAnotherKey()
+    {
+        await _library.Policies.SetPolicyAsync((await _library.Matching.GetGroupsAsync(["tmdb:1"])).Single(t => t.FileName == "Alone.2001.mkv"), RetentionPolicyType.KeepForever);
+        await CheckAsync();
+        // Plex and Radarr no longer know which movie it is, so only its key in Plex is left.
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            await db.PlexMovieRecords.Where(m => m.PlexKey == "m1").ExecuteUpdateAsync(m => m.SetProperty(x => x.TmdbId, (int?)null));
+            await db.RadarrMovieRecords.Where(m => m.TmdbId == 1).ExecuteDeleteAsync();
+        }
+        await _library.Store.MarkStaleAsync();
+        await CheckAsync();
+        var row = await RowAsync("Alone.2001.mkv");
+        Assert.NotEqual("tmdb:1", row.StableKey);
+        Assert.True(row.IsPolicyProtected);
+
+        await _library.Policies.UnkeepAsync([row]);
+        await CheckAsync();
+        Assert.False((await RowAsync("Alone.2001.mkv")).IsPolicyProtected);
+    }
+
+    [Fact]
     public async Task AKeptTitleProtectsTheOtherTitleOfItsTorrent()
     {
         var rows = await _library.Matching.GetMatchSummaryAsync();

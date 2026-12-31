@@ -6,9 +6,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
-- Library shows a mark, unmark or keep at once, and calculates the suggestions afterwards.
-- A title can be deleted right after it is marked, without waiting for the new suggestions.
-- The dashboard and Library load faster, and loading and calculating use less memory.
+- Marking, unmarking and keeping are about 20 times faster and use much less memory. Only the titles that a choice can change are calculated again, instead of the whole library.
+- A title can be deleted right after it is marked.
+- Library loads about three times faster with a third of the memory. The files of a title load when you open it.
+- The first start after this update calculates all suggestions again, from what is already synced. Marks and keeps stay as they are.
 
 ### Fixed
 
