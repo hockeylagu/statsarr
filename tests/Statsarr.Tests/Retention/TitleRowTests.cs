@@ -28,6 +28,21 @@ public class TitleRowTests
         Assert.Same(movie, rows[1].Entry);
     }
 
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    public void AShowInTwoSonarrsIsMonitoredWhenOneOfThemDoes(bool first, bool second, bool expected)
+    {
+        LibraryTitle Part(int season, bool monitored) => new(new TitleRecord { StableKey = "tvdb:1", TotalSize = 100, EpisodeCountText = "1" }, [])
+        {
+            FileName = $"Show - Season {season:D2}", IsSeasonGroup = true, SeasonNumber = season, SonarrSeries = new() { Id = season, TvdbId = 1, Title = "Show", Monitored = monitored }
+        };
+        var show = Assert.Single(TitleRow.Group([Part(1, first), Part(2, second)])).Entry;
+        Assert.Equal(expected, show.IsMonitored);
+        Assert.Equal([1, 2], show.AllSeries.Select(s => s.Id).Distinct());
+    }
+
     [Fact]
     public void TheSeasonThatHoldsTheShowBackGivesTheReason()
     {

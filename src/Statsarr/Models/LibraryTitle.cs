@@ -17,7 +17,7 @@ public sealed class LibraryTitle : TitleInfo
 
     /// <summary>What its files have besides what the title has itself.</summary>
     public IReadOnlyCollection<TorrentRecord> FileTorrents { get; init; } = [];
-    public IReadOnlyCollection<SonarrSeriesRecord> FileSeries { get; init; } = [];
+    public IReadOnlyCollection<SonarrSeriesRecord> FileSeries { get; set; } = [];
     public int FileCount { get; }
 
     public LibraryTitle() { }
@@ -50,6 +50,8 @@ public sealed class LibraryTitle : TitleInfo
         _isSeeding = all.Any(p => p.IsSeeding);
         _isDownloaded = all.Any(p => p.IsDownloaded);
         _hasFile = all.Any(p => p.HasFile);
+        // Each season can be in another Sonarr.
+        FileSeries = all.SelectMany(p => p.AllSeries).Distinct().ToList();
         _episodes = string.Join(' ', all.Select(p => p._episodes).OfType<string>());
         _plays = all.SelectMany(p => p._plays).Distinct().ToList();
     }
