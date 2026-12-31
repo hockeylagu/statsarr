@@ -16,22 +16,30 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
 
 **Dashboard**
 
-- **Storage:** what movies, shows and other downloads use on your disks, with the largest titles.
-- **Free up space:** the best titles to delete, with a score and the main reason. It also lists files stored twice on the same disk that could be one hardlink.
-- **Next seasons:** shows whose latest season nobody finished, so you can stop the next one. It also finds shows you did watch whose next season isn't monitored, shows that ended and are all downloaded, and shows that Seer can't request.
+- **Needs attention:** a disk that is almost full, or a service that has a problem.
+- **Storage:** what movies, shows and other downloads use on your disks, with the largest titles and how the space changed.
+- **Free up space:** the best titles to delete, with a score and the main reason. It also lists:
+  - copies of the same file that could be one hardlink
+  - video files that none of your apps know
+  - what waits in a recycle bin
+  - what you cleaned up, and the space it freed
+- **Next seasons:** shows whose latest season nobody finished, so you can stop the next one. It also lists:
+  - shows you did watch whose next season isn't monitored
+  - shows that ended and are all downloaded, so Sonarr can stop looking for better files
+  - shows that can't be requested in Seer
 - **Activity:** what was added, watched and requested. What needs you comes first:
   - requests to approve and requests that failed, with a link to Seer
   - released movies and aired episodes that have no file
   - files that are gone from the disk but still in Plex, with **Empty Plex trash**
-- **Library gaps:** downloads that aren't in your library, and titles that Radarr and Sonarr don't manage.
+- **Library gaps:** downloads that aren't in your library, titles that Radarr or Sonarr has but Plex doesn't, and titles in Plex that they don't manage or that have no torrent.
 
 **Library**
 
 - **Cleanup** answers **Delete it?** for each title, from its watch history, requests, age and seeding. Open a title to see why, who watched it and what deleting it would free.
-- Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Delete** then lists each app that has the title. Choose where to delete it, confirm, and Statsarr checks that it is gone. Torrents that still seed are left out unless you choose them. This can't be undone.
+- Mark titles for deletion or keep them, one by one or several at once, with **Undo**. **Delete** then lists each app that has the title. Choose where to delete it, tick **Delete for good**, and Statsarr deletes it and checks that it is gone. Torrents that still seed are left out unless you choose them. This can't be undone.
 - **Matches** links each Plex title to its Radarr or Sonarr entry, its request and its torrents, including cross-seeds and hardlinks. **Fix match** corrects one.
 
-**Files** shows the scanned folders.
+**Files** shows the scanned folders, and **Logs** what Statsarr did.
 
 Radarr, Sonarr and qBittorrent can each have several instances.
 
@@ -76,14 +84,16 @@ docker run -d --name statsarr \
 
 Open `http://your-server:8282`, then:
 
-1. In **Settings**, add your services and set the root folder to `/data`.
+1. In **Settings**, set the root folder to `/data` and add your services. Plex asks you to sign in, qBittorrent uses its username and password, and the others need their API key.
 2. On the **Dashboard**, select **Sync all**. It syncs your services and scans your files, which Statsarr needs to find hardlinks, notice files that are gone, and work out how much space a title would free.
+
+If Radarr or Sonarr sees your files in another folder than Statsarr, such as `/downloads` instead of `/data/downloads`, open **Does Radarr see your files in another folder?** in its settings and fill in both folders.
 
 If the names in Seer and Tautulli differ, link them in **Settings → Users**, so Statsarr knows whether people watched what they asked for.
 
 ## Links to your apps
 
-Titles have a link that opens them in their own app. When you connect a service by its container name, such as `http://radarr:7878`, your browser can't open that address. Fill in **Web address** for that service in **Settings**, for example `http://your-server:7878`. Links to Plex and Sonarr titles appear after the next sync.
+Titles have a link that opens them in their own app. When you connect a service by its container name, such as `http://radarr:7878`, your browser can't open that address. Fill in **Address for links** for that service in **Settings**, for example `http://your-server:7878`. Links to Plex and Sonarr titles appear after the next sync.
 
 qBittorrent opens the torrent itself only with VueTorrent.
 
@@ -116,7 +126,7 @@ When an update changes the database, Statsarr first saves a copy in `/config/bac
 
 1. Stop the container.
 2. Replace `/config/statsarr.db` with the backup, and delete `statsarr.db-wal` and `statsarr.db-shm` if they are there.
-3. Start the earlier version, for example `ghcr.io/hockeylagu/statsarr:0.1.0`.
+3. Start the version you had before the update, for example `ghcr.io/hockeylagu/statsarr:0.5.0`.
 
 ## Configuration
 
@@ -140,7 +150,11 @@ When you run from source, you can use `src/Statsarr/appsettings.json` instead:
 }
 ```
 
-Torrents with a label in `KeepTorrentLabels` are kept even when stopped. Your labels are added to the defaults: `lts`, `upload` and `to-reupload`. All the options are in [DeletionRuleOptions.cs](src/Statsarr/Models/DeletionRuleOptions.cs).
+- **`AddedGraceDays`**: a title added in the last 45 days isn't suggested.
+- **`RecentWatchProtectionDays`**: neither is one that someone finished in the last 60 days.
+- **`KeepTorrentLabels`**: torrents with one of these tags or categories are kept, even when stopped. Your labels are added to the defaults: `lts`, `upload` and `to-reupload`.
+
+The examples show the default number of days. All the options are in [DeletionRuleOptions.cs](src/Statsarr/Models/DeletionRuleOptions.cs).
 
 ## Development
 
@@ -157,8 +171,8 @@ To release a version:
 
 1. Add its changes to `CHANGELOG.md` under **Unreleased** as you make them.
 2. Rename **Unreleased** to the version and date, add a new empty **Unreleased** above it, and update the links at the bottom.
-3. Set the same version in `Statsarr.csproj`, then commit.
-4. Push a tag such as `v0.1.1`.
+3. Set the same version in `src/Statsarr/Statsarr.csproj`, then commit.
+4. Push the commit with a tag such as `v0.5.1`.
 
 The tag runs the tests, publishes the image and creates the GitHub release with those notes. It stops if the changelog doesn't have the version.
 
