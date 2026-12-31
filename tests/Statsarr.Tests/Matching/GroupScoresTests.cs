@@ -238,6 +238,25 @@ public sealed class GroupScoresTests : IDisposable
     }
 
     [Fact]
+    public async Task AStartFindsWhatASyncSavedBeforeItWasCutOff()
+    {
+        await _library.Matching.UpdateMatchesAsync();
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            db.PlexMovieRecords.Add(new() { PlexKey = "m99", Title = "Late", Year = 2020, TmdbId = 99, LibraryKey = "1", MediaFiles = [new() { FilePath = "/data/movies/Late/Late.2020.mkv", Size = 1 }] });
+            await db.SaveChangesAsync();
+        }
+        _library.Restart();
+        // Nothing says that it is there.
+        Assert.DoesNotContain(await _library.Matching.GetMatchSummaryAsync(), t => t.FileName == "Late.2020.mkv");
+
+        // As Program does at each start.
+        _library.Store.MarkStale();
+        Assert.Contains(await _library.Matching.GetMatchSummaryAsync(), t => t.FileName == "Late.2020.mkv");
+        await CheckAsync();
+    }
+
+    [Fact]
     public async Task AMatchByHandIsNeverSavedWithoutLinkingAgain()
     {
         await _library.Matching.UpdateMatchesAsync();

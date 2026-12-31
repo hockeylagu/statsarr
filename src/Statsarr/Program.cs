@@ -149,6 +149,8 @@ try
         }
         db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
         app.Logger.LogInformation("SQLite database ready at {DataSource} with WAL journal mode enabled", csb.DataSource);
+        // A sync that was cut off may have saved new data without noting that the titles have to be linked again.
+        scope.ServiceProvider.GetRequiredService<IMatchStore>().MarkStale();
     }
 
     // Configure the HTTP request pipeline.

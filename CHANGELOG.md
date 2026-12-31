@@ -19,6 +19,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The delete dialog opens at once. It only shows that it is loading when looking up where the title is takes a moment.
 - **Delete** first looks whether something changed since the dialog was opened. When the title was unmarked, or another one that shares its torrent was kept, nothing is deleted and the dialog shows the new list.
 - The delete dialog no longer has two lines above the files.
+- When Statsarr was stopped during a sync, titles could stay out of date until the next change or full sync. They are now matched again after each start.
 
 ## [0.5.1] - 2026-12-30
 
