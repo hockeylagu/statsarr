@@ -123,7 +123,7 @@ public sealed class DiskChangesTests : IDisposable
             Scan("torrents/manager/.RecycleBin/old.mkv"), Scan("torrents/to-reupload/mine.mkv"), Scan("photos/holiday.mkv"), Scan("top.mkv"),
             Scan("torrents/movies/left.mkv"), Scan("torrents/tv/Show.S01/Show.S01E01.mkv"), Scan("torrents/tv/Show.S01/Show.S01E02.mkv"), Scan("torrents/movies/other.mkv")
         ];
-        var found = UnknownFiles.Find(files, ["/data/Up (2009)/Up.mkv", "Pack.S01/e1.mkv", "/dl/Pack.S01", "new.mkv", @"C:\media\Known.mkv"], _root, 50);
+        var found = UnknownFiles.WithAllNames(files, UnknownFiles.FindPaths(files.Select(f => f.FilePath), ["/data/Up (2009)/Up.mkv", "Pack.S01/e1.mkv", "/dl/Pack.S01", "new.mkv", @"C:\media\Known.mkv"], _root), 50);
         Assert.Equal(["left.mkv", "Show.S01E01.mkv", "Show.S01E02.mkv", "other.mkv"], found.Select(f => Path.GetFileName(f.FilePath)));
         Assert.Equal(["old.mkv"], UnknownFiles.FindRecycled(files, _root).Select(f => Path.GetFileName(f.FilePath)));
         // Files of one release are one line, those that only share a folder are not.
@@ -239,6 +239,53 @@ public sealed class DiskChangesTests : IDisposable
         Assert.Null(Assert.Single(await service.LoadAsync()).Kept);
         // A file right in the library has no folder of its own.
         Assert.Equal(["Up (2009)"], UnknownFiles.TitleFolders(["/plex/movies/Up (2009)/a/b.mkv", "/plex/movies/loose.mkv", "/else/x/y.mkv"], ["/plex", "/plex/movies"]));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    public async Task WhatEachAppKnowsIsNeverListed(string end)
+    {
+        using var factory = TestDbContextFactory.CreateSqliteFile(Path.Combine(_data, "test.db"));
+        using (var db = factory.CreateDbContext())
+        {
+            var config = db.AppConfigs.Single();
+            (config.RootScanFolder, config.FileScannerLastSync, config.PlexLastSync) = (_root + end, DateTime.UtcNow, DateTime.UtcNow);
+            db.SonarrInstances.Add(new() { Id = 1, Name = "s", Url = "http://s1", ApiKey = "k" });
+            db.SonarrSeriesRecords.Add(new() { SonarrInstanceId = 1, SonarrSeriesId = 1, TvdbId = 1, Title = "Dark", Path = "/tv/Dark/", EpisodeRecords = [new() { SonarrEpisodeId = 1, Title = "e", FilePath = "/tv/Dark/Season 1/Dark.e1.mkv" }] });
+            // One library inside of another, and paths of Windows.
+            db.PlexLibraryRecords.AddRange(new() { LibraryKey = "1", Title = "All", Type = "movie", Folders = "/plex/\n/plex/kids" }, new() { LibraryKey = "2", Title = "Win", Type = "show", Folders = @"D:\Media\TV" });
+            db.PlexMovieRecords.AddRange(new() { PlexKey = "a", Title = "Cars", LibraryKey = "1", MediaFiles = [new() { FilePath = "/plex/kids/Cars (2006)/Cars.mkv" }] },
+                new() { PlexKey = "b", Title = "Win", LibraryKey = "1", MediaFiles = [new() { FilePath = @"d:\media\tv\Lost\Season 1\Lost.e1.mkv" }] });
+            db.TorrentRecords.Add(new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "Pack.S01", SavePath = "/dl", ContentPath = "/dl/Other.Name/", Files = [new() { Name = "Pack.S01/Pack.e1.mkv" }, new() { Name = "busy.mkv" }] });
+            var id = 0;
+            void Scan(string path, string? identity = "", int links = 1, bool gone = false, long mb = 60) => db.FileRecords.Add(new()
+            {
+                FilePath = Path.Combine(_root, path.Replace('/', Path.DirectorySeparatorChar)), Identity = identity == "" ? $"1:{++id}" : identity, HardlinkCount = links,
+                Size = mb * 1024 * 1024, Allocated = mb, LastScanned = gone ? FileRecord.Gone : DateTime.UtcNow
+            });
+            Scan("media/tv/dark/Extras/making.mkv"); Scan("media/kids/CARS (2006)/extra.mkv"); Scan("media/tv/Lost/extra.mkv"); Scan("media/tv/DARK.E1.MKV");
+            Scan("torrents/Pack.S01/sample.mkv"); Scan("torrents/Other.Name/x.mkv"); Scan("torrents/busy.mkv.!qB"); Scan("torrents/busy.mkv");
+            // A small file that is known is enough to look in a folder. In this one nothing is.
+            Scan("small/Cars.mkv", mb: 1); Scan("small/listed.mkv"); Scan("photos/trip.mkv"); Scan("top.mkv");
+            // The names of one file: all unknown, one known, one left alone, one outside, one gone, one that is no video, and one that is not read.
+            Scan("torrents/both.mkv", "2:1", 2); Scan("media/both too.mkv", "2:1", 2);
+            Scan("torrents/half.mkv", "2:2", 2); Scan("media/kids/Cars (2006)/half.mkv", "2:2", 2);
+            Scan("torrents/up.mkv", "2:3", 2); Scan("torrents/uploads/up.mkv", "2:3", 2);
+            Scan("torrents/out.mkv", "2:4", 2);
+            Scan("torrents/gone.mkv", "2:5", 2); Scan("media/gone.mkv", "2:5", 2, gone: true);
+            Scan("torrents/data.mkv", "2:6", 2); Scan("torrents/data.bin", "2:6", 2);
+            Scan("torrents/unread.mkv", null); Scan("torrents/tiny.mkv", mb: 1); Scan("torrents/left.gone.mkv", gone: true);
+            // Hardlinks that a share doesn't count.
+            Scan("torrents/share.mkv", "2:7"); Scan("media/share.mkv", "2:7");
+            // Scanned when another folder was chosen.
+            db.FileRecords.Add(new() { FilePath = Path.Combine(_data, "torrents", "else.mkv"), Identity = "3:1", HardlinkCount = 1, Size = 60 << 20, LastScanned = DateTime.UtcNow });
+            db.FileRecords.Add(new() { FilePath = Path.Combine(_root + "-2", "torrents", "else.mkv"), Identity = "3:2", HardlinkCount = 1, Size = 60 << 20, LastScanned = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+        var found = await new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance).LoadAsync();
+        Assert.Equal(["both too.mkv|both.mkv", "listed.mkv", "share.mkv|share.mkv"], found.Select(f => string.Join("|", f.Paths.Select(Path.GetFileName).Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal));
+        Assert.All(found, f => Assert.Equal(60, f.Size));
     }
 
     [Fact]

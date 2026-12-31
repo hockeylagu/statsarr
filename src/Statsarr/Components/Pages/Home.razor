@@ -158,7 +158,7 @@ else if (_activity.Busy)
                 try
                 {
                     // Not on the thread of the page, which answers clicks meanwhile. A choice about a title changes no file.
-                    var disk = readDisk ? Task.Run(Lists.LoadFilesAsync) : Task.FromResult(_disk);
+                    var disk = readDisk ? Task.Run(() => Lists.LoadFilesAsync()) : Task.FromResult(_disk);
                     var (matches, cleaned) = await Task.Run(async () => (await MatchingService.GetMatchSummaryAsync(), await Cleanups.GetAsync()));
                     _disk = await disk;
                     // These miss a choice made since, which would seem undone for a moment. The next load has it.

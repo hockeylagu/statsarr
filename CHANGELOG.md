@@ -8,7 +8,9 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - Marking, unmarking and keeping are about 20 times faster and use much less memory. Only the titles that a choice can change are calculated again, instead of the whole library.
 - A title can be deleted right after it is marked.
-- The dashboard loads the recycle bin list with much less memory.
+- The dashboard loads **Files no app knows** and the recycle bin faster and with much less memory.
+- In Library, **Recycle bin**, **Files no app knows** and **Copies that could be hardlinks** open faster, because only that list is loaded. The counts of suggested and marked titles only show above lists of titles.
+- Opening a page no longer looks at the disk to see whether files can be changed. That happens once per start.
 - Library loads about three times faster with a third of the memory. The files of a title load when you open it.
 - The first start after this update calculates all suggestions again, from what is already synced. Marks and keeps stay as they are.
 

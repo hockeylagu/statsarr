@@ -33,11 +33,12 @@
     }
 </MatchingFilterHeader>
 
-@if (ViewMode == MatchViewMode.Matches)
+@* These count titles, which a list of files does not load. *@
+@if (!LibraryLists.IsFiles(Group) && ViewMode == MatchViewMode.Matches)
 {
     <MatchingStatusChips Matches="@_matches" Active="@Group" OnChanged="ChangeGroup" OnClear="ClearAllToggles" />
 }
-else if (_totals.Any(t => t.Titles > 0))
+else if (!LibraryLists.IsFiles(Group) && _totals.Any(t => t.Titles > 0))
 {
     <MudStack Row="true" Spacing="2" Class="chip-row mb-4" Wrap="Wrap.Wrap">
         @foreach (var total in _totals.Where(t => t.Titles > 0 || t.Group == Group))
@@ -58,7 +59,7 @@ else if (_totals.Any(t => t.Titles > 0))
     </LoadError>
 }
 
-@if (LibraryLists.IsFiles(Group) && _disk != null)
+@if (LibraryLists.IsFiles(Group) && _disk != null && _loadedList == Group)
 {
     <MudPaper Class="pa-4 mb-4 panel-card">
         <DiskFileList List="@Group" Files="_disk" Full="true" Search="@Search" OnChanged="() => LoadMatches()">
@@ -71,7 +72,7 @@ else if (_totals.Any(t => t.Titles > 0))
         </DiskFileList>
     </MudPaper>
 }
-else if (_isLoading && !_matches.Any() || IsListLoading)
+else if (!_matches.Any() && (_isLoading || !_titlesLoaded && !_loadFailed) || IsListLoading)
 {
     <Statsarr.Components.Shared.LoadingBar />
 }
@@ -81,7 +82,7 @@ else if (!_matches.Any() && !_loadFailed)
         No media to match yet. <MudLink Href="settings?tab=plex">Set up your services</MudLink>, then sync them.
     </MudAlert>
 }
-else if (_matches.Any())
+else if (_matches.Any() && !LibraryLists.IsFiles(Group))
 {
     <MudPaper Class="mb-4">
         <MatchingDataGrid @ref="_table" FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
@@ -126,7 +127,9 @@ else if (_matches.Any())
     private HashSet<string>? _listed;
     private string? _loadedList;
     private bool _loadedOnce;
-    private bool IsListLoading => !_loadFailed && (LibraryLists.IsFiles(Group) ? _disk == null : LibraryLists.IsTitles(Group) && (_listed == null || _loadedList != Group));
+    /// <summary>The titles are as they are now. A list of files does not need them.</summary>
+    private bool _titlesLoaded;
+    private bool IsListLoading => !_loadFailed && (LibraryLists.IsFiles(Group) || LibraryLists.IsTitles(Group)) && _loadedList != Group;
     private bool _isLoading;
     private int _lastLoad;
     private bool _hasPlays;
@@ -222,7 +225,9 @@ else if (_matches.Any())
         }
         _filters = filters;
         // The first load of the page takes it along.
-        if (_loadedOnce && _loadedList != Group) await LoadListAsync();
+        if (!_loadedOnce || _loadedList == Group) return;
+        if (_titlesLoaded || LibraryLists.IsFiles(Group)) await LoadListAsync();
+        else await LoadMatches();
     }
 
     private async Task LoadListAsync()
@@ -230,7 +235,7 @@ else if (_matches.Any())
         var list = Group;
         try
         {
-            var disk = LibraryLists.IsFiles(list) ? await Lists.LoadFilesAsync() : null;
+            var disk = LibraryLists.IsFiles(list) ? await Lists.LoadFilesAsync(list) : null;
             var listed = LibraryLists.IsTitles(list) ? await Lists.LoadTitlesAsync(list!) : null;
             // Another list was chosen meanwhile.
             if (list == Group) (_disk, _listed, _loadedList) = (disk, listed, list);
@@ -342,6 +347,12 @@ else if (_matches.Any())
 
         try
         {
+            if (LibraryLists.IsFiles(Group))
+            {
+                (_loadedOnce, _titlesLoaded) = (true, false);
+                await LoadListAsync();
+                return;
+            }
             // Not on the thread of the page, which answers clicks meanwhile.
             var open = (_table?.OpenKeys ?? []).Concat(_detailsOpen && _selectedEntry != null ? [_selectedEntry.StableKey] : []).ToHashSet();
             var (matches, files) = await Task.Run(async () => (await MatchingService.GetLibraryAsync(), await LoadFilesAsync(open)));
@@ -355,7 +366,7 @@ else if (_matches.Any())
             _titles = TitleRow.Group(_matches);
             _parts = _titles.ToDictionary(t => t.Entry, t => t.Parts);
             _totals = [CleanupTotals.For("recommended", _titles), CleanupTotals.For("marked", _titles)];
-            _loadedOnce = true;
+            _loadedOnce = _titlesLoaded = true;
             await LoadListAsync();
             // The same titles, as they are now.
             var keys = _selected.Select(SelectionKey).ToHashSet();
@@ -374,6 +385,8 @@ else if (_matches.Any())
             _isLoading = false;
             StateHasChanged();
         }
+        // Titles were chosen while a list of files loaded.
+        if (load == _lastLoad && !_titlesLoaded && !_loadFailed && !LibraryLists.IsFiles(Group)) await LoadMatches();
     }
 
     /// <summary>Those for this view, and any other that a link turned on.</summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
@@ -9,16 +10,18 @@ namespace Statsarr.Services;
 public static class DiskChanges
 {
     private const int ReadOnlyFileSystem = 30, Write = 2;
+    private static readonly ConcurrentDictionary<string, bool> Folders = new();
 
     /// <summary>The folder is mounted read-only, as the Docker template does. Missing rights on one folder only show when it is changed.</summary>
     public static bool IsReadOnly(string folder) =>
         OperatingSystem.IsLinux() && access(folder, Write) != 0 && Marshal.GetLastPInvokeError() == ReadOnlyFileSystem;
 
+    /// <summary>Looks once per start, so that opening a page does not reach the disk. Docker restarts Statsarr when this changes.</summary>
     public static async Task<bool> IsReadOnlyAsync(IDbContextFactory<AppDbContext> factory)
     {
         using var db = await factory.CreateDbContextAsync();
         var root = await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstOrDefaultAsync();
-        return !string.IsNullOrWhiteSpace(root) && IsReadOnly(root);
+        return !string.IsNullOrWhiteSpace(root) && Folders.GetOrAdd(root, IsReadOnly);
     }
 
     /// <summary>Gives a file another name. Never replaces one.</summary>

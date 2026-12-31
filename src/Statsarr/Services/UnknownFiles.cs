@@ -206,7 +206,11 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         known.AddRange(TitleFolders(plex, libraries.SelectMany(FoldersOf)));
         // Only the titles of movie and show libraries are synced, so all of another library is known.
         known.AddRange(libraries.Where(l => l.Type.ToLowerInvariant() is not ("movie" or "show")).SelectMany(FoldersOf));
-        return Find(await db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone).ToListAsync(), known, Path.GetFullPath(config.RootScanFolder));
+        var files = db.FileRecords.Where(f => f.LastScanned != FileRecord.Gone);
+        var unknown = FindPaths(files.Select(f => f.FilePath).AsEnumerable(), known, Path.GetFullPath(config.RootScanFolder));
+        var paths = unknown.ToArray();
+        var identities = await files.Where(f => EF.Parameter(paths).Contains(f.FilePath) && f.Identity != null).Select(f => f.Identity).Distinct().ToArrayAsync();
+        return WithAllNames(await files.Where(f => EF.Parameter(identities).Contains(f.Identity)).ToListAsync(), unknown);
     }
 
     private static string[] FoldersOf(PlexLibraryRecord library) => library.Folders?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
@@ -214,34 +218,69 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     /// <summary>The folder right below a library, for the files that have one.</summary>
     public static HashSet<string> TitleFolders(IEnumerable<string> files, IEnumerable<string> libraries)
     {
-        var folders = libraries.Select(Parts).OrderByDescending(f => f.Length).ToList();
         // One library can be inside of another.
-        return files.Select(Parts).Select(file => folders.Find(f => file.Length > f.Length && file.Take(f.Length).SequenceEqual(f, StringComparer.OrdinalIgnoreCase)) is { } folder && file.Length > folder.Length + 1 ? file[folder.Length] : null)
-            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folders = libraries.Select(Parts).OrderByDescending(f => f.Length).ToList();
+        var titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var add = titles.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var file in files)
+            foreach (var folder in folders)
+            {
+                var rest = file.AsSpan();
+                if (!IsBelow(folder, ref rest)) continue;
+                if (NextPart(ref rest, out var title) && NextPart(ref rest, out _)) add.Add(title);
+                break;
+            }
+        return titles;
     }
 
+    private static bool IsBelow(string[] folder, ref ReadOnlySpan<char> path)
+    {
+        foreach (var name in folder)
+            if (!NextPart(ref path, out var part) || !part.Equals(name, StringComparison.OrdinalIgnoreCase)) return false;
+        return path.Trim("/\\").Length > 0;
+    }
+
+    /// <summary>The videos that no app knows by their path. Looks at each path without cutting it into pieces, because there can be many thousands.</summary>
     /// <param name="known">Paths and names, as any app calls them.</param>
-    public static List<FileRecord> Find(IReadOnlyCollection<FileRecord> files, IEnumerable<string> known, string root, long minSize = MinSize)
+    public static HashSet<string> FindPaths(IEnumerable<string> files, IEnumerable<string> known, string root)
     {
         // Each app has the files under other folders, so a file or folder with the same name is enough.
-        var names = known.Select(p => Parts(p).LastOrDefault()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var all = files.Select(f => (File: f, Parts: Parts(Path.GetRelativePath(root, f.FilePath)))).Where(f => f.Parts.Length > 0).ToList();
-        bool IsKnown(string[] parts) => parts.Any(names.Contains) || names.Contains(WithoutUnfinished(parts[^1]));
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var path in known)
+            if (LastPart(path) is { Length: > 0 } name) names.Add(name);
 
         // Other folders under the root, such as photos, are not for these apps.
-        var folders = all.Where(f => f.Parts.Length > 1 && names.Contains(f.Parts[^1])).Select(f => f.Parts[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return all.Where(f => f.File.Identity != null).GroupBy(f => f.File.Identity!)
-            // Every name of the file has to be here, or deleting these would free nothing.
-            .Where(g => g.Count() >= g.Max(f => f.File.HardlinkCount) && g.First().File.Size >= minSize
-                && g.All(f => f.Parts.Length > 1 && folders.Contains(f.Parts[0]) && !IsKnown(f.Parts) && !f.Parts.SkipLast(1).Any(IsLeftAlone)
-                    && MediaMatchingService.VideoExtensions.Contains(Path.GetExtension(f.Parts[^1]))))
-            .SelectMany(g => g.Select(f => f.File)).ToList();
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addFolder = folders.GetAlternateLookup<ReadOnlySpan<char>>();
+        var videos = MediaMatchingService.VideoExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
+        var unknown = new List<(string Path, string Folder)>();
+        foreach (var path in files)
+        {
+            var rest = Below(root, path).Trim("/\\");
+            var name = LastPart(rest);
+            // A file right in the root is in no folder of an app.
+            if (name.Length == rest.Length) continue;
+            var first = rest[..rest.IndexOfAny('/', '\\')];
+            if (names.Contains(name)) addFolder.Add(first);
+            var (isKnown, isLeftAlone) = (false, false);
+            while (NextPart(ref rest, out var part))
+            {
+                isKnown |= names.Contains(part);
+                isLeftAlone |= rest.Length > 0 && IsLeftAlone(part);
+            }
+            if (!isKnown && !isLeftAlone && videos.Contains(Path.GetExtension(name))) unknown.Add((path, first.ToString()));
+        }
+        return unknown.Where(f => folders.Contains(f.Folder)).Select(f => f.Path).ToHashSet();
     }
 
-    // Recycle bins empty themselves, and what someone uploads is theirs to keep.
-    private static bool IsLeftAlone(string folder) => folder[0] is '.' or '$' or '#' || folder.Contains("upload", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Every name of a file has to be here and unknown, or deleting these would free nothing.</summary>
+    public static List<FileRecord> WithAllNames(IEnumerable<FileRecord> files, IReadOnlySet<string> unknown, long minSize = MinSize) =>
+        files.Where(f => f.Identity != null).GroupBy(f => f.Identity!)
+            .Where(g => g.Count() >= g.Max(f => f.HardlinkCount) && g.First().Size >= minSize && g.All(f => unknown.Contains(f.FilePath)))
+            .SelectMany(g => g).ToList();
 
-    private static string WithoutUnfinished(string name) => name.EndsWith(".!qB", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    // Recycle bins empty themselves, and what someone uploads is theirs to keep.
+    private static bool IsLeftAlone(ReadOnlySpan<char> folder) => folder[0] is '.' or '$' or '#' || folder.Contains("upload", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The files of one folder are one line, and the names of one file always go together.</summary>
     public static List<UnknownFile> Group(List<FileRecord> files) => files.GroupBy(f => f.Identity)
@@ -263,6 +302,27 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         && (word.Equals("Season", StringComparison.OrdinalIgnoreCase) || word.Equals("Saison", StringComparison.OrdinalIgnoreCase));
 
     private static string NameOf(string folder) => IsSeason(folder) ? $"{Path.GetFileName(Path.GetDirectoryName(folder))} · {Path.GetFileName(folder)}" : Path.GetFileName(folder);
+
+    private static ReadOnlySpan<char> Below(string root, string path)
+    {
+        var folder = root.AsSpan().TrimEnd("/\\");
+        return path.Length > folder.Length && path[folder.Length] is '/' or '\\' && path.AsSpan().StartsWith(folder, StringComparison.Ordinal) ? path.AsSpan(folder.Length) : Path.GetRelativePath(root, path);
+    }
+
+    private static bool NextPart(ref ReadOnlySpan<char> rest, out ReadOnlySpan<char> part)
+    {
+        rest = rest.TrimStart("/\\");
+        var end = rest.IndexOfAny('/', '\\');
+        part = end < 0 ? rest : rest[..end];
+        rest = rest[part.Length..];
+        return part.Length > 0;
+    }
+
+    private static ReadOnlySpan<char> LastPart(ReadOnlySpan<char> path)
+    {
+        path = path.TrimEnd("/\\");
+        return path[(path.LastIndexOfAny('/', '\\') + 1)..];
+    }
 
     private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 }

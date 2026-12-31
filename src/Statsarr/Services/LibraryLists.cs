@@ -23,12 +23,14 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, DashboardInsi
     public static bool IsFiles(string? list) => list is Copies or Unknown or Recycled;
     public static bool IsTitles(string? list) => list is Watched or Finished or Blocked or Missing or Gone;
 
-    public async Task<DiskLists> LoadFilesAsync()
+    /// <param name="only">The one list that is needed, or all of them.</param>
+    public async Task<DiskLists> LoadFilesAsync(string? only = null)
     {
-        var all = await unknown.LoadAsync();
+        List<UnknownFile> all = only == Recycled ? [] : await unknown.LoadAsync();
         var files = all.Where(f => f.Kept == null).ToList();
         // A copy that no app knows can go, so there is nothing to link.
-        var lists = new DiskLists(await insights.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()), files, await unknown.LoadRecycledAsync(), [.. all.Where(f => f.Kept != null)], false);
+        var lists = new DiskLists(only is null or Copies ? await insights.LoadMissingHardlinksAsync(files.SelectMany(f => f.Paths).ToHashSet()) : [], files,
+            only is null or Recycled ? await unknown.LoadRecycledAsync() : [], [.. all.Where(f => f.Kept != null)], false);
         return lists.Count == 0 ? lists : lists with { ReadOnly = await DiskChanges.IsReadOnlyAsync(factory) };
     }
 
