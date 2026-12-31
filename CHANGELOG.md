@@ -7,6 +7,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - In **Activity**, a title that you cleaned up is no longer listed under **Removed** too.
+- When you come back to a page, such as on a phone, it reconnects sooner. **Connection lost** no longer counts down, because it tries every second.
 
 ## [0.6.1] - 2026-12-31
 

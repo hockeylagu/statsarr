@@ -17,17 +17,6 @@
     animation: reconnect-appear 0.2s 0.7s both;
 }
 
-/* Once the break takes long, it only spins while it really tries. */
-#components-reconnect-modal:not(.waiting) .reconnect-waiting,
-#components-reconnect-modal.waiting .reconnect-trying {
-    display: none !important;
-}
-
-/* The two texts differ in length, and the dialog is centred. */
-#components-reconnect-modal > div {
-    min-width: 176px;
-}
-
 #components-reconnect-modal::backdrop {
     background-color: var(--mud-palette-overlay-dark);
     animation: reconnect-appear 0.2s 0.7s both;
