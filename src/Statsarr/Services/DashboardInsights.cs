@@ -139,15 +139,16 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             .Select(g => g.First().Series).OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    /// <summary>When the first season starts that Sonarr waits for, by the number of the show in Statsarr. Without a date it is left out.</summary>
+    /// <summary>When the next season airs that Sonarr waits for, by the number of the show in Statsarr. Without a date it is left out.</summary>
     public async Task<Dictionary<int, DateTime>> LoadNextAiringAsync()
     {
         using var db = await factory.CreateDbContextAsync();
         var episodes = await db.SonarrEpisodeRecords.AsNoTracking()
             .Where(e => e.Series!.Monitored && e.Series.EmptySeasons != null && e.Series.EmptySeasons != "" && e.FilePath == null && e.AirDateUtc != null)
             .Select(e => new { e.SonarrSeriesRecordId, e.SeasonNumber, e.AirDateUtc, e.Series!.EmptySeasons }).ToListAsync();
+        var now = DateTime.UtcNow;
         return episodes.Where(e => e.EmptySeasons!.Split(',').Contains(e.SeasonNumber.ToString()))
-            .GroupBy(e => e.SonarrSeriesRecordId).ToDictionary(g => g.Key, g => g.Min(e => e.AirDateUtc!.Value));
+            .GroupBy(e => e.SonarrSeriesRecordId).ToDictionary(g => g.Key, g => MonitoringItem.NextOf(g.Select(e => e.AirDateUtc!.Value), now)!.Value);
     }
 
     /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
@@ -731,7 +732,7 @@ public sealed record UnmonitoredSeasons(int First, int Last, bool Skipped)
 }
 
 /// <param name="SeasonSize">What an average season on the disk takes, so about what the next one will.</param>
-/// <param name="NextAirs">When the season that Sonarr waits for starts, when that is known.</param>
+/// <param name="NextAirs">When the season that Sonarr waits for airs, when that is known. In the past when nothing is to come.</param>
 public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, SeasonInterest? Interest, string? RequestedBy, long SeasonSize, DateTime? NextAirs = null)
 {
     /// <summary>When it has to be stopped, or else when someone last played it, and what that saves.</summary>
@@ -740,7 +741,6 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
         NextAirs is { } airs ? FormattingHelper.FormatAirs(airs) : LastPlayed,
         SeasonSize > 0 ? $"{FormattingHelper.FormatSize(SeasonSize)} per season" : null
     }.OfType<string>());
-
 
     /// <summary>How much of the latest season was watched.</summary>
     public string Progress => Interest == null ? "Never played" : $"S{Interest.Season:00} · {Interest.Completed}/{Interest.Total} watched";
@@ -754,11 +754,11 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
     }.OfType<string>());
 
     /// <summary>Shows to stop: nobody finished the latest season. The one that airs first is first, so it is stopped in time.
-    /// Then those with a season that has no date yet, and then the largest.</summary>
+    /// Then those that wait for a season without a date to come, and then the largest.</summary>
     /// <param name="airs">From <see cref="DashboardInsights.LoadNextAiringAsync"/>.</param>
     public static List<MonitoringItem> ToStop(IEnumerable<MatchedMediaEntry> entries, DateTime now, IReadOnlyDictionary<int, DateTime>? airs = null) =>
         [.. entries.Where(e => e.ShouldUnmonitor).GroupBy(Key).Select(show => Create([.. show], now, airs))
-            .OrderBy(i => i.NextAirs ?? DateTime.MaxValue).ThenByDescending(i => !string.IsNullOrEmpty(i.Series?.EmptySeasons)).ThenByDescending(i => i.SeasonSize)];
+            .OrderBy(i => i.NextAirs >= now ? i.NextAirs : DateTime.MaxValue).ThenByDescending(i => !string.IsNullOrEmpty(i.Series?.EmptySeasons)).ThenByDescending(i => i.SeasonSize)];
 
     /// <summary>Shows that someone keeps up with, while their next season is not downloaded. The last watched first.</summary>
     public static List<MonitoringItem> ToStart(IEnumerable<MatchedMediaEntry> entries, DateTime now) =>
@@ -770,6 +770,13 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
             })
             .Select(show => Create([.. show], now)).Where(i => i.Interest is { IsFinished: true }).OrderByDescending(i => i.Interest!.LastWatched)];
 
+    /// <summary>The first date to come. Without one the last that passed: an old season that was never found says nothing about the next.</summary>
+    public static DateTime? NextOf(IEnumerable<DateTime> dates, DateTime now)
+    {
+        var all = dates.Order().Select(d => (DateTime?)d).ToList();
+        return all.Find(d => d >= now) ?? all.LastOrDefault();
+    }
+
     private static string? Key(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry).FirstOrDefault();
 
     public static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
@@ -779,7 +786,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
     {
         // Specials are not a season to compare with.
         var seasons = show.Where(e => e.TotalSize > 0 && TitleRow.SeasonOf(e) is > 0).GroupBy(TitleRow.SeasonOf).ToList();
-        DateTime? next = airs == null ? null : SeriesOf(show).Where(s => airs.ContainsKey(s.Id)).Select(s => (DateTime?)airs[s.Id]).Min();
+        DateTime? next = airs == null ? null : NextOf(SeriesOf(show).Where(s => airs.ContainsKey(s.Id)).Select(s => airs[s.Id]), now);
         var series = SeriesOf(show).OrderByDescending(s => s.WillDownloadMore && !s.OnlyAiring).ThenByDescending(s => s.WillDownloadMore).ThenByDescending(s => s.IsContinuing).FirstOrDefault();
         return new(series?.Title ?? show[0].FileName, series, SeasonInterest.For(show, now),
             show.Select(e => e.SeerRequest).OfType<SeerRequestRecord>().MaxBy(r => r.CreatedAt)?.RequestedByUsername,

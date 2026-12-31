@@ -545,7 +545,7 @@ public class DeletionRuleServiceTests
     public async Task TheShowThatAirsFirstIsStoppedFirst()
     {
         var all = new List<MatchedMediaEntry>();
-        foreach (var (id, empty, size) in new[] { (1, "", 900), (2, "4", 10), (3, "4", 20), (4, "4", 5), (5, "", 1000) })
+        foreach (var (id, empty, size) in new[] { (1, "", 900), (2, "4", 10), (3, "4", 20), (4, "4", 5), (5, "", 1000), (6, "2", 15) })
         {
             var seasons = Enumerable.Range(1, 3).Select(CreateSeason).ToList();
             foreach (var season in seasons)
@@ -560,9 +560,9 @@ public class DeletionRuleServiceTests
         }
 
         var now = DateTime.UtcNow;
-        var items = MonitoringItem.ToStop(all, now, new Dictionary<int, DateTime> { [2] = now.AddDays(48.5), [4] = now.AddDays(3.5) });
-        // By date, then the one that waits for a season without a date, then by size.
-        Assert.Equal(["Show 4", "Show 2", "Show 3", "Show 5", "Show 1"], items.Select(i => i.Title));
+        var items = MonitoringItem.ToStop(all, now, new Dictionary<int, DateTime> { [2] = now.AddDays(48.5), [4] = now.AddDays(3.5), [6] = now.AddDays(-900) });
+        // By date to come, then those that wait for a season without one, then by size.
+        Assert.Equal(["Show 4", "Show 2", "Show 3", "Show 6", "Show 5", "Show 1"], items.Select(i => i.Title));
         Assert.Equal($"airs in 3 days · {Statsarr.Helpers.FormattingHelper.FormatSize(10)} per season", items[0].When);
         Assert.StartsWith("played ", items[2].When);
         Assert.EndsWith($" ago · {Statsarr.Helpers.FormattingHelper.FormatSize(40)} per season", items[2].When);
@@ -577,20 +577,25 @@ public class DeletionRuleServiceTests
         {
             db.SonarrInstances.Add(new() { Id = 1, Name = "TV" });
             db.SonarrSeriesRecords.AddRange(
-                new() { Id = 1, SonarrInstanceId = 1, SonarrSeriesId = 1, Title = "Waits", Monitored = true, EmptySeasons = "5,6", AiringSeasons = "4" },
+                new() { Id = 1, SonarrInstanceId = 1, SonarrSeriesId = 1, Title = "Waits", Monitored = true, EmptySeasons = "2,5,6", AiringSeasons = "4" },
                 new() { Id = 2, SonarrInstanceId = 1, SonarrSeriesId = 2, Title = "No date", Monitored = true, EmptySeasons = "2" },
-                new() { Id = 3, SonarrInstanceId = 1, SonarrSeriesId = 3, Title = "Off", Monitored = false, EmptySeasons = "2" });
+                new() { Id = 3, SonarrInstanceId = 1, SonarrSeriesId = 3, Title = "Off", Monitored = false, EmptySeasons = "2" },
+                new() { Id = 4, SonarrInstanceId = 1, SonarrSeriesId = 4, Title = "Only old", Monitored = true, EmptySeasons = "1,2" });
             void Add(int show, int season, int number, DateTime? airs) => db.SonarrEpisodeRecords.Add(new() { SonarrEpisodeId = show * 100 + season * 10 + number, SonarrSeriesRecordId = show, SeasonNumber = season, EpisodeNumber = number, AirDateUtc = airs });
+            Add(1, 2, 1, now.AddDays(-1500));
             Add(1, 4, 9, now.AddDays(1));
             Add(1, 5, 1, later);
             Add(1, 5, 2, later.AddDays(7));
             Add(1, 6, 1, null);
             Add(2, 2, 1, null);
             Add(3, 2, 1, later);
+            Add(4, 1, 1, now.AddDays(-900));
+            Add(4, 2, 1, now.AddDays(-500));
             db.SaveChanges();
         }
         var airs = await new DashboardInsights(factory, null!).LoadNextAiringAsync();
-        Assert.Equal((1, later), (Assert.Single(airs).Key, airs[1]));
+        // An old season that was never found does not hide the one to come.
+        Assert.Equal([(1, later), (4, now.AddDays(-500))], airs.OrderBy(a => a.Key).Select(a => (a.Key, a.Value)));
     }
 
     [Theory]
