@@ -8,7 +8,8 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 /// <summary>One line of what was cleaned up. The seasons of a show are one title.</summary>
-public sealed record CleanedTitle(string Title, int Seasons, string? Reason, DateTime Date, long Bytes, CleanedState State)
+/// <param name="Key">Identity of the title, as in <see cref="CleanupRecord.StableKey"/>.</param>
+public sealed record CleanedTitle(string Key, string Title, int Seasons, string? Reason, DateTime Date, long Bytes, CleanedState State)
 {
     /// <summary>Those of a period. One whose space is not free yet stays on top until it is.</summary>
     public static List<CleanedTitle> Since(IEnumerable<CleanedTitle> titles, DateTime start) =>
@@ -172,7 +173,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, App
         return records
             .GroupBy(r => (Key: TitleKeys.IsShowKey(r.StableKey) ? r.StableKey : r.Id.ToString(),
                 State: r.FreedAt != null ? CleanedState.Freed : r.GoneAt > scannedAt ? CleanedState.WaitingForScan : CleanedState.StillOnDisk, Day: r.FreedAt?.Date))
-            .Select(g => new CleanedTitle(TitleKeys.IsShowKey(g.First().StableKey) ? g.First().Title : names.Shorten(g.First().Title), g.Select(r => r.Season).OfType<int>().Distinct().Count(),
+            .Select(g => new CleanedTitle(g.First().StableKey, TitleKeys.IsShowKey(g.First().StableKey) ? g.First().Title : names.Shorten(g.First().Title), g.Select(r => r.Season).OfType<int>().Distinct().Count(),
                 g.Select(r => r.Reason).OfType<string>().FirstOrDefault(), g.Max(r => r.FreedAt ?? r.GoneAt)!.Value,
                 g.Key.State == CleanedState.Freed ? g.Sum(r => r.FreedBytes) : g.SelectMany(Read).Sum(f => f.Allocated), g.Key.State))
             .OrderByDescending(t => t.Date).ThenByDescending(t => t.Bytes).ToList();

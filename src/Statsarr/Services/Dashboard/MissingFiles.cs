@@ -43,7 +43,15 @@ public record GoneFile(string Title, string What, string Path, long Size, string
 /// <param name="From">The instances it is gone from, and Seer.</param>
 /// <param name="HadFiles">Null when only its request is gone.</param>
 /// <param name="InLibrary">Another app still has it.</param>
-public record RemovedTitle(string Title, List<string> From, bool? HadFiles, string? RequestedBy, DateTime LastSeenAt, DateTime RemovedAt, string? Key, bool InLibrary);
+public record RemovedTitle(string Title, List<string> From, bool? HadFiles, string? RequestedBy, DateTime LastSeenAt, DateTime RemovedAt, string? Key, bool InLibrary)
+{
+    /// <summary>Those of a period, without what was cleaned up in it, because that list has them already.</summary>
+    public static IEnumerable<RemovedTitle> Since(IEnumerable<RemovedTitle> titles, DateTime start, IEnumerable<CleanedTitle> cleaned)
+    {
+        var keys = cleaned.Select(c => c.Key).ToHashSet();
+        return titles.Where(t => t.RemovedAt >= start && (t.Key == null || !keys.Contains(t.Key)));
+    }
+}
 
 /// <summary>Files that take space again because they aren't hardlinks to <see cref="Original"/>.</summary>
 public record MissingHardlink(string Original, List<string> Copies, long Size);

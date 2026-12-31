@@ -100,7 +100,7 @@
                         <ActivityList Title="Requests" Linked="true" Rows="_requests" />
                     }
                     <ActivityList Title="Cleaned up" Rows="_cleaned.Select(RowOf).ToList()" />
-                    <ActivityList Title="Removed" Linked="true" Rows="_removed" />
+                    <ActivityList Title="Removed" Linked="true" Rows="RemovedTitle.Since(Value.Removed, DateTime.UtcNow.AddDays(-Days), _cleaned).Select(RowOf).ToList()" />
                 </MudGrid>
             }
             else
@@ -125,7 +125,7 @@
     private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.PlexCurrent, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [], _removed = [];
+    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [];
     private List<CleanedTitle> _cleaned = [];
     private Activity? _source;
 
@@ -139,6 +139,10 @@
     private static ActivityList.Row RowOf(CleanedTitle c) => new(c.Title,
         $"{(c.State == CleanedState.Freed ? "" : c.State == CleanedState.StillOnDisk ? "Files still on disk · " : "Waiting for a file scan · ")}{FormattingHelper.FormatSize(c.Bytes)}{(c.Seasons > 1 ? $" · {c.Seasons} seasons" : "")} · {FormattingHelper.FormatAgo(c.Date)}",
         Hint: $"{FormattingHelper.FormatDate(c.Date)}{(c.Reason != null ? $", {c.Reason}" : "")}", NeedsLook: c.State == CleanedState.StillOnDisk);
+
+    private static ActivityList.Row RowOf(RemovedTitle r) => new(r.Title,
+        $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {FormattingHelper.FormatAgo(r.RemovedAt)}",
+        r.InLibrary, r.Key, Hint: $"Removed {FormattingHelper.FormatDate(r.RemovedAt)}, last seen {FormattingHelper.FormatDate(r.LastSeenAt)}");
 
     private Task ToggleAsync()
     {
@@ -164,10 +168,6 @@
             _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
                 g.What + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
                 Key: g.Key, Hint: g.Copy)).ToList();
-            var start = DateTime.UtcNow.AddDays(-Days);
-            _removed = source.Removed.Where(r => r.RemovedAt >= start).Select(r => new ActivityList.Row(r.Title,
-                $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {FormattingHelper.FormatAgo(r.RemovedAt)}",
-                r.InLibrary, r.Key, Hint: $"Removed {FormattingHelper.FormatDate(r.RemovedAt)}, last seen {FormattingHelper.FormatDate(r.LastSeenAt)}")).ToList();
             _loaded = true;
             _failed = false;
         }

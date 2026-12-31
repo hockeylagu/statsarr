@@ -4,6 +4,10 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- In **Activity**, a title that you cleaned up is no longer listed under **Removed** too.
+
 ## [0.6.1] - 2026-12-31
 
 ### Fixed

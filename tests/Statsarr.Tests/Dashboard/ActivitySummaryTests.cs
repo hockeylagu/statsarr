@@ -29,7 +29,7 @@ public class ActivitySummaryTests
         var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
         {
             [nameof(ActivitySummary.Value)] = new Activity(none, none, null, false, false, [], [], [], []),
-            [nameof(ActivitySummary.Cleaned)] = cleaned ? new List<CleanedTitle> { new("Up", 0, null, DateTime.UtcNow.AddDays(-20), 100, CleanedState.Freed) } : [],
+            [nameof(ActivitySummary.Cleaned)] = cleaned ? new List<CleanedTitle> { new("tmdb:1", "Up", 0, null, DateTime.UtcNow.AddDays(-20), 100, CleanedState.Freed) } : [],
             [nameof(ActivitySummary.Days)] = days
         });
 
@@ -38,5 +38,17 @@ public class ActivitySummaryTests
         Assert.Equal(cleaned, html.Contains("aria-label=\"Period\""));
         // Its number is only there for a period that has some.
         Assert.Equal(counted, html.Contains("1 title"));
+    }
+
+    [Fact]
+    public void WhatWasCleanedUp_IsNotListedAsRemovedToo()
+    {
+        var now = DateTime.UtcNow;
+        RemovedTitle Gone(string title, string? key, int days = 1) => new(title, ["radarr"], true, null, now.AddDays(-days), now.AddDays(-days), key, false);
+        RemovedTitle[] removed = [Gone("Up", "tmdb:1"), Gone("Heat", "tmdb:2"), Gone("Old", "tmdb:3", 40), Gone("Unknown", null)];
+        CleanedTitle[] cleaned = [new("tmdb:1", "Up", 0, null, now, 100, CleanedState.Freed)];
+
+        Assert.Equal(["Heat", "Unknown"], RemovedTitle.Since(removed, now.AddDays(-30), cleaned).Select(r => r.Title));
+        Assert.Equal(["Up", "Heat", "Unknown"], RemovedTitle.Since(removed, now.AddDays(-30), []).Select(r => r.Title));
     }
 }
