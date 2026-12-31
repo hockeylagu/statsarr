@@ -158,7 +158,7 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
         if (held.Count > 0)
         {
             var decides = held.FirstOrDefault(p => p.Hold == HoldReason.Seeding) ?? held[0];
-            (show.Hold, show.DeletionRule) = (HoldReason.RestOfShow, $"Waiting for the rest of the show: {KeepRules.WithoutProtected(decides.DeletionRule)}");
+            (show.Hold, show.DeletionRule) = (HoldReason.RestOfShow, $"Waiting for the rest of the show: {decides.DeletionRule}");
             show.DeletionScore = 0;
             show.DeletionLevel = DeletionPriority.None;
             show.VerifiedBytes = null;
@@ -188,7 +188,7 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
     private static bool IsKeptForSeeding(MatchedMediaEntry entry) => entry.Hold is HoldReason.Seeding or HoldReason.TorrentLabel;
 
     /// <summary>Says instead of a score that someone still wants it.</summary>
-    private static DeletionReason Wanted(HoldReason why, string sentence) => new("WANTED", KeepRules.WithoutProtected(sentence), 0, why);
+    private static DeletionReason Wanted(HoldReason why, string sentence) => new("WANTED", sentence, 0, why);
 
     /// <summary>The seasons that seed show how much the whole show is watched, because it is decided as a whole.</summary>
     private void ScoreSeedingShow(MatchedMediaEntry show, List<MatchedMediaEntry> parts, List<MatchedMediaEntry> held)

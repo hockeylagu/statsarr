@@ -39,7 +39,7 @@
                 @if (Entry.IsScoredOnly)
                 {
                     <div class="d-flex justify-space-between gap-4 py-1">
-                        <MudText Typo="Typo.body2">@KeepRules.WithoutProtected(Entry.DeletionRule)</MudText>
+                        <MudText Typo="Typo.body2">@Entry.DeletionRule</MudText>
                         <MudText Typo="Typo.body2" Class="flex-none"><strong>Not suggested</strong></MudText>
                     </div>
                 }

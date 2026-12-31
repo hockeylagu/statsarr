@@ -23,7 +23,7 @@ public sealed record CleanupItem(TitleSummary Row, List<TitleSummary> Parts)
     public string? ShortReason => Reason is { } reason
         ? System.Text.RegularExpressions.Regex.Replace(reason.Split(" · ", 2)[0], @", (?:\d+ started|added before that)(?=,|$)", "").Replace(", last played ", ", ") : null;
     /// <summary>What protects it now, if anything does.</summary>
-    public string? HeldBy => Parts.FirstOrDefault(p => p.DeletionScore == 0 && p.DeletionRule != "")?.DeletionRule;
+    public string? HeldBy => Parts.FirstOrDefault(p => p.DeletionScore == 0 && p.DeletionRule != "") is { } part ? Verdict.HeldBy(part.Hold, part.DeletionRule) : null;
 
     /// <summary>Joins the seasons of a show when all of them are in <paramref name="rows"/>.</summary>
     public static List<CleanupItem> Group(IEnumerable<TitleSummary> rows, IEnumerable<TitleSummary> all)

@@ -70,7 +70,7 @@ public class ShowRulesTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([first, second, third]);
 
-        Assert.Equal(isProtected, third.DeletionRule.StartsWith("Protected: Earlier part of the show"));
+        Assert.Equal(isProtected, third.DeletionRule.StartsWith("Earlier part of the show"));
         Assert.Equal(!isProtected, first.DeletionScore > 0); // The show goes as a whole, or waits.
         Assert.Equal(third.DeletionScore, first.DeletionScore);
     }
@@ -132,7 +132,7 @@ public class ShowRulesTests
         await CreateService(retentionPolicyService: policies).PopulateDeletionPrioritiesAsync([season]);
 
         Assert.Equal(suggested, season.DeletionScore > 0);
-        Assert.Equal(!suggested, season.DeletionRule == "Protected: Show is still continuing");
+        Assert.Equal(!suggested, season.DeletionRule == "Show is still continuing");
     }
 
     [Theory]
@@ -419,7 +419,7 @@ public class ShowRulesTests
 
         await CreateService().PopulateDeletionPrioritiesAsync([watched, next, previous]);
 
-        Assert.StartsWith("Protected: Earlier part of the show", next.DeletionRule);
+        Assert.StartsWith("Earlier part of the show", next.DeletionRule);
         Assert.DoesNotContain("Protected", previous.DeletionRule);
     }
 

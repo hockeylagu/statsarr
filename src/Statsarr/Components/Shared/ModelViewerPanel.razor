@@ -85,7 +85,7 @@
                     <MudText Typo="Typo.body2" Class="flex-none"><strong>@reason.ScoreDelta.ToString("+0;-0;0")</strong></MudText>
                 </div>
             }
-            @if (Entry.HasVerifiedSavings && !Entry.DeletionReasons.Any(r => r.Description.StartsWith("Frees ")))
+            @if (Entry.HasVerifiedSavings && !Entry.DeletionReasons.Any(r => r.Code == "SIZE"))
             {
                 <div class="d-flex justify-space-between gap-4 py-1">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Frees</MudText>

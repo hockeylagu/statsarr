@@ -181,7 +181,7 @@ public class DeletionRuleServiceTests
 
         Assert.True(plexMovie.IsDeletionPausedDueToStaleSync);
         Assert.Equal(DeletionPriority.None, plexMovie.DeletionLevel);
-        Assert.Contains("Paused", plexMovie.DeletionRule);
+        Assert.Equal(HoldReason.Paused, plexMovie.Hold);
 
         Assert.False(qbitOrphan.IsDeletionPausedDueToStaleSync);
         Assert.Equal(45, qbitOrphan.DeletionScore); // Stopped, but perhaps the only copy: a candidate
@@ -266,7 +266,7 @@ public class DeletionRuleServiceTests
         await CreateService().PopulateDeletionPrioritiesAsync([movie, other]);
 
         Assert.Equal(0, movie.DeletionScore);
-        Assert.StartsWith("Protected: Torrent marked", movie.DeletionRule);
+        Assert.StartsWith("Torrent marked", movie.DeletionRule);
         Assert.Equal(65, other.DeletionScore);
     }
 
@@ -388,7 +388,7 @@ public class DeletionRuleServiceTests
         Assert.True(movie.IsScoredOnly);
         Assert.True(movie.ShownScore > 0);
         Assert.Equal(stopped.DeletionReasons.Where(r => !r.Code.StartsWith("SIZE")), movie.DeletionReasons);
-        Assert.Equal((0, DeletionPriority.None, HoldReason.Seeding, "Protected: Actively seeding"), (movie.DeletionScore, movie.DeletionLevel, movie.Hold, movie.DeletionRule));
+        Assert.Equal((0, DeletionPriority.None, HoldReason.Seeding, "Actively seeding"), (movie.DeletionScore, movie.DeletionLevel, movie.Hold, movie.DeletionRule));
         Assert.Null(movie.VerifiedBytes);
         Assert.DoesNotContain(movie.DeletionReasons, r => r.Code.StartsWith("SIZE"));
         Assert.Equal(VerdictKind.NotYet, Verdict.For(movie).Kind);

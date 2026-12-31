@@ -24,7 +24,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         Assert.True(Row(rows, "Right.2004.mkv").DeletionScore > 0);
 
         await _library.Policies.KeepAsync([Row(rows, "Left.2003.mkv")], null);
-        Assert.Equal("Protected: Shares torrent pack with a protected title", Row(await _library.Matching.GetMatchSummaryAsync(), "Right.2004.mkv").DeletionRule);
+        Assert.Equal("Shares torrent pack with a protected title", Row(await _library.Matching.GetMatchSummaryAsync(), "Right.2004.mkv").DeletionRule);
 
         await _library.Policies.UnkeepAsync([Row(rows, "Left.2003.mkv")]);
         Assert.True(Row(await _library.Matching.GetMatchSummaryAsync(), "Right.2004.mkv").DeletionScore > 0);
@@ -73,7 +73,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         await _library.Policies.KeepAsync([left], null);
         await _library.Store.SaveAsync(entries, before);
         _library.Restart();
-        Assert.Equal("Protected: Keep forever", (await RowAsync("Left.2003.mkv")).DeletionRule);
+        Assert.Equal("Keep forever", (await RowAsync("Left.2003.mkv")).DeletionRule);
         await CheckAsync();
 
         // The same for one that is made while the scores of its group are calculated.

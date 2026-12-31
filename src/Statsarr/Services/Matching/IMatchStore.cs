@@ -5,7 +5,7 @@ namespace Statsarr.Services;
 
 /// <summary>What the stored titles and scores were calculated from.</summary>
 /// <param name="AreLinksStale">Something was synced, scanned or matched by hand since.</param>
-/// <param name="LinksKey">The rules that decided what belongs together.</param>
+/// <param name="LinksKey">The build of Statsarr that decided what belongs together.</param>
 /// <param name="ScoresKey">What the scores depend on besides the titles and the choices, such as the day. Null when they all have to be calculated again.</param>
 /// <param name="FirstPlay">The first known play.</param>
 /// <param name="Revision">Goes up with each change of the links.</param>

@@ -121,7 +121,7 @@ public sealed class GroupScoresOtherChangesTests : GroupScoresTestBase
 
         // A keep that ended. The scores were made on another day.
         await _library.Policies.KeepAsync([await RowAsync("Alone.2001.mkv")], null, DateOnly.FromDateTime(DateTime.Now));
-        Assert.StartsWith("Protected: Keep until", (await RowAsync("Alone.2001.mkv")).DeletionRule);
+        Assert.StartsWith("Keep until", (await RowAsync("Alone.2001.mkv")).DeletionRule);
         using (var db = _library.Factory.CreateDbContext())
         {
             await db.RetentionPolicies.ExecuteUpdateAsync(set => set.SetProperty(p => p.KeepUntilDate, DateOnly.FromDateTime(DateTime.Now).AddDays(-1)));
@@ -129,6 +129,20 @@ public sealed class GroupScoresOtherChangesTests : GroupScoresTestBase
         }
         Assert.True((await RowAsync("Alone.2001.mkv")).DeletionScore > 0);
         await CheckAsync();
+    }
+
+    [Fact]
+    public async Task AnotherBuildCalculatesEverythingAgain()
+    {
+        var before = await NowAsync();
+        Assert.False(await _library.Matching.UpdateMatchesAsync());
+        using (var db = _library.Factory.CreateDbContext())
+        {
+            await db.TitleScores.ExecuteUpdateAsync(set => set.SetProperty(s => s.DeletionRule, "The text of an earlier version"));
+            await db.AppConfigs.ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStateKey, "rules26"));
+        }
+        Assert.True(await _library.Matching.UpdateMatchesAsync());
+        Assert.Equal(before, await NowAsync());
     }
 
     [Fact]

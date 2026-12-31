@@ -39,9 +39,6 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
     /// <param name="getsMore">Sonarr still downloads more of it.</param>
     public void AddUnwatched(MatchedMediaEntry entry, bool getsMore) => (getsMore ? _stopFirst : _finishedWith).Add(entry);
 
-    /// <summary>The sentence for where it is clear already that the title stays.</summary>
-    public static string WithoutProtected(string sentence) => sentence.Replace("Protected: ", "");
-
     /// <summary>There is nothing to delete, or someone decided to keep it.</summary>
     public Kept? ForGood(MatchedMediaEntry entry)
     {
@@ -54,41 +51,41 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
         // Stage 1A — Explicit Retention Policy Protections
         if (entry.RetentionPolicy == RetentionPolicyType.KeepForever)
         {
-            return new(HoldReason.Kept, "Protected: Keep forever");
+            return new(HoldReason.Kept, "Keep forever");
         }
 
         if (entry.RetentionPolicy == RetentionPolicyType.HighReplayValue)
         {
-            return new(HoldReason.Kept, "Protected: High replay value (manual review only)");
+            return new(HoldReason.Kept, "High replay value (manual review only)");
         }
 
         if (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate &&
             entry.RetentionKeepUntil.HasValue &&
             facts.Today <= entry.RetentionKeepUntil.Value)
         {
-            return new(HoldReason.Kept, $"Protected: Keep until {entry.RetentionKeepUntil.Value:yyyy-MM-dd}");
+            return new(HoldReason.Kept, $"Keep until {entry.RetentionKeepUntil.Value:yyyy-MM-dd}");
         }
 
         // Shared torrent/pack protection
         if (TitleKeys.IsAmbiguous(entry) ||
             (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate && !entry.RetentionKeepUntil.HasValue))
         {
-            return new(HoldReason.Uncertain, "Review required: uncertain identity or retention date");
+            return new(HoldReason.Uncertain, "Uncertain identity or retention date");
         }
         if (SharesProtectedTorrent(entry, _protectedTorrents))
         {
-            return new(HoldReason.SharesProtectedTorrent, "Protected: Shares torrent pack with a protected title");
+            return new(HoldReason.SharesProtectedTorrent, "Shares torrent pack with a protected title");
         }
         return null;
     }
 
     /// <summary>A torrent of it still seeds or has a label to keep it. Its points still show how much it is watched.</summary>
     public Kept? ForTorrent(MatchedMediaEntry entry) =>
-        options.ProtectActiveSeeding && entry.IsSeeding ? new(HoldReason.Seeding, "Protected: Actively seeding")
-        : KeptTorrentLabel(entry) is { } label ? new(HoldReason.TorrentLabel, $"Protected: Torrent marked {label}") : null;
+        options.ProtectActiveSeeding && entry.IsSeeding ? new(HoldReason.Seeding, "Actively seeding")
+        : KeptTorrentLabel(entry) is { } label ? new(HoldReason.TorrentLabel, $"Torrent marked {label}") : null;
 
     public Kept? WhileMonitored(MatchedMediaEntry entry) => options.ProtectMonitored && entry.IsMonitored
-        ? new(HoldReason.Monitored, $"Protected: Monitored in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}") : null;
+        ? new(HoldReason.Monitored, $"Monitored in {(entry.RadarrMovie != null ? "Radarr" : "Sonarr")}") : null;
 
     /// <summary>Too much is unknown, or it is too new or watched too recently to say.</summary>
     /// <param name="seeds">A torrent keeps it already.</param>
@@ -105,13 +102,13 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
         if ((facts.TautulliStale && inPlex) || blocker != null ||
             (inPlex && watches.History.Any(h => h.PercentComplete == 0 && h.Duration == 0)))
         {
-            return new(HoldReason.Paused, blocker != null ? $"Paused: {blocker.Name} {blocker.State switch
+            return new(HoldReason.Paused, blocker != null ? $"{blocker.Name} {blocker.State switch
             {
                 SourceHealthState.Failed => "did not sync",
                 SourceHealthState.NeverSynced => "never synced",
                 SourceHealthState.Disconnected => "is not connected",
                 _ => "is out of date"
-            }}" : "Paused: Tautulli viewing history is incomplete or stale");
+            }}" : "Tautulli viewing history is incomplete or stale");
         }
 
         // Stage 1C — Recency & Active-Viewing Safeguards
@@ -120,21 +117,21 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
             && !_finishedWith.Contains(entry)
             && entry.GroupedEntries.Append(entry).Any(e => (e.SonarrSeries ?? e.SonarrEpisode?.Series)?.IsContinuing == true))
         {
-            return _stopFirst.Contains(entry) ? new(HoldReason.UnmonitorFirst, "Not watched: unmonitor the next season first") : new(HoldReason.Continuing, "Protected: Show is still continuing");
+            return _stopFirst.Contains(entry) ? new(HoldReason.UnmonitorFirst, "Unmonitor the next season first") : new(HoldReason.Continuing, "Show is still continuing");
         }
 
         if (entry.AddedDate.HasValue &&
             entry.AddedDate.Value > DateTime.MinValue &&
             entry.AddedDate.Value > facts.Now.AddDays(-options.AddedGraceDays))
         {
-            return new(HoldReason.Added, $"Protected: Added within {FormattingHelper.FormatDays(options.AddedGraceDays)}");
+            return new(HoldReason.Added, $"Added within {FormattingHelper.FormatDays(options.AddedGraceDays)}");
         }
 
         if (entry.SeerRequest != null &&
             entry.SeerRequest.CreatedAt > DateTime.MinValue &&
             entry.SeerRequest.CreatedAt > facts.Now.AddDays(-options.RequestGraceDays))
         {
-            return new(HoldReason.Requested, $"Protected: Requested within {FormattingHelper.FormatDays(options.RequestGraceDays)}");
+            return new(HoldReason.Requested, $"Requested within {FormattingHelper.FormatDays(options.RequestGraceDays)}");
         }
 
         if (watches.Finished.Count > 0)
@@ -142,7 +139,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
             var latestCompleted = watches.Finished.Max(h => h.WatchedAt);
             if (latestCompleted > facts.Now.AddDays(-options.RecentWatchProtectionDays))
             {
-                return new(HoldReason.Watched, $"Protected: Watched within {FormattingHelper.FormatDays(options.RecentWatchProtectionDays)}");
+                return new(HoldReason.Watched, $"Watched within {FormattingHelper.FormatDays(options.RecentWatchProtectionDays)}");
             }
         }
 
@@ -151,19 +148,19 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
             var latestPartial = watches.Started.Max(h => h.WatchedAt);
             if (latestPartial > facts.Now.AddDays(-options.InProgressProtectionDays))
             {
-                return new(HoldReason.InProgress, $"Protected: Playback in progress within {FormattingHelper.FormatDays(options.InProgressProtectionDays)}");
+                return new(HoldReason.InProgress, $"Playback in progress within {FormattingHelper.FormatDays(options.InProgressProtectionDays)}");
             }
         }
 
         // Active season progression safeguard: protect a season if any viewer is partway through it recently
         if (entry.IsSeasonGroup && entry.GroupedEntries.Count > 1 && IsAnyViewerProgressingThroughSeason(entry))
         {
-            return new(HoldReason.InProgress, $"Protected: Viewer actively progressing through season");
+            return new(HoldReason.InProgress, $"Viewer actively progressing through season");
         }
 
         if (IsNextForAViewer(entry, watches.Finished))
         {
-            return new(HoldReason.InProgress, $"Protected: Earlier part of the show watched within {FormattingHelper.FormatDays(options.ShowProgressionDays)}");
+            return new(HoldReason.InProgress, $"Earlier part of the show watched within {FormattingHelper.FormatDays(options.ShowProgressionDays)}");
         }
         return null;
     }

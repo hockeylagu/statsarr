@@ -3,16 +3,31 @@ using Statsarr.Helpers;
 
 namespace Statsarr.Models;
 
-public enum VerdictKind { No, NotYet, Check, Maybe, Probably, Yes, Marked }
+public enum VerdictKind { NoFiles, Kept, No, NotYet, Unknown, Check, Maybe, Probably, Yes, Marked }
 
 /// <summary>The answer to "should I delete it?", in a few words, and the one thing that decides it.</summary>
-public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null)
+public sealed record Verdict(VerdictKind Kind, string? Why = null)
 {
+    public string Answer => Kind switch
+    {
+        VerdictKind.NoFiles => "Nothing to delete",
+        VerdictKind.Kept => "Keep it",
+        VerdictKind.No => "No",
+        VerdictKind.NotYet => "Not yet",
+        VerdictKind.Unknown => "Can't tell yet",
+        VerdictKind.Check => "Check it first",
+        VerdictKind.Maybe => "Maybe",
+        VerdictKind.Probably => "Probably",
+        VerdictKind.Yes => "Yes, delete it",
+        VerdictKind.Marked => "Marked for deletion",
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind))
+    };
+
     /// <summary>The same answer, for where it is not the only question.</summary>
     public string AboutDeleting => Kind switch
     {
-        VerdictKind.NotYet when Answer == "Not yet" => "Don't delete yet",
-        VerdictKind.No when Answer == "No" => "Don't delete",
+        VerdictKind.NotYet => "Don't delete yet",
+        VerdictKind.No => "Don't delete",
         VerdictKind.Maybe => "Maybe delete it",
         VerdictKind.Probably => "Probably delete it",
         _ => Answer
@@ -21,33 +36,41 @@ public sealed record Verdict(VerdictKind Kind, string Answer, string? Why = null
     /// <param name="size">Of the whole title, when the entry is only a part of it.</param>
     public static Verdict For(TitleInfo entry, long? size = null)
     {
-        var rule = entry.DeletionRule;
-        var why = Lower(Services.KeepRules.WithoutProtected(rule).Replace("Review required: ", "").Replace("Paused: ", "").Replace("Not watched: ", ""));
-        if (entry.Hold == HoldReason.NoFiles) return new(VerdictKind.No, "Nothing to delete", "no files on disk");
+        var why = Lower(entry.DeletionRule);
+        if (entry.Hold == HoldReason.NoFiles) return new(VerdictKind.NoFiles, "no files on disk");
         if (entry.RetentionPolicy == RetentionPolicyType.Delete)
-            return new(VerdictKind.Marked, "Marked for deletion", entry.DeletionLevel == DeletionPriority.None ? why : null);
-        if (entry.IsPolicyProtected) return new(VerdictKind.No, "Keep it", why);
-        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.Check, "Can't tell yet", rule.Replace("Paused: ", ""));
-        if (entry.Hold == HoldReason.Uncertain) return new(VerdictKind.Check, "Check it first", why);
+            return new(VerdictKind.Marked, entry.DeletionLevel == DeletionPriority.None ? why : null);
+        if (entry.IsPolicyProtected) return new(VerdictKind.Kept, why);
+        if (entry.IsDeletionPausedDueToStaleSync) return new(VerdictKind.Unknown, entry.DeletionRule);
+        if (entry.Hold == HoldReason.Uncertain) return new(VerdictKind.Check, why);
         if (entry.DeletionLevel != DeletionPriority.None)
             return entry.DeletionLevel switch
             {
-                DeletionPriority.Critical => new(VerdictKind.Yes, "Yes, delete it"),
-                DeletionPriority.Important => new(VerdictKind.Probably, "Probably"),
-                _ => new(VerdictKind.Maybe, "Maybe", "low score")
+                DeletionPriority.Critical => new(VerdictKind.Yes),
+                DeletionPriority.Important => new(VerdictKind.Probably),
+                _ => new(VerdictKind.Maybe, "low score")
             };
-        if (entry.Hold == HoldReason.None && entry.DeletionReasons.Count > 0) return new(VerdictKind.No, "No", "low score");
+        if (entry.Hold == HoldReason.None && entry.DeletionReasons.Count > 0) return new(VerdictKind.No, "low score");
         // It would not be suggested after the wait either, also with the points for the space that it can free by then.
         if (entry.IsScoredOnly && entry.ShownScore + (entry.ShownScore > 0 ? Services.DeletionPoints.SpacePoints(size ?? entry.TotalSize) : 0) < Services.DeletionPoints.LowestScore)
         {
-            if (entry.DeletionReasons is not [{ ScoreDelta: 0 } only]) return new(VerdictKind.No, "No", "low score");
-            return IsNew(only.Hold) ? new(VerdictKind.NotYet, "Not yet", Lower(only.Description)) : new(VerdictKind.No, "No", Lower(only.Description));
+            if (entry.DeletionReasons is not [{ ScoreDelta: 0 } only]) return new(VerdictKind.No, "low score");
+            return IsNew(only.Hold) ? new(VerdictKind.NotYet, Lower(only.Description)) : new(VerdictKind.No, Lower(only.Description));
         }
         // These pass by themselves or after a change elsewhere. The others say that someone still wants it.
         if (entry.Hold is HoldReason.Seeding or HoldReason.UnmonitorFirst or HoldReason.RestOfShow || IsNew(entry.Hold))
-            return new(VerdictKind.NotYet, "Not yet", why);
-        return new(VerdictKind.No, "No", why.Length > 0 ? why : "nothing speaks for it");
+            return new(VerdictKind.NotYet, why);
+        return new(VerdictKind.No, why.Length > 0 ? why : "nothing speaks for it");
     }
+
+    /// <summary>What keeps a title that is marked for deletion, and what kind of reason that is.</summary>
+    public static string HeldBy(HoldReason hold, string sentence) => hold switch
+    {
+        HoldReason.None or HoldReason.NoFiles or HoldReason.RestOfShow => sentence,
+        HoldReason.Paused => $"Paused: {sentence}",
+        HoldReason.Uncertain => $"Review required: {Lower(sentence)}",
+        _ => $"Protected: {sentence}"
+    };
 
     /// <summary>The same answer in one word, for a list.</summary>
     public static string Label(DeletionPriority level) => level switch

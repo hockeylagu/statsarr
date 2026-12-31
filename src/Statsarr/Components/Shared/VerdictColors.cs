@@ -13,7 +13,7 @@ public static class VerdictColors
     public static Color Of(VerdictKind kind) => kind switch
     {
         VerdictKind.Yes or VerdictKind.Marked => Color.Error,
-        VerdictKind.Probably or VerdictKind.Check => Color.Warning,
+        VerdictKind.Probably or VerdictKind.Check or VerdictKind.Unknown => Color.Warning,
         VerdictKind.Maybe or VerdictKind.NotYet => Color.Default,
         _ => Color.Success
     };

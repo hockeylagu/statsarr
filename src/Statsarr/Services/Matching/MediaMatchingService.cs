@@ -86,7 +86,8 @@ public class MediaMatchingService : IMediaMatchingService
     // Several pages can ask at once, and the first one does it for all.
     private static readonly SemaphoreSlim Calculating = new(1, 1);
 
-    private static readonly string LinksKey = $"rules{DeletionRuleService.RulesVersion}";
+    // Every build has another ID, so after an update everything stored is calculated again with the new rules and texts.
+    private static readonly string LinksKey = $"build {typeof(MediaMatchingService).Module.ModuleVersionId:N}";
 
     /// <summary>Calculates what is out of date: everything after a sync, all scores on another day, or only the titles that a choice changed.</summary>
     /// <returns>Whether something was, and all titles when they were loaded for it.</returns>

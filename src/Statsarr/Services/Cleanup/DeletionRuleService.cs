@@ -7,9 +7,6 @@ namespace Statsarr.Services;
 public class DeletionRuleService(IUserMappingService users, DeletionRuleOptions options, IRetentionPolicyService choices, IAppConfigService settings,
     IServiceHealthService health, AllocationVerifier verifier) : IDeletionRuleService
 {
-    /// <summary>Raise this when the rules or the season grouping change, so stored suggestions are calculated again.</summary>
-    public const int RulesVersion = 26;
-
     public async Task<DateTime?> FindFactsAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
     {
         var shows = DeletionDecisions.GroupShows(entries);
