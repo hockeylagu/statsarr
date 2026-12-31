@@ -68,9 +68,9 @@ else if (Entry.IsDownloaded)
     private Task MarkAsync() => ChangeAsync($"Marked {Name} for deletion", async () =>
     {
         foreach (var row in Decisions.MarkRows(Entry, Rows, OnlyThis)) await Policies.MarkForDeletionAsync(row);
-    });
+    }, RetentionPolicyType.Delete);
 
-    private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis));
+    private Task UnmarkAsync() => ChangeAsync($"Unmarked {Name}", () => Policies.UnmarkAsync(Decisions.Records(Rows), OnlyThis), RetentionPolicyType.Standard);
 
     // Lists where to delete it, and shows the title as it is now once some of that is done.
     private async Task DeleteAsync()
@@ -80,12 +80,13 @@ else if (Entry.IsDownloaded)
         {
             var others = Show.Where(r => r.IsDownloaded && !Rows.Contains(r)).ToList();
             var whole = Entry.RadarrMovie != null || Entry.PlexMovie != null ? !OnlyThis && Rows.Count == Rows[0].VersionCount : !OnlyThis && _isShow && others.Count == 0;
-            var places = await Links.WhereToDeleteAsync(Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList(), whole, await Matching.GetMatchedMediaAsync());
-            if (await DeleteDialog.ShowAsync(Dialogs, Name, Rows.Sum(r => r.VerifiedBytes ?? 0), places)) await OnChanged.InvokeAsync();
+            var (rows, kept) = (Rows, others.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).ToList());
+            if (await DeleteDialog.ShowAsync(Dialogs, Name, rows.Sum(r => r.VerifiedBytes ?? 0),
+                async () => await Links.WhereToDeleteAsync(rows, kept, whole, await Matching.GetLinkedMediaAsync()))) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Could not list where to delete {Title}, or reload it", Entry.FileName);
+            Logger.LogError(ex, "Could not reload {Title} after deleting it", Entry.FileName);
             Snackbar.Add($"Could not refresh {Entry.Title}. Try again.", Severity.Error);
         }
         finally
@@ -94,7 +95,7 @@ else if (Entry.IsDownloaded)
         }
     }
 
-    private Task UnkeepAsync() => ChangeAsync($"Stopped keeping {Name}", () => Policies.UnkeepAsync(Decisions.Records(Rows), OnlyThis));
+    private Task UnkeepAsync() => ChangeAsync($"Stopped keeping {Name}", () => Policies.UnkeepAsync(Decisions.Records(Rows), OnlyThis), RetentionPolicyType.Standard);
 
     private async Task KeepAsync()
     {
@@ -103,15 +104,20 @@ else if (Entry.IsDownloaded)
             await ChangeAsync($"Kept {name}", async () =>
             {
                 foreach (var row in rows) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-            });
+            }, choice.Until == null ? RetentionPolicyType.KeepForever : RetentionPolicyType.KeepUntilDate, choice.Until);
     }
 
-    private async Task ChangeAsync(string done, Func<Task> change)
+    private async Task ChangeAsync(string done, Func<Task> change, RetentionPolicyType policy, DateOnly? until = null)
     {
         _busy = true;
         try
         {
-            if (await Choices.ChangeAsync(Name, done, change)) await OnChanged.InvokeAsync();
+            var shown = Rows.Append(Entry).ToList();
+            if (!await Choices.ChangeAsync(Name, done, change)) return;
+            // Shown at once, while the suggestions are calculated again.
+            foreach (var row in shown) row.Decide(policy, until);
+            _busy = false;
+            await OnChanged.InvokeAsync();
         }
         finally
         {

@@ -9,8 +9,12 @@ using Xunit;
 namespace Statsarr.Tests.Matching;
 
 /// <summary>The other matching tests use a database that skips the fast way to save, which the app always uses.</summary>
-public class SqliteMatchStoreTests
+public class SqliteMatchStoreTests : IDisposable
 {
+    private readonly string _file = Path.GetTempFileName();
+
+    public void Dispose() => File.Delete(_file);
+
     [Fact]
     public async Task EveryValueIsSavedInItsOwnColumn()
     {
@@ -73,7 +77,8 @@ public class SqliteMatchStoreTests
     [Fact]
     public async Task ASeasonIsLoadedWithItsEpisodesAndWhatTheyAreLinkedTo()
     {
-        using var factory = TestDbContextFactory.CreateSqlite();
+        // The tables are read at the same time.
+        using var factory = TestDbContextFactory.CreateSqliteFile(_file);
         var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", SonarrInstance = new() { Name = "Sonarr", Url = "http://sonarr", ApiKey = "k" } };
         var episode = new SonarrEpisodeRecord { SonarrEpisodeId = 2, Series = series, SeasonNumber = 1, EpisodeNumber = 1, Title = "Pilot" };
         var torrent = new TorrentRecord { Hash = "h", Name = "Show.S01", State = "uploading", QbittorrentInstanceId = 1 };
@@ -104,5 +109,31 @@ public class SqliteMatchStoreTests
         Assert.True(season.IsSeeding);
         Assert.True(await store.IsFreshAsync("key"));
         Assert.Equal("Show - Season 01", Assert.Single(await store.LoadTopLevelAsync()).FileName);
+    }
+
+    [Fact]
+    public async Task AMatchIsLoadedWithItsImportsAndTheAppTheyAreFrom()
+    {
+        // The tables are read at the same time.
+        using var factory = TestDbContextFactory.CreateSqliteFile(_file);
+        var radarr = new RadarrInstance { Name = "Radarr 4K", Url = "http://radarr", ApiKey = "k" };
+        var sonarr = new SonarrInstance { Name = "Sonarr", Url = "http://sonarr", ApiKey = "k" };
+        var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie", RadarrInstance = radarr };
+        var (movieImport, otherImport) = (new RadarrHistoryRecord { RadarrHistoryId = 1, SourcePath = "/movie", RadarrInstance = radarr }, new RadarrHistoryRecord { RadarrHistoryId = 2, SourcePath = "/other", RadarrInstance = radarr });
+        var episodeImport = new SonarrHistoryRecord { SonarrHistoryId = 1, SourcePath = "/episode", SonarrInstance = sonarr };
+        var torrent = new TorrentRecord { Hash = "h", Name = "Movie", State = "pausedUP", QbittorrentInstanceId = 1 };
+        var file = new TorrentFileRecord { TorrentHash = "h", Name = "Movie.mkv", Size = 7, TorrentRecord = torrent };
+        using (var db = factory.CreateDbContext())
+        {
+            db.AddRange(otherImport, movieImport, episodeImport, movie, file, new TorrentFileRecord { TorrentHash = "h", Name = "Other.mkv", Size = 8, TorrentRecord = torrent });
+            db.SaveChanges();
+        }
+        var store = new SqliteMatchStore(factory);
+        await store.SaveAsync([new() { FileName = "Movie.mkv", RadarrMovie = movie, RadarrHistory = movieImport, TorrentFile = file }, new() { FileName = "Episode.mkv", SonarrHistory = episodeImport }], "key", 0);
+
+        var rows = await store.LoadHydratedAsync();
+        Assert.Equal(("Radarr 4K", "/movie", "Radarr 4K", "Movie.mkv"),
+            (rows[0].RadarrMovie?.RadarrInstance?.Name, rows[0].RadarrHistory?.SourcePath, rows[0].RadarrHistory?.RadarrInstance?.Name, rows[0].TorrentFile?.Name));
+        Assert.Equal(("/episode", "Sonarr"), (rows[1].SonarrHistory?.SourcePath, rows[1].SonarrHistory?.SonarrInstance?.Name));
     }
 }

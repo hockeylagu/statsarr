@@ -84,7 +84,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             {
                 await db.SaveChangesAsync(ct);
                 LogRemoved(existing != null ? kept.Append(existing) : kept);
-                if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+                if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
             }
             return;
         }
@@ -117,7 +117,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         await db.SaveChangesAsync(ct);
         LogRemoved(kept);
         LogSet(existing, before);
-        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
     }
 
     public Task<string> KeepAsync(MatchedMediaRecord row, string? reason, DateOnly? until = null, CancellationToken ct = default) =>
@@ -181,7 +181,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         record.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         LogSet(record, before);
-        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
         return record.StableKey;
     }
 
@@ -204,7 +204,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         db.RetentionPolicies.RemoveRange(marks);
         await db.SaveChangesAsync(ct);
         LogRemoved(marks);
-        if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+        if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
     }
 
     public async Task<Func<Task>> ChangeTogetherAsync(Func<Task> change)
@@ -261,7 +261,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         await db.SaveChangesAsync();
         LogRemoved(removed);
         foreach (var (record, was) in restored) LogSet(record, was);
-        if (_matchStore != null && removed.Count + restored.Count > 0) await _matchStore.MarkStaleAsync();
+        if (_matchStore != null && removed.Count + restored.Count > 0) await _matchStore.MarkChoicesStaleAsync();
         if (skipped.Count > 0)
             throw new InvalidOperationException($"{(skipped.Count == 1 ? skipped[0] : $"{skipped.Count} titles")} changed again since, so nothing was undone there.");
     }
@@ -275,7 +275,7 @@ public class RetentionPolicyService : IRetentionPolicyService
             db.RetentionPolicies.Remove(existing);
             await db.SaveChangesAsync(ct);
             LogRemoved([existing]);
-            if (_matchStore != null) await _matchStore.MarkStaleAsync(ct);
+            if (_matchStore != null) await _matchStore.MarkChoicesStaleAsync(ct);
         }
     }
 

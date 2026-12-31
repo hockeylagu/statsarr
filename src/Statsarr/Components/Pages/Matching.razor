@@ -125,6 +125,7 @@ else if (_matches.Any())
     private bool _loadedOnce;
     private bool IsListLoading => !_loadFailed && (LibraryLists.IsFiles(Group) ? _disk == null : LibraryLists.IsTitles(Group) && (_listed == null || _loadedList != Group));
     private bool _isLoading;
+    private int _lastLoad;
     private bool _hasPlays;
     private bool _loadFailed;
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
@@ -241,7 +242,7 @@ else if (_matches.Any())
     private IEnumerable<MatchedMediaEntry> Filter(IEnumerable<MatchedMediaEntry> rows)
     {
         var fits = Fits(rows).ToHashSet();
-        return rows.Where(m => fits.Contains(m) || _justMarked.Contains(m));
+        return rows.Where(m => fits.Contains(m) || m.JustDecided || _justMarked.Contains(m));
     }
 
     private IEnumerable<MatchedMediaEntry> Fits(IEnumerable<MatchedMediaEntry> rows) => rows
@@ -325,7 +326,10 @@ else if (_matches.Any())
     private async Task LoadMatches()
     {
         // The load that runs now may have started before the change that asks for this one.
+        var load = ++_lastLoad;
         while (_isLoading) await Task.Delay(100);
+        // A later one takes this change along.
+        if (load != _lastLoad) return;
 
         _isLoading = true;
         _loadFailed = false;
@@ -335,8 +339,12 @@ else if (_matches.Any())
 
         try
         {
+            // Not on the thread of the page, which answers clicks meanwhile.
+            var matches = await Task.Run(() => MatchingService.GetMatchedMediaAsync());
+            // It may miss a choice made since, which would seem undone for a moment.
+            if (load != _lastLoad) return;
             var unmarked = JustMarked.Unmarked(FilteredMatches.SelectMany(PartsOf));
-            _matches = await MatchingService.GetMatchedMediaAsync();
+            _matches = matches;
             Statsarr.Services.CleanupItem.Rank(_matches);
             _justMarked.Update(unmarked, _matches);
             _hasPlays = _matches.Any(m => m.TautulliHistory.Count > 0 || m.GroupedEntries.Any(e => e.TautulliHistory.Count > 0));

@@ -42,12 +42,13 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         await Task.Run(() =>
         {
             var files = torrentFiles.ToLookup(f => f.TorrentHash, f => (f.Name, f.Size), StringComparer.OrdinalIgnoreCase);
-            Assign(entries, scanned, files, scannedAt);
+            var index = new ScanIndex(scanned);
+            Assign(entries, index, files, scannedAt);
             if (shows.Count == 0) return;
             // Everything else stays in, so a file or torrent shared with another title is still seen.
             var grouped = shows.SelectMany(s => s.GroupedEntries).ToHashSet();
             var others = entries.Where(e => !grouped.Contains(e) && !e.GroupedEntries.Any(grouped.Contains)).Select(e => e.CopyForScoring());
-            Assign([.. shows, .. others], scanned, files, scannedAt);
+            Assign([.. shows, .. others], index, files, scannedAt);
         }, ct);
     }
 
@@ -117,9 +118,10 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
         .Distinct(StringComparer.OrdinalIgnoreCase);
 
     public static void Assign(List<MatchedMediaEntry> entries, List<FileRecord> scanned, ILookup<string, (string Name, long Size)> torrentFiles,
-        DateTime scannedAt = default)
+        DateTime scannedAt = default) => Assign(entries, new ScanIndex(scanned), torrentFiles, scannedAt);
+
+    private static void Assign(List<MatchedMediaEntry> entries, ScanIndex index, ILookup<string, (string Name, long Size)> torrentFiles, DateTime scannedAt)
     {
-        var index = new ScanIndex(scanned);
         var owners = new Dictionary<string, HashSet<MatchedMediaEntry>>();
         var torrentOwners = new Dictionary<string, HashSet<MatchedMediaEntry>>(StringComparer.OrdinalIgnoreCase);
         var found = new Dictionary<MatchedMediaEntry, List<FileRecord>>();
@@ -178,41 +180,31 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
     /// Finds scanned files by the paths of the services. Each service sees the same folders under another name
     /// (/data/tv in Plex, /data/media/tv in Sonarr, a network path here), so paths are compared from the end.
     /// </summary>
-    internal sealed class ScanIndex
+    public sealed class ScanIndex(List<FileRecord> files)
     {
-        private readonly ILookup<string, (FileRecord File, string[] Parts)> _byName;
-        private readonly Dictionary<string, List<FileRecord>> _byIdentity;
-
-        public ScanIndex(List<FileRecord> files)
-        {
-            var split = files.Select(f => (File: f, Parts: Split(f.FilePath))).Where(x => x.Parts.Length > 0).ToList();
-            _byName = split.ToLookup(x => x.Parts[^1], StringComparer.OrdinalIgnoreCase);
-            _byIdentity = files.GroupBy(f => f.Identity!).ToDictionary(g => g.Key, g => g.ToList());
-        }
+        // Files rarely have the same size, so the size finds the few to compare, and no path has to be cut up for it.
+        private readonly ILookup<long, FileRecord> _bySize = files.ToLookup(f => f.Size);
+        private readonly Dictionary<string, List<FileRecord>> _byIdentity = files.GroupBy(f => f.Identity!).ToDictionary(g => g.Key, g => g.ToList());
 
         public List<FileRecord> Paths(string identity) => _byIdentity[identity];
 
-        public bool Contains(string path, long size) =>
-            Split(path) is { Length: > 0 } parts && _byName[parts[^1]].Any(c => c.File.Size == size);
+        public bool Contains(string path, long size) => _bySize[size].Any(f => SharedEnd(path, f.FilePath) > 0);
 
         public FileRecord? Find(string path, long size)
         {
-            var parts = Split(path);
-            if (parts.Length == 0) return null;
-            int bestScore = -1;
+            int bestScore = 0;
             FileRecord? winner = null;
             bool ambiguous = false;
-            foreach (var candidate in _byName[parts[^1]])
+            foreach (var candidate in _bySize[size])
             {
-                if (candidate.File.Size != size) continue;
-                int score = SharedEnd(parts, candidate.Parts);
+                int score = SharedEnd(path, candidate.FilePath);
                 if (score > bestScore)
                 {
                     bestScore = score;
-                    winner = candidate.File;
+                    winner = candidate;
                     ambiguous = false;
                 }
-                else if (score == bestScore && winner != null && winner.Identity != candidate.File.Identity)
+                else if (score == bestScore && winner != null && winner.Identity != candidate.Identity)
                 {
                     ambiguous = true;
                 }
@@ -222,17 +214,29 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory)
 
         public static bool EndsWith(string path, string end)
         {
-            var parts = Split(end);
-            return parts.Length > 0 && SharedEnd(parts, Split(path)) == parts.Length;
+            var rest = end.AsSpan();
+            int parts = 0;
+            while (LastPart(ref rest).Length > 0) parts++;
+            return parts > 0 && SharedEnd(end, path) == parts;
         }
 
-        private static string[] Split(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-
-        private static int SharedEnd(string[] a, string[] b)
+        /// <summary>How many folders and names are the same, counted from the end.</summary>
+        public static int SharedEnd(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
         {
-            int n = 0;
-            while (n < a.Length && n < b.Length && string.Equals(a[^(n + 1)], b[^(n + 1)], StringComparison.OrdinalIgnoreCase)) n++;
-            return n;
+            for (int n = 0; ; n++)
+            {
+                var part = LastPart(ref a);
+                if (part.Length == 0 || !part.Equals(LastPart(ref b), StringComparison.OrdinalIgnoreCase)) return n;
+            }
+        }
+
+        // Takes the last part off a path. Empty when there is none left.
+        private static ReadOnlySpan<char> LastPart(ref ReadOnlySpan<char> path)
+        {
+            path = path.TrimEnd("/\\");
+            var part = path[(path.LastIndexOfAny('/', '\\') + 1)..];
+            path = path[..^part.Length];
+            return part;
         }
     }
 

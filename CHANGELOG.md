@@ -4,6 +4,17 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- Library shows a mark, unmark or keep at once, and calculates the suggestions afterwards.
+- A title can be deleted right after it is marked, without waiting for the new suggestions.
+- The dashboard and Library load faster, and loading and calculating use less memory.
+
+### Fixed
+
+- The delete dialog opens at once. It shows that it is loading while it looks up where the title is.
+- The delete dialog no longer has two lines above the files.
+
 ## [0.5.1] - 2026-12-30
 
 ### Changed

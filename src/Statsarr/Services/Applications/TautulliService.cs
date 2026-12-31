@@ -202,6 +202,7 @@ public class TautulliService : ITautulliService
     {
         using var db = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         return await db.TautulliHistoryRecords
+            .AsNoTracking()
             .OrderByDescending(r => r.WatchedAt)
             .ToListAsync(cancellationToken);
     }

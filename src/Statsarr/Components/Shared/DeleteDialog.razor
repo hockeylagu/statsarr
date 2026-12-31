@@ -7,7 +7,18 @@
 @* Every place a title is. The chosen ones are deleted once the box below the list is ticked. Each line also opens the title in its own app, and can be checked afterwards. *@
 <MudDialog>
     <DialogContent>
-        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 && !IsDone && Disk.Staying.Count == 0 && KeptTorrents == 0 ? $" · frees {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
+        <MudText Class="mb-3 break-any"><strong>@Name</strong>@(Bytes > 0 && !_loading && !_notListed && !IsDone && Disk.Staying.Count == 0 && KeptTorrents == 0 ? $" · frees {FormattingHelper.FormatSize(Bytes)}" : "")</MudText>
+        @if (_loading)
+        {
+            @* About as tall as the list, so the buttons hardly move once it is there. *@
+            <div class="delete-loading"><MudProgressLinear Color="Color.Primary" Indeterminate="true" aria-label="Loading" /></div>
+        }
+        else if (_notListed)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Error" role="alert">Could not list where it is. Close this and try again.</MudText>
+        }
+        else
+        {
         <div role="status">
             @if (_failed)
             {
@@ -121,6 +132,7 @@
                 }
             </div>
         }
+        }
     </DialogContent>
     <DialogActions>
         @if (IsDone && !ToDelete.Any())
@@ -130,11 +142,11 @@
         else
         {
             <MudButton OnClick="() => Dialog.Close()">Close</MudButton>
-            @if (Places.Count > 0)
+            @if (_loading || Places.Count > 0)
             {
-                <MudButton Color="Color.Primary" Variant="@(Places.Any(p => p.CanDelete) ? Variant.Text : Variant.Filled)" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy" OnClick="CheckAsync">@(_checking ? "Checking" : "Check again")</MudButton>
+                <MudButton Color="Color.Primary" Variant="@(_loading || Places.Any(p => p.CanDelete) ? Variant.Text : Variant.Filled)" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy" OnClick="CheckAsync">@(_checking ? "Checking" : "Check again")</MudButton>
             }
-            @if (Places.Any(p => p.CanDelete))
+            @if (_loading || Places.Any(p => p.CanDelete))
             {
                 <MudButton Color="Color.Error" Variant="Variant.Filled" StartIcon="@Icons.Material.Filled.Delete" Disabled="@(_busy || !_sure || !ToDelete.Any())" OnClick="DeleteAsync">Delete</MudButton>
             }
@@ -151,10 +163,13 @@
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     /// <summary>What it frees, when that is known.</summary>
     [Parameter] public long Bytes { get; set; }
-    [Parameter, EditorRequired] public IReadOnlyList<DeletePlace> Places { get; set; } = [];
+    /// <summary>Lists every place. It reads the whole library, so the dialog is there before that is done.</summary>
+    [Parameter, EditorRequired] public Func<Task<List<DeletePlace>>> Find { get; set; } = null!;
     /// <summary>Something is gone, so the lists behind the dialog are old.</summary>
     [Parameter] public Action? Changed { get; set; }
 
+    private IReadOnlyList<DeletePlace> Places = [];
+    private bool _loading = true, _notListed;
     private readonly CancellationTokenSource _closed = new();
     private IReadOnlyDictionary<DeletePlace, PlaceResult> _results = new Dictionary<DeletePlace, PlaceResult>();
     private readonly HashSet<DeletePlace> _chosen = [];
@@ -163,7 +178,7 @@
     private DeletionStep? _step;
     private bool _checking, _deleting, _sure, _failed;
 
-    private bool _busy => _checking || _deleting;
+    private bool _busy => _loading || _checking || _deleting;
 
     private bool IsDone => Places.Count > _kept.Count && Places.Except(_kept).All(p => _results.GetValueOrDefault(p)?.State is PlaceState.Deleted or PlaceState.Kept);
 
@@ -207,7 +222,24 @@
         });
     }
 
-    protected override void OnInitialized() => _chosen.UnionWith(Places.Where(p => p.IsSuggested));
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // SQLite reads block, which would hold up the dialog.
+            Places = await Task.Run(Find);
+            _chosen.UnionWith(Places.Where(p => p.IsSuggested));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not list where to delete {Title}", Name);
+            _notListed = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
 
     private void Choose(DeletePlace place, bool on)
     {
@@ -218,11 +250,11 @@
     }
 
     /// <summary>Shows the list until it is closed, and says whether a check found something deleted.</summary>
-    public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, IReadOnlyList<DeletePlace> places)
+    public static async Task<bool> ShowAsync(IDialogService dialogs, string name, long bytes, Func<Task<List<DeletePlace>>> find)
     {
         var changed = false;
         var dialog = await dialogs.ShowAsync<DeleteDialog>("Delete",
-            new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Places, places }, { d => d.Changed, () => changed = true } },
+            new DialogParameters<DeleteDialog> { { d => d.Name, name }, { d => d.Bytes, bytes }, { d => d.Find, find }, { d => d.Changed, () => changed = true } },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
         await dialog.Result;
         return changed;

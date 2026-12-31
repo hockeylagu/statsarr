@@ -239,4 +239,18 @@ public class AllocationVerifierTests
         await verifier.VerifyAsync([movie], CancellationToken.None);
         Assert.Equal(4096L, movie.VerifiedBytes);
     }
+
+    [Theory]
+    [InlineData("/data/tv/Show/one.mkv", @"\\nas\media\TV\show\One.mkv", 3)]
+    [InlineData("one.mkv", "/a//b/one.mkv/", 1)]
+    [InlineData("/b/one.mkv", "b/one.mkv", 2)]
+    [InlineData("/b/one.mkv", "/b/phone.mkv", 0)]
+    [InlineData("", "", 0)]
+    public void PathsAreComparedFromTheEnd(string a, string b, int same)
+    {
+        Assert.Equal(same, AllocationVerifier.ScanIndex.SharedEnd(a, b));
+        Assert.Equal(same, AllocationVerifier.ScanIndex.SharedEnd(b, a));
+        // Only when the whole path is the end of the other one.
+        Assert.Equal(same > 0 && a.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Length == same, AllocationVerifier.ScanIndex.EndsWith(b, a));
+    }
 }

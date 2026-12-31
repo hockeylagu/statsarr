@@ -46,6 +46,26 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         await db.SaveChangesAsync(ct);
     }
 
+    // Without the revision: matches that are calculated right now keep their links, and their key names the choices they used.
+    public async Task MarkChoicesStaleAsync(CancellationToken ct = default)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        if (db.Database.IsRelational())
+        {
+            await db.AppConfigs.Where(c => c.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(c => c.MatchesStateKey, ""), ct);
+            return;
+        }
+        if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
+        config.MatchesStateKey = "";
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<bool> AreLinksFreshAsync(CancellationToken ct = default)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        return await db.AppConfigs.AnyAsync(c => c.Id == 1 && !c.MatchesStale && c.MatchesComputedAtUtc != null, ct);
+    }
+
     public async Task<long> GetRevisionAsync(CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
@@ -156,25 +176,33 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
 
         if (rows.Count == 0) return [];
 
+        // Most rows of these three belong to no match.
+        var radarrHistoryIds = Ids(r => r.RadarrHistoryId);
+        var sonarrHistoryIds = Ids(r => r.SonarrHistoryId);
+        var torrentFileIds = Ids(r => r.TorrentFileId);
+        int[] Ids(Func<MatchedMediaRecord, int?> id) => rows.Select(id).OfType<int>().Distinct().ToArray();
+
         // Load referenced entity tables concurrently
+        var radarrTask = LoadDictAsync(db => db.RadarrInstances.AsNoTracking(), x => x.Id, ct);
+        var sonarrTask = LoadDictAsync(db => db.SonarrInstances.AsNoTracking(), x => x.Id, ct);
         var plexMoviesTask = LoadDictAsync(db => db.PlexMovieRecords.AsNoTracking(), x => x.Id, ct);
         var plexMovieFilesTask = LoadDictAsync(db => db.PlexMovieFileRecords.AsNoTracking(), x => x.Id, ct);
         var plexEpisodesTask = LoadDictAsync(db => db.PlexEpisodeRecords.AsNoTracking(), x => x.Id, ct);
         var plexEpisodeFilesTask = LoadDictAsync(db => db.PlexEpisodeFileRecords.AsNoTracking(), x => x.Id, ct);
-        var radarrMoviesTask = LoadDictAsync(db => db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance), x => x.Id, ct);
-        var radarrHistoryTask = LoadDictAsync(db => db.RadarrHistoryRecords.AsNoTracking().Include(h => h.RadarrInstance), x => x.Id, ct);
-        var sonarrSeriesTask = LoadDictAsync(db => db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance), x => x.Id, ct);
+        var radarrMoviesTask = LoadDictAsync(db => db.RadarrMovieRecords.AsNoTracking(), x => x.Id, ct);
+        var radarrHistoryTask = LoadDictAsync(db => db.RadarrHistoryRecords.AsNoTracking().Where(h => EF.Parameter(radarrHistoryIds).Contains(h.Id)), x => x.Id, ct);
+        var sonarrSeriesTask = LoadDictAsync(db => db.SonarrSeriesRecords.AsNoTracking(), x => x.Id, ct);
         var sonarrEpisodesTask = LoadDictAsync(db => db.SonarrEpisodeRecords.AsNoTracking(), x => x.Id, ct);
-        var sonarrHistoryTask = LoadDictAsync(db => db.SonarrHistoryRecords.AsNoTracking().Include(h => h.SonarrInstance), x => x.Id, ct);
+        var sonarrHistoryTask = LoadDictAsync(db => db.SonarrHistoryRecords.AsNoTracking().Where(h => EF.Parameter(sonarrHistoryIds).Contains(h.Id)), x => x.Id, ct);
         var torrentsTask = LoadDictAsync(db => db.TorrentRecords.AsNoTracking(), x => x.Id, ct);
-        var torrentFilesTask = LoadDictAsync(db => db.TorrentFileRecords.AsNoTracking(), x => x.Id, ct);
+        var torrentFilesTask = LoadDictAsync(db => db.TorrentFileRecords.AsNoTracking().Where(f => EF.Parameter(torrentFileIds).Contains(f.Id)), x => x.Id, ct);
         var tautulliTask = LoadDictAsync(db => db.TautulliHistoryRecords.AsNoTracking(), x => x.Id, ct);
         var seerTask = LoadDictAsync(db => db.SeerRequestRecords.AsNoTracking(), x => x.Id, ct);
 
         await Task.WhenAll(
             plexMoviesTask, plexMovieFilesTask, plexEpisodesTask, plexEpisodeFilesTask,
             radarrMoviesTask, radarrHistoryTask, sonarrSeriesTask, sonarrEpisodesTask, sonarrHistoryTask,
-            torrentsTask, torrentFilesTask, tautulliTask, seerTask);
+            torrentsTask, torrentFilesTask, tautulliTask, seerTask, radarrTask, sonarrTask);
 
         var plexMovies = await plexMoviesTask;
         var plexMovieFiles = await plexMovieFilesTask;
@@ -190,6 +218,12 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         var tautulli = await tautulliTask;
         var seer = await seerTask;
 
+        // One instance for all, where a join makes a new one for each row.
+        var (radarr, sonarr) = (await radarrTask, await sonarrTask);
+        foreach (var movie in radarrMovies.Values) movie.RadarrInstance = radarr.GetValueOrDefault(movie.RadarrInstanceId);
+        foreach (var item in radarrHistory.Values) item.RadarrInstance = radarr.GetValueOrDefault(item.RadarrInstanceId);
+        foreach (var show in sonarrSeries.Values) show.SonarrInstance = sonarr.GetValueOrDefault(show.SonarrInstanceId);
+        foreach (var item in sonarrHistory.Values) item.SonarrInstance = sonarr.GetValueOrDefault(item.SonarrInstanceId);
         foreach (var ep in sonarrEpisodes.Values)
             ep.Series = sonarrSeries.GetValueOrDefault(ep.SonarrSeriesRecordId);
 
@@ -258,12 +292,13 @@ public sealed class SqliteMatchStore(IDbContextFactory<AppDbContext> factory) : 
         return topLevel;
     }
 
-    private async Task<Dictionary<int, T>> LoadDictAsync<T>(Func<AppDbContext, IQueryable<T>> query, Func<T, int> keySelector, CancellationToken ct)
+    private async Task<Dictionary<int, T>> LoadDictAsync<T>(Func<AppDbContext, IQueryable<T>> query, Func<T, int> keySelector, CancellationToken ct) => await Task.Run(async () =>
     {
+        // SQLite reads on the thread that asks, so each table needs its own.
         using var db = await factory.CreateDbContextAsync(ct);
         var list = await query(db).ToListAsync(ct);
         return list.ToDictionary(keySelector);
-    }
+    }, ct);
 
     private static List<T> HydrateList<T>(string? json, Dictionary<int, T> lookup) where T : class
     {

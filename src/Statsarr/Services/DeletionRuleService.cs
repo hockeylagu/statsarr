@@ -61,6 +61,43 @@ public class DeletionRuleService : IDeletionRuleService
         return await _retentionPolicyService.GetPoliciesAsync(ct);
     }
 
+    public void ApplyChoices(List<MatchedMediaEntry> entries, IReadOnlyCollection<RetentionPolicyRecord> policies)
+    {
+        var todayLocal = DateOnly.FromDateTime(DateTime.Now);
+        var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
+            .ToLookup(x => x.Key, x => x.Policy, StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            entry.RetentionPolicy = RetentionPolicyType.Standard;
+            entry.RetentionKeepUntil = null;
+            entry.RetentionSource = string.Empty;
+            var matches = RetentionPolicyService.Identities(entry).Concat(RetentionPolicyService.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
+            foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
+            {
+                if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < todayLocal) continue;
+                // Downloaded again after it was marked, so someone wants it.
+                if (rec.Policy == RetentionPolicyType.Delete && entry.AddedDate > rec.UpdatedAt) continue;
+                if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
+                entry.RetentionPolicy = rec.Policy;
+                entry.RetentionKeepUntil = rec.KeepUntilDate;
+                entry.RetentionSource = string.IsNullOrWhiteSpace(rec.Notes) ? $"Manual ({rec.MediaType})" : rec.Notes;
+            }
+            var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
+            var source = entry.RadarrMovie is { } movie ? $"Radarr-{movie.RadarrInstanceId}" : $"Sonarr-{series?.SonarrInstanceId}";
+            var tags = entry.RadarrMovie?.TagIds ?? series?.TagIds;
+            foreach (var tag in (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (_options.RetentionTags.TryGetValue($"{source}-{tag}", out var label)
+                    && Enum.TryParse<RetentionPolicyType>(label, true, out var policy)
+                    && policy != RetentionPolicyType.KeepUntilDate && Strength(policy) > Strength(entry.RetentionPolicy))
+                {
+                    entry.RetentionPolicy = policy;
+                    entry.RetentionSource = $"{source} tag {tag}";
+                }
+            }
+        }
+    }
+
     public Task PopulateDeletionPrioritiesAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default) =>
         PopulateDeletionPrioritiesAsync(entries, verifyAllocation: true, ct);
 
@@ -93,9 +130,6 @@ public class DeletionRuleService : IDeletionRuleService
             .ToDictionary(g => g.Key, g => g.First().TautulliUsername, StringComparer.OrdinalIgnoreCase);
 
         var policies = await policiesTask;
-        var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
-            .ToLookup(x => x.Key, x => x.Policy, StringComparer.OrdinalIgnoreCase);
-
         var health = await healthTask;
         var failures = health?.Items.Where(i => i.State != SourceHealthState.Healthy).ToList() ?? [];
         // Files may have been linked or removed since an old scan, so it proves nothing about the space.
@@ -108,37 +142,11 @@ public class DeletionRuleService : IDeletionRuleService
                 || (now - config.TautulliLastSync.Value).TotalHours > _options.Hours("Tautulli");
         }
         var protectedTorrentHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ApplyChoices(entries, policies);
         foreach (var entry in entries)
         {
-            entry.RetentionPolicy = RetentionPolicyType.Standard;
-            entry.RetentionKeepUntil = null;
-            entry.RetentionSource = string.Empty;
             entry.IsSuggestedFavorite = false;
             entry.IsDeletionPausedDueToStaleSync = false;
-            var matches = RetentionPolicyService.Identities(entry).Concat(RetentionPolicyService.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
-            foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
-            {
-                if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < todayLocal) continue;
-                // Downloaded again after it was marked, so someone wants it.
-                if (rec.Policy == RetentionPolicyType.Delete && entry.AddedDate > rec.UpdatedAt) continue;
-                if (Strength(rec.Policy) <= Strength(entry.RetentionPolicy)) continue;
-                entry.RetentionPolicy = rec.Policy;
-                entry.RetentionKeepUntil = rec.KeepUntilDate;
-                entry.RetentionSource = string.IsNullOrWhiteSpace(rec.Notes) ? $"Manual ({rec.MediaType})" : rec.Notes;
-            }
-            var series = entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
-            var source = entry.RadarrMovie is { } movie ? $"Radarr-{movie.RadarrInstanceId}" : $"Sonarr-{series?.SonarrInstanceId}";
-            var tags = entry.RadarrMovie?.TagIds ?? series?.TagIds;
-            foreach (var tag in (tags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (_options.RetentionTags.TryGetValue($"{source}-{tag}", out var label)
-                    && Enum.TryParse<RetentionPolicyType>(label, true, out var policy)
-                    && policy != RetentionPolicyType.KeepUntilDate && Strength(policy) > Strength(entry.RetentionPolicy))
-                {
-                    entry.RetentionPolicy = policy;
-                    entry.RetentionSource = $"{source} tag {tag}";
-                }
-            }
             if (entry.IsPolicyProtected || RetentionPolicyService.IsAmbiguous(entry))
                 CollectTorrentHashes(entry, protectedTorrentHashes);
         }

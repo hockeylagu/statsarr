@@ -115,6 +115,7 @@ else if (_activity.Busy)
     private DiskLists _disk = DiskLists.Empty;
     private List<CleanedTitle> _cleaned = [];
     private bool _matchesLoaded;
+    private int _reloads;
 
     private DashboardPanel[] _panels = [];
     private DashboardPanel _sources = null!, _storage = null!, _library = null!, _matching = null!, _activity = null!;
@@ -151,10 +152,12 @@ else if (_activity.Busy)
             }),
             _matching = new("matching and cleanup", async () =>
             {
-                _disk = await Lists.LoadFilesAsync();
-                var matches = await MatchingService.GetMatchSummaryAsync();
-                _cleaned = await Cleanups.GetAsync();
-                _matches = matches;
+                var reload = _reloads;
+                // Not on the thread of the page, which answers clicks meanwhile.
+                var (disk, matches, cleaned) = await Task.Run(async () => (await Lists.LoadFilesAsync(), await MatchingService.GetMatchSummaryAsync(), await Cleanups.GetAsync()));
+                // These miss a choice made since, which would seem undone for a moment. The next load has it.
+                if (reload != _reloads && _matchesLoaded) return;
+                (_disk, _matches, _cleaned) = (disk, matches, cleaned);
                 _matchesLoaded = true;
             }),
             _activity = new("activity", async () =>
@@ -232,8 +235,10 @@ else if (_activity.Busy)
 
     private async Task ReloadMatches()
     {
-        while (_matching.Busy) await Task.Delay(100);
-        await Refresh(_matching);
+        var reload = ++_reloads;
+        while (_matching.Busy) await Task.Delay(50);
+        // A later one takes this change along.
+        if (reload == _reloads) await Refresh(_matching);
     }
 
     private async Task ChangePeriod(int days)

@@ -122,6 +122,32 @@ public class PlexTrashTests : IDisposable
         Assert.Empty(await ListAsync());
     }
 
+    [Fact]
+    public async Task MatchingComparesAgainOnlyAfterTheFilesChanged()
+    {
+        Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);
+        Assert.Single(await CheckAsync());
+        await _gone.CompareChangesAsync();
+        Assert.Single(await ListAsync());
+
+        // A new file of the scan.
+        Scanned("media/movies-4k/Heat (1995)/heat.2160p.mkv", 21);
+        await _gone.CompareChangesAsync();
+        Assert.Empty(await ListAsync());
+        await _gone.CompareChangesAsync();
+
+        // The scan lost all files, so nothing is known about this one.
+        Movie("Alien", "movies/Alien (1979)/alien.mkv", 23, onDisk: false);
+        Assert.Single(await CheckAsync());
+        using (var db = Db())
+        {
+            db.FileRecords.RemoveRange(db.FileRecords);
+            db.SaveChanges();
+        }
+        await _gone.CompareChangesAsync();
+        Assert.Empty(await ListAsync());
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]

@@ -18,6 +18,30 @@ public class GoneFiles(IDbContextFactory<AppDbContext> factory)
     /// <param name="removed">Files that are known to have left the disk now.</param>
     public Task CompareAsync(IReadOnlyCollection<string>? removed = null, CancellationToken ct = default) => Task.Run(() => CheckCoreAsync(removed, false, ct), ct);
 
+    // The files as they were when nothing was left to change.
+    private volatile string? _compared;
+
+    /// <summary>Like <see cref="CompareAsync"/>, but only after a scan, a sync or a deletion changed the files. A mark does not.</summary>
+    public async Task CompareChangesAsync(CancellationToken ct = default)
+    {
+        var before = await StateAsync(ct);
+        if (before == _compared) return;
+        await CompareAsync(ct: ct);
+        // It may have changed the files itself, or something else did meanwhile.
+        _compared = await StateAsync(ct) == before ? before : null;
+    }
+
+    private Task<string> StateAsync(CancellationToken ct) => Task.Run(async () =>
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        var syncs = await db.AppConfigs.Where(c => c.Id == 1).Select(c => new { c.PlexLastSync, c.FileScannerLastSync }).FirstOrDefaultAsync(ct);
+        var folders = await db.PlexLibraryRecords.OrderBy(l => l.Id).Select(l => l.LibraryKey + l.Folders).ToListAsync(ct);
+        var files = await db.FileRecords.GroupBy(f => f.LastScanned == FileRecord.Gone).OrderBy(g => g.Key).Select(g => new { g.Key, Count = g.Count(), Last = g.Max(f => f.Id), Size = g.Sum(f => f.Size) }).ToListAsync(ct);
+        var movies = await db.PlexMovieFileRecords.GroupBy(f => f.IsGone).OrderBy(g => g.Key).Select(g => new { g.Key, Count = g.Count(), Last = g.Max(f => f.Id), Size = g.Sum(f => f.Size) }).ToListAsync(ct);
+        var episodes = await db.PlexEpisodeFileRecords.GroupBy(f => f.IsGone).OrderBy(g => g.Key).Select(g => new { g.Key, Count = g.Count(), Last = g.Max(f => f.Id), Size = g.Sum(f => f.Size) }).ToListAsync(ct);
+        return string.Join('|', [$"{syncs?.PlexLastSync:O} {syncs?.FileScannerLastSync:O}", .. folders, .. files.Concat(movies).Concat(episodes)]);
+    }, ct);
+
     private async Task<HashSet<string>> CheckCoreAsync(IReadOnlyCollection<string>? removed, bool lookOnDisk, CancellationToken ct)
     {
         using var db = await factory.CreateDbContextAsync(ct);

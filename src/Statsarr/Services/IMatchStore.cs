@@ -7,6 +7,10 @@ public interface IMatchStore
 {
     void MarkStale();
     Task MarkStaleAsync(CancellationToken ct = default);
+    /// <summary>A mark or keep changed. The scores have to be calculated again, but which files and torrents belong to a title stays as it is.</summary>
+    Task MarkChoicesStaleAsync(CancellationToken ct = default) => MarkStaleAsync(ct);
+    /// <summary>Whether nothing but marks and keeps changed since the matches were calculated.</summary>
+    Task<bool> AreLinksFreshAsync(CancellationToken ct = default) => Task.FromResult(false);
     Task<bool> IsFreshAsync(string stateKey, CancellationToken ct = default);
     /// <summary>What <see cref="SaveAsync"/> needs to know whether something changed since the matches were started.</summary>
     Task<long> GetRevisionAsync(CancellationToken ct = default);

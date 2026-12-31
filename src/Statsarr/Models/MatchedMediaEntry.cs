@@ -132,6 +132,14 @@ public class MatchedMediaEntry
 
     public RetentionPolicyType RetentionPolicy { get; set; } = RetentionPolicyType.Standard;
     public DateOnly? RetentionKeepUntil { get; set; }
+    /// <summary>It shows a choice that was just made, and the rest is not calculated again yet.</summary>
+    public bool JustDecided { get; private set; }
+    /// <summary>Shows a choice at once, until the title is loaded again.</summary>
+    public void Decide(RetentionPolicyType policy, DateOnly? until = null)
+    {
+        if (policy == RetentionPolicy) return;
+        (RetentionPolicy, RetentionKeepUntil, JustDecided) = (policy, until, true);
+    }
     public string RetentionSource { get; set; } = string.Empty;
     public bool IsSuggestedFavorite { get; set; }
     public bool IsDeletionPausedDueToStaleSync { get; set; }

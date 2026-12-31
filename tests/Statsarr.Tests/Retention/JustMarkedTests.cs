@@ -29,6 +29,23 @@ public class JustMarkedTests
     }
 
     [Fact]
+    public void AMarkThatIsShownAtOnceKeepsItsPlaceToo()
+    {
+        var (row, old) = (Row("a", 3), Row("old", 4, RetentionPolicyType.Delete));
+        row.Decide(RetentionPolicyType.Delete);
+        old.Decide(RetentionPolicyType.Delete);
+        Assert.True(row.JustDecided);
+        Assert.False(old.JustDecided);
+
+        var (loaded, oldLoaded) = (Row("a", 0, RetentionPolicyType.Delete), Row("old", 1, RetentionPolicyType.Delete));
+        var kept = new JustMarked();
+        kept.Update(JustMarked.Unmarked([row, old]), [loaded, oldLoaded]);
+        Assert.True(kept.Contains(loaded));
+        Assert.Equal(3, loaded.CleanupRank);
+        Assert.False(kept.Contains(oldLoaded));
+    }
+
+    [Fact]
     public void OtherFiltersStartOver()
     {
         var kept = new JustMarked();

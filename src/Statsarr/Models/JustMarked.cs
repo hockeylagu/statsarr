@@ -17,9 +17,9 @@ public sealed class JustMarked
 
     public void Clear() => _ranks.Clear();
 
-    /// <summary>The listed rows that can still be marked, with their place. Take it before the rows are loaded again.</summary>
+    /// <summary>The listed rows that were not marked when they were loaded, with their place. Take it before the rows are loaded again.</summary>
     public static Dictionary<(string, string), int> Unmarked(IEnumerable<MatchedMediaEntry> listed) =>
-        listed.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete).DistinctBy(KeyOf).ToDictionary(KeyOf, r => r.CleanupRank);
+        listed.Where(r => r.RetentionPolicy != RetentionPolicyType.Delete || r.JustDecided).DistinctBy(KeyOf).ToDictionary(KeyOf, r => r.CleanupRank);
 
     /// <summary>Remembers which of the listed rows are marked now, and gives them their earlier place.</summary>
     public void Update(Dictionary<(string, string), int> unmarked, IEnumerable<MatchedMediaEntry> rows)

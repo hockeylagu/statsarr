@@ -103,28 +103,42 @@ public class MediaMatchingService : IMediaMatchingService
 
     public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default)
     {
-        if (_matchStore != null)
+        if (_matchStore == null) return await ComputeMatchesAsync(ct);
+        return await UpdateAsync(_matchStore, ct) ?? await _matchStore.LoadHydratedAsync(ct);
+    }
+
+    public async Task<List<MatchedMediaEntry>> GetLinkedMediaAsync(CancellationToken ct = default)
+    {
+        if (_matchStore == null || _retentionPolicyService == null || !await _matchStore.AreLinksFreshAsync(ct)) return await GetMatchedMediaAsync(ct);
+        var entries = await _matchStore.LoadHydratedAsync(ct);
+        _deletionRuleService.ApplyChoices(entries, await _retentionPolicyService.GetPoliciesAsync(ct));
+        return entries;
+    }
+
+    // Several pages can ask at once, and the first one does it for all.
+    private static readonly SemaphoreSlim Calculating = new(1, 1);
+
+    /// <summary>Calculates the matches again when they are out of date. Null when they were not, or not any more.</summary>
+    private async Task<List<MatchedMediaEntry>?> UpdateAsync(IMatchStore store, CancellationToken ct)
+    {
+        if (await store.IsFreshAsync(await BuildStateKeyAsync(ct), ct)) return null;
+        await Calculating.WaitAsync(ct);
+        try
         {
             var stateKey = await BuildStateKeyAsync(ct);
-            if (await _matchStore.IsFreshAsync(stateKey, ct))
-            {
-                _logger.LogDebug("Loading hydrated media matches from SQLite store.");
-                return await _matchStore.LoadHydratedAsync(ct);
-            }
-
-            return await ComputeAndSaveAsync(stateKey, ct);
+            return await store.IsFreshAsync(stateKey, ct) ? null : await ComputeAndSaveAsync(stateKey, ct);
         }
-
-        return await ComputeMatchesAsync(ct);
+        finally
+        {
+            Calculating.Release();
+        }
     }
 
     public async Task<List<MatchedMediaRecord>> GetMatchSummaryAsync(CancellationToken ct = default)
     {
         if (_matchStore != null)
         {
-            var stateKey = await BuildStateKeyAsync(ct);
-            if (!await _matchStore.IsFreshAsync(stateKey, ct)) await ComputeAndSaveAsync(stateKey, ct);
-
+            await UpdateAsync(_matchStore, ct);
             return await _matchStore.LoadTopLevelAsync(ct);
         }
 
@@ -169,10 +183,7 @@ public class MediaMatchingService : IMediaMatchingService
 
     public async Task<bool> UpdateMatchesAsync(CancellationToken ct = default)
     {
-        var stateKey = await BuildStateKeyAsync(ct);
-        if (_matchStore == null || await _matchStore.IsFreshAsync(stateKey, ct)) return false;
-        await ComputeAndSaveAsync(stateKey, ct);
-        return true;
+        return _matchStore != null && await UpdateAsync(_matchStore, ct) != null;
     }
 
     private async Task<List<MatchedMediaEntry>> ComputeAndSaveAsync(string stateKey, CancellationToken ct)
@@ -182,7 +193,7 @@ public class MediaMatchingService : IMediaMatchingService
         if (_matchStore == null) return computed;
         await _matchStore.SaveAsync(computed, stateKey, revision, ct);
         // Something changed since, such as a mark. The next calculation has it.
-        if (_cleanups == null || await _matchStore.GetRevisionAsync(ct) != revision) return computed;
+        if (_cleanups == null || await _matchStore.GetRevisionAsync(ct) != revision || await BuildStateKeyAsync(ct) != stateKey) return computed;
         try
         {
             await _cleanups.UpdateAsync(computed, ct);
@@ -219,7 +230,7 @@ public class MediaMatchingService : IMediaMatchingService
             try
             {
                 // This runs after quick syncs and marks too, so it must not wake the disks.
-                await _goneFiles.CompareAsync(ct: ct);
+                await _goneFiles.CompareChangesAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -227,17 +238,18 @@ public class MediaMatchingService : IMediaMatchingService
             }
         }
 
-        // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers)
-        var radarrLookupTask = _radarrService.GetMovieFileLookupAsync(ct);
-        var sonarrLookupTask = _sonarrService.GetEpisodeFileLookupAsync(ct);
-        var plexMoviesTask = _plexService.GetMovieRecordsAsync(ct);
-        var plexEpisodesTask = _plexService.GetEpisodeRecordsAsync(ct: ct);
-        var tautulliHistoryTask = _tautulliService.GetHistoryRecordsAsync(ct);
-        var torrentsTask = _qbitService.GetTorrentsAsync(ct);
-        var torrentFilesTask = _qbitService.GetTorrentFileRecordsAsync(ct);
-        var seerRequestsTask = _seerService.GetRequestRecordsAsync(ct);
-        var manualMatchesTask = _manualMatchService.GetManualMatchesAsync(ct);
-        var plexShowsTask = _plexService.GetShowRecordsAsync(ct);
+        // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers).
+        // SQLite reads on the thread that asks, so each needs its own.
+        var radarrLookupTask = Task.Run(() => _radarrService.GetMovieFileLookupAsync(ct), ct);
+        var sonarrLookupTask = Task.Run(() => _sonarrService.GetEpisodeFileLookupAsync(ct), ct);
+        var plexMoviesTask = Task.Run(() => _plexService.GetMovieRecordsAsync(ct), ct);
+        var plexEpisodesTask = Task.Run(() => _plexService.GetEpisodeRecordsAsync(ct: ct), ct);
+        var tautulliHistoryTask = Task.Run(() => _tautulliService.GetHistoryRecordsAsync(ct), ct);
+        var torrentsTask = Task.Run(() => _qbitService.GetTorrentsAsync(ct), ct);
+        var torrentFilesTask = Task.Run(() => _qbitService.GetTorrentFileRecordsAsync(ct), ct);
+        var seerRequestsTask = Task.Run(() => _seerService.GetRequestRecordsAsync(ct), ct);
+        var manualMatchesTask = Task.Run(() => _manualMatchService.GetManualMatchesAsync(ct), ct);
+        var plexShowsTask = Task.Run(() => _plexService.GetShowRecordsAsync(ct), ct);
 
         await Task.WhenAll(
             radarrLookupTask,

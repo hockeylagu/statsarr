@@ -263,6 +263,7 @@
             // Shown at once, while the suggestions are calculated again.
             foreach (var part in items.SelectMany(i => i.Parts)) part.RetentionPolicy = delete ? RetentionPolicyType.Delete : RetentionPolicyType.Standard;
             Summarize();
+            _marking = false;
             await OnChanged.InvokeAsync();
         }
         finally
@@ -277,12 +278,11 @@
         _deleting = true;
         try
         {
-            var places = await Links.WhereToDeleteAsync(item, await MatchingService.GetMatchedMediaAsync());
-            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, places)) await OnChanged.InvokeAsync();
+            if (await DeleteDialog.ShowAsync(Dialogs, item.Name, item.Size, async () => await Links.WhereToDeleteAsync(item, await MatchingService.GetLinkedMediaAsync()))) await OnChanged.InvokeAsync();
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Could not list where to delete {Title}, or reload it", item.Row.FileName);
+            Logger.LogError(ex, "Could not reload the lists after deleting {Title}", item.Row.FileName);
             Snackbar.Add($"Could not refresh {item.Name}. Try again.", Severity.Error);
         }
         finally

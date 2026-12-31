@@ -44,34 +44,37 @@
     private Task MarkAsync()
     {
         var titles = _open;
-        return ChangeAsync(Name(titles), $"Marked {Name(titles)} for deletion", async () =>
+        return ChangeAsync(titles, $"Marked {Name(titles)} for deletion", async () =>
         {
             foreach (var row in titles.SelectMany(t => Decisions.MarkRows(t, PartsOf(t)))) await Policies.MarkForDeletionAsync(row);
-        });
+        }, RetentionPolicyType.Delete);
     }
 
     private Task UnmarkAsync()
     {
         var titles = _marked;
-        return ChangeAsync(Name(titles), $"Unmarked {Name(titles)}", () => Policies.UnmarkAsync(Decisions.Records(titles.SelectMany(PartsOf))));
+        return ChangeAsync(titles, $"Unmarked {Name(titles)}", () => Policies.UnmarkAsync(Decisions.Records(titles.SelectMany(PartsOf))), RetentionPolicyType.Standard);
     }
 
     private async Task KeepAsync()
     {
         var titles = _open;
         if (await KeepDialog.ShowAsync(Dialogs, Name(titles)) is not { } choice) return;
-        await ChangeAsync(Name(titles), $"Kept {Name(titles)}", async () =>
+        await ChangeAsync(titles, $"Kept {Name(titles)}", async () =>
         {
             foreach (var row in titles.SelectMany(t => Decisions.KeepRows(t, PartsOf(t)))) await Policies.KeepAsync(row, choice.Reason, choice.Until);
-        });
+        }, choice.Until == null ? RetentionPolicyType.KeepForever : RetentionPolicyType.KeepUntilDate, choice.Until);
     }
 
-    private async Task ChangeAsync(string what, string done, Func<Task> change)
+    private async Task ChangeAsync(List<MatchedMediaEntry> titles, string done, Func<Task> change, RetentionPolicyType policy, DateOnly? until = null)
     {
         _busy = true;
         try
         {
-            if (await Choices.ChangeAsync(what, done, change)) await OnChanged.InvokeAsync();
+            var shown = titles.Concat(titles.SelectMany(PartsOf)).ToList();
+            if (!await Choices.ChangeAsync(Name(titles), done, change)) return;
+            foreach (var row in shown) row.Decide(policy, until);
+            await OnChanged.InvokeAsync();
         }
         finally
         {

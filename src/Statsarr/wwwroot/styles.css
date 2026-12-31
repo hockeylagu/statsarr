@@ -62,6 +62,15 @@
     border-top: 1px solid var(--mud-palette-lines-default);
 }
 
+.delete-loading {
+    min-height: 190px;
+}
+
+/* The first folder of a list of files. What is above it brings its own line. */
+.long-list > :first-child > .panel-row {
+    border-top: 0;
+}
+
 .panel-row > strong {
     flex: none;
 }
