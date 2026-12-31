@@ -22,7 +22,9 @@ public abstract class GroupScoresTestBase : IDisposable
         e.IsSuggestedFavorite, e.IsDeletionPausedDueToStaleSync, e.IsDropped, e.ShouldUnmonitor
     });
 
-    protected async Task<List<string>> NowAsync() => [.. (await _library.Matching.GetMatchedMediaAsync()).Select(Text).Order(StringComparer.Ordinal)];
+    protected async Task<List<string>> NowAsync() => Texts(await _library.Matching.GetMatchedMediaAsync());
+
+    private static List<string> Texts(IEnumerable<MatchedMediaEntry> titles) => [.. titles.Select(Text).Order(StringComparer.Ordinal)];
 
     protected async Task<List<string>> RowsAsync() => [.. (await _library.Matching.GetMatchSummaryAsync())
         .Select(r => JsonSerializer.Serialize(new { r.StableKey, r.FileName, r.Title, r.TotalSize, r.VerifiedBytes, r.DeletionScore, r.DeletionLevel, r.DeletionRule, r.TopDeletionReason, r.RetentionPolicy, r.RetentionKeepUntil, r.IsPolicyProtected, r.ShouldUnmonitor }))
@@ -39,9 +41,8 @@ public abstract class GroupScoresTestBase : IDisposable
 
     protected Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new DashboardInsights(_library.Factory, _library.Health.Object).LoadNextSeasonsAsync();
 
-    protected async Task<string> NextSeasonsAsync()
+    private static string Texts(List<MonitoringItem> stop, List<MonitoringItem> start)
     {
-        var (stop, start) = await LoadNextAsync();
         static string Text(MonitoringItem i) => $"{i.Title}|{i.Series?.Id}|{i.When}|{i.Progress}|{i.Reason}|{i.NextAirs}";
         return string.Join("\n", stop.Select(Text).Append("start").Concat(start.Select(Text)));
     }
@@ -49,16 +50,17 @@ public abstract class GroupScoresTestBase : IDisposable
     /// <returns>The titles as they are now, which are the same as after a full calculation.</returns>
     protected async Task<List<string>> CheckAsync()
     {
-        var (now, rows, next) = (await NowAsync(), await RowsAsync(), await NextSeasonsAsync());
+        var (now, rows, before) = (await NowAsync(), await RowsAsync(), await LoadNextAsync());
         await _library.Store.MarkStaleAsync();
-        Assert.Equal(await NowAsync(), now);
-        Assert.Equal(await NextSeasonsAsync(), next);
-        // The same as from the titles themselves.
         var all = await _library.Matching.GetMatchedMediaAsync();
-        Assert.Equal(Listed(all), Listed(await _library.Matching.GetLibraryAsync()));
-        Assert.Equal(MonitoringItem.ToStop(all, DateTime.UtcNow).Select(i => (i.Title, i.Progress, i.SeasonSize)), (await LoadNextAsync()).Stop.Select(i => (i.Title, i.Progress, i.SeasonSize)));
-        Assert.Equal(MonitoringItem.ToStart(all, DateTime.UtcNow).Select(i => (i.Title, i.Reason, i.SeasonSize)), (await LoadNextAsync()).Start.Select(i => (i.Title, i.Reason, i.SeasonSize)));
+        var (stop, start) = await LoadNextAsync();
+        Assert.Equal(Texts(all), now);
+        Assert.Equal(Texts(stop, start), Texts(before.Stop, before.Start));
         Assert.Equal(await RowsAsync(), rows);
+        // The same as from the titles themselves.
+        Assert.Equal(Listed(all), Listed(await _library.Matching.GetLibraryAsync()));
+        Assert.Equal(MonitoringItem.ToStop(all, DateTime.UtcNow).Select(i => (i.Title, i.Progress, i.SeasonSize)), stop.Select(i => (i.Title, i.Progress, i.SeasonSize)));
+        Assert.Equal(MonitoringItem.ToStart(all, DateTime.UtcNow).Select(i => (i.Title, i.Reason, i.SeasonSize)), start.Select(i => (i.Title, i.Reason, i.SeasonSize)));
         return now;
     }
 

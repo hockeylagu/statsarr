@@ -12,6 +12,8 @@ namespace Statsarr.Tests.TestSupport;
 /// </summary>
 internal sealed class TestLibrary : IDisposable
 {
+    /// <summary>Not 1, like in the tests that sync. All tests share the turns of an app, so a change here would find it syncing.</summary>
+    private const int Arr = 100;
     private readonly string _file = Path.GetTempFileName();
 
     public TestDbContextFactory Factory { get; }
@@ -55,8 +57,8 @@ internal sealed class TestLibrary : IDisposable
         using var db = Factory.CreateDbContext();
         var config = db.AppConfigs.FirstOrDefault(c => c.Id == 1) ?? db.AppConfigs.Add(new AppConfig { Id = 1 }).Entity;
         (config.RootScanFolder, config.FileScannerLastSync, config.HistoryImported) = ("/data", DateTime.UtcNow, true);
-        db.RadarrInstances.Add(new() { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
-        db.SonarrInstances.Add(new() { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
+        db.RadarrInstances.Add(new() { Id = Arr, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
+        db.SonarrInstances.Add(new() { Id = Arr, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
         db.QbittorrentInstances.Add(new() { Id = 1, Name = "qBittorrent", Url = "http://qbit" });
 
         long size = 20_000_000_000;
@@ -76,7 +78,7 @@ internal sealed class TestLibrary : IDisposable
         {
             db.PlexMovieRecords.Add(new() { PlexKey = plexKey, Title = title, Year = 2000 + tmdb, TmdbId = tmdb, LibraryKey = "1", AddedAt = Ago(added), MediaFiles = [new() { FilePath = $"/data/movies/{title}/{name}", Size = bytes }] });
             Scan($"/data/movies/{title}/{name}", bytes, links);
-            if (inRadarr) db.RadarrMovieRecords.Add(new() { RadarrInstanceId = 1, RadarrMovieId = tmdb, Title = title, Year = 2000 + tmdb, TmdbId = tmdb, Monitored = tmdb % 2 == 0, Path = $"/data/movies/{title}", FilePath = $"/data/movies/{title}/{name}", FileId = tmdb });
+            if (inRadarr) db.RadarrMovieRecords.Add(new() { RadarrInstanceId = Arr, RadarrMovieId = tmdb, Title = title, Year = 2000 + tmdb, TmdbId = tmdb, Monitored = tmdb % 2 == 0, Path = $"/data/movies/{title}", FilePath = $"/data/movies/{title}/{name}", FileId = tmdb });
         }
 
         Movie("Alone", 1, "Alone.2001.mkv", ++size, 1000, "m1");
@@ -100,7 +102,7 @@ internal sealed class TestLibrary : IDisposable
         {
             var show = $"s{tvdb}";
             db.PlexShowRecords.Add(new() { PlexKey = show, Title = title, TvdbId = tvdb, LibraryKey = "2" });
-            var series = !inSonarr ? null : db.SonarrSeriesRecords.Add(new() { SonarrInstanceId = 1, SonarrSeriesId = tvdb, TvdbId = tvdb, Title = title, Path = $"/data/tv/{title}", Monitored = continuing && monitored, Status = continuing ? "continuing" : "ended" }).Entity;
+            var series = !inSonarr ? null : db.SonarrSeriesRecords.Add(new() { SonarrInstanceId = Arr, SonarrSeriesId = tvdb, TvdbId = tvdb, Title = title, Path = $"/data/tv/{title}", Monitored = continuing && monitored, Status = continuing ? "continuing" : "ended" }).Entity;
             db.SaveChanges();
             for (int season = 1; season <= seasons + (missing ? 1 : 0); season++)
             {
