@@ -4,6 +4,8 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
 ### Changed
 
 - **Cleaned up** moved from **Free up space** to **Activity**. It has the titles and freed space of the chosen period, and its list is under **Details** with the others. A title whose files are still on disk stays on top, whatever the period.
@@ -414,7 +416,8 @@ First public release.
 - Matching of Plex titles with Radarr, Sonarr and torrents, including cross-seeds and hardlinks.
 - Docker image and Unraid template, with a database backup before each update that changes it.
 
-[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/hockeylagu/statsarr/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/hockeylagu/statsarr/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/hockeylagu/statsarr/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/hockeylagu/statsarr/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/hockeylagu/statsarr/compare/v0.4.1...v0.4.2
