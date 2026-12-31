@@ -1,8 +1,3 @@
-#dotnet-compile-error:empty {
-    visibility: hidden;
-    display: none;
-}
-
 /* File names and paths have no spaces to wrap at. */
 .break-any {
     overflow-wrap: anywhere;
@@ -386,8 +381,8 @@ body.scroll-locked { padding-right: 0; }
 }
 
 /* The boxes to select titles are only there while selecting. */
-.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-head .mud-table-cell:nth-child(2),
-.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-row.cleanup-row > .mud-table-cell:nth-child(2) {
+.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-head .mud-table-cell:has(.mud-checkbox),
+.cleanup-grid.mud-data-grid:not(.selecting) .mud-table-row.cleanup-row > .mud-table-cell:has(.mud-checkbox) {
     display: none !important;
 }
 
@@ -591,7 +586,7 @@ h1:focus {
         content: none;
     }
 
-    .mud-data-grid .files-row > .mud-table-cell.mud-table-cell:nth-child(3) {
+    .mud-data-grid .files-row > .mud-table-cell.mud-table-cell.cell-answer {
         align-self: center;
     }
 
@@ -606,23 +601,22 @@ h1:focus {
     }
 
     /* The arrow, or the box to select a title in its place. */
-    .mud-data-grid .match-row > .mud-table-cell:nth-child(1),
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(2) {
+    .mud-data-grid .match-row > .mud-table-cell.cell-open,
+    .mud-data-grid .cleanup-row > .mud-table-cell:has(.mud-checkbox) {
         display: block !important;
         grid-area: 1 / 1 / 3 / 2;
     }
 
-    .mud-data-grid .files-row > .mud-table-cell:nth-child(1) {
+    .mud-data-grid .files-row > .mud-table-cell.cell-open {
         grid-area: 1 / 1;
     }
 
-    .mud-data-grid.selecting .mud-table-row.cleanup-row > .mud-table-cell:nth-child(1) {
+    .mud-data-grid.selecting .mud-table-row.cleanup-row > .mud-table-cell.cell-open {
         display: none !important;
     }
 
     /* The title. */
-    .mud-data-grid .files-row > .mud-table-cell:nth-child(2),
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(3) {
+    .mud-data-grid .match-row > .mud-table-cell.cell-title {
         display: block !important;
         grid-area: 1 / 2 / 2 / 4;
     }
@@ -636,8 +630,7 @@ h1:focus {
     }
 
     /* The status or the answer. */
-    .mud-data-grid .files-row > .mud-table-cell:nth-child(3),
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(7) {
+    .mud-data-grid .match-row > .mud-table-cell.cell-answer {
         display: block !important;
         grid-area: 1 / 4;
         align-self: start;
@@ -648,24 +641,24 @@ h1:focus {
     }
 
     /* The size, then how much of it was watched. */
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(6) {
+    .mud-data-grid .cleanup-row > .mud-table-cell.cell-size {
         display: block !important;
         grid-area: 2 / 2;
         color: var(--mud-palette-text-secondary);
     }
 
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(5) {
+    .mud-data-grid .cleanup-row > .mud-table-cell.cell-watched {
         display: block !important;
         grid-area: 2 / 3 / 3 / 5;
     }
 
-    .mud-data-grid .cleanup-row > .mud-table-cell:nth-child(5) .mud-typography::before {
+    .mud-data-grid .cleanup-row > .mud-table-cell.cell-watched .mud-typography::before {
         content: "· ";
         color: var(--mud-palette-text-secondary);
     }
 
     /* As wide as the box to select a title. It wins over the margin that the arrow has in a table. */
-    .match-row .mud-table-cell:nth-child(1) .mud-button-root {
+    .match-row .mud-table-cell.cell-open .mud-button-root {
         margin: 0 -6px !important;
         padding: 0;
     }

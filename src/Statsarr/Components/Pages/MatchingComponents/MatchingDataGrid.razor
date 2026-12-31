@@ -19,8 +19,8 @@
                  FixedHeader="true" ColumnResizeMode="ResizeMode.Column"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
-            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" InitialDirection="SortDirection.Ascending">
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" CellClass="cell-title" InitialDirection="SortDirection.Ascending">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
@@ -39,7 +39,7 @@
                     </MudStack>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.Status" Title="Status" Resizable="true">
+            <PropertyColumn Property="x => x.Status" Title="Status" Resizable="true" CellClass="cell-answer">
                 <CellTemplate>
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@GetStatusColor(context.Item.Status)">
                         @GetStatusLabel(context.Item.Status)
@@ -81,10 +81,10 @@ else
                  MultiSelection="true" SelectOnRowClick="false" SelectedItems="Selected" SelectedItemsChanged="SelectedChanged"
                  HierarchyVisibilityToggled="e => Remember(e.Item, e.Expanded)">
         <Columns>
-            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
+            <HierarchyColumn T="MatchedMediaEntry" InitiallyExpandedFunc="IsOpen" CellClass="cell-open"><CellTemplate><RowToggle Row="context" Name="@TitleRow.NameOf(context.Item)" /></CellTemplate></HierarchyColumn>
             @* Always here, because a column that comes later is put last. The style sheet hides it. *@
             <SelectColumn T="MatchedMediaEntry" Size="Size.Small" ShowInFooter="false" DisabledFunc="e => !CleanupTotals.CanSelect(e)" AriaLabelFunc="@(e => $"Select {TitleRow.NameOf(e)}")" />
-            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true">
+            <PropertyColumn Property="x => x.Title" Title="Title" Resizable="true" CellClass="cell-title">
                 <CellTemplate>
                     <MudStack Row="true" AlignItems="AlignItems.Center">
                         <MudText Typo="Typo.body2" Class="break-any file-name mr-2">
@@ -127,7 +127,7 @@ else
                     </span>
                 </CellTemplate>
             </TemplateColumn>
-            <PropertyColumn Property="x => x.WatchedPercent" Title="Watched" Resizable="true" HeaderClass="hide-below-small" CellClass="hide-below-small">
+            <PropertyColumn Property="x => x.WatchedPercent" Title="Watched" Resizable="true" HeaderClass="hide-below-small" CellClass="cell-watched hide-below-small">
                 <CellTemplate>
                     @if (context.Item.Watched is { Best: { } best } watched)
                     {
@@ -142,13 +142,13 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellStyle="white-space:nowrap">
+            <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellClass="cell-size" CellStyle="white-space:nowrap">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.DeletionLevel" Title="Delete it?" HeaderStyle="white-space:nowrap" Resizable="true" SortBy="x => -x.CleanupRank" InitialDirection="SortDirection.Descending">
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Delete it?" HeaderStyle="white-space:nowrap" Resizable="true" CellClass="cell-answer" SortBy="x => -x.CleanupRank" InitialDirection="SortDirection.Descending">
                 <CellTemplate>
                     @if (Verdict.InList(context.Item) is not { } answer)
                     {
