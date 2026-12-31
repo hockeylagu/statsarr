@@ -25,6 +25,8 @@ public interface IMatchStore
     /// <summary>Saves what changed in <paramref name="db"/>, and notes in the same transaction whose scores that changes.</summary>
     /// <param name="keys">The keys of the titles (<see cref="RetentionPolicyService"/>), or null for all of them.</param>
     Task SaveChoiceAsync(AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default);
+    /// <summary>Saves what changed in <paramref name="db"/>, and notes in the same transaction that other titles can belong together now.</summary>
+    Task SaveLinksAsync(AppDbContext db, CancellationToken ct = default);
     /// <summary>Read this before what is calculated, so a change made meanwhile is seen afterwards.</summary>
     Task<MatchState> GetStateAsync(CancellationToken ct = default);
     /// <summary>Replaces every title and score.</summary>

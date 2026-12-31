@@ -52,9 +52,8 @@ public class ManualMatchService : IManualMatchService
             db.ManualMatches.Add(match);
         }
 
-        await db.SaveChangesAsync(ct);
+        await _matchStore.SaveLinksAsync(db, ct);
         _logger.LogInformation("Matched by hand: {FileName} with {Match}", match.FileName, await DescribeAsync(db, match, ct));
-        await _matchStore.MarkStaleAsync(ct);
     }
 
     private static async Task<string> DescribeAsync(AppDbContext db, ManualMatch match, CancellationToken ct)
@@ -86,8 +85,7 @@ public class ManualMatchService : IManualMatchService
         {
             var fileName = match.FileName;
             db.ManualMatches.Remove(match);
-            await db.SaveChangesAsync(ct);
-            await _matchStore.MarkStaleAsync(ct);
+            await _matchStore.SaveLinksAsync(db, ct);
             _logger.LogInformation("Removed the match by hand of {FileName}", fileName);
         }
     }

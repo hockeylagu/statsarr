@@ -51,6 +51,14 @@ public sealed partial class SqliteMatchStore(IDbContextFactory<AppDbContext> fac
         await tx.CommitAsync(ct);
     }
 
+    public async Task SaveLinksAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await MarkStaleAsync(db, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     private static IQueryable<int> GroupsOf(AppDbContext db, IReadOnlyCollection<string> keys)
     {
         var all = keys.ToArray();

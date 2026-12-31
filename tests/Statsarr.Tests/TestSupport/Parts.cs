@@ -81,6 +81,7 @@ internal sealed class NoStore : IMatchStore
     public void MarkStale() { }
     public Task MarkStaleAsync(CancellationToken ct = default) => Task.CompletedTask;
     public Task SaveChoiceAsync(AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default) => db.SaveChangesAsync(ct);
+    public Task SaveLinksAsync(AppDbContext db, CancellationToken ct = default) => db.SaveChangesAsync(ct);
     public Task<MatchState> GetStateAsync(CancellationToken ct = default) => Task.FromResult(new MatchState(true, null, null, null, 0, 0, []));
     public Task SaveAsync(List<MatchedMediaEntry> entries, MatchState state, CancellationToken ct = default) => Task.CompletedTask;
     public Task SaveScoresAsync(List<MatchedMediaEntry> entries, MatchState state, bool all, CancellationToken ct = default) => throw new NotSupportedException();

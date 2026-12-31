@@ -281,8 +281,8 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
             db.ChangeTracker.DetectChanges();
             // A monitored episode without a file is a title of its own, so that can add or remove some.
             var changesTitles = db.ChangeTracker.Entries<SonarrEpisodeRecord>().Any(e => e.State == EntityState.Modified);
-            await matchStore.SaveChoiceAsync(db, [RetentionPolicyService.ShowKey(record)], ct);
-            if (changesTitles) await matchStore.MarkStaleAsync(ct);
+            if (changesTitles) await matchStore.SaveLinksAsync(db, ct);
+            else await matchStore.SaveChoiceAsync(db, [RetentionPolicyService.ShowKey(record)], ct);
         }
 
         var json = await Read();
