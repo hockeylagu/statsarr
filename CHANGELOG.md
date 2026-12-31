@@ -4,6 +4,11 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- While it deletes, the delete dialog shows a progress bar, the step it is at, and which app it is busy with.
+- **Delete** asks everything in one view. Tick **Delete for good** below the list, and **Delete** works. The button no longer moves.
+
 ### Fixed
 
 - **Free up space** no longer starts at the full width of the dashboard and then shrinks when **Next seasons** is loaded.

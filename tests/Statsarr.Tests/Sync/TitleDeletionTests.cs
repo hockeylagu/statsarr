@@ -101,6 +101,16 @@ public sealed class TitleDeletionTests : IDisposable
     }
 
     [Fact]
+    public async Task EachStepIsReportedBeforeItStarts_AndTheCheckIsTheLast()
+    {
+        _onChange = change => { if (change.Contains("/movie/5")) _answers.Remove("http://r1/api/v3/movie/5"); };
+        var steps = new List<(string Text, int Done, int Total, int Changes)>();
+        DeletePlace[] places = [Movie, Torrent("aa")];
+        await _deletion.DeleteAsync("Up", places, places, s => steps.Add((DeleteDialog.Describe(s), s.Done, s.Total, _changes.Count)));
+        Assert.Equal([("Deleting in Radarr (Movies)", 0, 3, 0), ("Deleting 1 torrent in qBittorrent", 1, 3, 1), ("Checking what is gone", 2, 3, 2)], steps);
+    }
+
+    [Fact]
     public async Task OneVersionTakesOnlyItsFile_SoTheOthersInTheFolderStay()
     {
         var version = Movie with { IsWhole = false };
@@ -382,6 +392,16 @@ public sealed class TitleDeletionTests : IDisposable
     [InlineData("Sonarr 4K", "Sonarr 4K")]
     [InlineData("TV", "Sonarr (TV)")]
     public void TheAppIsNamedOnce(string instance, string expected) => Assert.Equal(expected, DeleteDialog.NameOf(Show with { Name = instance }));
+
+    [Fact]
+    public void EachPlaceSaysWhatGoesThere()
+    {
+        Assert.Equal("Whole movie, with its folder", DeleteDialog.SummaryOf(Movie));
+        Assert.Equal("Only this file. The movie stays, unmonitored.", DeleteDialog.SummaryOf(Movie with { IsWhole = false }));
+        Assert.Equal("Whole show, with its folder", DeleteDialog.SummaryOf(Show with { Detail = "Whole show" }));
+        Assert.Equal("Only season 1, no longer monitored after", DeleteDialog.SummaryOf(FirstSeason with { Detail = "Only season 1" }));
+        Assert.Equal("Only these episodes, no longer monitored after", DeleteDialog.SummaryOf(FirstSeason));
+    }
 
     [Fact]
     public async Task FilesAreListedBelowTheirFolder_WithoutTheRoot()

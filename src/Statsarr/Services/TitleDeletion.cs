@@ -9,6 +9,13 @@ namespace Statsarr.Services;
 /// <summary>Nothing was deleted there, because it would not do what the person saw. The message says why.</summary>
 public sealed class DeletionStoppedException(string message) : InvalidOperationException(message);
 
+public enum DeletionStage { Waiting, Deleting, Checking, WaitingForFiles }
+
+/// <summary>What a deletion does now.</summary>
+/// <param name="Places">Those it is busy with.</param>
+/// <param name="Done">How many of the <paramref name="Total"/> steps are behind it.</param>
+public sealed record DeletionStep(DeletionStage Stage, IReadOnlyCollection<DeletePlace> Places, int Done, int Total);
+
 /// <summary>
 /// Deletes one title in the places someone chose and confirmed, through Radarr, Sonarr and qBittorrent. This can't be undone, so each app is
 /// first asked whether it still has what the person saw, and what is not certain is not deleted. <see cref="DeletionCheck"/> then says what is gone.
@@ -24,23 +31,42 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
     /// <param name="places">Everywhere the title is.</param>
     /// <param name="chosen">The ones to delete.</param>
+    /// <param name="onStep">Told at the start of each step.</param>
     /// <returns>The state of each place that was not kept, and whether something stored changed.</returns>
-    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> DeleteAsync(string title, IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen)
+    public async Task<(IReadOnlyDictionary<DeletePlace, PlaceResult> Results, bool Changed)> DeleteAsync(string title, IReadOnlyCollection<DeletePlace> places, IReadOnlyCollection<DeletePlace> chosen, Action<DeletionStep>? onStep = null)
     {
         var failed = new Dictionary<DeletePlace, string>();
         var notes = new Dictionary<DeletePlace, string>();
-        await Lock.WaitAsync();
+        var library = chosen.Where(p => p.App is "Radarr" or "Sonarr").ToList();
+        var torrents = chosen.Where(p => p.App == "qBittorrent").ToList();
+        var clients = torrents.GroupBy(p => p.InstanceId).Select(g => g.ToList()).ToList();
+        // The check is the last step.
+        var (done, total) = (0, library.Count + clients.Count + 1);
+        void Report(DeletionStage stage, IReadOnlyCollection<DeletePlace> busy) => onStep?.Invoke(new(stage, busy, done, total));
+
+        if (!await Lock.WaitAsync(0))
+        {
+            Report(DeletionStage.Waiting, []);
+            await Lock.WaitAsync();
+        }
         try
         {
-            foreach (var place in chosen.Where(p => p.App is "Radarr" or "Sonarr"))
+            foreach (var place in library)
+            {
+                Report(DeletionStage.Deleting, [place]);
                 await TryAsync(title, [place], failed, (db, ct) => place.App == "Radarr" ? DeleteMovieAsync(db, place, ct) : DeleteShowAsync(db, place, ct));
+                done++;
+            }
 
             // A torrent can be the last copy, so it stays when the library could not be deleted.
-            var torrents = chosen.Where(p => p.App == "qBittorrent").ToList();
             if (failed.Count > 0) foreach (var place in torrents) failed[place] = "Not deleted, because of the problem above";
             else
-                foreach (var group in torrents.GroupBy(p => p.InstanceId))
-                    await TryAsync(title, [.. group], failed, (db, ct) => DeleteTorrentsAsync(db, group.Key, [.. group], torrents, notes, ct));
+                foreach (var group in clients)
+                {
+                    Report(DeletionStage.Deleting, group);
+                    await TryAsync(title, group, failed, (db, ct) => DeleteTorrentsAsync(db, group[0].InstanceId, group, torrents, notes, ct));
+                    done++;
+                }
         }
         finally
         {
@@ -49,14 +75,17 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
 
         var kept = places.Where(p => p.CanDelete && !chosen.Contains(p)).ToList();
         var ask = places.Except(kept).ToList();
+        done = total - 1;
+        Report(DeletionStage.Checking, ask);
         var (checkedNow, changed) = await check.CheckAsync(ask);
         var results = checkedNow.ToDictionary();
         if (places.FirstOrDefault(p => p.App == DeletePlace.Files) is { } files)
         {
             for (var tries = 0; tries < 5 && failed.Count == 0 && results[files].State == PlaceState.Left && !StaysForTorrents(files, results[files], kept); tries++)
             {
+                Report(DeletionStage.WaitingForFiles, [files]);
                 await Task.Delay(Pause);
-                var (again, more) = await check.CheckAsync([files], library: chosen.Any(p => p.App is "Radarr" or "Sonarr"));
+                var (again, more) = await check.CheckAsync([files], library: library.Count > 0);
                 (results[files], changed) = (again[files], changed || more);
             }
         }

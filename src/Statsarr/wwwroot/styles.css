@@ -186,6 +186,10 @@
         top: var(--mud-appbar-height) !important;
     }
 
+    .delete-sure {
+        min-height: 44px;
+    }
+
     .long-list {
         max-height: 320px;
         overflow-y: auto;
