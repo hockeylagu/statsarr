@@ -17,7 +17,7 @@ public sealed record PlaceResult(PlaceState State, string Text = "");
 /// Asks each app whether one title is deleted, and nothing about the others. What is gone also leaves Statsarr, the way a sync would do it.
 /// </summary>
 public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClient radarr, ISonarrClient sonarr, IQbittorrentClient qbittorrent, IPlexClient plex,
-    ILogger<DeletionCheck> logger, IMatchStore? matchStore = null, IFileScannerService? scanner = null)
+    ILogger<DeletionCheck> logger, IMatchStore matchStore, IFileScannerService scanner)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
@@ -30,7 +30,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var changed = groups.Any(g => g.Changed);
         if (groups.SelectMany(g => g.Results).FirstOrDefault(r => r.Key.App == DeletePlace.Files) is { Key: { } files, Value: { State: PlaceState.Deleted or PlaceState.Left } onDisk })
             changed |= await Task.Run(() => UpdateFilesAsync([.. Lines(files.Parts).Except(onDisk.State == PlaceState.Left ? Lines(onDisk.Text) : [])], library ?? places.Any(p => p.App is "Radarr" or "Sonarr"), ct), ct);
-        if (changed && matchStore != null) await matchStore.MarkStaleAsync(ct);
+        if (changed) await matchStore.MarkStaleAsync(ct);
         return (groups.SelectMany(g => g.Results).ToDictionary(), changed);
     }
 
@@ -39,7 +39,7 @@ public class DeletionCheck(IDbContextFactory<AppDbContext> factory, IRadarrClien
     // Reads what became of the deleted files, so their space counts as free without a scan.
     private async Task<bool> UpdateFilesAsync(List<string> gone, bool library, CancellationToken ct)
     {
-        if (scanner == null || gone.Count == 0) return false;
+        if (gone.Count == 0) return false;
         // A scan that runs now finds it all itself.
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
         patience.CancelAfter(Patience);

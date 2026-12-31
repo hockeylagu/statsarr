@@ -17,12 +17,12 @@ public class QbittorrentService : IQbittorrentService
     private readonly IQbittorrentClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<QbittorrentService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public QbittorrentService(
         IQbittorrentClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<QbittorrentService> logger, IMatchStore? matchStore = null)
+        ILogger<QbittorrentService> logger, IMatchStore matchStore)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;

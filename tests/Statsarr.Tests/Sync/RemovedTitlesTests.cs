@@ -45,9 +45,9 @@ public class RemovedTitlesTests : IDisposable
     private AppDbContext Db() => _factory.CreateDbContext();
     public void Dispose() => _factory.Dispose();
 
-    private Task SyncShowsAsync() => new SonarrService(_sonarr.Object, _factory, NullLogger<SonarrService>.Instance).SyncInstanceAsync(1);
-    private Task SyncMoviesAsync() => new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance).SyncInstanceAsync(1);
-    private Task SyncRequestsAsync() => new SeerService(_seer.Object, _factory, NullLogger<SeerService>.Instance).SyncRequestsAsync();
+    private Task SyncShowsAsync() => new SonarrService(_sonarr.Object, _factory, NullLogger<SonarrService>.Instance, new NoStore()).SyncInstanceAsync(1);
+    private Task SyncMoviesAsync() => new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance, new NoStore()).SyncInstanceAsync(1);
+    private Task SyncRequestsAsync() => new SeerService(_seer.Object, _factory, NullLogger<SeerService>.Instance, new NoStore()).SyncRequestsAsync();
     private Task<List<RemovedTitle>> ListAsync() => new DashboardInsights(_factory, Mock.Of<IServiceHealthService>()).LoadRemovedAsync();
     private List<RemovedTitleRecord> Rows() { using var db = Db(); return [.. db.RemovedTitles.OrderBy(r => r.Id)]; }
     private void Store(params object[] records) { using var db = Db(); db.AddRange(records); db.SaveChanges(); }

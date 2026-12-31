@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Sync;
@@ -14,14 +15,7 @@ public class SynchronizationServiceTests
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var service = new SynchronizationService(
-            Mock.Of<IPlexService>(),
-            Mock.Of<IRadarrService>(),
-            Mock.Of<ISonarrService>(),
-            Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(),
-            Mock.Of<ISeerService>(),
-            NullLogger<SynchronizationService>.Instance);
+        var service = Parts.Sync();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             service.SyncAllAsync(ct: cts.Token));
@@ -40,8 +34,7 @@ public class SynchronizationServiceTests
         var plex = new Mock<IPlexService>();
         plex.Setup(s => s.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(() => { calls.Add("plex"); return Task.CompletedTask; });
-        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance, fileScanner: scanner.Object);
+        var service = Parts.Sync(plex.Object, scanner: scanner.Object);
 
         var result = await service.SyncAllAsync(scanFiles: scanFiles);
 
@@ -62,8 +55,7 @@ public class SynchronizationServiceTests
                 Interlocked.Decrement(ref running);
             });
         // Each page and the schedule have their own instance.
-        SynchronizationService Create() => new(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance);
+        SynchronizationService Create() => Parts.Sync(plex.Object);
 
         await Task.WhenAll(Create().SyncAllAsync(), Create().SyncAllAsync());
 
@@ -94,14 +86,7 @@ public class SynchronizationServiceTests
         seerMock.Setup(s => s.SyncRequestsAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var service = new SynchronizationService(
-            plexMock.Object,
-            radarrMock.Object,
-            sonarrMock.Object,
-            qbitMock.Object,
-            tautulliMock.Object,
-            seerMock.Object,
-            NullLogger<SynchronizationService>.Instance);
+        var service = Parts.Sync(plexMock.Object, radarrMock.Object, sonarrMock.Object, tautulliMock.Object, seerMock.Object, qbitMock.Object);
 
         var result = await service.SyncAllAsync();
 
@@ -124,8 +109,7 @@ public class SynchronizationServiceTests
         var tautulli = new Mock<ITautulliService>();
         tautulli.Setup(s => s.SyncHistoryAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .Returns(() => { lock (calls) calls.Add("tautulli"); return Task.CompletedTask; });
-        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            tautulli.Object, Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance);
+        var service = Parts.Sync(plex.Object, tautulli: tautulli.Object);
 
         await service.SyncAllAsync();
 
@@ -139,8 +123,7 @@ public class SynchronizationServiceTests
         radarr.Setup(s => s.SyncAllInstancesAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("radarr-4k: refused"));
         var log = new TestSupport.LogLines<SynchronizationService>();
-        await new SynchronizationService(Mock.Of<IPlexService>(), radarr.Object, Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), log).SyncAllAsync();
+        await Parts.Sync(radarr: radarr.Object, log: log).SyncAllAsync();
         Assert.Contains("Radarr: radarr-4k: refused", Assert.Single(log, l => l.Contains("refused")));
     }
 }

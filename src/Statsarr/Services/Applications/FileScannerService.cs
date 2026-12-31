@@ -17,10 +17,10 @@ public class FileScannerService : IFileScannerService
     private static readonly SemaphoreSlim ScanLock = new(1, 1);
     private readonly ILogger<FileScannerService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IMatchStore? _matchStore;
-    private readonly SyncMonitor? _monitor;
+    private readonly IMatchStore _matchStore;
+    private readonly SyncMonitor _monitor;
 
-    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMatchStore? matchStore = null, SyncMonitor? monitor = null)
+    public FileScannerService(ILogger<FileScannerService> logger, IServiceScopeFactory scopeFactory, IMatchStore matchStore, SyncMonitor monitor)
     {
         _matchStore = matchStore;
         _monitor = monitor;
@@ -240,7 +240,7 @@ public class FileScannerService : IFileScannerService
         PlaceInFolders(db, left, root);
 
         using (_matchStore.MarkStaleWhenDone()) await db.SaveChangesAsync(ct);
-        if (gone.Count > 0 && scope.ServiceProvider.GetService<GoneFiles>() is { } goneFiles) await goneFiles.CompareAsync(gone.Select(f => f.FilePath).ToList(), ct);
+        if (gone.Count > 0) await scope.ServiceProvider.GetRequiredService<GoneFiles>().CompareAsync(gone.Select(f => f.FilePath).ToList(), ct);
         _logger.LogInformation("Files changed on the disk: {Read} read, {Gone} gone", read.Count, gone.Count);
     }
 
@@ -295,23 +295,19 @@ public class FileScannerService : IFileScannerService
         {
             await ScanDirectoryAsync(config.RootScanFolder, run, cancellationToken);
             // Now, because the scan just woke the disks.
-            if (scope.ServiceProvider.GetService<GoneFiles>() is { } gone)
+            try
             {
-                try
-                {
-                    await gone.CheckAsync(cancellationToken);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
-                }
+                await scope.ServiceProvider.GetRequiredService<GoneFiles>().CheckAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
             }
             config.FileScannerLastSync = DateTime.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
             return null;
         }
-        if (_monitor == null) await Scan(progress);
-        else await _monitor.RunAsync("File scan", progress, Scan);
+        await _monitor.RunAsync("File scan", progress, Scan);
     }
 
     public async Task ClearScanDataAsync()

@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Moq;
-using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Matching;
@@ -24,13 +23,6 @@ public class MediaMatchingLinkingTests
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(options));
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(options));
 
-        var plexService = new PlexService(new Mock<IPlexClient>().Object, dbFactory.Object, new Mock<ILogger<PlexService>>().Object);
-        var qbitService = new QbittorrentService(new Mock<IQbittorrentClient>().Object, dbFactory.Object, new Mock<ILogger<QbittorrentService>>().Object);
-        var radarrService = new RadarrService(new Mock<IRadarrClient>().Object, dbFactory.Object, new Mock<ILogger<RadarrService>>().Object);
-        var sonarrService = new SonarrService(new Mock<ISonarrClient>().Object, dbFactory.Object, new Mock<ILogger<SonarrService>>().Object);
-        var tautulliService = new TautulliService(new Mock<ITautulliClient>().Object, dbFactory.Object, new Mock<ILogger<TautulliService>>().Object);
-        var seerService = new SeerService(new Mock<ISeerClient>().Object, dbFactory.Object, new Mock<ILogger<SeerService>>().Object);
-
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
         db.SaveChanges();
@@ -41,12 +33,7 @@ public class MediaMatchingLinkingTests
         var manualMatchService = new Mock<IManualMatchService>();
         manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<ManualMatch>());
 
-        var deletionRuleService = new DeletionRuleService(mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
-
-        var service = new MediaMatchingService(
-            plexService, qbitService, radarrService, sonarrService,
-            tautulliService, seerService, deletionRuleService,
-            manualMatchService.Object, new Mock<ILogger<MediaMatchingService>>().Object);
+        var service = Parts.Matching(dbFactory.Object, Parts.Rules(mappingService.Object), manualMatchService.Object);
 
         return (service, db, manualMatchService);
     }

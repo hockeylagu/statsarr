@@ -8,12 +8,12 @@ public class UserMappingService : IUserMappingService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<UserMappingService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public UserMappingService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         ILogger<UserMappingService> logger,
-        IMatchStore? matchStore = null)
+        IMatchStore matchStore)
     {
         _dbContextFactory = dbContextFactory;
         _logger = logger;
@@ -56,7 +56,7 @@ public class UserMappingService : IUserMappingService
         if (linked.Contains(mapping.SeerUsername, StringComparer.OrdinalIgnoreCase)) return false;
         db.UserMappings.Add(mapping);
         // Anyone can have requested any title.
-        await _matchStore.SaveAsync(db, null);
+        await _matchStore.SaveChoiceAsync(db, null);
         _logger.LogInformation("Added user mapping for Seer user {SeerUser} to Tautulli user {TautulliUser}.", mapping.SeerUsername, mapping.TautulliUsername);
         return true;
     }
@@ -69,7 +69,7 @@ public class UserMappingService : IUserMappingService
         {
             var seerUser = mapping.SeerUsername;
             db.UserMappings.Remove(mapping);
-            await _matchStore.SaveAsync(db, null);
+            await _matchStore.SaveChoiceAsync(db, null);
             _logger.LogInformation("Deleted user mapping for Seer user {SeerUser}.", seerUser);
         }
     }

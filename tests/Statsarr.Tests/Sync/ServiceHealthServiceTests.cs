@@ -33,10 +33,10 @@ public class ServiceHealthServiceTests
         client.Setup(x => x.GetHistoryAsync("example", "key", 0, It.IsAny<int>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException());
 
-        var tautulliService = new TautulliService(client.Object, factory, NullLogger<TautulliService>.Instance);
+        var tautulliService = new TautulliService(client.Object, factory, NullLogger<TautulliService>.Instance, new NoStore());
         await Assert.ThrowsAsync<IOException>(() => tautulliService.SyncHistoryAsync());
 
-        var row = Assert.Single((await new ServiceHealthService(factory).GetHealthSummaryAsync()).Items);
+        var row = Assert.Single((await new ServiceHealthService(factory, new()).GetHealthSummaryAsync()).Items);
         Assert.Equal(SourceHealthState.Failed, row.State);
         Assert.Equal(previous, row.LastSuccessUtc);
         Assert.NotNull(row.LastAttemptUtc);
@@ -82,7 +82,7 @@ public class ServiceHealthServiceTests
             await db.SaveChangesAsync();
         }
 
-        var summary = await new ServiceHealthService(factory).GetHealthSummaryAsync();
+        var summary = await new ServiceHealthService(factory, new()).GetHealthSummaryAsync();
 
         Assert.Equal(SourceHealthState.Healthy, summary.Items.Single(i => i.Name == "Plex").State);
         Assert.Equal(SourceHealthState.Overdue, summary.Items.Single(i => i.Name == "Tautulli").State);
@@ -114,7 +114,7 @@ public class ServiceHealthServiceTests
             await db.SaveChangesAsync();
         }
 
-        var summary = await new ServiceHealthService(factory).GetHealthSummaryAsync();
+        var summary = await new ServiceHealthService(factory, new()).GetHealthSummaryAsync();
 
         Assert.True(summary.IsTautulliStale);
         Assert.Contains("Viewing history unavailable", summary.TautulliWarning);
@@ -137,6 +137,6 @@ public class ServiceHealthServiceTests
             await db.SaveChangesAsync();
         }
 
-        Assert.Equal(expected, Assert.Single((await new ServiceHealthService(factory).GetHealthSummaryAsync()).Items).State);
+        Assert.Equal(expected, Assert.Single((await new ServiceHealthService(factory, new()).GetHealthSummaryAsync()).Items).State);
     }
 }

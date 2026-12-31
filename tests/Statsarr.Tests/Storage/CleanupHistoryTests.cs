@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -12,7 +13,7 @@ public sealed class CleanupHistoryTests : IDisposable
     private readonly TestDbContextFactory _factory = TestDbContextFactory.CreateInMemory();
     private readonly CleanupHistory _history;
 
-    public CleanupHistoryTests() => _history = new CleanupHistory(_factory);
+    public CleanupHistoryTests() => _history = new CleanupHistory(_factory, NullLogger<CleanupHistory>.Instance);
 
     public void Dispose() => _factory.Dispose();
 

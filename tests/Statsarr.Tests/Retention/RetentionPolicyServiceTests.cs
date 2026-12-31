@@ -16,7 +16,7 @@ public class RetentionPolicyServiceTests
     {
         var users = new Mock<IUserMappingService>();
         users.Setup(x => x.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
-        return new DeletionRuleService(users.Object, NullLogger<DeletionRuleService>.Instance, options, policies);
+        return Parts.Rules(users.Object, options, policies);
     }
 
     private static MatchedMediaEntry CreateMovie(string path = "movie.mkv", int? tmdbId = null) => new()
@@ -31,7 +31,7 @@ public class RetentionPolicyServiceTests
     public async Task LockSurvivesSonarrLinkThenPlexReplacementAndSpecials()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
 
         var entry = new MatchedMediaEntry
@@ -54,7 +54,7 @@ public class RetentionPolicyServiceTests
     public async Task TagsDoNotEraseALock()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var entry = CreateMovie();
         entry.RadarrMovie = new RadarrMovieRecord { TmdbId = 5, RadarrInstanceId = 1, TagIds = "4" };
 
@@ -76,7 +76,7 @@ public class RetentionPolicyServiceTests
     public async Task SetPolicyAsync_KeepUntilDateWithoutDate_ThrowsArgumentException()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             policies.SetPolicyAsync(CreateMovie(), RetentionPolicyType.KeepUntilDate, keepUntilDate: null));
@@ -86,7 +86,7 @@ public class RetentionPolicyServiceTests
     public async Task SetPolicyAsync_AmbiguousOrConflictingEntry_ThrowsInvalidOperationException()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
 
         var heuristicEntry = CreateMovie("heuristic.mkv", tmdbId: 10);
         heuristicEntry.MatchConfidence = MatchConfidence.Heuristic;
@@ -106,7 +106,7 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateSqlite();
         var store = new SqliteMatchStore(factory);
-        var policies = new RetentionPolicyService(factory, store);
+        var policies = Parts.Policies(factory, store);
         var entry = CreateMovie("reset.mkv", tmdbId: 77);
 
         await policies.SetPolicyAsync(entry, RetentionPolicyType.KeepForever);
@@ -123,7 +123,7 @@ public class RetentionPolicyServiceTests
     public async Task RememberAliasesAsync_PersistsNewAliasForUnambiguousEntriesOnly()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
 
         var entry = CreateMovie("alias.mkv", tmdbId: null);
         await policies.SetPolicyAsync(entry, RetentionPolicyType.KeepForever);
@@ -160,7 +160,7 @@ public class RetentionPolicyServiceTests
     public async Task KeepingOneSeasonLeavesTheOthersAndCanBeUndone()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var second = CreateSeason(2);
         var third = CreateSeason(3);
@@ -184,7 +184,7 @@ public class RetentionPolicyServiceTests
     public async Task KeepingAMovieEndsOnItsDate()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var movie = CreateMovie(tmdbId: 5);
         var today = DateOnly.FromDateTime(DateTime.Now);
@@ -203,7 +203,7 @@ public class RetentionPolicyServiceTests
     public async Task StandardPolicyInTheDetailsPanelReleasesAKeptRow()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var season = CreateSeason(2);
         await policies.KeepAsync(Row(season), "Favorite");
         await policies.KeepAsync(Row(CreateSeason(3)), "Favorite");
@@ -217,7 +217,7 @@ public class RetentionPolicyServiceTests
     public async Task AShowRemovedFromNextSeasonsIsNoLongerSuggestedToStop()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var season = CreateSeason(2);
         var series = season.SonarrSeries!;
@@ -245,7 +245,7 @@ public class RetentionPolicyServiceTests
     public async Task KeepingAShowStillSuggestsToStopItsNextSeason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var season = CreateSeason(2);
         var series = season.SonarrSeries!;
@@ -275,7 +275,7 @@ public class RetentionPolicyServiceTests
     public async Task ReleasingASeasonLeavesTheOthersKeptAndMarked()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         await policies.KeepAsync(Row(CreateSeason(1)), "Favorite");
         await policies.KeepAsync(Row(CreateSeason(2)), "Favorite");
         await policies.MarkForDeletionAsync(Row(CreateSeason(3)));
@@ -289,7 +289,7 @@ public class RetentionPolicyServiceTests
     public async Task ReleasingOnlyASeasonKeepsTheShow()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
         await policies.KeepAsync(Row(show[1]), "Favorite");
@@ -307,7 +307,7 @@ public class RetentionPolicyServiceTests
     public async Task TheDetailsKnowWhetherTheShowOrOnlyTheSeasonWasDecided()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2), CreateSeason(3)];
         async Task<DecisionScope> Scope(int season)
@@ -349,7 +349,7 @@ public class RetentionPolicyServiceTests
     public async Task TheDetailsKnowWhetherTheMovieOrOnlyTheVersionWasDecided()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> files = [CreateMovie("Movie.1080p.mkv", 5), CreateMovie("Movie.2160p.mkv", 5)];
         TitleRow.Group(files);
@@ -375,7 +375,7 @@ public class RetentionPolicyServiceTests
     public async Task KeepingNeedsNoReason()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         await policies.KeepAsync(Row(CreateMovie()), " ");
         Assert.Null(Assert.Single(await policies.GetPoliciesAsync()).Notes);
     }
@@ -384,7 +384,7 @@ public class RetentionPolicyServiceTests
     public async Task UndoTakesBackAllChoicesThatWereMadeTogether()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         await policies.KeepAsync(Row(CreateSeason(1)), "Favorite", new DateOnly(2030, 1, 2));
         await policies.MarkForDeletionAsync(Row(CreateSeason(2)));
         var before = await State();
@@ -408,7 +408,7 @@ public class RetentionPolicyServiceTests
     public async Task UndoLeavesWhatWasChangedAgainAndSaysSo()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var (first, second) = (Row(CreateSeason(1)), Row(CreateSeason(2)));
         var undo = await policies.ChangeTogetherAsync(async () =>
         {
@@ -428,7 +428,7 @@ public class RetentionPolicyServiceTests
     public async Task NothingIsMarkedWhenOneOfSeveralFails()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         await Assert.ThrowsAsync<TimeoutException>(() => policies.ChangeTogetherAsync(async () =>
         {
             await policies.MarkForDeletionAsync(Row(CreateSeason(1)));
@@ -441,7 +441,7 @@ public class RetentionPolicyServiceTests
     public async Task MarkingASeasonForDeletionMovesOnlyThatSeasonOutOfTheSuggestions()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var second = CreateSeason(2);
         var third = CreateSeason(3);
@@ -498,7 +498,7 @@ public class RetentionPolicyServiceTests
     public async Task AShowIsMarkedKeptAndReleasedAsOneItem()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
         var item = Assert.Single(Items(show, "all"));
@@ -522,7 +522,7 @@ public class RetentionPolicyServiceTests
     public async Task ASeasonMarkedAloneIsListedAlone()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
         await policies.MarkForDeletionAsync(show[0]);
         await CreateRuleService(policies).PopulateDeletionPrioritiesAsync(show);
@@ -537,7 +537,7 @@ public class RetentionPolicyServiceTests
     public async Task AMarkEndsWhenTheTitleIsDownloadedAgain()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         var movie = CreateMovie(tmdbId: 5);
         await policies.MarkForDeletionAsync(Row(movie));
@@ -553,7 +553,7 @@ public class RetentionPolicyServiceTests
     public async Task MarkingOneFileOfAMovieLeavesTheOthers()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> files = [CreateMovie("Movie.1080p.mkv", 5), CreateMovie("Movie.2160p.mkv", 5)];
         TitleRow.Group(files);
@@ -589,7 +589,7 @@ public class RetentionPolicyServiceTests
     {
         using var factory = TestDbContextFactory.CreateInMemory();
         var log = new LogLines<RetentionPolicyService>();
-        var policies = new RetentionPolicyService(factory, logger: log);
+        var policies = Parts.Policies(factory, log: log);
         var movie = CreateMovie("up.mkv", 5);
         var show = new SonarrSeriesRecord { Title = "Friends", TvdbId = 7 };
 

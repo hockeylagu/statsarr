@@ -16,14 +16,13 @@ public class MediaMatchingService : IMediaMatchingService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly IDeletionRuleService _deletionRuleService;
-    private readonly AllocationVerifier? _allocationVerifier;
+    private readonly AllocationVerifier _allocationVerifier;
     private readonly IManualMatchService _manualMatchService;
     private readonly ILogger<MediaMatchingService> _logger;
-    private readonly IMatchStore? _matchStore;
-    private readonly IServiceHealthService? _healthService;
-    private readonly IRetentionPolicyService? _retentionPolicyService;
-    private readonly CleanupHistory? _cleanups;
-    private readonly GoneFiles? _goneFiles;
+    private readonly IMatchStore _matchStore;
+    private readonly IServiceHealthService _healthService;
+    private readonly CleanupHistory _cleanups;
+    private readonly GoneFiles _goneFiles;
 
     private const long MinExactSizeFallbackBytes = 10L * 1024 * 1024; // 10 MiB
 
@@ -77,12 +76,11 @@ public class MediaMatchingService : IMediaMatchingService
         IDeletionRuleService deletionRuleService,
         IManualMatchService manualMatchService,
         ILogger<MediaMatchingService> logger,
-        IMatchStore? matchStore = null,
-        IServiceHealthService? healthService = null,
-        IRetentionPolicyService? retentionPolicyService = null,
-        AllocationVerifier? allocationVerifier = null,
-        CleanupHistory? cleanups = null,
-        GoneFiles? goneFiles = null)
+        IMatchStore matchStore,
+        IServiceHealthService healthService,
+        AllocationVerifier allocationVerifier,
+        CleanupHistory cleanups,
+        GoneFiles goneFiles)
     {
         _goneFiles = goneFiles;
         _cleanups = cleanups;
@@ -98,45 +96,35 @@ public class MediaMatchingService : IMediaMatchingService
         _logger = logger;
         _matchStore = matchStore;
         _healthService = healthService;
-        _retentionPolicyService = retentionPolicyService;
     }
 
-    public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default)
-    {
-        if (_matchStore == null) return (await ComputeMatchesAsync(ct)).Entries;
-        return (await UpdateAsync(_matchStore, ct)).All ?? await _matchStore.LoadHydratedAsync(ct: ct);
-    }
+    public async Task<List<MatchedMediaEntry>> GetMatchedMediaAsync(CancellationToken ct = default) =>
+        (await UpdateAsync(ct)).All ?? await _matchStore.LoadHydratedAsync(ct: ct);
 
     public async Task<List<MatchedMediaEntry>> GetGroupsAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
     {
-        if (_matchStore == null) return (await ComputeMatchesAsync(ct)).Entries;
-        await UpdateAsync(_matchStore, ct);
+        await UpdateAsync(ct);
         return await LoadTitlesAsync(keys, ct);
     }
 
     public async Task<List<MatchedMediaEntry>> LoadTitlesAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default) =>
-        _matchStore == null || keys.Count == 0 ? [] : await _matchStore.LoadHydratedAsync(await _matchStore.FindGroupsAsync(keys, ct), ct);
+        keys.Count == 0 ? [] : await _matchStore.LoadHydratedAsync(await _matchStore.FindGroupsAsync(keys, ct), ct);
 
     public async Task<List<LibraryTitle>> GetLibraryAsync(CancellationToken ct = default)
     {
-        var store = _matchStore ?? throw new InvalidOperationException("Only stored titles can be listed.");
-        await UpdateAsync(store, ct);
-        return await store.LoadLibraryAsync(ct);
+        await UpdateAsync(ct);
+        return await _matchStore.LoadLibraryAsync(ct);
     }
 
     public async Task<List<TitleSummary>> GetMatchSummaryAsync(CancellationToken ct = default)
     {
-        if (_matchStore == null) return [.. (await ComputeMatchesAsync(ct)).Entries.Select(TitleSummary.Of)];
-        await UpdateAsync(_matchStore, ct);
+        await UpdateAsync(ct);
         return await _matchStore.LoadTopLevelAsync(ct);
     }
 
-    public async Task RebuildMatchesAsync(CancellationToken ct = default)
-    {
-        if (_matchStore != null) await UpdateAsync(_matchStore, ct, relink: true);
-    }
+    public Task RebuildMatchesAsync(CancellationToken ct = default) => UpdateAsync(ct, relink: true);
 
-    public async Task<bool> UpdateMatchesAsync(CancellationToken ct = default) => _matchStore != null && (await UpdateAsync(_matchStore, ct)).Changed;
+    public async Task<bool> UpdateMatchesAsync(CancellationToken ct = default) => (await UpdateAsync(ct)).Changed;
 
     // Several pages can ask at once, and the first one does it for all.
     private static readonly SemaphoreSlim Calculating = new(1, 1);
@@ -145,19 +133,19 @@ public class MediaMatchingService : IMediaMatchingService
 
     /// <summary>Calculates what is out of date: everything after a sync, all scores on another day, or only the titles that a choice changed.</summary>
     /// <returns>Whether something was, and all titles when they were loaded for it.</returns>
-    private async Task<(bool Changed, List<MatchedMediaEntry>? All)> UpdateAsync(IMatchStore store, CancellationToken ct, bool relink = false)
+    private async Task<(bool Changed, List<MatchedMediaEntry>? All)> UpdateAsync(CancellationToken ct, bool relink = false)
     {
         var scoresKey = await BuildScoresKeyAsync(ct);
-        if (!relink && (await store.GetStateAsync(ct)).IsCurrent(LinksKey, scoresKey)) return default;
+        if (!relink && (await _matchStore.GetStateAsync(ct)).IsCurrent(LinksKey, scoresKey)) return default;
         await Calculating.WaitAsync(ct);
         try
         {
             scoresKey = await BuildScoresKeyAsync(ct);
-            var state = await store.GetStateAsync(ct);
-            if (relink || !state.HasLinks(LinksKey)) return (true, await LinkAsync(store, state with { LinksKey = LinksKey, ScoresKey = scoresKey }, ct));
-            if (state.ScoresKey != scoresKey) return (true, await ScoreAsync(store, state with { ScoresKey = scoresKey }, null, ct));
+            var state = await _matchStore.GetStateAsync(ct);
+            if (relink || !state.HasLinks(LinksKey)) return (true, await LinkAsync(state with { LinksKey = LinksKey, ScoresKey = scoresKey }, ct));
+            if (state.ScoresKey != scoresKey) return (true, await ScoreAsync(state with { ScoresKey = scoresKey }, null, ct));
             if (state.ChangedGroups.Length == 0) return default;
-            await ScoreAsync(store, state, state.ChangedGroups, ct);
+            await ScoreAsync(state, state.ChangedGroups, ct);
             return (true, null);
         }
         finally
@@ -166,29 +154,28 @@ public class MediaMatchingService : IMediaMatchingService
         }
     }
 
-    private async Task<List<MatchedMediaEntry>> LinkAsync(IMatchStore store, MatchState state, CancellationToken ct)
+    private async Task<List<MatchedMediaEntry>> LinkAsync(MatchState state, CancellationToken ct)
     {
         var (entries, firstPlay) = await ComputeMatchesAsync(ct);
-        await store.SaveAsync(entries, state with { FirstPlay = firstPlay }, ct);
+        await _matchStore.SaveAsync(entries, state with { FirstPlay = firstPlay }, ct);
         // Something changed since, such as a mark. The next calculation has it.
-        if (await store.GetStateAsync(ct) is var now && now.Revision == state.Revision && now.Choices == state.Choices) await UpdateCleanupsAsync(entries, true, ct);
+        if (await _matchStore.GetStateAsync(ct) is var now && now.Revision == state.Revision && now.Choices == state.Choices) await UpdateCleanupsAsync(entries, true, ct);
         return entries;
     }
 
     /// <param name="groups">Only the titles of these groups, or null for all of them.</param>
-    private async Task<List<MatchedMediaEntry>> ScoreAsync(IMatchStore store, MatchState state, int[]? groups, CancellationToken ct)
+    private async Task<List<MatchedMediaEntry>> ScoreAsync(MatchState state, int[]? groups, CancellationToken ct)
     {
-        if (groups != null && _cleanups != null) groups = await _cleanups.WithSharedFilesAsync(groups, ct);
-        var entries = await store.LoadHydratedAsync(groups, ct);
+        if (groups != null) groups = await _cleanups.WithSharedFilesAsync(groups, ct);
+        var entries = await _matchStore.LoadHydratedAsync(groups, ct);
         await _deletionRuleService.ScoreAsync(entries, state.FirstPlay, ct);
-        await store.SaveScoresAsync(entries, state, groups == null, ct);
+        await _matchStore.SaveScoresAsync(entries, state, groups == null, ct);
         await UpdateCleanupsAsync(entries, groups == null, ct);
         return entries;
     }
 
     private async Task UpdateCleanupsAsync(List<MatchedMediaEntry> entries, bool all, CancellationToken ct)
     {
-        if (_cleanups == null) return;
         try
         {
             await _cleanups.UpdateAsync(entries, all, ct);
@@ -203,7 +190,6 @@ public class MediaMatchingService : IMediaMatchingService
     private async Task<string> BuildScoresKeyAsync(CancellationToken ct)
     {
         var day = $"{DateOnly.FromDateTime(DateTime.Now):O}";
-        if (_healthService == null) return day;
         var summary = await _healthService.GetHealthSummaryAsync(ct);
         return $"{day}|{string.Join(";", summary.Items.OrderBy(i => i.Name, StringComparer.Ordinal).Select(i => $"{i.Name}={(int)i.State}"))}";
     }
@@ -212,17 +198,14 @@ public class MediaMatchingService : IMediaMatchingService
     {
         _logger.LogDebug("Starting media matching...");
 
-        if (_goneFiles != null)
+        try
         {
-            try
-            {
-                // This runs after quick syncs too, so it must not wake the disks.
-                await _goneFiles.CompareChangesAsync(ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
-            }
+            // This runs after quick syncs too, so it must not wake the disks.
+            await _goneFiles.CompareChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not check which files of Plex are gone from the disk");
         }
 
         // Load all independent service datasets concurrently (SQLite WAL allows concurrent readers).
@@ -685,8 +668,7 @@ public class MediaMatchingService : IMediaMatchingService
         ApplyExactSizeFallback(results);
         MergeManualMatches(results);
         // 6.9 Same file on disk, whatever its name
-        if (_allocationVerifier != null)
-            LinkSharedFiles(results, await _allocationVerifier.FindSharedFilesAsync(results, ct));
+        LinkSharedFiles(results, await _allocationVerifier.FindSharedFilesAsync(results, ct));
         RemoveExtrasOfLinkedTorrents(results);
 
         // 7. Add unmatched Radarr movies

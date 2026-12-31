@@ -12,12 +12,12 @@ public class RadarrService : IRadarrService
     private readonly IRadarrClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<RadarrService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public RadarrService(
         IRadarrClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<RadarrService> logger, IMatchStore? matchStore = null)
+        ILogger<RadarrService> logger, IMatchStore matchStore)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;

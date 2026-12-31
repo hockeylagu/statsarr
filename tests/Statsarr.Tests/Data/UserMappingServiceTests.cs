@@ -36,7 +36,7 @@ public class UserMappingServiceTests
     public async Task AddMapping_KeepsOneLinkForEachSeerName()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance);
+        var service = new UserMappingService(factory, NullLogger<UserMappingService>.Instance, new NoStore());
 
         Assert.True(await service.AddMappingAsync(new UserMapping { SeerUsername = "alice", TautulliUsername = "plex_alice" }));
         Assert.False(await service.AddMappingAsync(new UserMapping { SeerUsername = "Alice", TautulliUsername = "other" }));
@@ -60,7 +60,7 @@ public class UserMappingServiceTests
                 new SeerRequestRecord { ExternalId = 3, RequestedByUsername = "zoe" });
             await db.SaveChangesAsync();
         }
-        var names = await new UserMappingService(factory, NullLogger<UserMappingService>.Instance).GetNamesAsync();
+        var names = await new UserMappingService(factory, NullLogger<UserMappingService>.Instance, new NoStore()).GetNamesAsync();
 
         Assert.Equal(["bob", "plex_carl"], names.Viewers);
         Assert.Equal(["zoe"], names.Unmatched);

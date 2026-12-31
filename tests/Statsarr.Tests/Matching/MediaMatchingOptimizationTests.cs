@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -15,19 +13,6 @@ public sealed class MediaMatchingOptimizationTests : IDisposable
 {
     private readonly string _file = Path.GetTempFileName();
     private readonly DbContextOptions<AppDbContext> _options;
-    private readonly Mock<ILogger<PlexService>> _plexLogger = new();
-    private readonly Mock<ILogger<QbittorrentService>> _qbitLogger = new();
-    private readonly Mock<ILogger<RadarrService>> _radarrLogger = new();
-    private readonly Mock<ILogger<SonarrService>> _sonarrLogger = new();
-    private readonly Mock<ILogger<TautulliService>> _tautulliLogger = new();
-    private readonly Mock<ILogger<SeerService>> _seerLogger = new();
-    private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
-    private readonly Mock<IPlexClient> _plexClient = new();
-    private readonly Mock<IQbittorrentClient> _qbitClient = new();
-    private readonly Mock<IRadarrClient> _radarrClient = new();
-    private readonly Mock<ISonarrClient> _sonarrClient = new();
-    private readonly Mock<ITautulliClient> _tautulliClient = new();
-    private readonly Mock<ISeerClient> _seerClient = new();
     private readonly Mock<IUserMappingService> _mappingService = new();
     private readonly Mock<IManualMatchService> _manualMatchService = new();
 
@@ -53,33 +38,13 @@ public sealed class MediaMatchingOptimizationTests : IDisposable
 
     private AppDbContext CreateContext() => new(_options);
 
-    private MediaMatchingService CreateService(IMatchStore? matchStore = null, IServiceHealthService? healthService = null, IDeletionRuleService? deletionOverride = null, IRetentionPolicyService? policies = null)
+    private MediaMatchingService CreateService(IMatchStore? matchStore = null, IServiceHealthService? healthService = null, IDeletionRuleService? deletionOverride = null)
     {
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => CreateContext());
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
 
-        var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
-        var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
-        var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
-        var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
-        var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliLogger.Object);
-        var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
-        var deletionRuleService = deletionOverride ?? new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
-
-        return new MediaMatchingService(
-            plexService,
-            qbitService,
-            radarrService,
-            sonarrService,
-            tautulliService,
-            seerService,
-            deletionRuleService,
-            _manualMatchService.Object,
-            _matchingLogger.Object,
-            matchStore,
-            healthService,
-            policies);
+        return Parts.Matching(dbFactory.Object, deletionOverride ?? Parts.Rules(_mappingService.Object), _manualMatchService.Object, matchStore, healthService);
     }
 
     [Fact]
@@ -292,13 +257,9 @@ public sealed class MediaMatchingOptimizationTests : IDisposable
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => CreateContext());
 
         var appConfig = new AppConfigService(dbFactory.Object, NullLogger<AppConfigService>.Instance);
-        var health = new ServiceHealthService(dbFactory.Object);
+        var health = new ServiceHealthService(dbFactory.Object, new());
         var store = new SqliteMatchStore(dbFactory.Object);
-        var deletionService = new DeletionRuleService(
-            _mappingService.Object,
-            NullLogger<DeletionRuleService>.Instance,
-            appConfigService: appConfig,
-            health: health);
+        var deletionService = Parts.Rules(_mappingService.Object, config: appConfig, health: health);
 
         var service = CreateService(store, health, deletionService);
 

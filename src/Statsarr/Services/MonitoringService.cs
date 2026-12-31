@@ -16,7 +16,7 @@ public sealed class MonitoringStoppedException(string message, Exception? inner 
 /// Statsarr only knows the last sync, so each change first compares what the person saw with what the app says now, and stops
 /// when that is something else. Every change returns what undoes it.
 /// </summary>
-public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrClient sonarr, IRadarrClient radarr, ISeerClient seer, ILogger<MonitoringService> logger, IMatchStore? matchStore = null)
+public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrClient sonarr, IRadarrClient radarr, ISeerClient seer, ILogger<MonitoringService> logger, IMatchStore matchStore)
 {
     public delegate Task Undo();
 
@@ -246,7 +246,7 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
         async Task StoreAsync(bool value)
         {
             record.Monitored = value;
-            await matchStore.SaveAsync(db, [RetentionPolicyService.MovieKey(record)], ct);
+            await matchStore.SaveChoiceAsync(db, [RetentionPolicyService.MovieKey(record)], ct);
         }
 
         var now = await Read();
@@ -281,8 +281,8 @@ public class MonitoringService(IDbContextFactory<AppDbContext> factory, ISonarrC
             db.ChangeTracker.DetectChanges();
             // A monitored episode without a file is a title of its own, so that can add or remove some.
             var changesTitles = db.ChangeTracker.Entries<SonarrEpisodeRecord>().Any(e => e.State == EntityState.Modified);
-            await matchStore.SaveAsync(db, [RetentionPolicyService.ShowKey(record)], ct);
-            if (changesTitles && matchStore != null) await matchStore.MarkStaleAsync(ct);
+            await matchStore.SaveChoiceAsync(db, [RetentionPolicyService.ShowKey(record)], ct);
+            if (changesTitles) await matchStore.MarkStaleAsync(ct);
         }
 
         var json = await Read();

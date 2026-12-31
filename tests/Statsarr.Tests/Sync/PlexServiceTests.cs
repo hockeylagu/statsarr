@@ -23,7 +23,7 @@ public class PlexServiceTests : IDisposable
         var config = db.AppConfigs.Single();
         (config.PlexUrl, config.PlexToken, config.PlexLastSync) = ("http://plex", "token", DateTime.UtcNow.AddDays(-1));
         db.SaveChanges();
-        _service = new PlexService(_client.Object, _factory, NullLogger<PlexService>.Instance);
+        _service = new PlexService(_client.Object, _factory, NullLogger<PlexService>.Instance, new NoStore());
         _client.Setup(c => c.GetMoviesAsync(It.IsAny<PlexServer>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _client.Setup(c => c.GetShowsAsync(It.IsAny<PlexServer>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
     }
@@ -153,7 +153,7 @@ public class PlexServiceTests : IDisposable
 
         await Assert.ThrowsAsync<PlexAuthenticationException>(() => _service.SyncPlexDataAsync());
 
-        var health = await new ServiceHealthService(_factory).GetHealthSummaryAsync();
+        var health = await new ServiceHealthService(_factory, new()).GetHealthSummaryAsync();
         Assert.Equal(ServiceHealthItem.SignInRequired, health.Items.Single(i => i.Name == "Plex").LastError);
         Assert.Contains("Sign in", await _service.TestConnectionAsync("http://plex", "token"));
 

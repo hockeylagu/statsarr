@@ -23,12 +23,7 @@ public class DeletionRuleServiceTests
         mappingService.Setup(m => m.GetMappingsAsync())
             .ReturnsAsync(mappings ?? new List<UserMapping>());
 
-        return new DeletionRuleService(
-            mappingService.Object,
-            new Mock<ILogger<DeletionRuleService>>().Object,
-            options,
-            retentionPolicyService,
-            appConfigService);
+        return Parts.Rules(mappingService.Object, options, retentionPolicyService, appConfigService);
     }
 
     private static MatchedMediaEntry CreateMovieEntry(
@@ -149,7 +144,7 @@ public class DeletionRuleServiceTests
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(dbOptions));
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(dbOptions));
 
-        var retentionService = new RetentionPolicyService(dbFactory.Object);
+        var retentionService = Parts.Policies(dbFactory.Object);
 
         var keepForever = CreateMovieEntry("Forever.mkv", tmdbId: 101);
         keepForever.TautulliHistory.Add(HistoryStart(1000));
@@ -195,7 +190,7 @@ public class DeletionRuleServiceTests
         var dbFactory = new Mock<IDbContextFactory<AppDbContext>>();
         dbFactory.Setup(f => f.CreateDbContext()).Returns(() => new AppDbContext(dbOptions));
         dbFactory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new AppDbContext(dbOptions));
-        var retentionService = new RetentionPolicyService(dbFactory.Object);
+        var retentionService = Parts.Policies(dbFactory.Object);
 
         var sharedTorrent = new TorrentRecord { Hash = "pack-hash-1", Name = "Trilogy.Pack", State = "pausedUP" };
         var movie1 = CreateMovieEntry("Part1.mkv", tmdbId: 201);
@@ -455,7 +450,7 @@ public class DeletionRuleServiceTests
     public async Task AContinuingShowIsOnlySuggestedWhenMarkedByHand(string? status, RetentionPolicyType policy, bool suggested)
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var season = CreateSeason(1);
         // Only the episodes know their series.
         foreach (var episode in season.GroupedEntries)
@@ -840,7 +835,7 @@ public class DeletionRuleServiceTests
     public async Task AMarkedShowKeepsTheScoreOfTheWholeShow(bool wholeShow, bool seeds)
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var seasons = Enumerable.Range(1, 10).Select(CreateSeason).ToList(); // 20 episodes
         Watch(seasons[0].GroupedEntries[0], "Alice", 391);
         if (seeds) seasons[0].GroupedEntries[0].Torrent = new() { Hash = "h1", State = "stalledUP" };
@@ -952,7 +947,7 @@ public class DeletionRuleServiceTests
             TorrentFile = new() { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB }
         };
 
-        await new DeletionRuleService(mappings.Object, new Mock<ILogger<DeletionRuleService>>().Object, verifier: new AllocationVerifier(factory))
+        await Parts.Rules(mappings.Object, factory: factory)
             .PopulateDeletionPrioritiesAsync([download, CreateMovieEntry("Movie")]);
 
         Assert.Equal(score, download.DeletionScore);
@@ -975,7 +970,7 @@ public class DeletionRuleServiceTests
     public async Task OneEpisodeCannotCompleteSeasonOrRequest()
     {
         using var factory = TestDbContextFactory.CreateInMemory();
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
 
         var first = new MatchedMediaEntry { PlexEpisode = new() { PlexKey = "1", ShowPlexKey = "s" }, PlexEpisodeFile = new() { Size = 100 } };
         first.TautulliHistory.Add(new() { PlexKey = "1", User = "viewer", PercentComplete = 100, WatchedAt = DateTime.UtcNow.AddYears(-1) });
@@ -1006,9 +1001,15 @@ public class DeletionRuleServiceTests
         var mappings = new Mock<IUserMappingService>();
         mappings.Setup(m => m.GetMappingsAsync()).ReturnsAsync([]);
         var movie = CreateMovieEntry(sizeBytes: 60 * GiB);
-        movie.VerifiedBytes = 60 * GiB;
+        using var factory = TestDbContextFactory.CreateInMemory();
+        using (var db = factory.CreateDbContext())
+        {
+            db.AppConfigs.Add(new AppConfig { Id = 1, RootScanFolder = "/movies", FileScannerLastSync = DateTime.UtcNow });
+            db.FileRecords.Add(new FileRecord { FilePath = movie.PlexFile!.FilePath, Size = 60 * GiB, Allocated = 60 * GiB, Identity = "1", HardlinkCount = 1 });
+            await db.SaveChangesAsync();
+        }
 
-        await new DeletionRuleService(mappings.Object, new Mock<ILogger<DeletionRuleService>>().Object, health: health.Object)
+        await Parts.Rules(mappings.Object, health: health.Object, factory: factory)
             .PopulateDeletionPrioritiesAsync([movie]);
 
         Assert.False(movie.IsDeletionPausedDueToStaleSync);

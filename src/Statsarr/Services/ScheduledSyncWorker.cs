@@ -43,7 +43,7 @@ public sealed class ScheduledSyncWorker(IServiceScopeFactory scopes, ILogger<Sch
         _started = true;
         if (_scanAt == null && hasRoot && SyncSchedule.Next(config.ScanSchedule, DateTime.SpecifyKind(scanAfter, DateTimeKind.Utc)) is { } scanDue && scanDue <= nowUtc)
         {
-            _scanAt = scope.ServiceProvider.GetService<ScanTiming>() is { } timing ? await timing.AfterAsync(scanDue, ct: ct) : scanDue;
+            _scanAt = await scope.ServiceProvider.GetRequiredService<ScanTiming>().AfterAsync(scanDue, ct: ct);
             if (_scanAt > nowUtc) logger.LogInformation("The scheduled file scan waits until {Time:u}, when another app reads the disks", _scanAt);
         }
         // Turned off, or someone scanned while it waited.

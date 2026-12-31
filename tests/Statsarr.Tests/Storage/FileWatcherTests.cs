@@ -31,7 +31,7 @@ public sealed class FileWatcherTests : IDisposable
         var config = new Mock<IAppConfigService>();
         config.Setup(c => c.GetConfigAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Config);
         _provider = new ServiceCollection().AddScoped(_ => _factory.CreateDbContext()).AddSingleton(new GoneFiles(_factory))
-            .AddSingleton<IFileScannerService>(p => new FileScannerService(NullLogger<FileScannerService>.Instance, p.GetRequiredService<IServiceScopeFactory>()))
+            .AddSingleton<IFileScannerService>(p => Parts.Scanner(p))
             .AddSingleton(config.Object).BuildServiceProvider();
         _scanner = (FileScannerService)_provider.GetRequiredService<IFileScannerService>();
         _watcher = NewWatcher();
@@ -274,8 +274,7 @@ public sealed class FileWatcherTests : IDisposable
     {
         Write("a.mkv");
         var scanner = new Mock<IFileScannerService>();
-        Task SyncAsync() => new SynchronizationService(Mock.Of<IPlexService>(), Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance, fileScanner: scanner.Object, fileWatcher: _watcher).SyncAllAsync(scanFiles: true);
+        Task SyncAsync() => Parts.Sync(scanner: scanner.Object, watcher: _watcher).SyncAllAsync(scanFiles: true);
         await SyncAsync();
         scanner.Verify(s => s.ScanFromConfigAsync(It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>()), Times.Once);
         await StartAsync();

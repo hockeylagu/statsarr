@@ -4,32 +4,17 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
-using Statsarr.Clients;
+using Statsarr.Tests.TestSupport;
 using Xunit;
 
 namespace Statsarr.Tests.Matching;
 
 public class MediaMatchingRealSampleTests
 {
-    private readonly Mock<IPlexClient> _plexClient = new();
-    private readonly Mock<ILogger<PlexService>> _plexLogger = new();
-    private readonly Mock<IQbittorrentClient> _qbitClient = new();
-    private readonly Mock<ILogger<QbittorrentService>> _qbitLogger = new();
-    private readonly Mock<IRadarrClient> _radarrClient = new();
-    private readonly Mock<ILogger<RadarrService>> _radarrLogger = new();
-    private readonly Mock<ISonarrClient> _sonarrClient = new();
-    private readonly Mock<ILogger<SonarrService>> _sonarrLogger = new();
-    private readonly Mock<ITautulliClient> _tautulliClient = new();
-    private readonly Mock<ILogger<TautulliClient>> _tautulliClientLogger = new();
-    private readonly Mock<ILogger<TautulliService>> _tautulliServiceLogger = new();
-    private readonly Mock<ISeerClient> _seerClient = new();
-    private readonly Mock<ILogger<SeerService>> _seerLogger = new();
-    private readonly Mock<ILogger<MediaMatchingService>> _matchingLogger = new();
     private readonly Mock<IUserMappingService> _mappingService = new();
     private readonly Mock<IManualMatchService> _manualMatchService = new();
 
@@ -51,23 +36,14 @@ public class MediaMatchingRealSampleTests
                 .UseInMemoryDatabase(databaseName: dbName)
                 .Options));
 
-        var plexService = new PlexService(_plexClient.Object, dbFactory.Object, _plexLogger.Object);
-        var qbitService = new QbittorrentService(_qbitClient.Object, dbFactory.Object, _qbitLogger.Object);
-        var radarrService = new RadarrService(_radarrClient.Object, dbFactory.Object, _radarrLogger.Object);
-        var sonarrService = new SonarrService(_sonarrClient.Object, dbFactory.Object, _sonarrLogger.Object);
-        var tautulliClient = new TautulliClient(new HttpClient(), _tautulliClientLogger.Object);
-        var tautulliService = new TautulliService(_tautulliClient.Object, dbFactory.Object, _tautulliServiceLogger.Object);
-        var seerService = new SeerService(_seerClient.Object, dbFactory.Object, _seerLogger.Object);
-
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Radarr", Url = "http://radarr", ApiKey = "key" });
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "Sonarr", Url = "http://sonarr", ApiKey = "key" });
         db.SaveChanges();
 
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
         _manualMatchService.Setup(m => m.GetManualMatchesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<ManualMatch>());
-        var deletionRuleService = new DeletionRuleService(_mappingService.Object, new Mock<ILogger<DeletionRuleService>>().Object);
 
-        return (new MediaMatchingService(plexService, qbitService, radarrService, sonarrService, tautulliService, seerService, deletionRuleService, _manualMatchService.Object, _matchingLogger.Object), db);
+        return (Parts.Matching(dbFactory.Object, Parts.Rules(_mappingService.Object), _manualMatchService.Object), db);
     }
 
     [Fact]

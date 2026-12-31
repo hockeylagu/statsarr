@@ -154,9 +154,7 @@ public class PlexTrashTests : IDisposable
     public async Task SyncAllLooksOnTheDiskOnlyWithAScan(bool scanFiles, int found)
     {
         Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);
-        await new SynchronizationService(_plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(),
-            Mock.Of<ITautulliService>(), Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance,
-            fileScanner: Mock.Of<IFileScannerService>(), goneFiles: _gone).SyncAllAsync(scanFiles: scanFiles);
+        await Parts.Sync(_plex.Object, gone: _gone).SyncAllAsync(scanFiles: scanFiles);
         Assert.Equal(found, (await ListAsync()).Count);
     }
 
@@ -170,7 +168,7 @@ public class PlexTrashTests : IDisposable
             db.SaveChanges();
         }
         using var provider = new ServiceCollection().AddScoped(_ => Db()).AddSingleton(_gone).BuildServiceProvider();
-        await new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>()).ScanFromConfigAsync();
+        await Parts.Scanner(provider).ScanFromConfigAsync();
         Assert.Equal("Heat", Assert.Single(await ListAsync()).Title);
     }
 

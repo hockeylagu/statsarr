@@ -12,12 +12,12 @@ public class SonarrService : ISonarrService
     private readonly ISonarrClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<SonarrService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public SonarrService(
         ISonarrClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<SonarrService> logger, IMatchStore? matchStore = null)
+        ILogger<SonarrService> logger, IMatchStore matchStore)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;

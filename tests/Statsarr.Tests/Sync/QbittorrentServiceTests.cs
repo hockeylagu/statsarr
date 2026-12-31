@@ -23,7 +23,7 @@ public class QbittorrentServiceTests : IDisposable
             new QbittorrentInstance { Id = 1, Name = "main", Url = "http://q1", Username = "u", Password = "p", LastSync = DateTime.UtcNow },
             new QbittorrentInstance { Id = 2, Name = "vpn", Url = "http://q2", Username = "u", Password = "p", LastSync = DateTime.UtcNow });
         db.SaveChanges();
-        _service = new QbittorrentService(_client.Object, _factory, NullLogger<QbittorrentService>.Instance);
+        _service = new QbittorrentService(_client.Object, _factory, NullLogger<QbittorrentService>.Instance, new NoStore());
         _client.Setup(c => c.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("");
     }
 

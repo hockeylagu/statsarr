@@ -19,10 +19,10 @@ public class DeletionRuleService : IDeletionRuleService
     private readonly IUserMappingService _mappingService;
     private readonly ILogger<DeletionRuleService> _logger;
     private readonly DeletionRuleOptions _options;
-    private readonly IRetentionPolicyService? _retentionPolicyService;
-    private readonly IServiceHealthService? _health;
-    private readonly AllocationVerifier? _verifier;
-    private readonly IAppConfigService? _appConfigService;
+    private readonly IRetentionPolicyService _retentionPolicyService;
+    private readonly IServiceHealthService _health;
+    private readonly AllocationVerifier _verifier;
+    private readonly IAppConfigService _appConfigService;
 
     private static readonly (double Days, double Score)[] UnwatchedCurve =
     {
@@ -40,15 +40,15 @@ public class DeletionRuleService : IDeletionRuleService
     public DeletionRuleService(
         IUserMappingService mappingService,
         ILogger<DeletionRuleService> logger,
-        DeletionRuleOptions? options = null,
-        IRetentionPolicyService? retentionPolicyService = null,
-        IAppConfigService? appConfigService = null,
-        IServiceHealthService? health = null,
-        AllocationVerifier? verifier = null)
+        DeletionRuleOptions options,
+        IRetentionPolicyService retentionPolicyService,
+        IAppConfigService appConfigService,
+        IServiceHealthService health,
+        AllocationVerifier verifier)
     {
         _mappingService = mappingService;
         _logger = logger;
-        _options = options ?? new DeletionRuleOptions();
+        _options = options;
         _retentionPolicyService = retentionPolicyService;
         _appConfigService = appConfigService;
         _health = health;
@@ -57,7 +57,7 @@ public class DeletionRuleService : IDeletionRuleService
 
     private async Task<List<RetentionPolicyRecord>> LoadPoliciesAsync(List<MatchedMediaEntry> entries, CancellationToken ct)
     {
-        await _retentionPolicyService!.RememberAliasesAsync(entries, ct);
+        await _retentionPolicyService.RememberAliasesAsync(entries, ct);
         return await _retentionPolicyService.GetPoliciesAsync(ct);
     }
 
@@ -101,7 +101,7 @@ public class DeletionRuleService : IDeletionRuleService
     public async Task<DateTime?> FindFactsAsync(List<MatchedMediaEntry> entries, CancellationToken ct = default)
     {
         var shows = GroupShows(entries);
-        if (_verifier != null) await _verifier.VerifyAsync(entries, shows.Select(s => s.Show).ToList(), ct);
+        await _verifier.VerifyAsync(entries, shows.Select(s => s.Show).ToList(), ct);
         var library = new LibraryTitles(entries);
         foreach (var entry in entries)
         {
@@ -120,15 +120,9 @@ public class DeletionRuleService : IDeletionRuleService
         var todayLocal = DateOnly.FromDateTime(DateTime.Now);
 
         var mappingsTask = _mappingService.GetMappingsAsync();
-        var policiesTask = _retentionPolicyService != null
-            ? LoadPoliciesAsync(entries, ct)
-            : Task.FromResult(new List<RetentionPolicyRecord>());
-        Task<ServiceHealthSummary?> healthTask = _health != null
-            ? _health.GetHealthSummaryAsync(ct).ContinueWith<ServiceHealthSummary?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
-            : Task.FromResult<ServiceHealthSummary?>(null);
-        Task<AppConfig?> configTask = _options.EnableSyncFreshnessGate && _appConfigService != null
-            ? _appConfigService.GetConfigAsync(ct).ContinueWith<AppConfig?>(t => t.Result, ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default)
-            : Task.FromResult<AppConfig?>(null);
+        var policiesTask = LoadPoliciesAsync(entries, ct);
+        var healthTask = _health.GetHealthSummaryAsync(ct);
+        var configTask = _appConfigService.GetConfigAsync(ct);
         var shows = GroupShows(entries);
         foreach (var entry in entries) entry.VerifiedBytes = entry.Frees;
         foreach (var (show, parts) in shows.Where(s => s.Parts.Count > 1)) show.VerifiedBytes = parts[0].ShowFrees;
@@ -142,17 +136,13 @@ public class DeletionRuleService : IDeletionRuleService
             .ToDictionary(g => g.Key, g => g.First().TautulliUsername, StringComparer.OrdinalIgnoreCase);
 
         var policies = await policiesTask;
-        var health = await healthTask;
-        var failures = health?.Items.Where(i => i.State != SourceHealthState.Healthy).ToList() ?? [];
+        var failures = (await healthTask).Items.Where(i => i.State != SourceHealthState.Healthy).ToList();
         // Files may have been linked or removed since an old scan, so it proves nothing about the space.
         var scanCurrent = failures.All(i => i.SettingsTab != "general");
-        bool tautulliStale = false;
-        if (await configTask is { } config)
-        {
-            tautulliStale = string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey)
-                || !config.HistoryImported || config.TautulliLastError != null || !config.TautulliLastSync.HasValue
-                || (now - config.TautulliLastSync.Value).TotalHours > _options.Hours("Tautulli");
-        }
+        var config = await configTask;
+        var tautulliStale = _options.EnableSyncFreshnessGate && (string.IsNullOrWhiteSpace(config.TautulliUrl) || string.IsNullOrWhiteSpace(config.TautulliApiKey)
+            || !config.HistoryImported || config.TautulliLastError != null || !config.TautulliLastSync.HasValue
+            || (now - config.TautulliLastSync.Value).TotalHours > _options.Hours("Tautulli"));
         var protectedTorrentHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         ApplyChoices(entries, policies);
         foreach (var entry in entries)

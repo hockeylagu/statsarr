@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
@@ -38,7 +39,7 @@ public sealed class DeletionCheckTests : IDisposable
             return Task.FromResult(_answers.TryGetValue(url, out var answer) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) } : new(HttpStatusCode.NotFound));
         }));
         _check = new(_factory, new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance),
-            new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance), new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance);
+            new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance), new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, new NoStore(), Mock.Of<IFileScannerService>());
         using var db = Db();
         var config = db.AppConfigs.Single();
         (config.PlexUrl, config.PlexToken, config.RootScanFolder, config.FileScannerLastSync) = ("http://plex", "t", _root, DateTime.UtcNow);

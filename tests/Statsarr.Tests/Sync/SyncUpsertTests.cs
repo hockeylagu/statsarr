@@ -9,6 +9,7 @@ using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Statsarr.Clients;
 using Xunit;
 using Microsoft.Data.Sqlite;
@@ -51,7 +52,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<IPlexClient>();
         var loggerMock = new Mock<ILogger<PlexService>>();
-        var service = new PlexService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new PlexService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var config = await db.AppConfigs.FirstAsync();
         config.PlexUrl = "http://plex";
@@ -88,7 +89,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<ITautulliClient>();
         var loggerMock = new Mock<ILogger<TautulliService>>();
-        var service = new TautulliService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new TautulliService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var config = await db.AppConfigs.FirstAsync();
         config.TautulliUrl = "http://tautulli";
@@ -121,7 +122,7 @@ public class SyncUpsertTests : IDisposable
     {
         var (db, _) = CreateDb();
         var clientMock = new Mock<ITautulliClient>();
-        var service = new TautulliService(clientMock.Object, _dbFactory.Object, Mock.Of<ILogger<TautulliService>>());
+        var service = new TautulliService(clientMock.Object, _dbFactory.Object, Mock.Of<ILogger<TautulliService>>(), new NoStore());
 
         var config = await db.AppConfigs.FirstAsync();
         config.TautulliUrl = "http://tautulli";
@@ -159,7 +160,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<ISeerClient>();
         var loggerMock = new Mock<ILogger<SeerService>>();
-        var service = new SeerService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new SeerService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var config = await db.AppConfigs.FirstAsync();
         config.SeerUrl = "http://seer";
@@ -197,7 +198,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<IRadarrClient>();
         var loggerMock = new Mock<ILogger<RadarrService>>();
-        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var instance = new RadarrInstance { Id = 1, Name = "R1", Url = "u", ApiKey = "k" };
         db.RadarrInstances.Add(instance);
@@ -238,7 +239,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<ISonarrClient>();
         var loggerMock = new Mock<ILogger<SonarrService>>();
-        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var instance = new SonarrInstance { Id = 1, Name = "S1", Url = "u", ApiKey = "k" };
         db.SonarrInstances.Add(instance);
@@ -282,7 +283,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<ISonarrClient>();
         var loggerMock = new Mock<ILogger<SonarrService>>();
-        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new SonarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         // We set LastSync so Delta Sync is triggered!
         var instance = new SonarrInstance { Id = 1, Name = "S1", Url = "u", ApiKey = "k", LastSync = DateTime.UtcNow.AddHours(-2) };
@@ -343,7 +344,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<IRadarrClient>();
         var loggerMock = new Mock<ILogger<RadarrService>>();
-        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new RadarrService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         // We set LastSync so Delta Sync is triggered!
         var instance = new RadarrInstance { Id = 1, Name = "R1", Url = "u", ApiKey = "k", LastSync = DateTime.UtcNow.AddHours(-2) };
@@ -392,7 +393,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<IQbittorrentClient>();
         var loggerMock = new Mock<ILogger<QbittorrentService>>();
-        var service = new QbittorrentService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new QbittorrentService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         var instance = new QbittorrentInstance { Id = 1, Name = "Qbit", Url = "u", Username = "user", Password = "pass" };
         db.QbittorrentInstances.Add(instance);
@@ -454,7 +455,7 @@ public class SyncUpsertTests : IDisposable
         var (db, _) = CreateDb();
         var clientMock = new Mock<IQbittorrentClient>();
         var loggerMock = new Mock<ILogger<QbittorrentService>>();
-        var service = new QbittorrentService(clientMock.Object, _dbFactory.Object, loggerMock.Object);
+        var service = new QbittorrentService(clientMock.Object, _dbFactory.Object, loggerMock.Object, new NoStore());
 
         // We set LastSync to 1 hour ago
         var lastSync = DateTime.UtcNow.AddHours(-1);

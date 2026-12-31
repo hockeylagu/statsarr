@@ -48,7 +48,7 @@ public sealed class MonitoringServiceTests : IDisposable
             if (!_shows.ContainsKey(url)) return new(HttpStatusCode.NotFound);
             return new(HttpStatusCode.OK) { Content = new StringContent(_shows[url].ToJsonString()) };
         }));
-        _service = new MonitoringService(_factory, new SonarrClient(http, NullLogger<SonarrClient>.Instance), new RadarrClient(http, NullLogger<RadarrClient>.Instance), _seer.Object, _log);
+        _service = new MonitoringService(_factory, new SonarrClient(http, NullLogger<SonarrClient>.Instance), new RadarrClient(http, NullLogger<RadarrClient>.Instance), _seer.Object, _log, new NoStore());
         using var db = _factory.CreateDbContext();
         db.SonarrInstances.AddRange(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k" }, new SonarrInstance { Id = 2, Name = "French", Url = "http://s2", ApiKey = "k" });
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k" });

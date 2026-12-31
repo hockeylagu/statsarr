@@ -1,6 +1,7 @@
 using Moq;
 using Statsarr.Data;
 using Statsarr.Services;
+using Statsarr.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -28,7 +29,7 @@ public class ManualMatchServiceTests
         dbContextFactoryMock.Setup(f => f.CreateDbContext()).Returns(CreateContext());
         dbContextFactoryMock.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CreateContext());
         var loggerMock = new Mock<ILogger<ManualMatchService>>();
-        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object);
+        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object, new NoStore());
         var match = new ManualMatch 
         { 
             FileName = "test.mkv", 
@@ -65,7 +66,7 @@ public class ManualMatchServiceTests
         dbContextFactoryMock.Setup(f => f.CreateDbContext()).Returns(CreateContext());
         dbContextFactoryMock.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>())).ReturnsAsync(CreateContext());
         var loggerMock = new Mock<ILogger<ManualMatchService>>();
-        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object);
+        var service = new ManualMatchService(dbContextFactoryMock.Object, loggerMock.Object, new NoStore());
         
         var updatedMatch = new ManualMatch 
         { 
@@ -104,7 +105,7 @@ public class ManualMatchServiceTests
             await db.SaveChangesAsync();
         }
         var log = new TestSupport.LogLines<ManualMatchService>();
-        await new ManualMatchService(factory, log).SaveManualMatchAsync(new ManualMatch { FileName = "a.mkv", SonarrInstanceId = 1, SonarrSeriesId = 4, SonarrEpisodeId = 10, TorrentHash = "abc" });
+        await new ManualMatchService(factory, log, new NoStore()).SaveManualMatchAsync(new ManualMatch { FileName = "a.mkv", SonarrInstanceId = 1, SonarrSeriesId = 4, SonarrEpisodeId = 10, TorrentHash = "abc" });
         Assert.Equal(["Matched by hand: a.mkv with Sonarr Friends S01E02, qBittorrent abc"], log);
     }
 }

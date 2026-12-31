@@ -9,10 +9,10 @@ public class ServiceHealthService : IServiceHealthService
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly DeletionRuleOptions _options;
 
-    public ServiceHealthService(IDbContextFactory<AppDbContext> dbContextFactory, DeletionRuleOptions? options = null)
+    public ServiceHealthService(IDbContextFactory<AppDbContext> dbContextFactory, DeletionRuleOptions options)
     {
         _dbContextFactory = dbContextFactory;
-        _options = options ?? new DeletionRuleOptions();
+        _options = options;
     }
 
     public async Task<ServiceHealthSummary> GetHealthSummaryAsync(CancellationToken ct = default)

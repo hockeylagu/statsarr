@@ -16,14 +16,14 @@ public class SynchronizationService : ISynchronizationService
     private readonly ITautulliService _tautulliService;
     private readonly ISeerService _seerService;
     private readonly ILogger<SynchronizationService> _logger;
-    private readonly IMatchStore? _matchStore;
-    private readonly IStorageVolumeService? _storageVolumeService;
-    private readonly IMediaMatchingService? _matchingService;
-    private readonly IFileScannerService? _fileScanner;
-    private readonly SyncMonitor? _monitor;
-    private readonly IDbContextFactory<AppDbContext>? _dbContextFactory;
-    private readonly GoneFiles? _goneFiles;
-    private readonly FileWatcher? _fileWatcher;
+    private readonly IMatchStore _matchStore;
+    private readonly IStorageVolumeService _storageVolumeService;
+    private readonly IMediaMatchingService _matchingService;
+    private readonly IFileScannerService _fileScanner;
+    private readonly SyncMonitor _monitor;
+    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+    private readonly GoneFiles _goneFiles;
+    private readonly FileWatcher _fileWatcher;
 
     public SynchronizationService(
         IPlexService plexService,
@@ -33,14 +33,14 @@ public class SynchronizationService : ISynchronizationService
         ITautulliService tautulliService,
         ISeerService seerService,
         ILogger<SynchronizationService> logger,
-        IMatchStore? matchStore = null,
-        IStorageVolumeService? storageVolumeService = null,
-        IMediaMatchingService? matchingService = null,
-        IFileScannerService? fileScanner = null,
-        SyncMonitor? monitor = null,
-        IDbContextFactory<AppDbContext>? dbContextFactory = null,
-        GoneFiles? goneFiles = null,
-        FileWatcher? fileWatcher = null)
+        IMatchStore matchStore,
+        IStorageVolumeService storageVolumeService,
+        IMediaMatchingService matchingService,
+        IFileScannerService fileScanner,
+        SyncMonitor monitor,
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        GoneFiles goneFiles,
+        FileWatcher fileWatcher)
     {
         _fileWatcher = fileWatcher;
         _goneFiles = goneFiles;
@@ -65,7 +65,6 @@ public class SynchronizationService : ISynchronizationService
         await SyncLock.WaitAsync(ct);
         try
         {
-            if (_monitor == null) return await SyncAllCoreAsync(forceFullSync, progress, scanFiles, ct);
             SyncResult result = null!;
             await _monitor.RunAsync("Sync all", progress, async run =>
             {
@@ -87,7 +86,6 @@ public class SynchronizationService : ISynchronizationService
         await SyncLock.WaitAsync(ct);
         try
         {
-            if (_monitor == null) return await RefreshCoreAsync(ct);
             var changed = false;
             await _monitor.RunAsync("Quick sync", null, async run =>
             {
@@ -119,7 +117,7 @@ public class SynchronizationService : ISynchronizationService
         var changed = quick.Changed;
         try
         {
-            if (_matchingService != null) changed |= await _matchingService.UpdateMatchesAsync(ct);
+            changed |= await _matchingService.UpdateMatchesAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -137,7 +135,6 @@ public class SynchronizationService : ISynchronizationService
     /// <summary>Data that was not read must not look new, and a full sync that missed an app has to be done again.</summary>
     private async Task SaveDatesAsync(DateTime startedAt, ServiceSyncResult[] results, bool full, CancellationToken ct)
     {
-        if (_dbContextFactory == null) return;
         using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         if (await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1, ct) is not { } config) return;
         var complete = results.All(r => r.Success || r.ServiceName == Files);
@@ -178,13 +175,13 @@ public class SynchronizationService : ISynchronizationService
         try
         {
             // First, so the titles are matched with these files at the end. A failure doesn't stop the services.
-            var scan = scanFiles && _fileScanner != null && _fileWatcher is not { IsCurrent: true }
+            var scan = scanFiles && !_fileWatcher.IsCurrent
                 ? await RunServiceSyncAsync(Files, () => _fileScanner.ScanFromConfigAsync(progress, ct), semaphore, progress, ct) : null;
             Task<ServiceSyncResult[]> RunAsync((string Name, Func<Task> Action)[] jobs) =>
                 Task.WhenAll(jobs.Select(job => RunServiceSyncAsync(job.Name, job.Action, semaphore, progress, ct)));
             results = [.. await RunAsync(serviceJobs), .. await RunAsync(lookupJobs)];
             if (scan != null) results = [scan, .. results];
-            if (scan is { Success: true } && _goneFiles != null)
+            if (scan is { Success: true })
             {
                 try
                 {
@@ -199,32 +196,26 @@ public class SynchronizationService : ISynchronizationService
         }
         finally
         {
-            _matchStore?.MarkStale();
+            _matchStore.MarkStale();
         }
 
-        if (_storageVolumeService != null)
+        try
         {
-            try
-            {
-                await _storageVolumeService.CaptureDailySnapshotsAsync(ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Failed to capture daily storage snapshots after sync.");
-            }
+            await _storageVolumeService.CaptureDailySnapshotsAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to capture daily storage snapshots after sync.");
         }
 
-        if (_matchingService != null)
+        try
         {
-            try
-            {
-                progress?.Report(new SyncProgress { Operation = "Updating matches..." });
-                await _matchingService.RebuildMatchesAsync(ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Failed to rebuild materialized matches after sync.");
-            }
+            progress?.Report(new SyncProgress { Operation = "Updating matches..." });
+            await _matchingService.RebuildMatchesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to rebuild materialized matches after sync.");
         }
 
         await SaveDatesAsync(startedAt, results, full: true, ct);

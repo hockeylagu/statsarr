@@ -62,7 +62,7 @@ public sealed class TitleDeletionTests : IDisposable
             }
         }));
         var (radarr, sonarr, qbit) = (new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance), new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance));
-        _deletion = new(_factory, radarr, sonarr, qbit, new(_factory, radarr, sonarr, qbit, new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance),
+        _deletion = new(_factory, radarr, sonarr, qbit, new(_factory, radarr, sonarr, qbit, new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, new NoStore(), Mock.Of<IFileScannerService>()),
             NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
         using var db = Db();
         db.AppConfigs.Single().RootScanFolder = _root;
@@ -368,11 +368,11 @@ public sealed class TitleDeletionTests : IDisposable
             db.FileRecords.AddRange(new FileRecord { FilePath = file, Size = 1, Identity = "1" }, new FileRecord { FilePath = other, Size = 1, Identity = "2" });
             db.SaveChanges();
         }
-        using var provider = new ServiceCollection().AddScoped(_ => Db()).BuildServiceProvider();
-        var scanner = new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+        using var provider = new ServiceCollection().AddScoped(_ => Db()).AddSingleton(new GoneFiles(_factory)).BuildServiceProvider();
+        var scanner = Parts.Scanner(provider);
         var http = new HttpClient(new StubHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
         var check = new DeletionCheck(_factory, new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance),
-            new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance), new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, scanner: scanner);
+            new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance), new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, new NoStore(), scanner);
 
         if (bin == null) File.Delete(file);
         else

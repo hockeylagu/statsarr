@@ -16,9 +16,9 @@ public class TautulliService : ITautulliService
     private readonly ITautulliClient _tautulliClient;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<TautulliService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
-    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger, IMatchStore? matchStore = null)
+    public TautulliService(ITautulliClient tautulliClient, IDbContextFactory<AppDbContext> dbContextFactory, ILogger<TautulliService> logger, IMatchStore matchStore)
     {
         _tautulliClient = tautulliClient;
         _dbContextFactory = dbContextFactory;

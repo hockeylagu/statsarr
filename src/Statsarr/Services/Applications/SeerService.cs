@@ -12,12 +12,12 @@ public class SeerService : ISeerService
     private readonly ISeerClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<SeerService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public SeerService(
         ISeerClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<SeerService> logger, IMatchStore? matchStore = null)
+        ILogger<SeerService> logger, IMatchStore matchStore)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;

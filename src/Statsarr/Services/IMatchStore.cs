@@ -46,17 +46,13 @@ public static class MatchStoreExtensions
 {
     /// <summary>Marks materialized matches stale when the returned scope ends, even after a partial failure.</summary>
     /// <remarks>A quick sync that found nothing new leaves them as they are.</remarks>
-    public static IDisposable MarkStaleWhenDone(this IMatchStore? store) => new Scope(store, QuickSync.Current);
+    public static IDisposable MarkStaleWhenDone(this IMatchStore store) => new Scope(store, QuickSync.Current);
 
-    /// <summary><see cref="IMatchStore.SaveChoiceAsync"/>, or only saves without a store.</summary>
-    public static Task SaveAsync(this IMatchStore? store, AppDbContext db, IReadOnlyCollection<string>? keys, CancellationToken ct = default) =>
-        store == null ? db.SaveChangesAsync(ct) : store.SaveChoiceAsync(db, keys, ct);
-
-    private sealed class Scope(IMatchStore? store, QuickSync? quick) : IDisposable
+    private sealed class Scope(IMatchStore store, QuickSync? quick) : IDisposable
     {
         public void Dispose()
         {
-            if (quick is not { Changed: false }) store?.MarkStale();
+            if (quick is not { Changed: false }) store.MarkStale();
         }
     }
 }

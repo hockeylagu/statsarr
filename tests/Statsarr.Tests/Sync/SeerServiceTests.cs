@@ -46,7 +46,7 @@ public class SeerServiceTests
             });
         client.Setup(c => c.GetTitleAsync("http://s", "key", It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, string _, string type, int id, CancellationToken _) => id == 404 ? null : $"{type} {id}");
-        await new SeerService(client.Object, factory, NullLogger<SeerService>.Instance).SyncRequestsAsync();
+        await new SeerService(client.Object, factory, NullLogger<SeerService>.Instance, new NoStore()).SyncRequestsAsync();
         using var check = factory.CreateDbContext();
         return await check.SeerRequestRecords.OrderBy(r => r.ExternalId).ToListAsync();
     }

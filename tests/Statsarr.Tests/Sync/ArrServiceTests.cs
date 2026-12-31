@@ -25,8 +25,8 @@ public class ArrServiceTests : IDisposable
         db.RadarrInstances.Add(new RadarrInstance { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k", LastSync = Day });
         db.SonarrInstances.Add(new SonarrInstance { Id = 1, Name = "TV", Url = "http://s1", ApiKey = "k", LastSync = Day });
         db.SaveChanges();
-        _movies = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance);
-        _shows = new SonarrService(_sonarr.Object, _factory, NullLogger<SonarrService>.Instance);
+        _movies = new RadarrService(_radarr.Object, _factory, NullLogger<RadarrService>.Instance, new NoStore());
+        _shows = new SonarrService(_sonarr.Object, _factory, NullLogger<SonarrService>.Instance, new NoStore());
         MovieHistory();
         EpisodeHistory();
     }
@@ -463,7 +463,7 @@ public class ArrServiceTests : IDisposable
     public async Task TheLogSaysWhichConnectionChangedWithoutItsKey()
     {
         var log = new LogLines<RadarrService>();
-        var service = new RadarrService(_radarr.Object, _factory, log);
+        var service = new RadarrService(_radarr.Object, _factory, log, new NoStore());
         var added = new RadarrInstance { Name = "4K", Url = "http://r2", ApiKey = "secret1" };
         await service.AddInstanceAsync(added);
         await service.UpdateInstanceAsync(added);

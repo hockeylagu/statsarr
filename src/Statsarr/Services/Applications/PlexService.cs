@@ -17,12 +17,12 @@ public class PlexService : IPlexService
     private readonly IPlexClient _client;
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<PlexService> _logger;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
 
     public PlexService(
         IPlexClient client,
         IDbContextFactory<AppDbContext> dbContextFactory,
-        ILogger<PlexService> logger, IMatchStore? matchStore = null)
+        ILogger<PlexService> logger, IMatchStore matchStore)
     {
         _client = client;
         _dbContextFactory = dbContextFactory;

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Statsarr.Clients;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -28,9 +27,9 @@ internal sealed class TestLibrary : IDisposable
         Factory = TestDbContextFactory.CreateSqliteFile(_file);
         Fill();
         Store = new(Factory);
-        Policies = new(Factory, Store);
+        Policies = Parts.Policies(Factory, Store);
         Users = new(Factory, NullLogger<UserMappingService>.Instance, Store);
-        Cleanups = new(Factory);
+        Cleanups = new(Factory, NullLogger<CleanupHistory>.Instance);
         SetHealth(SourceHealthState.Healthy);
         Matching = Restart();
     }
@@ -45,16 +44,8 @@ internal sealed class TestLibrary : IDisposable
         .ReturnsAsync(new ServiceHealthSummary([new("Tautulli", "tautulli", tautulli, null, null, null)], 1, 1, false, null));
 
     /// <summary>The service as after a start of the app: it knows nothing but the database.</summary>
-    public MediaMatchingService Restart() => Matching = new(
-        new PlexService(Mock.Of<IPlexClient>(), Factory, NullLogger<PlexService>.Instance),
-        new QbittorrentService(Mock.Of<IQbittorrentClient>(), Factory, NullLogger<QbittorrentService>.Instance),
-        new RadarrService(Mock.Of<IRadarrClient>(), Factory, NullLogger<RadarrService>.Instance),
-        new SonarrService(Mock.Of<ISonarrClient>(), Factory, NullLogger<SonarrService>.Instance),
-        new TautulliService(Mock.Of<ITautulliClient>(), Factory, NullLogger<TautulliService>.Instance),
-        new SeerService(Mock.Of<ISeerClient>(), Factory, NullLogger<SeerService>.Instance),
-        new DeletionRuleService(Users, NullLogger<DeletionRuleService>.Instance, retentionPolicyService: Policies, health: Health.Object, verifier: new AllocationVerifier(Factory)),
-        new ManualMatchService(Factory, NullLogger<ManualMatchService>.Instance, Store),
-        NullLogger<MediaMatchingService>.Instance, Store, Health.Object, Policies, new AllocationVerifier(Factory), Cleanups);
+    public MediaMatchingService Restart() => Matching = Parts.Matching(Factory,
+        Parts.Rules(Users, policies: Policies, health: Health.Object, factory: Factory), new ManualMatchService(Factory, NullLogger<ManualMatchService>.Instance, Store), Store, Health.Object, Cleanups);
 
     // In the middle of a day, so no age changes to another number of days during a test.
     private static DateTime Ago(int days) => DateTime.UtcNow.AddDays(-days).AddHours(-12);

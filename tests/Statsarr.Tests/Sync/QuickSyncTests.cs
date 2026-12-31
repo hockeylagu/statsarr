@@ -92,7 +92,7 @@ public class QuickSyncTests : IDisposable
         client.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => history);
         client.SetupSequence(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SonarrHistoryResponse { TotalRecords = 1, Records = [new() { Id = 1, SeriesId = 2, EpisodeId = 20, EventType = "grabbed", DownloadId = "d" }] });
-        var service = new SonarrService(client.Object, _factory, NullLogger<SonarrService>.Instance);
+        var service = new SonarrService(client.Object, _factory, NullLogger<SonarrService>.Instance, new NoStore());
         async Task<List<int>> RefreshAsync(bool changes)
         {
             read.Clear();
@@ -136,7 +136,7 @@ public class QuickSyncTests : IDisposable
         var client = new Mock<ITautulliClient>();
         client.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = [Play(3, 5), Play(2, 100)], RecordsFiltered = 3 });
-        var service = new TautulliService(client.Object, _factory, NullLogger<TautulliService>.Instance);
+        var service = new TautulliService(client.Object, _factory, NullLogger<TautulliService>.Instance, new NoStore());
 
         Assert.True(await ChangesAsync(() => service.RefreshAsync()));
 
@@ -212,8 +212,7 @@ public class QuickSyncTests : IDisposable
         plex.Setup(p => p.RefreshAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
         plex.Setup(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
         var sonarr = new Mock<ISonarrService>();
-        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), sonarr.Object, Mock.Of<IQbittorrentService>(), Mock.Of<ITautulliService>(),
-            Mock.Of<ISeerService>(), NullLogger<SynchronizationService>.Instance, matchingService: matching.Object, monitor: monitor, dbContextFactory: _factory);
+        var service = Parts.Sync(plex.Object, sonarr: sonarr.Object, matching: matching.Object, monitor: monitor, factory: _factory);
 
         Assert.False(await service.RefreshAsync());
 
@@ -231,8 +230,7 @@ public class QuickSyncTests : IDisposable
         plex.Setup(p => p.SyncPlexDataAsync(It.IsAny<bool>(), It.IsAny<IProgress<SyncProgress>?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("offline"));
         var seer = new Mock<ISeerService>();
         // The others are not set up, so they do nothing and don't fail.
-        var service = new SynchronizationService(plex.Object, Mock.Of<IRadarrService>(), Mock.Of<ISonarrService>(), Mock.Of<IQbittorrentService>(), Mock.Of<ITautulliService>(),
-            seer.Object, NullLogger<SynchronizationService>.Instance, dbContextFactory: _factory);
+        var service = Parts.Sync(plex.Object, seer: seer.Object, factory: _factory);
         (bool Any, bool Full) Synced() { using var db = Db(); var c = db.AppConfigs.Single(); return (c.LastSyncAll != null, c.LastFullSync != null); }
 
         await service.RefreshAsync();

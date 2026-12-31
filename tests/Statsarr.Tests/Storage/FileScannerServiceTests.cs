@@ -30,10 +30,9 @@ public sealed class FileScannerServiceTests : IDisposable
         var factory = TestDbContextFactory.CreateSqlite();
         var services = new ServiceCollection();
         services.AddScoped(_ => factory.CreateDbContext());
+        services.AddSingleton(new GoneFiles(factory));
         var provider = services.BuildServiceProvider();
-        var scanner = new FileScannerService(
-            NullLogger<FileScannerService>.Instance,
-            provider.GetRequiredService<IServiceScopeFactory>());
+        var scanner = Parts.Scanner(provider);
 
         return (scanner, factory, provider);
     }

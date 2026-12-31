@@ -31,7 +31,7 @@ public class TautulliServiceTests
         var client = new Mock<ITautulliClient>();
         client.Setup(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TautulliHistoryData { Data = plays, RecordsFiltered = total ?? plays.Count });
-        return (new TautulliService(client.Object, factory, NullLogger<TautulliService>.Instance), client);
+        return (new TautulliService(client.Object, factory, NullLogger<TautulliService>.Instance, new NoStore()), client);
     }
 
     private static TautulliHistoryRecord Stored(long id, string key = "1") =>

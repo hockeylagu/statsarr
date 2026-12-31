@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Statsarr.Data;
 using Statsarr.Models;
 
@@ -8,14 +7,14 @@ namespace Statsarr.Services;
 public class RetentionPolicyService : IRetentionPolicyService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
-    private readonly IMatchStore? _matchStore;
+    private readonly IMatchStore _matchStore;
     private readonly ILogger _logger;
 
-    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMatchStore? matchStore = null, ILogger<RetentionPolicyService>? logger = null)
+    public RetentionPolicyService(IDbContextFactory<AppDbContext> dbContextFactory, IMatchStore matchStore, ILogger<RetentionPolicyService> logger)
     {
         _dbContextFactory = dbContextFactory;
         _matchStore = matchStore;
-        _logger = logger ?? NullLogger<RetentionPolicyService>.Instance;
+        _logger = logger;
     }
 
     private void LogSet(RetentionPolicyRecord record, string before)
@@ -52,7 +51,7 @@ public class RetentionPolicyService : IRetentionPolicyService
         var keys = db.ChangeTracker.Entries<RetentionPolicyRecord>().Where(e => e.State != EntityState.Unchanged)
             .SelectMany(e => e.State == EntityState.Added ? PolicyKeys(e.Entity) : PolicyKeys(e.Entity).Concat(PolicyKeys((RetentionPolicyRecord)e.OriginalValues.ToObject())))
             .Distinct().ToList();
-        return _matchStore.SaveAsync(db, keys, ct);
+        return _matchStore.SaveChoiceAsync(db, keys, ct);
     }
 
     public async Task<List<RetentionPolicyRecord>> GetPoliciesAsync(CancellationToken ct = default)

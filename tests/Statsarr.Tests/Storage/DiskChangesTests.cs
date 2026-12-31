@@ -169,8 +169,8 @@ public sealed class DiskChangesTests : IDisposable
             db.AppConfigs.Single().RootScanFolder = _root;
             db.SaveChanges();
         }
-        await using var provider = new ServiceCollection().AddScoped(_ => factory.CreateDbContext()).BuildServiceProvider();
-        var scanner = new FileScannerService(NullLogger<FileScannerService>.Instance, provider.GetRequiredService<IServiceScopeFactory>());
+        await using var provider = new ServiceCollection().AddScoped(_ => factory.CreateDbContext()).AddSingleton(new GoneFiles(factory)).BuildServiceProvider();
+        var scanner = Parts.Scanner(provider);
         int?[] Days(params string[] paths)
         {
             using var db = factory.CreateDbContext();
@@ -228,7 +228,7 @@ public sealed class DiskChangesTests : IDisposable
 
         // Kept by its name, until someone stops that or the day has passed.
         var service = new UnknownFiles(factory, Mock.Of<IQbittorrentClient>(), Mock.Of<IFileScannerService>(), NullLogger<UnknownFiles>.Instance);
-        var policies = new RetentionPolicyService(factory);
+        var policies = Parts.Policies(factory);
         var left = Assert.Single(await service.LoadAsync());
         Assert.Null(left.Kept);
         foreach (var row in left.KeepRows) await policies.KeepAsync(row, "Favorite");
@@ -302,9 +302,9 @@ public sealed class DiskChangesTests : IDisposable
 
         // Someone kept it on another page.
         var row = Assert.Single((await service.LoadAsync()).Single(f => f.Name == "loose.mkv").KeepRows);
-        await new RetentionPolicyService(factory).KeepAsync(row, null);
+        await Parts.Policies(factory).KeepAsync(row, null);
         await Refused("loose.mkv is kept now", episode, loose);
-        await new RetentionPolicyService(factory).UnkeepAsync([row], true);
+        await Parts.Policies(factory).UnkeepAsync([row], true);
 
         var steps = new List<FileStep>();
         await service.DeleteAsync([loose, episode], steps.Add);

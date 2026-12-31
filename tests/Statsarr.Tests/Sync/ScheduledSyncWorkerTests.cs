@@ -26,7 +26,7 @@ public class ScheduledSyncWorkerTests
         sync.Setup(s => s.SyncAllAsync(false, It.IsAny<IProgress<SyncProgress>?>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => { calls.Add("sync"); return new SyncResult(); });
         await using var provider = new ServiceCollection()
-            .AddScoped(_ => config.Object).AddScoped(_ => scanner.Object).AddScoped(_ => sync.Object).BuildServiceProvider();
+            .AddScoped(_ => config.Object).AddScoped(_ => scanner.Object).AddScoped(_ => sync.Object).AddScoped<ScanTiming>(_ => new Timing()).BuildServiceProvider();
         var worker = new ScheduledSyncWorker(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<ScheduledSyncWorker>.Instance);
         return (await worker.RunIfDueAsync(after, now, CancellationToken.None), calls);
     }
@@ -39,9 +39,9 @@ public class ScheduledSyncWorkerTests
         Assert.Equal(["scan", "sync"], calls);
     }
 
-    private sealed class Timing(DateTime at) : ScanTiming(null!, null!, null!, NullLogger<ScanTiming>.Instance)
+    private sealed class Timing(DateTime? at = null) : ScanTiming(null!, null!, null!, NullLogger<ScanTiming>.Instance)
     {
-        public override Task<DateTime> AfterAsync(DateTime dueUtc, TimeZoneInfo? zone = null, CancellationToken ct = default) => Task.FromResult(at);
+        public override Task<DateTime> AfterAsync(DateTime dueUtc, TimeZoneInfo? zone = null, CancellationToken ct = default) => Task.FromResult(at ?? dueUtc);
     }
 
     [Fact]
