@@ -76,15 +76,18 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
                 done++;
             }
 
-            // A torrent can be the last copy, so it stays when the library could not be deleted.
-            if (failed.Count > 0) foreach (var place in torrents) failed.TryAdd(place, "Not deleted, because of the problem above");
-            else
-                foreach (var group in clients)
+            foreach (var group in clients)
+            {
+                // A torrent can be the last copy, or need the files of one in another qBittorrent, so it stays when anything before it could not be deleted.
+                if (failed.Count > 0)
                 {
-                    Report(DeletionStage.Deleting, group);
-                    await TryAsync(title, group, failed, (db, ct) => DeleteTorrentsAsync(db, group[0].InstanceId, group, torrents, notes, ct));
-                    done++;
+                    foreach (var place in group) failed.TryAdd(place, "Not deleted, because of the problem above");
+                    continue;
                 }
+                Report(DeletionStage.Deleting, group);
+                await TryAsync(title, group, failed, (db, ct) => DeleteTorrentsAsync(db, group[0].InstanceId, group, torrents, notes, ct));
+                done++;
+            }
         }
         finally
         {
@@ -269,11 +272,14 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         var hashes = places.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var going = all.Where(t => hashes.Contains(t.Hash)).ToList();
         if (going.Count == 0) return null;
-        // Deleting in the other apps can have taken a while.
-        if (await FindThatStayAsync(db, places, going, ct) is { } name) throw new DeletionStoppedException($"Not deleted, because {name} has to stay by now.");
-
         // Those of the other qBittorrents may use the same files.
-        var everywhere = all.Select(t => TorrentContent.Of(instanceId, t)).Concat(await LoadOthersAsync(await db.QbittorrentInstances.AsNoTracking().Where(i => i.Id != instanceId).ToListAsync(ct), ct)).ToList();
+        var live = await LoadOthersAsync(await db.QbittorrentInstances.AsNoTracking().Where(i => i.Id != instanceId).ToListAsync(ct), ct);
+        live.Add(instanceId, all);
+        // Deleting in the other apps can have taken a while. One that has to stay in another qBittorrent can need these files.
+        foreach (var group in chosen.GroupBy(p => p.InstanceId).Where(g => live.ContainsKey(g.Key)))
+            if (await FindThatStayAsync(db, [.. group], live[group.Key], ct) is { } name) throw new DeletionStoppedException($"Not deleted, because {name} has to stay by now.");
+
+        var everywhere = live.SelectMany(l => l.Value.Select(t => TorrentContent.Of(l.Key, t))).ToList();
         var goingKeys = going.Select(t => TorrentContent.KeyOf(instanceId, t.Hash)).ToHashSet();
         var sharing = await SharedFiles.FindAsync(db, await appPaths.GetAsync(ct), [.. everywhere.Where(t => goingKeys.Contains(t.Key))], everywhere, ct);
         var chosenKeys = chosen.Select(p => p.TorrentKey).ToHashSet();
@@ -285,15 +291,15 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         return $"{going.Count} torrents, {own.Count} with their files";
     }
 
-    private async Task<List<TorrentContent>> LoadOthersAsync(IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
+    private async Task<Dictionary<int, List<QbitTorrentItem>>> LoadOthersAsync(IEnumerable<QbittorrentInstance> instances, CancellationToken ct)
     {
-        var others = new List<TorrentContent>();
+        var others = new Dictionary<int, List<QbitTorrentItem>>();
         foreach (var other in instances)
         {
             try
             {
                 var cookie = await qbittorrent.LoginAsync(other.Url, other.Username, other.Password, ct);
-                others.AddRange((await qbittorrent.GetTorrentsAsync(other.Url, cookie, ct)).Select(t => TorrentContent.Of(other.Id, t)));
+                others[other.Id] = await qbittorrent.GetTorrentsAsync(other.Url, cookie, ct);
             }
             catch (Exception ex)
             {

@@ -22,7 +22,8 @@ namespace Statsarr.Tests.Sync;
 [Collection(nameof(MonitoringServiceTests))]
 public sealed class TitleDeletionTests : IDisposable
 {
-    private const string Episodes = "http://s1/api/v3/episode?seriesId=7&includeEpisodeFile=true", AllTorrents = "http://q1/api/v2/torrents/info?includeFiles=true";
+    private const string Episodes = "http://s1/api/v3/episode?seriesId=7&includeEpisodeFile=true", AllTorrents = "http://q1/api/v2/torrents/info?includeFiles=true",
+        SecondTorrents = "http://q2/api/v2/torrents/info?includeFiles=true";
     private readonly string _root = Directory.CreateTempSubdirectory("statsarr-delete").FullName;
     private readonly string _data = Directory.CreateTempSubdirectory("statsarr-delete-data").FullName;
     private readonly TestDbContextFactory _factory;
@@ -219,6 +220,37 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.Equal("Not deleted, because aa has to stay by now.", results[Torrent("aa")].Text);
     }
 
+    [Theory]
+    [InlineData("aa")]
+    [InlineData("zz")]
+    [InlineData("")]
+    public async Task ATorrentThatHasToStayMeanwhileKeepsTheFilesItSharesWithAnotherQbittorrent(string stays)
+    {
+        string Json(string hash) => $"[{(hash == stays ? TorrentJson(hash, "a.mkv").Replace("{\"hash\"", "{\"tags\":\"lts\",\"hash\"") : TorrentJson(hash, "a.mkv"))}]";
+        AddSecond("[]");
+        _onChange = change =>
+        {
+            if (change.Contains("/movie/5")) (_answers[AllTorrents], _answers[SecondTorrents]) = (Json("aa"), Json("zz"));
+            if (change.Contains("hashes=aa")) _answers[AllTorrents] = "[]";
+        };
+        await DeleteAsync([Movie, Torrent("aa"), Torrent("zz") with { InstanceId = 2 }]);
+        Assert.Contains("/movie/5", _changes[0]);
+        Assert.Equal(stays != "" ? [] : ["POST http://q1/api/v2/torrents/delete hashes=aa&deleteFiles=true", "POST http://q2/api/v2/torrents/delete hashes=zz&deleteFiles=true"], _changes.Skip(1));
+    }
+
+    [Fact]
+    public async Task ATorrentThatCouldNotBeDeletedKeepsTheOneInAnotherQbittorrent()
+    {
+        AddSecond($"[{TorrentJson("zz", "a.mkv")}]");
+        _onChange = _ => throw new HttpRequestException("down");
+        var other = Torrent("zz") with { InstanceId = 2 };
+        // Both are still there afterwards.
+        _answers["still there"] = $"[{TorrentJson("aa", "a.mkv")},{TorrentJson("zz", "a.mkv")}]";
+        var results = await DeleteAsync([Torrent("aa"), other]);
+        Assert.Contains("hashes=aa", Assert.Single(_changes));
+        Assert.Equal("Not deleted, because of the problem above", results[other].Text);
+    }
+
     [Fact]
     public async Task NothingGoesWhenQbittorrentCannotBeChecked()
     {
@@ -351,7 +383,7 @@ public sealed class TitleDeletionTests : IDisposable
         Assert.Empty(_changes);
 
         _answers.Remove("still there");
-        _answers["http://q2/api/v2/torrents/info?includeFiles=true"] = $"[{TorrentJson("zz", "a.mkv")}]";
+        _answers[SecondTorrents] = $"[{TorrentJson("zz", "a.mkv")}]";
         _onChange = change => { if (change.Contains("hashes=aa")) _answers[AllTorrents] = "[]"; };
         var other = Torrent("zz") with { InstanceId = 2 };
         var results = await DeleteAsync([Torrent("aa"), other]);
@@ -401,7 +433,7 @@ public sealed class TitleDeletionTests : IDisposable
         db.QbittorrentInstances.Add(new() { Id = 2, Name = "second", Url = "http://q2" });
         db.SaveChanges();
         _answers["http://q2/api/v2/app/webapiVersion"] = "2.11";
-        if (torrents != null) _answers["http://q2/api/v2/torrents/info?includeFiles=true"] = torrents;
+        if (torrents != null) _answers[SecondTorrents] = torrents;
     }
 
     [Fact]

@@ -7,6 +7,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - Deleting a title asks qBittorrent first whether a torrent got a label to keep, such as `lts`, or started seeding since the last sync. If so, or if it can't be checked, nothing is deleted.
+- When two qBittorrents share a file, it is not deleted if one of the torrents has to stay or could not be deleted.
 - **Undo** and a change that fails no longer take back a choice that someone else made at the same time.
 - A title that is kept with a reason that looks like a tag, such as "Radarr-1 tag 5", has its **Stop keeping** button again.
 
