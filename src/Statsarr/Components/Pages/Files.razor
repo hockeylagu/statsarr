@@ -4,8 +4,8 @@
 @inject Statsarr.Services.IFileScannerService Scanner
 @inject Statsarr.Services.IAppConfigService ConfigService
 @inject Statsarr.Services.SyncMonitor Monitor
+@inject Statsarr.Services.FileApps FileApps
 @implements IDisposable
-@using Microsoft.EntityFrameworkCore
 @using Statsarr.Models
 @using System.IO
 @rendermode InteractiveServer
@@ -30,25 +30,41 @@ else
     <MudPaper Class="pa-2">
         <MudTreeView Class="file-tree" Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
             <ItemTemplate>
-                <MudTreeViewItem Value="@context.Value" 
+                <MudTreeViewItem Value="@context.Value"
                                 Items="@context.Children"
                                 Expanded="@context.Expanded"
-                                ExpandedChanged="@(async (bool expanded) => await OnItemExpanded(context, expanded))"
-                                Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)">
+                                ExpandedChanged="@(expanded => ExpandAsync(context, expanded))"
+                                OnClick="@(() => ClickAsync(context))">
                     <Content>
                         <div class="file-tree-row">
-                            <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(async (bool exp) => await OnItemExpanded(context, exp))" Visible="@(context.Value?.IsDirectory == true)" />
-                            <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)" 
-                                     Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" />
-                            <MudText Typo="Typo.body2" Class="file-tree-name">@context.Text</MudText>
-                            @if (context.Value?.IsDirectory == false)
+                            <MudTreeViewItemToggleButton Expanded="@context.Expanded" ExpandedChanged="@(expanded => ExpandAsync(context, expanded))" Visible="@(context.Value?.IsDirectory == true)" />
+                            @if (context.Value?.Folder is { } folder)
+                            {
+                                <button type="button" class="link-button file-tree-more" @onclick="() => ShowMore(folder)" @onclick:stopPropagation="true">Show more (@folder.Value!.Hidden.Count.ToString("N0") left)</button>
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
+                                         Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" />
+                                <MudText Typo="Typo.body2" Class="file-tree-name">@context.Text</MudText>
+                            }
+                            @if (context.Value is { IsDirectory: false, Folder: null } file)
                             {
                                 <div class="file-tree-facts">
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatSize(context.Value.Size)</MudText>
-                                    @if (context.Value.HardlinkCount > 1)
+                                    @if (file.HardlinkCount > 1)
                                     {
-                                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Class="ma-0">@context.Value.HardlinkCount links</MudChip>
+                                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text" Class="ma-0">@file.HardlinkCount links</MudChip>
                                     }
+                                    @if (file.Apps.Length > 0)
+                                    {
+                                        <span class="file-tree-apps" role="img" title="@string.Join(", ", file.Apps)" aria-label="@string.Join(", ", file.Apps)">
+                                            @foreach (var app in file.Apps)
+                                            {
+                                                <MudIcon @key="app" Icon="@ServiceIcons.For(app)" Size="Size.Small" />
+                                            }
+                                        </span>
+                                    }
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary file-tree-size">@FormattingHelper.FormatSize(file.Size)</MudText>
                                 </div>
                             }
                         </div>
@@ -66,13 +82,23 @@ else
     private DateTime? _lastScan;
     private bool _loadFailed;
 
+    // A folder can hold hundreds of others, and showing them all at once makes the page slow.
+    private const int Step = 100;
+    private Task<Dictionary<int, string[]>>? _apps;
+
     public class FileNode
     {
         public int Id { get; set; }
         public bool IsDirectory { get; set; }
         public long Size { get; set; }
         public int HardlinkCount { get; set; }
+        public string[] Apps { get; set; } = [];
         public bool HasLoadedChildren { get; set; }
+        public bool IsLoading { get; set; }
+        /// <summary>What a folder has besides the items that it shows.</summary>
+        public List<TreeItemData<FileNode?>> Hidden { get; set; } = [];
+        /// <summary>The folder of which this row shows more. Null for a folder or a file.</summary>
+        public ITreeItemData<FileNode?>? Folder { get; set; }
     }
 
     protected override async Task OnInitializedAsync()
@@ -88,16 +114,8 @@ else
         {
             _lastScan = (await ConfigService.GetConfigAsync()).FileScannerLastSync;
             var roots = await Scanner.GetRootDirectoriesAsync();
-            _rootItems = roots.Select(r => new TreeItemData<FileNode?>
-
-            {
-                Value = new FileNode { Id = r.Id, IsDirectory = true },
-                Text = r.Name,
-                Expanded = false,
-                // Add a dummy child to directories so they are expandable in the UI
-                Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
-
-            }).ToList();
+            _apps = null;
+            _rootItems = roots.Select(FolderItem).ToList();
         }
         catch (Exception ex)
         {
@@ -106,49 +124,61 @@ else
         }
     }
 
-    private async Task OnItemExpanded(ITreeItemData<FileNode?> item, bool expanded)
+    private static TreeItemData<FileNode?> FolderItem(Statsarr.Data.DirectoryRecord folder) =>
+        new() { Value = new FileNode { Id = folder.Id, IsDirectory = true }, Text = folder.Name };
 
+    // A folder that is not loaded has nothing to expand, so the tree leaves the first click to this.
+    private Task ClickAsync(ITreeItemData<FileNode?> item) => item.Value switch
     {
-        item.Expanded = expanded;
-        if (!expanded || item.Value == null || !item.Value.IsDirectory || item.Value.HasLoadedChildren)
-            return;
+        { IsDirectory: true, HasLoadedChildren: false } => ExpandAsync(item, true),
+        _ => Task.CompletedTask
+    };
 
+    private async Task ExpandAsync(ITreeItemData<FileNode?> item, bool expanded)
+    {
+        if (item.Value is not { IsDirectory: true, IsLoading: false } folder) return;
+        if (!expanded || folder.HasLoadedChildren)
+        {
+            item.Expanded = expanded;
+            return;
+        }
+
+        folder.IsLoading = true;
         try
         {
-            var subDirs = await Scanner.GetSubdirectoriesAsync(item.Value.Id);
-            var files = await Scanner.GetFilesAsync(item.Value.Id);
+            var subDirs = await Scanner.GetSubdirectoriesAsync(folder.Id);
+            var files = await Scanner.GetFilesAsync(folder.Id);
+            var apps = files.Count > 0 ? await (_apps ??= FileApps.LoadAsync()) : [];
 
-            item.Children = subDirs.Select(d => new TreeItemData<FileNode?>
+            folder.Hidden = [.. subDirs.Select(FolderItem), .. files.Select(f => new TreeItemData<FileNode?>
             {
-                Value = new FileNode { Id = d.Id, IsDirectory = true },
-                Text = d.Name,
-                Expanded = false,
-                Children = new List<TreeItemData<FileNode?>> { new TreeItemData<FileNode?> { Text = "Loading..." } }
-            }).Concat(files.Select(f => new TreeItemData<FileNode?>
-            {
-                Value = new FileNode 
-
-                { 
-                    Id = f.Id, 
-                    IsDirectory = false, 
-                    Size = f.Size, 
-                    HardlinkCount = f.HardlinkCount 
-                },
+                Value = new FileNode { Id = f.Id, Size = f.Size, HardlinkCount = f.HardlinkCount, Apps = apps.GetValueOrDefault(f.Id, []) },
                 Text = Path.GetFileName(f.FilePath)
-            })).ToList();
-
-            item.Value.HasLoadedChildren = true;
+            })];
+            folder.HasLoadedChildren = true;
+            item.Expanded = true;
+            ShowMore(item);
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Could not expand folder");
-            item.Expanded = false;
+            _apps = null;
             Snackbar.Add("Could not load this folder. Expand it to retry.", Severity.Error);
         }
         finally
         {
+            folder.IsLoading = false;
             StateHasChanged();
         }
+    }
+
+    private static void ShowMore(ITreeItemData<FileNode?> item)
+    {
+        var folder = item.Value!;
+        List<ITreeItemData<FileNode?>> shown = [.. (item.Children ?? []).Where(c => c.Value?.Folder == null), .. folder.Hidden.Take(Step)];
+        folder.Hidden = folder.Hidden[Math.Min(Step, folder.Hidden.Count)..];
+        if (folder.Hidden.Count > 0) shown.Add(new TreeItemData<FileNode?> { Value = new FileNode { Folder = item } });
+        item.Children = shown;
     }
 
     private async Task RunScan()

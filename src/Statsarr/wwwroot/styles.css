@@ -890,6 +890,23 @@ h1:focus {
     white-space: nowrap;
 }
 
+.file-tree-apps {
+    display: inline-flex;
+    gap: 6px;
+}
+
+/* Below the names, which come after an icon. */
+.file-tree-more {
+    margin-inline-start: 36px;
+    padding-block: 8px;
+}
+
+/* The same width for every size, so the icons line up. */
+.file-tree-size {
+    min-width: 72px;
+    text-align: end;
+}
+
 .log-level {
     flex: 0 1 260px;
 }
@@ -909,6 +926,19 @@ h1:focus {
     .file-tree-facts {
         flex-basis: 100%;
         padding-inline-start: 72px;
+    }
+
+    .file-tree-size {
+        order: -2;
+        text-align: start;
+    }
+
+    .file-tree-apps {
+        order: -1;
+    }
+
+    .file-tree-more {
+        margin-inline-start: 32px;
     }
 
     .file-tree .mud-treeview-group {
