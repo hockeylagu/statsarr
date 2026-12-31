@@ -64,7 +64,7 @@ public sealed class TitleDeletionTests : IDisposable
         }));
         var (radarr, sonarr, qbit) = (new RadarrClient(http, NullLogger<RadarrClient>.Instance), new SonarrClient(http, NullLogger<SonarrClient>.Instance), new QbittorrentClient(http, NullLogger<QbittorrentClient>.Instance));
         _deletion = new(_factory, radarr, sonarr, qbit, new(_factory, radarr, sonarr, qbit, new PlexClient(http, NullLogger<PlexClient>.Instance), NullLogger<DeletionCheck>.Instance, new NoStore(), Mock.Of<IFileScannerService>()),
-            new(_factory), NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
+            new(_factory), new(), new NoStore(), NullLogger<TitleDeletion>.Instance) { Pause = TimeSpan.Zero };
         using var db = Db();
         db.AppConfigs.Single().RootScanFolder = _root;
         db.RadarrInstances.Add(new() { Id = 1, Name = "Movies", Url = "http://r1", ApiKey = "k" });
@@ -126,7 +126,11 @@ public sealed class TitleDeletionTests : IDisposable
     {
         var torrent = Torrent("aa");
         DeletePlace[] seen = [Movie, torrent];
-        Assert.True(TitleDeletion.IsCurrent(seen, [Movie, torrent with { Detail = "Seeding", IsInUse = true }, Torrent("bb")], false));
+        Assert.True(TitleDeletion.IsCurrent(seen, [Movie, torrent with { Detail = "Stalled" }, Torrent("bb")], false));
+        // A new reason to keep it stops it. One that was shown when it was chosen does not, nor does one that is gone.
+        Assert.False(TitleDeletion.IsCurrent(seen, [Movie, torrent with { IsInUse = true }], false));
+        Assert.False(TitleDeletion.IsCurrent([torrent with { IsInUse = true }], [torrent with { IsInUse = true, IsKept = true }], false));
+        Assert.True(TitleDeletion.IsCurrent([torrent with { IsInUse = true, IsKept = true }], [torrent with { IsInUse = true }], false));
         Assert.False(TitleDeletion.IsCurrent(seen, [Movie, torrent with { HasOthers = true }], false));
         Assert.False(TitleDeletion.IsCurrent(seen, [Movie with { IsWhole = !Movie.IsWhole }, torrent], false));
         Assert.False(TitleDeletion.IsCurrent(seen, [], false));
@@ -153,6 +157,64 @@ public sealed class TitleDeletionTests : IDisposable
         var results = await DeleteAsync([Movie, Torrent("aa")]);
         Assert.Empty(_changes);
         if (why == "other files") Assert.Contains(why, results[Movie].Text);
+    }
+
+    [Theory]
+    [InlineData("stoppedUP", "cross-seed, lts", "movies", true)]
+    [InlineData("stoppedUP", "", "upload.cross-seed", true)]
+    [InlineData("stalledUP", "", "movies", true)]
+    // Its tracker has an error, so it seeds to nobody.
+    [InlineData("stalledUP", "issue", "movies", false)]
+    [InlineData("stoppedUP", "cross-seed", "movies", false)]
+    public async Task ATorrentThatHasToStaySinceTheLastSyncKeepsTheTitle(string state, string tags, string category, bool stays)
+    {
+        using (var db = Db())
+        {
+            db.TorrentRecords.Add(new() { QbittorrentInstanceId = 1, Hash = "aa", Name = "aa", State = "stoppedUP", Category = "movies" });
+            db.SaveChanges();
+        }
+        var now = TorrentJson("aa", "a.mkv").Replace("{\"hash\"", $"{{\"state\":\"{state}\",\"tags\":\"{tags}\",\"category\":\"{category}\",\"hash\"");
+        (_answers["still there"], _answers[AllTorrents]) = ($"[{now}]", $"[{now}]");
+        DeletePlace[] places = [Movie, Torrent("aa")];
+
+        if (!stays)
+        {
+            await DeleteAsync(places);
+            Assert.Equal(2, _changes.Count);
+            return;
+        }
+        await Assert.ThrowsAsync<DeletionStoppedException>(() => DeleteAsync(places));
+        Assert.Empty(_changes);
+        // The list then shows why, before the next sync.
+        var record = Db().TorrentRecords.Single();
+        var listed = Assert.Single(await new AppLinkService(_factory, new(_factory), new()).WhereToDeleteAsync([new() { FileName = "Up", LinkedTorrents = [record] }], [], whole: true, []));
+        Assert.False(listed.IsSuggested);
+
+        // Who chooses it all the same saw that.
+        await DeleteAsync([Movie, listed]);
+        Assert.Equal(2, _changes.Count);
+    }
+
+    [Fact]
+    public async Task ATorrentThatHasToStayWhileTheMovieGoesIsStillThere()
+    {
+        _onChange = _ => _answers["still there"] = _answers[AllTorrents] = $"[{TorrentJson("aa", "a.mkv").Replace("{\"hash\"", "{\"tags\":\"lts\",\"hash\"")},{TorrentJson("bb", "b.mkv")}]";
+        var results = await DeleteAsync([Movie, Torrent("aa"), Torrent("bb")]);
+        Assert.Contains("/movie/5", Assert.Single(_changes));
+        Assert.Equal("Not deleted, because aa has to stay by now.", results[Torrent("aa")].Text);
+    }
+
+    [Fact]
+    public async Task NothingGoesWhenQbittorrentCannotBeChecked()
+    {
+        using (SyncTurn.TryTake("qbittorrent 1"))
+        {
+            var results = await DeleteAsync([Movie, Torrent("aa")]);
+            Assert.Equal("Not deleted, because qBittorrent could not be checked", results[Movie].Text);
+        }
+        _answers.Remove("http://q1/api/v2/app/webapiVersion");
+        await DeleteAsync([Movie, Torrent("aa")]);
+        Assert.Empty(_changes);
     }
 
     [Fact]

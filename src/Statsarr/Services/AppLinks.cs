@@ -46,6 +46,9 @@ public record DeletePlace(string App, string Name, string Detail, string? Url, b
     /// <summary>A torrent with a label that says to keep it.</summary>
     public bool IsKept { get; init; }
 
+    /// <summary>It seeds again or has a label to keep it, and did not when it was <paramref name="seen"/>.</summary>
+    public bool HasToStaySince(DeletePlace seen) => IsInUse && !seen.IsInUse || IsKept && !seen.IsKept;
+
     /// <summary>Statsarr can delete it there. Plex and the disk are only checked.</summary>
     public bool CanDelete => App is "Radarr" or "Sonarr" or "qBittorrent";
     /// <summary>Chosen to start with. A torrent in use or to keep, or one with more than this title, is up to the person.</summary>

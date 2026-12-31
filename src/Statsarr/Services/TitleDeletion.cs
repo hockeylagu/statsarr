@@ -21,7 +21,7 @@ public sealed record DeletionStep(DeletionStage Stage, IReadOnlyCollection<Delet
 /// first asked whether it still has what the person saw, and what is not certain is not deleted. <see cref="DeletionCheck"/> then says what is gone.
 /// </summary>
 public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClient radarr, ISonarrClient sonarr, IQbittorrentClient qbittorrent,
-    DeletionCheck check, AppPaths appPaths, ILogger<TitleDeletion> logger)
+    DeletionCheck check, AppPaths appPaths, DeletionRuleOptions rules, IMatchStore matchStore, ILogger<TitleDeletion> logger)
 {
     /// <summary>What a torrent says whose files another one uses that is not deleted.</summary>
     public const string FilesStay = "Its files stay for another torrent";
@@ -57,7 +57,19 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         {
             Report(DeletionStage.Comparing, []);
             if (!await isCurrent()) throw new DeletionStoppedException($"Nothing was deleted: {title} changed since it was listed.");
-            foreach (var place in library)
+            // Before anything goes: a torrent that has to stay by now can be the reason to keep the title.
+            var stays = false;
+            foreach (var group in clients)
+                await TryAsync(title, group, failed, async (db, ct) =>
+                {
+                    var (app, cookie) = await LoginAsync(db, group[0].InstanceId, ct);
+                    var live = await qbittorrent.GetTorrentsAsync(app.Url, cookie, group.Select(p => p.Key), ct);
+                    stays |= await FindThatStayAsync(db, group, live, ct) != null;
+                    return null;
+                });
+            if (stays) throw new DeletionStoppedException($"Nothing was deleted: a torrent of {title} has to stay since it was listed.");
+            if (failed.Count > 0) foreach (var place in chosen) failed.TryAdd(place, "Not deleted, because qBittorrent could not be checked");
+            else foreach (var place in library)
             {
                 Report(DeletionStage.Deleting, [place]);
                 await TryAsync(title, [place], failed, (db, ct) => place.App == "Radarr" ? DeleteMovieAsync(db, place, ct) : DeleteShowAsync(db, place, ct));
@@ -65,7 +77,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
             }
 
             // A torrent can be the last copy, so it stays when the library could not be deleted.
-            if (failed.Count > 0) foreach (var place in torrents) failed[place] = "Not deleted, because of the problem above";
+            if (failed.Count > 0) foreach (var place in torrents) failed.TryAdd(place, "Not deleted, because of the problem above");
             else
                 foreach (var group in clients)
                 {
@@ -107,7 +119,7 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
     public static bool IsCurrent(IEnumerable<DeletePlace> seen, IReadOnlyCollection<DeletePlace> now, bool partlyDeleted)
     {
         static DeletePlace Effect(DeletePlace p) => p with { Name = "", Detail = "", Url = null, Contents = "", Folders = "", SharedWith = "", IsInUse = false, IsKept = false };
-        return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) : partlyDeleted);
+        return seen.All(p => now.FirstOrDefault(n => (n.App, n.InstanceId, n.RecordId, n.Key) == (p.App, p.InstanceId, p.RecordId, p.Key)) is { } same ? Effect(same) == Effect(p) && !same.HasToStaySince(p) : partlyDeleted);
     }
 
     /// <summary>Files that are only left under the name of a torrent that still uses them are not left over.</summary>
@@ -232,18 +244,43 @@ public class TitleDeletion(IDbContextFactory<AppDbContext> factory, IRadarrClien
         return $"{files.Count} files";
     }
 
+    private async Task<(QbittorrentInstance App, string Cookie)> LoginAsync(AppDbContext db, int instanceId, CancellationToken ct)
+    {
+        var app = await db.QbittorrentInstances.AsNoTracking().FirstAsync(i => i.Id == instanceId, ct);
+        return (app, await qbittorrent.LoginAsync(app.Url, app.Username, app.Password, ct));
+    }
+
+    /// <summary>The first of these torrents that has to stay since the person saw it. Stored too, because the last sync does not know it.</summary>
+    private async Task<string?> FindThatStayAsync(AppDbContext db, List<DeletePlace> places, List<QbitTorrentItem> live, CancellationToken ct)
+    {
+        static TorrentRecord Copy(QbitTorrentItem from, TorrentRecord to)
+        {
+            (to.State, to.CompletionOn, to.Tags, to.Category) = (from.State, from.CompletionOn, from.Tags, from.Category);
+            return to;
+        }
+        bool HasToStay(DeletePlace place, TorrentRecord now) => (place with { IsInUse = now.IsInUse, IsKept = rules.KeepLabelOf(now) != null }).HasToStaySince(place);
+
+        var found = places.Select(p => (Place: p, Now: live.FirstOrDefault(t => t.Hash.Equals(p.Key, StringComparison.OrdinalIgnoreCase))))
+            .Where(t => t.Now != null && HasToStay(t.Place, Copy(t.Now, new()))).ToDictionary(t => t.Place.Key, t => t.Now!);
+        if (found.Count == 0) return null;
+        var (instanceId, hashes) = (places[0].InstanceId, found.Keys.ToList());
+        foreach (var record in await db.TorrentRecords.Where(t => t.QbittorrentInstanceId == instanceId && hashes.Contains(t.Hash)).ToListAsync(ct)) Copy(found[record.Hash], record);
+        await matchStore.SaveLinksAsync(db, ct);
+        return found.Values.First().Name;
+    }
+
     private async Task<string?> DeleteTorrentsAsync(AppDbContext db, int instanceId, List<DeletePlace> places, List<DeletePlace> chosen, Dictionary<DeletePlace, string> notes, CancellationToken ct)
     {
-        var instances = await db.QbittorrentInstances.AsNoTracking().ToListAsync(ct);
-        var app = instances.First(i => i.Id == instanceId);
-        var cookie = await qbittorrent.LoginAsync(app.Url, app.Username, app.Password, ct);
+        var (app, cookie) = await LoginAsync(db, instanceId, ct);
         var all = await qbittorrent.GetTorrentsAsync(app.Url, cookie, ct);
         var hashes = places.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var going = all.Where(t => hashes.Contains(t.Hash)).ToList();
         if (going.Count == 0) return null;
+        // Deleting in the other apps can have taken a while.
+        if (await FindThatStayAsync(db, places, going, ct) is { } name) throw new DeletionStoppedException($"Not deleted, because {name} has to stay by now.");
 
         // Those of the other qBittorrents may use the same files.
-        var everywhere = all.Select(t => TorrentContent.Of(instanceId, t)).Concat(await LoadOthersAsync(instances.Where(i => i.Id != instanceId), ct)).ToList();
+        var everywhere = all.Select(t => TorrentContent.Of(instanceId, t)).Concat(await LoadOthersAsync(await db.QbittorrentInstances.AsNoTracking().Where(i => i.Id != instanceId).ToListAsync(ct), ct)).ToList();
         var goingKeys = going.Select(t => TorrentContent.KeyOf(instanceId, t.Hash)).ToHashSet();
         var sharing = await SharedFiles.FindAsync(db, await appPaths.GetAsync(ct), [.. everywhere.Where(t => goingKeys.Contains(t.Key))], everywhere, ct);
         var chosenKeys = chosen.Select(p => p.TorrentKey).ToHashSet();
