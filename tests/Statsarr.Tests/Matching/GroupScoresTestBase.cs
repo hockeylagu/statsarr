@@ -17,7 +17,7 @@ public abstract class GroupScoresTestBase : IDisposable
 
     private static string Text(MatchedMediaEntry e) => JsonSerializer.Serialize(new
     {
-        Key = RetentionPolicyService.Keys(e).First(), e.FileName, e.Title, e.Status, e.TotalSize, e.IsMonitored, Files = e.GroupedEntries.Select(g => g.FileName), Plays = e.TautulliHistory.Count,
+        Key = TitleKeys.Of(e).First(), e.FileName, e.Title, e.Status, e.TotalSize, e.IsMonitored, Files = e.GroupedEntries.Select(g => g.FileName), Plays = e.TautulliHistory.Count,
         e.DeletionLevel, e.DeletionScore, e.ShownScore, e.Hold, e.DeletionRule, e.DeletionReasons, e.VerifiedBytes, e.RetentionPolicy, e.RetentionKeepUntil, e.ChosenBy, e.RetentionSource,
         e.IsSuggestedFavorite, e.IsDeletionPausedDueToStaleSync, e.IsDropped, e.ShouldUnmonitor
     });
@@ -36,7 +36,7 @@ public abstract class GroupScoresTestBase : IDisposable
         CleanupItem.Rank(titles);
         return [.. TitleRow.Group(titles).Select(r => (TitleInfo)r.Entry).Concat(titles).Select(t => string.Join("|", TitleRow.NameOf(t), t.FullTitle, t.StableKey, t.Status, t.PlexTitle, t.ArrTitle, t.HasFile, t.IsMonitored, t.IsSeeding,
             t.IsDownloaded, t.TotalSize, t.AddedDate, t.Watched.Best, t.WatchedPercent, t.Watched.LastWatched, t.CleanupRank, Verdict.InList(t), Verdict.MainReason(t), t.SeerRequest?.Id,
-            string.Join(",", AppLinks.Torrents([t]).Select(x => x.Name)), string.Join(",", RetentionPolicyService.Keys(t))))];
+            string.Join(",", AppLinks.Torrents([t]).Select(x => x.Name)), string.Join(",", TitleKeys.Of(t))))];
     }
 
     protected Task<(List<MonitoringItem> Stop, List<MonitoringItem> Start)> LoadNextAsync() => new NextSeasons(_library.Factory).LoadNextSeasonsAsync();

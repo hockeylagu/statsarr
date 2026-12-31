@@ -37,11 +37,11 @@ public sealed record DecisionScope(MatchedMediaEntry Title, List<MatchedMediaEnt
     private static (bool Title, bool Own) Choices(MatchedMediaEntry row, IReadOnlyCollection<RetentionPolicyRecord> policies)
     {
         if (!IsDecided(row) || row.IsKeptByTag) return default;
-        var isShow = RetentionPolicyService.IsShowKey(RetentionPolicyService.Keys(row).First());
-        var own = RetentionPolicyService.ItemKeys(row).Where(k => isShow || k.Contains(":file:")).ToHashSet();
-        var title = RetentionPolicyService.Identities(row).Concat(RetentionPolicyService.ItemKeys(row)).Where(k => !own.Contains(k)).ToHashSet();
+        var isShow = TitleKeys.IsShowKey(TitleKeys.Of(row).First());
+        var own = TitleKeys.ItemKeys(row).Where(k => isShow || k.Contains(":file:")).ToHashSet();
+        var title = TitleKeys.Identities(row).Concat(TitleKeys.ItemKeys(row)).Where(k => !own.Contains(k)).ToHashSet();
         var same = policies.Where(p => p.Policy == row.RetentionPolicy).ToList();
-        var byTitle = same.Any(p => RetentionPolicyService.PolicyKeys(p).Any(title.Contains));
-        return (byTitle, !byTitle && same.Any(p => RetentionPolicyService.PolicyKeys(p).Any(own.Contains)));
+        var byTitle = same.Any(p => TitleKeys.PolicyKeys(p).Any(title.Contains));
+        return (byTitle, !byTitle && same.Any(p => TitleKeys.PolicyKeys(p).Any(own.Contains)));
     }
 }

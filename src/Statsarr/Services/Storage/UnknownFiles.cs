@@ -41,7 +41,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     // By the name of the file.
     private static async Task<Dictionary<string, RetentionPolicyRecord>> KeptAsync(AppDbContext db)
     {
-        var key = RetentionPolicyService.ItemKey(new TitleSummary { StableKey = UnknownFile.KeyOf("") });
+        var key = TitleKeys.ItemKey(new TitleSummary { StableKey = UnknownFile.KeyOf("") });
         var today = DateOnly.FromDateTime(DateTime.Now);
         return (await db.RetentionPolicies.AsNoTracking().Where(p => p.StableKey.StartsWith(key)).ToListAsync())
             .Where(p => p.KeepUntilDate == null || p.KeepUntilDate >= today).ToDictionary(p => p.StableKey[key.Length..], StringComparer.OrdinalIgnoreCase);

@@ -152,8 +152,8 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
                 known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FilePath).OfType<string>().Select(path => AppPath.Sonarr(s.SonarrInstanceId, path)))));
 
         var qbit = await db.QbittorrentInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.Name, ct);
-        var keys = rows.Select(r => RetentionPolicyService.Keys(r).First()).ToHashSet();
-        var otherTitles = matches.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete && !keys.Contains(RetentionPolicyService.Keys(m).First()));
+        var keys = rows.Select(r => TitleKeys.Of(r).First()).ToHashSet();
+        var otherTitles = matches.Where(m => m.RetentionPolicy != RetentionPolicyType.Delete && !keys.Contains(TitleKeys.Of(m).First()));
         var kept = AppLinks.Torrents(Parts(others.Concat(otherTitles))).Select(t => (t.QbittorrentInstanceId, t.Hash)).ToHashSet();
         var torrents = AppLinks.Torrents(parts).ToList();
         var hashes = torrents.Select(t => t.Hash).ToHashSet();

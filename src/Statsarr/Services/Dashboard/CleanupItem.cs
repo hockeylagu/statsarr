@@ -28,9 +28,9 @@ public sealed record CleanupItem(TitleSummary Row, List<TitleSummary> Parts)
     /// <summary>Joins the seasons of a show when all of them are in <paramref name="rows"/>.</summary>
     public static List<CleanupItem> Group(IEnumerable<TitleSummary> rows, IEnumerable<TitleSummary> all)
     {
-        var parts = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsShowKey(m.StableKey))
+        var parts = all.Where(m => m.TotalSize > 0 && TitleKeys.IsShowKey(m.StableKey))
             .GroupBy(m => m.StableKey).ToDictionary(g => g.Key, g => g.Count());
-        var files = all.Where(m => m.TotalSize > 0 && RetentionPolicyService.IsMovieKey(m.StableKey))
+        var files = all.Where(m => m.TotalSize > 0 && TitleKeys.IsMovieKey(m.StableKey))
             .GroupBy(m => m.StableKey).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Count());
         return rows.GroupBy(m => m.StableKey).SelectMany(g => parts.TryGetValue(g.Key, out var count) && count == g.Count()
                 ? [Show(g.ToList())]

@@ -164,7 +164,7 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         }
 
         // A choice can split a row while it is open.
-        var show = TitleRow.Group(list).First(r => r.Parts.Count > 1 && RetentionPolicyService.IsShowKey(r.Entry.StableKey));
+        var show = TitleRow.Group(list).First(r => r.Parts.Count > 1 && TitleKeys.IsShowKey(r.Entry.StableKey));
         await _library.Policies.MarkForDeletionAsync((await _library.Matching.GetGroupsAsync([show.Entry.StableKey])).First(t => t.FileName == show.Parts[0].FileName));
         var rest = OpenTitle.Find(await _library.Matching.GetGroupsAsync([show.Entry.StableKey]), show.Entry.StableKey, [.. show.Parts.Skip(1).Select(p => p.FileName)], joined: true)!;
         Assert.Equal(show.Parts.Skip(1).Select(p => p.FileName), rest.Rows.Select(p => p.FileName));

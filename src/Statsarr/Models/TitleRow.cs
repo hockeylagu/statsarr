@@ -15,18 +15,18 @@ public static partial class TitleRow
     /// </summary>
     public static List<TitleRow<T>> Group<T>(IReadOnlyCollection<T> entries) where T : TitleInfo, new()
     {
-        foreach (var files in entries.Where(e => e.TotalSize > 0).GroupBy(e => e.StableKey).Where(g => RetentionPolicyService.IsMovieKey(g.Key)))
+        foreach (var files in entries.Where(e => e.TotalSize > 0).GroupBy(e => e.StableKey).Where(g => TitleKeys.IsMovieKey(g.Key)))
             foreach (var file in files) file.VersionCount = files.Count();
         return entries
             .GroupBy(e => KeyOf(e.StableKey, e.RetentionPolicy, e.IsPolicyProtected, e.DeletionLevel, e.TotalSize, e))
             .Select(g => g.ToList())
-            .Select(parts => new TitleRow<T>(parts.Count == 1 ? parts[0] : RetentionPolicyService.IsMovieKey(parts[0].StableKey) ? Movie(parts) : Show(parts), parts)).ToList();
+            .Select(parts => new TitleRow<T>(parts.Count == 1 ? parts[0] : TitleKeys.IsMovieKey(parts[0].StableKey) ? Movie(parts) : Show(parts), parts)).ToList();
     }
 
     /// <summary>Rows with the same key are one title. The dashboard counts with it too.</summary>
     public static object KeyOf(string key, RetentionPolicyType policy, bool isProtected, DeletionPriority level, long size, object row) =>
-        RetentionPolicyService.IsShowKey(key) ? (key, policy == RetentionPolicyType.Delete)
-        : RetentionPolicyService.IsMovieKey(key) && size > 0 ? (key, policy == RetentionPolicyType.Delete, isProtected, level != DeletionPriority.None)
+        TitleKeys.IsShowKey(key) ? (key, policy == RetentionPolicyType.Delete)
+        : TitleKeys.IsMovieKey(key) && size > 0 ? (key, policy == RetentionPolicyType.Delete, isProtected, level != DeletionPriority.None)
         : row;
 
     /// <summary>The title and what the row stands for, such as "Friends · 10 seasons" or "1917 · 2 versions".</summary>

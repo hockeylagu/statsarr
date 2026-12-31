@@ -50,8 +50,8 @@ public abstract class TitleInfo
     /// <summary>Makes this the title that all of <paramref name="parts"/> belong to.</summary>
     internal abstract void Join(IReadOnlyCollection<TitleInfo> parts);
 
-    /// <summary>The first of its <see cref="Services.RetentionPolicyService.Keys"/>.</summary>
-    public virtual string StableKey => Services.RetentionPolicyService.Keys(this).First();
+    /// <summary>The first of its <see cref="TitleKeys.Of"/>.</summary>
+    public virtual string StableKey => TitleKeys.Of(this).First();
 
     public SonarrSeriesRecord? Series => SonarrSeries ?? SonarrEpisode?.Series;
 

@@ -90,6 +90,6 @@ public sealed record OpenTitle(MatchedMediaEntry Entry, List<MatchedMediaEntry> 
     public static List<MatchedMediaEntry> ShowOf(IEnumerable<MatchedMediaEntry> titles, MatchedMediaEntry entry)
     {
         var key = entry.StableKey;
-        return RetentionPolicyService.IsShowKey(key) || RetentionPolicyService.IsMovieKey(key) && entry.IsVersion ? titles.Where(t => t.StableKey == key).ToList() : [entry];
+        return TitleKeys.IsShowKey(key) || TitleKeys.IsMovieKey(key) && entry.IsVersion ? titles.Where(t => t.StableKey == key).ToList() : [entry];
     }
 }

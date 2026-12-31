@@ -51,7 +51,7 @@ else if (Advice != null && _checked)
         var series = _loaded = Series;
         _skipped = _checked = false;
         if (series == null) return;
-        var skipped = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).ContainsKey(RetentionPolicyService.SkipKey(series));
+        var skipped = TitleKeys.SkippedShows(await Policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now)).ContainsKey(TitleKeys.SkipKey(series));
         if (ReferenceEquals(series, _loaded)) (_skipped, _checked) = (skipped, true);
     }
 

@@ -5,7 +5,6 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public record LibraryItem(string Key, DateTime Added, int? Movie, int? Show, int Season, int Episode);
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
 public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
 public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
@@ -193,9 +192,6 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             movieFiles.Concat(showFiles).DistinctBy(f => f.Path).ToList());
     }
 
-    internal static bool Known(LibraryItem item, ILookup<string, TautulliHistoryRecord> plays) =>
-        !string.IsNullOrWhiteSpace(item.Key) && !plays[item.Key].Any(w => w.Duration == 0 && w.PercentComplete == 0);
-
     public static Usage Summarize(List<LibraryItem> items, ILookup<string, TautulliHistoryRecord> plays,
         DateTime now, int days, bool canMeasure)
     {
@@ -207,7 +203,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             if (!string.IsNullOrWhiteSpace(item.Key) && !seen.Add(item.Key)) continue;
             var recent = item.Added >= start && item.Added <= now;
             if (recent) added++;
-            if (!canMeasure || !Known(item, plays)) continue;
+            if (!canMeasure || !item.IsKnown(plays)) continue;
             known++;
             var earliest = plays[item.Key].Where(w => w.IsFinished && w.WatchedAt <= now)
                 .Min(w => (DateTime?)w.WatchedAt);

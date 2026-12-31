@@ -40,7 +40,7 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, MissingFiles 
         if (list == Missing) return [.. (await missing.LoadMissingAsync()).Where(m => m.Id > 0).Select(m => $"{(m.Episodes.Count == 0 ? "tmdb" : "tvdb")}:{m.Id}")];
         if (list == Gone) return [.. (await missing.LoadGoneAsync()).Select(g => g.Key).OfType<string>()];
 
-        var skipped = RetentionPolicyService.SkippedShows(await policies.GetPoliciesAsync()).Keys.ToHashSet();
+        var skipped = TitleKeys.SkippedShows(await policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now)).Keys.ToHashSet();
         List<SonarrSeriesRecord> shows;
         if (list == Finished) shows = await seasons.LoadFinishedShowsAsync();
         else
@@ -53,6 +53,6 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, MissingFiles 
                 shows = [.. (await seasons.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id))];
             }
         }
-        return [.. shows.Where(s => !skipped.Contains(RetentionPolicyService.SkipKey(s))).Select(RetentionPolicyService.ShowKey)];
+        return [.. shows.Where(s => !skipped.Contains(TitleKeys.SkipKey(s))).Select(TitleKeys.ShowKey)];
     }
 }

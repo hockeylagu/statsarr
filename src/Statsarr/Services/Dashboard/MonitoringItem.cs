@@ -63,7 +63,7 @@ public sealed record MonitoringItem(string Title, SonarrSeriesRecord? Series, Se
         return all.Find(d => d >= now) ?? all.LastOrDefault();
     }
 
-    private static string? Key(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry).FirstOrDefault();
+    private static string? Key(MatchedMediaEntry entry) => TitleKeys.Of(entry).FirstOrDefault();
 
     public static IEnumerable<SonarrSeriesRecord> SeriesOf(IEnumerable<MatchedMediaEntry> show) =>
         show.SelectMany(e => e.GroupedEntries.Append(e)).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<SonarrSeriesRecord>();

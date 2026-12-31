@@ -25,6 +25,17 @@ This file is public, like the rest of the repository. Never put server addresses
 - Don't ask again about something that was passed over.
 - Keep answers short, in plain words.
 
+## Structure
+
+`StructureTests` checks most of this. When one fails, fix the structure, not the test.
+
+- Components show things and ask services. They don't use the database or the clients of the apps.
+- What decides whether a title can go is in `DeletionDecisions`, `KeepRules`, `DeletionPoints` and `Watches`. They get the data and the time in `RuleFacts`, and don't load anything. A new reason to keep a title is one rule there.
+- `Models` and the rules don't know the interface. The component picks colors and icons.
+- Compare fixed values, never a sentence that people read.
+- Services don't need each other in a circle. What two of them share gets a file of its own.
+- Put a new file in the folder of its subject. The folders in `Services` share one namespace.
+
 ## Interface
 
 - MudBlazor components and options first. Custom code or CSS only where it has none.

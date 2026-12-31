@@ -37,12 +37,12 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
         var now = facts.Now;
         // Plex can have the files of a movie as separate items, each with its own plays.
         foreach (var files in entries.Except(shows.SelectMany(s => s.Parts))
-            .GroupBy(e => RetentionPolicyService.Keys(e).First() is var key && RetentionPolicyService.IsMovieKey(key) ? (object)key : e))
+            .GroupBy(e => TitleKeys.Of(e).First() is var key && TitleKeys.IsMovieKey(key) ? (object)key : e))
         {
             var dropped = WatchProgress.For(files).IsDropped(now, options.DroppedAfterDays);
             foreach (var file in files) (file.ShouldUnmonitor, file.IsDropped) = (false, dropped);
         }
-        var skipped = RetentionPolicyService.SkippedShows(facts.Choices);
+        var skipped = TitleKeys.SkippedShows(facts.Choices, facts.Today);
         foreach (var (show, parts) in shows)
         {
             var progress = WatchProgress.For(parts);
@@ -54,7 +54,7 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
                 .OfType<SonarrSeriesRecord>().Distinct().ToList();
             var downloadsMore = series.Any(s => s.WillDownloadMore);
             // Keeping what is there says nothing about wanting more of it.
-            var notFollowed = series.Any(s => s.WillDownloadMore && !s.OnlyAiring) && !facts.TautulliStale && !series.Any(s => skipped.ContainsKey(RetentionPolicyService.SkipKey(s)))
+            var notFollowed = series.Any(s => s.WillDownloadMore && !s.OnlyAiring) && !facts.TautulliStale && !series.Any(s => skipped.ContainsKey(TitleKeys.SkipKey(s)))
                 && SeasonInterest.For(parts, now) is { IsFinished: false } interest && !interest.IsWatchedNow(now);
             foreach (var part in parts)
             {
@@ -120,8 +120,8 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
     /// </summary>
     public static List<(MatchedMediaEntry Show, List<MatchedMediaEntry> Parts)> GroupShows(List<MatchedMediaEntry> entries) => entries
         .Where(e => e.TotalSize > 0)
-        .GroupBy(e => RetentionPolicyService.Keys(e).First())
-        .Where(g => RetentionPolicyService.IsShowKey(g.Key))
+        .GroupBy(e => TitleKeys.Of(e).First())
+        .Where(g => TitleKeys.IsShowKey(g.Key))
         .Select(g =>
         {
             var parts = g.ToList();

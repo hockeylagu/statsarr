@@ -69,7 +69,7 @@ public sealed class Decisions(ISnackbar snackbar, ILogger<Decisions> logger)
         FileName = row.FileName, StableKey = row.StableKey, IsSeasonGroup = row.IsSeasonGroup, SeasonNumber = row.SeasonNumber, IsVersion = row.IsVersion
     }).ToList();
 
-    public static bool IsShow(TitleInfo title, bool onlyThis = false) => !onlyThis && RetentionPolicyService.IsShowKey(title.StableKey);
+    public static bool IsShow(TitleInfo title, bool onlyThis = false) => !onlyThis && TitleKeys.IsShowKey(title.StableKey);
 
     /// <summary>The title as a whole.</summary>
     public static TitleSummary Whole(TitleInfo title, IReadOnlyCollection<TitleInfo> rows, bool onlyThis = false)

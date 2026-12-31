@@ -31,7 +31,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
     /// <summary>What one title says about the others: a torrent they share, and the episodes before it. Needs the choices.</summary>
     public void Learn(List<MatchedMediaEntry> entries)
     {
-        foreach (var entry in entries.Where(e => e.IsPolicyProtected || RetentionPolicyService.IsAmbiguous(e))) CollectTorrentHashes(entry, _protectedTorrents);
+        foreach (var entry in entries.Where(e => e.IsPolicyProtected || TitleKeys.IsAmbiguous(e))) CollectTorrentHashes(entry, _protectedTorrents);
         _showPlays = CollectShowPlays(entries, options);
     }
 
@@ -70,7 +70,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
         }
 
         // Shared torrent/pack protection
-        if (RetentionPolicyService.IsAmbiguous(entry) ||
+        if (TitleKeys.IsAmbiguous(entry) ||
             (entry.RetentionPolicy == RetentionPolicyType.KeepUntilDate && !entry.RetentionKeepUntil.HasValue))
         {
             return new(HoldReason.Uncertain, "Review required: uncertain identity or retention date");
@@ -170,7 +170,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
 
     public static void ApplyChoices(List<MatchedMediaEntry> entries, IReadOnlyCollection<RetentionPolicyRecord> policies, DeletionRuleOptions options, DateOnly today)
     {
-        var policyDict = policies.SelectMany(p => RetentionPolicyService.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
+        var policyDict = policies.SelectMany(p => TitleKeys.PolicyKeys(p).Select(k => (Key: k, Policy: p)))
             .ToLookup(x => x.Key, x => x.Policy, StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
@@ -178,7 +178,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
             entry.RetentionKeepUntil = null;
             entry.ChosenBy = ChoiceOrigin.None;
             entry.RetentionSource = string.Empty;
-            var matches = RetentionPolicyService.Identities(entry).Concat(RetentionPolicyService.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
+            var matches = TitleKeys.Identities(entry).Concat(TitleKeys.ItemKeys(entry)).SelectMany(k => policyDict[k]).Distinct();
             foreach (var rec in matches.OrderByDescending(p => p.KeepUntilDate))
             {
                 if (rec.Policy == RetentionPolicyType.KeepUntilDate && rec.KeepUntilDate < today) continue;
@@ -222,7 +222,7 @@ public sealed class KeepRules(DeletionRuleOptions options, RuleFacts facts)
 
     private sealed record ShowPlay(string User, int Season, int Episode, DateTime WatchedAt);
 
-    private static IEnumerable<string> ShowKeys(MatchedMediaEntry entry) => RetentionPolicyService.Keys(entry)
+    private static IEnumerable<string> ShowKeys(MatchedMediaEntry entry) => TitleKeys.Of(entry)
         .Where(k => k.StartsWith("tvdb:") || k.StartsWith("plex-show:")).Distinct();
 
     private static IEnumerable<MatchedMediaEntry> Episodes(MatchedMediaEntry entry) =>

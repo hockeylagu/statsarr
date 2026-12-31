@@ -24,7 +24,7 @@ public class TitleRowTests
         Assert.Equal(["Show 1", "Movie.mkv", "Show 2 - Season 01"], rows.Select(r => r.Entry.FileName));
         var show = rows[0].Entry;
         Assert.Equal((2, 200L, 20L, 90, 1, 2), (show.Seasons, show.TotalSize, show.VerifiedBytes, show.DeletionScore, show.CleanupRank, show.Watched.Total));
-        Assert.Equal(RetentionPolicyService.Keys(rows[0].Parts[0]).First(), RetentionPolicyService.Keys(show).First());
+        Assert.Equal(TitleKeys.Of(rows[0].Parts[0]).First(), TitleKeys.Of(show).First());
         Assert.Same(movie, rows[1].Entry);
     }
 

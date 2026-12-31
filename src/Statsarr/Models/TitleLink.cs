@@ -6,7 +6,7 @@ namespace Statsarr.Models;
 public static class TitleLink
 {
     /// <summary>The title in Cleanup, with its row open. That is where to decide on it.</summary>
-    /// <param name="key">What <see cref="Services.RetentionPolicyService.Keys"/> gives, when one is known. Otherwise the title has to be the same.</param>
+    /// <param name="key">What <see cref="TitleKeys.Of"/> gives, when one is known. Otherwise the title has to be the same.</param>
     public static string Cleanup(string title, string? key = null) => $"matching?q={Uri.EscapeDataString(title)}&open={Uri.EscapeDataString(key ?? title)}";
 
     /// <summary>The rows that a link to Cleanup is about, or none when they are not there any more.</summary>
@@ -14,7 +14,7 @@ public static class TitleLink
     {
         if (string.IsNullOrEmpty(open)) return [];
         bool Same(string? a, string? b) => !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        var found = rows.Where(r => partsOf(r).Append(r).Any(p => Services.RetentionPolicyService.Keys(p).Contains(open))).ToList();
+        var found = rows.Where(r => partsOf(r).Append(r).Any(p => TitleKeys.Of(p).Contains(open))).ToList();
         // A movie and a download left over from it can have the same key.
         if (found.Where(r => partsOf(r).Any(p => Same(p.FileName, title))).ToList() is { Count: > 0 } exact) return exact;
         return found.Count > 0 ? found : rows.Where(r => Same(r.FullTitle, title) || Same(r.RadarrMovie?.Title ?? r.PlexMovie?.Title, title)

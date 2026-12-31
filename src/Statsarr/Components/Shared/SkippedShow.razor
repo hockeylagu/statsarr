@@ -27,7 +27,7 @@
         var series = _loaded = Series;
         _choice = null;
         if (series == null) return;
-        var choice = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).GetValueOrDefault(RetentionPolicyService.SkipKey(series));
+        var choice = TitleKeys.SkippedShows(await Policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now)).GetValueOrDefault(TitleKeys.SkipKey(series));
         if (ReferenceEquals(series, _loaded)) _choice = choice;
     }
 

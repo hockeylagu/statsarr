@@ -51,6 +51,6 @@ public class TitleSummary
         IsDownloaded = e.IsDownloaded, IsSuggestedFavorite = e.IsSuggestedFavorite, IsDeletionPausedDueToStaleSync = e.IsDeletionPausedDueToStaleSync,
         IsDropped = e.IsDropped, ShouldUnmonitor = e.ShouldUnmonitor, DeletionLevel = e.DeletionLevel, DeletionScore = e.DeletionScore,
         Hold = e.Hold, DeletionRule = e.DeletionRule, TopDeletionReason = e.TopDeletionReason, RetentionPolicy = e.RetentionPolicy, RetentionKeepUntil = e.RetentionKeepUntil,
-        RetentionSource = e.RetentionSource, StableKey = Services.RetentionPolicyService.Keys(e).First()
+        RetentionSource = e.RetentionSource, StableKey = TitleKeys.Of(e).First()
     };
 }

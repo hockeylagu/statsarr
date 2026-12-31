@@ -93,7 +93,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, App
     {
         if (open.Count == 0) return;
         var leaves = entries.SelectMany(e => AllocationVerifier.Leaves(e).Select(l => (Leaf: l, Entry: e))).ToLookup(x => x.Leaf.FileName, StringComparer.OrdinalIgnoreCase);
-        var titles = entries.ToLookup(e => RetentionPolicyService.Keys(e).First());
+        var titles = entries.ToLookup(e => TitleKeys.Of(e).First());
         var identities = scanned.Where(f => f.Identity != null).Select(f => (f.Identity!, f.Size)).ToHashSet();
         var names = scanned.Select(f => (NameOf(f.FilePath).ToLowerInvariant(), f.Size)).ToHashSet();
 
@@ -128,7 +128,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, App
     {
         foreach (var entry in marked)
         {
-            var key = RetentionPolicyService.Keys(entry).First();
+            var key = TitleKeys.Of(entry).First();
             var season = TitleRow.SeasonOf(entry);
             var record = open.FirstOrDefault(r => r.StableKey == key && r.Season == season && r.FileName == entry.FileName);
             // A file can be in several titles, or left over by one that is gone already. It counts once.
@@ -149,7 +149,7 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, App
                 db.CleanupRecords.Add(record = new CleanupRecord
                 {
                     StableKey = key, Season = season, FileName = entry.FileName, MarkedAt = DateTime.UtcNow,
-                    Title = RetentionPolicyService.IsShowKey(key)
+                    Title = TitleKeys.IsShowKey(key)
                         ? (entry.SonarrSeries ?? entry.SonarrEpisode?.Series)?.Title ?? SeasonSuffix().Replace(entry.FileName, "") : entry.FullTitle
                 });
                 open.Add(record);
@@ -170,9 +170,9 @@ public partial class CleanupHistory(IDbContextFactory<AppDbContext> factory, App
         var scannedAt = (await db.AppConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == 1, ct))?.FilesAsOf;
         var names = await MovieNames.LoadAsync(db, ct);
         return records
-            .GroupBy(r => (Key: RetentionPolicyService.IsShowKey(r.StableKey) ? r.StableKey : r.Id.ToString(),
+            .GroupBy(r => (Key: TitleKeys.IsShowKey(r.StableKey) ? r.StableKey : r.Id.ToString(),
                 State: r.FreedAt != null ? CleanedState.Freed : r.GoneAt > scannedAt ? CleanedState.WaitingForScan : CleanedState.StillOnDisk, Day: r.FreedAt?.Date))
-            .Select(g => new CleanedTitle(RetentionPolicyService.IsShowKey(g.First().StableKey) ? g.First().Title : names.Shorten(g.First().Title), g.Select(r => r.Season).OfType<int>().Distinct().Count(),
+            .Select(g => new CleanedTitle(TitleKeys.IsShowKey(g.First().StableKey) ? g.First().Title : names.Shorten(g.First().Title), g.Select(r => r.Season).OfType<int>().Distinct().Count(),
                 g.Select(r => r.Reason).OfType<string>().FirstOrDefault(), g.Max(r => r.FreedAt ?? r.GoneAt)!.Value,
                 g.Key.State == CleanedState.Freed ? g.Sum(r => r.FreedBytes) : g.SelectMany(Read).Sum(f => f.Allocated), g.Key.State))
             .OrderByDescending(t => t.Date).ThenByDescending(t => t.Bytes).ToList();

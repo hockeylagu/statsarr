@@ -16,7 +16,7 @@
             @* Each block is about one thing, and its heading says what the buttons under it change. *@
             @if (_scope is { } scope)
             {
-                var isShow = Statsarr.Services.RetentionPolicyService.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
+                var isShow = TitleKeys.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
                 var whole = isShow ? "Whole show" : "Whole movie";
                 @if (scope.Part != null)
                 {

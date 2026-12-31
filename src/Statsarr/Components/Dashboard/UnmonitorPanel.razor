@@ -116,7 +116,7 @@
     private int _count;
     private bool _failed;
 
-    private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : RetentionPolicyService.ShowKey(series));
+    private static string Link(string title, SonarrSeriesRecord? series) => TitleLink.Cleanup(title, series == null ? null : TitleKeys.ShowKey(series));
 
     private RenderFragment Row(string title, string? href, string? progress, string? when, string? more, SonarrSeriesRecord? series, string[] reasons, bool monitor = false, bool unblock = false, bool wholeShow = false) => @<PanelItem>
         <ChildContent>
@@ -150,8 +150,8 @@
     // Removed shows are hidden at once, while the suggestions are calculated again.
     private void Summarize()
     {
-        bool Shows(SonarrSeriesRecord? series) => series == null || !_skipped.Contains(RetentionPolicyService.SkipKey(series));
-        _count = Matches.Where(m => m.ShouldUnmonitor).Select(m => m.StableKey).Distinct().Count(k => !_skipped.Contains(RetentionPolicyService.SkipKey(k)));
+        bool Shows(SonarrSeriesRecord? series) => series == null || !_skipped.Contains(TitleKeys.SkipKey(series));
+        _count = Matches.Where(m => m.ShouldUnmonitor).Select(m => m.StableKey).Distinct().Count(k => !_skipped.Contains(TitleKeys.SkipKey(k)));
         _stop = _allToStop?.Where(i => Shows(i.Series)).ToList();
         _start = _allToStart.Where(i => Shows(i.Series)).ToList();
         _finished = _allFinished.Where(Shows).ToList();
@@ -162,7 +162,7 @@
     {
         if (await KeepDialog.ShowAsync(Dialogs, series.Title, action, reasons) is not { } choice) return;
 
-        var key = RetentionPolicyService.SkipKey(series);
+        var key = TitleKeys.SkipKey(series);
         if (!await Choices.ChangeAsync(series.Title, $"{series.Title} stays as it is",
             () => Policies.SkipNextSeasonsAsync(series, choice.Reason, choice.Until), () => _skipped.Remove(key))) return;
         _skipped.Add(key);
@@ -181,7 +181,7 @@
             var watched = start.Select(i => i.Series?.Id).ToHashSet();
             var blocked = (await Seasons.LoadBlockedShowsAsync()).Where(s => !watched.Contains(s.Id)).ToList();
             var finished = await Seasons.LoadFinishedShowsAsync();
-            var skipped = RetentionPolicyService.SkippedShows(await Policies.GetPoliciesAsync()).Keys.ToHashSet();
+            var skipped = TitleKeys.SkippedShows(await Policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now)).Keys.ToHashSet();
             if (!ReferenceEquals(source, _source)) return;
             (_allToStop, _allToStart, _allFinished, _allBlocked, _skipped) = (stop, start, finished, blocked, skipped);
             Summarize();

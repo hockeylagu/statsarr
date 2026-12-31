@@ -133,7 +133,7 @@ public class RetentionPolicyServiceTests
         await policies.RememberAliasesAsync([entry], CancellationToken.None);
 
         var saved = Assert.Single(await policies.GetPoliciesAsync());
-        Assert.Contains("tmdb:555", RetentionPolicyService.PolicyKeys(saved));
+        Assert.Contains("tmdb:555", TitleKeys.PolicyKeys(saved));
     }
 
     private static MatchedMediaEntry CreateSeason(int season) => new()
@@ -153,7 +153,7 @@ public class RetentionPolicyServiceTests
 
     private static TitleSummary Row(MatchedMediaEntry e) => new()
     {
-        FileName = e.FileName, IsSeasonGroup = e.IsSeasonGroup, SeasonNumber = e.SeasonNumber, StableKey = RetentionPolicyService.Keys(e).First()
+        FileName = e.FileName, IsSeasonGroup = e.IsSeasonGroup, SeasonNumber = e.SeasonNumber, StableKey = TitleKeys.Of(e).First()
     };
 
     [Fact]
@@ -165,7 +165,7 @@ public class RetentionPolicyServiceTests
         var second = CreateSeason(2);
         var third = CreateSeason(3);
 
-        var key = RetentionPolicyService.ItemKey(Row(second));
+        var key = TitleKeys.ItemKey(Row(second));
         await policies.KeepAsync([Row(second)], " Want to watch ");
         await engine.PopulateDeletionPrioritiesAsync([second, third]);
 
@@ -226,13 +226,13 @@ public class RetentionPolicyServiceTests
         await engine.PopulateDeletionPrioritiesAsync([season]);
         Assert.True(season.ShouldUnmonitor);
 
-        var key = RetentionPolicyService.SkipKey(series);
+        var key = TitleKeys.SkipKey(series);
         await policies.SkipNextSeasonsAsync(series, "Favorite");
         await engine.PopulateDeletionPrioritiesAsync([season]);
         Assert.False(season.ShouldUnmonitor);
         // It is not a choice about deleting the show.
         Assert.False(season.IsPolicyProtected);
-        Assert.Equal(("Favorite", "series"), (RetentionPolicyService.SkippedShows(await policies.GetPoliciesAsync())[key].Notes, (await policies.GetPoliciesAsync())[0].MediaType));
+        Assert.Equal(("Favorite", "series"), (TitleKeys.SkippedShows(await policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now))[key].Notes, (await policies.GetPoliciesAsync())[0].MediaType));
 
         await policies.SkipNextSeasonsAsync(series, "Favorite", DateOnly.FromDateTime(DateTime.Now).AddDays(-1));
         await engine.PopulateDeletionPrioritiesAsync([season]);
@@ -295,7 +295,7 @@ public class RetentionPolicyServiceTests
         var engine = CreateRuleService(policies);
         List<MatchedMediaEntry> show = [CreateSeason(1), CreateSeason(2)];
         await policies.KeepAsync([Row(show[1])], "Favorite");
-        await policies.KeepAsync([new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true }],
+        await policies.KeepAsync([new TitleSummary { FileName = "Friends", StableKey = TitleKeys.Of(show[0]).First(), IsWholeShow = true }],
             "Want to watch", DateOnly.FromDateTime(DateTime.Now).AddDays(5));
 
         await policies.UnkeepAsync([Row(show[1])], onlyThese: true);
@@ -319,7 +319,7 @@ public class RetentionPolicyServiceTests
         }
         const RetentionPolicyType none = RetentionPolicyType.Standard, mark = RetentionPolicyType.Delete, keep = RetentionPolicyType.KeepForever;
         (RetentionPolicyType, RetentionPolicyType, bool) State(DecisionScope s) => (s.Choice, s.PartChoice, s.PartFollows);
-        var whole = new TitleSummary { FileName = "Friends", StableKey = RetentionPolicyService.Keys(show[0]).First(), IsWholeShow = true };
+        var whole = new TitleSummary { FileName = "Friends", StableKey = TitleKeys.Of(show[0]).First(), IsWholeShow = true };
 
         Assert.Equal((none, none, false), State(await Scope(1)));
 
@@ -437,7 +437,7 @@ public class RetentionPolicyServiceTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(undo);
 
         Assert.StartsWith(second.FileName, error.Message);
-        Assert.Equal((RetentionPolicyService.ItemKey(second), RetentionPolicyType.KeepForever),
+        Assert.Equal((TitleKeys.ItemKey(second), RetentionPolicyType.KeepForever),
             Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Policy))));
     }
 
@@ -469,7 +469,7 @@ public class RetentionPolicyServiceTests
             await undo();
         }
 
-        Assert.Equal((RetentionPolicyService.ItemKey(other), "Favorite"), Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Notes))));
+        Assert.Equal((TitleKeys.ItemKey(other), "Favorite"), Assert.Single((await policies.GetPoliciesAsync()).Select(p => (p.StableKey, p.Notes))));
     }
 
     [Fact]
@@ -481,7 +481,7 @@ public class RetentionPolicyServiceTests
         var second = CreateSeason(2);
         var third = CreateSeason(3);
 
-        var key = RetentionPolicyService.ItemKey(Row(second));
+        var key = TitleKeys.ItemKey(Row(second));
         await policies.MarkForDeletionAsync([Row(second)]);
         await engine.PopulateDeletionPrioritiesAsync([second, third]);
 
@@ -635,7 +635,7 @@ public class RetentionPolicyServiceTests
         await policies.SetPolicyAsync(movie, RetentionPolicyType.Disposable);
         await policies.SetPolicyAsync(movie, RetentionPolicyType.Standard);
         await policies.SkipNextSeasonsAsync(show, "Requested later");
-        await policies.DeletePolicyAsync(RetentionPolicyService.SkipKey(show));
+        await policies.DeletePolicyAsync(TitleKeys.SkipKey(show));
 
         Assert.Equal([
             "Marked for deletion: up.mkv",

@@ -21,17 +21,17 @@ public static class TitleGroups
         var first = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < entries.Count; i++)
         {
-            foreach (var key in RetentionPolicyService.Identities(entries[i]).Concat(Hashes(entries[i]).Select(h => $"torrent:{h}")))
+            foreach (var key in TitleKeys.Identities(entries[i]).Concat(Hashes(entries[i]).Select(h => $"torrent:{h}")))
                 if (!first.TryAdd(key, i)) group[RootOf(i)] = RootOf(first[key]);
         }
         return [.. group.Select((_, i) => RootOf(i) + 1)];
     }
 
     /// <summary>Every key by which a choice can be about this title.</summary>
-    public static IEnumerable<string> KeysOf(MatchedMediaEntry entry) => RetentionPolicyService.Identities(entry)
-        .Concat(RetentionPolicyService.ItemKeys(entry))
+    public static IEnumerable<string> KeysOf(MatchedMediaEntry entry) => TitleKeys.Identities(entry)
+        .Concat(TitleKeys.ItemKeys(entry))
         .Concat(entry.GroupedEntries.Append(entry).Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<Data.SonarrSeriesRecord>().Distinct()
-            .Select(RetentionPolicyService.SkipKey));
+            .Select(TitleKeys.SkipKey));
 
     private static IEnumerable<string> Hashes(MatchedMediaEntry entry) => entry.LinkedTorrents.Append(entry.Torrent).OfType<Data.TorrentRecord>()
         .Select(t => t.Hash).Where(h => !string.IsNullOrWhiteSpace(h)).Concat(entry.GroupedEntries.SelectMany(Hashes));

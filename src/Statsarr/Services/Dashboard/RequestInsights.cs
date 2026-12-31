@@ -129,7 +129,7 @@ public class RequestInsights(IDbContextFactory<AppDbContext> factory)
                 if (!allCovered) continue;
             }
             else continue;
-            if (required.Count == 0 || required.Any(i => !DashboardInsights.Known(i, plays))) continue;
+            if (required.Count == 0 || required.Any(i => !i.IsKnown(plays))) continue;
             known++;
             if (required.All(i => plays[i.Key].Any(w => w.IsFinished && w.WatchedAt >= r.FulfilledAt &&
                 string.Equals(user, w.User, StringComparison.OrdinalIgnoreCase)))) completed++;

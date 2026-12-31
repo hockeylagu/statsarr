@@ -34,7 +34,7 @@ public class NextSeasons(IDbContextFactory<AppDbContext> factory)
                 Series = s,
                 Finished = s.Status == "ended" && s.EpisodeRecords.Any(e => e.Monitored) && !s.EpisodeRecords.Any(e => e.Monitored && e.FilePath == null)
             }).ToListAsync();
-        return shows.GroupBy(s => RetentionPolicyService.ShowKey(s.Series)).Where(g => g.All(s => s.Finished))
+        return shows.GroupBy(s => TitleKeys.ShowKey(s.Series)).Where(g => g.All(s => s.Finished))
             .Select(g => g.First().Series).OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
@@ -57,7 +57,7 @@ public class NextSeasons(IDbContextFactory<AppDbContext> factory)
         using var db = await factory.CreateDbContextAsync();
         var rows = await db.NextSeasons.AsNoTracking().Join(db.Titles, n => n.TitleId, t => t.Id, (n, t) => new { Show = n, t.FileName, t.StableKey }).ToListAsync();
         var series = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).ToListAsync();
-        var (byId, byShow, now) = (series.ToDictionary(s => s.Id), series.ToLookup(RetentionPolicyService.ShowKey), DateTime.UtcNow);
+        var (byId, byShow, now) = (series.ToDictionary(s => s.Id), series.ToLookup(TitleKeys.ShowKey), DateTime.UtcNow);
         var items = rows.Select(r =>
         {
             var show = r.Show.SonarrSeriesId is { } id ? byId.GetValueOrDefault(id) : null;
@@ -75,7 +75,7 @@ public class NextSeasons(IDbContextFactory<AppDbContext> factory)
     {
         if (NextSeason.For(show, DateTime.UtcNow) is { } next) return next;
         if (MonitoringItem.SeriesOf(show).FirstOrDefault(s => s is { Monitored: true, Status: "ended" }) is { } ended
-            && (await LoadFinishedShowsAsync()).FirstOrDefault(s => RetentionPolicyService.ShowKey(s) == RetentionPolicyService.ShowKey(ended)) is { } finished)
+            && (await LoadFinishedShowsAsync()).FirstOrDefault(s => TitleKeys.ShowKey(s) == TitleKeys.ShowKey(ended)) is { } finished)
             return new(true, new(finished.Title, finished, null, null, 0), Finished: true);
         var ids = MonitoringItem.SeriesOf(show).Where(s => !s.Monitored && !string.IsNullOrEmpty(s.EmptySeasons)).Select(s => s.Id).ToHashSet();
         if (ids.Count == 0) return null;

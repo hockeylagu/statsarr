@@ -255,7 +255,7 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
 
     private IEnumerable<LibraryTitle> Fits(IEnumerable<LibraryTitle> rows) => rows
             .Where(m => Statsarr.Services.DashboardFilter.Includes(m, Group))
-            .Where(m => !LibraryLists.IsTitles(Group) || _listed != null && RetentionPolicyService.Keys(m).Any(_listed.Contains))
+            .Where(m => !LibraryLists.IsTitles(Group) || _listed != null && TitleKeys.Of(m).Any(_listed.Contains))
             .Where(m => Candidates == null || (m.DeletionLevel != DeletionPriority.None) == Candidates)
             .Where(m => Dropped == null || m.IsDropped == Dropped)
             .Where(m => Incomplete == null || m.IncompleteSeason == Incomplete)
