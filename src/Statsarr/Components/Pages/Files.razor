@@ -29,7 +29,8 @@ else if (!_rootItems.Any())
 else
 {
     <MudPaper Class="pa-2">
-        <MudTreeView Class="file-tree" Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
+        <div class="file-tree">
+        <MudTreeView Items="@_rootItems" Hover="true" Dense="true" ExpandOnClick="true">
             <ItemTemplate>
                 <MudTreeViewItem Value="@context.Value"
                                 Items="@context.Children"
@@ -47,16 +48,7 @@ else
                             {
                                 <MudIcon Icon="@(context.Value?.IsDirectory == true ? Icons.Material.Filled.Folder : Icons.Material.Filled.InsertDriveFile)"
                                          Color="@(context.Value?.IsDirectory == true ? Color.Info : Color.Default)" />
-                                <MudText Typo="Typo.body2" Class="file-tree-name">
-                                    @if (context.Value?.Use.Link is { } link)
-                                    {
-                                        <MudLink Href="@link">@context.Text</MudLink>
-                                    }
-                                    else
-                                    {
-                                        @context.Text
-                                    }
-                                </MudText>
+                                <MudText Typo="Typo.body2" Class="file-tree-name">@context.Text</MudText>
                             }
                             @if (context.Value is { IsDirectory: false, Folder: null } file)
                             {
@@ -75,6 +67,12 @@ else
                                         </span>
                                     }
                                     <MudText Typo="Typo.body2" Class="mud-text-secondary file-tree-size">@FormattingHelper.FormatSize(file.Size)</MudText>
+                                    <span class="file-tree-open">
+                                        @if (file.Use.Link != null)
+                                        {
+                                            <RowAction Text="Open in Library" Icon="@Icons.Material.Filled.VideoLibrary" Label="@($"Open {context.Text} in Library")" Href="@file.Use.Link" />
+                                        }
+                                    </span>
                                 </div>
                             }
                         </div>
@@ -82,6 +80,7 @@ else
                 </MudTreeViewItem>
             </ItemTemplate>
         </MudTreeView>
+        </div>
     </MudPaper>
 }
 

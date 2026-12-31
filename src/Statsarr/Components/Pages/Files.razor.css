@@ -1,0 +1,87 @@
+.file-tree-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+
+.file-tree-row ::deep > .mud-icon-root {
+    flex: none;
+}
+
+.file-tree-row ::deep .file-tree-name {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.file-tree-facts {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+}
+
+.file-tree-apps {
+    display: inline-flex;
+    gap: 6px;
+}
+
+/* Below the names, which come after an icon. */
+.file-tree-more {
+    margin-inline-start: 36px;
+    padding-block: 8px;
+}
+
+/* The same width for every size, so the icons line up. */
+.file-tree-row ::deep .file-tree-size {
+    min-width: 72px;
+    text-align: end;
+}
+
+/* As wide without a button, so the sizes stay in line. */
+.file-tree-open {
+    min-width: 32px;
+}
+
+@media (max-width: 599.98px) {
+    /* The size goes below the name, which needs the whole width. */
+    .file-tree-row {
+        flex-wrap: wrap;
+        gap: 0 8px;
+        padding-block: 4px;
+    }
+
+    .file-tree-row ::deep > .mud-treeview-item-arrow {
+        margin: 0;
+    }
+
+    .file-tree-facts {
+        flex-basis: 100%;
+        padding-inline-start: 72px;
+    }
+
+    .file-tree-row ::deep .file-tree-size {
+        order: -2;
+        text-align: start;
+    }
+
+    .file-tree-apps {
+        order: -1;
+    }
+
+    /* Large enough for a finger, without making its line higher. */
+    .file-tree-open {
+        margin-block: -10px;
+        margin-inline-start: auto;
+    }
+
+    .file-tree-more {
+        margin-inline-start: 32px;
+    }
+
+    .file-tree ::deep .mud-treeview-group {
+        margin-inline-start: 12px;
+    }
+}

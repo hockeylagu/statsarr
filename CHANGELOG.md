@@ -7,7 +7,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - **Files** shows the icons of the apps that use each file. A file with several links has the apps of all of them, so a download shows whether it is in your library too.
-- The name of a file in **Files** opens its title in **Library**.
+- In **Files**, the button at the end of a file opens its title in **Library**.
 - **Files** no longer slows down in large folders. It shows 100 items at a time, with **Show more** for the next ones.
 
 ## [0.5.2] - 2026-12-31
