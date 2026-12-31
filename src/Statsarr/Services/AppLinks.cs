@@ -139,7 +139,7 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         var hashes = torrents.Select(t => t.Hash).ToHashSet();
         var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.TorrentRecord.QbittorrentInstanceId, f.Name }).ToListAsync(ct))
             .ToLookup(f => (f.QbittorrentInstanceId, f.TorrentHash), f => f.Name);
-        var stored = torrents.Count == 0 ? [] : await SharedFiles.StoredAsync(db, ct);
+        var stored = torrents.Count == 0 ? [] : await SharedFiles.StoredAsync(db, hashes, ct);
         var ownKeys = torrents.Select(t => TorrentContent.KeyOf(t.QbittorrentInstanceId, t.Hash)).ToHashSet();
         var sharing = await SharedFiles.FindAsync(db, folders, [.. stored.Where(t => ownKeys.Contains(t.Key))], stored, ct);
         places.AddRange(torrents.Select(t => WithFiles(new DeletePlace("qBittorrent", t.Name,

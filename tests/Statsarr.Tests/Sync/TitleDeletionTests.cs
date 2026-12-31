@@ -285,16 +285,16 @@ public sealed class TitleDeletionTests : IDisposable
     [Fact]
     public async Task TheDialogShowsWhatTheDeletionDoes()
     {
-        // A pack and one of its files in one qBittorrent, the same file in the other, and one that nothing shares.
-        (int Instance, string Hash, string[] Files)[] torrents = [(1, "pack", ["Show/1.mkv", "Show/2.mkv"]), (1, "one", ["Show/1.mkv"]), (2, "two", ["Show/2.mkv"]), (1, "own", ["Other/3.mkv"]), (2, "alone", ["Other/4.mkv"])];
-        string Json(int instance) => $"[{string.Join(",", torrents.Where(t => t.Instance == instance).Select(t => $$"""{"hash":"{{t.Hash}}","save_path":"/dl","content_path":"/dl/{{t.Files[0]}}","files":[{{string.Join(",", t.Files.Select(f => $$"""{"name":"{{f}}"}"""))}}]}"""))}]";
+        // A pack and one of its files in one qBittorrent, the same file in the other, one that nothing shares, and two releases with the same path but another size.
+        (int Instance, string Hash, int Size, string[] Files)[] torrents = [(1, "pack", 1, ["Show/1.mkv", "Show/2.mkv"]), (1, "one", 1, ["Show/1.mkv"]), (2, "two", 1, ["Show/2.mkv"]), (2, "alone", 2, ["Other/4.mkv"]), (1, "old", 3, ["Other/3.mkv"]), (1, "new", 4, ["Other/3.mkv"])];
+        string Json(int instance) => $"[{string.Join(",", torrents.Where(t => t.Instance == instance).Select(t => $$"""{"hash":"{{t.Hash}}","save_path":"/dl","content_path":"/dl/{{t.Files[0]}}","files":[{{string.Join(",", t.Files.Select(f => $$"""{"name":"{{f}}","size":{{t.Size}}}"""))}}]}"""))}]";
         AddSecond(Json(2));
         _answers[AllTorrents] = Json(1);
-        List<TorrentRecord> records = [.. torrents.Select(t => new TorrentRecord { QbittorrentInstanceId = t.Instance, Hash = t.Hash, Name = t.Hash, SavePath = "/dl", ContentPath = $"/dl/{t.Files[0]}", Files = [.. t.Files.Select(f => new TorrentFileRecord { TorrentHash = t.Hash, Name = f })] })];
+        List<TorrentRecord> records = [.. torrents.Select(t => new TorrentRecord { QbittorrentInstanceId = t.Instance, Hash = t.Hash, Name = t.Hash, SavePath = "/dl", ContentPath = $"/dl/{t.Files[0]}", Files = [.. t.Files.Select(f => new TorrentFileRecord { TorrentHash = t.Hash, Name = f, Size = t.Size })] })];
         using (var db = Db())
         {
             db.TorrentRecords.AddRange(records);
-            db.FileRecords.AddRange(torrents.SelectMany(t => t.Files).Distinct().Select(f => new FileRecord { FilePath = $"/x/dl/{f}" }));
+            db.FileRecords.AddRange(torrents.SelectMany(t => t.Files.Select(f => new FileRecord { FilePath = $"/x/dl/{f}", Size = t.Size })).DistinctBy(f => f.FilePath));
             db.SaveChanges();
         }
 
@@ -313,7 +313,7 @@ public sealed class TitleDeletionTests : IDisposable
             using var db = Db();
             db.TorrentRecords.RemoveRange(db.TorrentRecords);
             db.SaveChanges();
-            db.TorrentRecords.AddRange(records.Select(r => new TorrentRecord { QbittorrentInstanceId = r.QbittorrentInstanceId, Hash = r.Hash, Name = r.Name, SavePath = r.SavePath, ContentPath = r.ContentPath, Files = [.. r.Files.Select(f => new TorrentFileRecord { TorrentHash = r.Hash, Name = f.Name })] }));
+            db.TorrentRecords.AddRange(records.Select(r => new TorrentRecord { QbittorrentInstanceId = r.QbittorrentInstanceId, Hash = r.Hash, Name = r.Name, SavePath = r.SavePath, ContentPath = r.ContentPath, Files = [.. r.Files.Select(f => new TorrentFileRecord { TorrentHash = r.Hash, Name = f.Name, Size = f.Size })] }));
             db.SaveChanges();
         }
     }

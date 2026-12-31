@@ -26,16 +26,20 @@ public static class SharedFiles
     /// <summary>Whether the files of a torrent can go: every torrent that uses one of them goes too.</summary>
     public static bool CanGo(IEnumerable<string> sharing, IReadOnlySet<string> going) => sharing.All(going.Contains);
 
-    /// <summary>What Statsarr stored of every torrent.</summary>
-    public static async Task<List<TorrentContent>> StoredAsync(AppDbContext db, CancellationToken ct)
+    /// <summary>What Statsarr stored of these torrents, and of every other that can use the same files.</summary>
+    public static async Task<List<TorrentContent>> StoredAsync(AppDbContext db, IReadOnlyCollection<string> hashes, CancellationToken ct)
     {
-        var files = (await db.TorrentFileRecords.Select(f => new { f.TorrentRecordId, f.Name, f.Size }).ToListAsync(ct)).ToLookup(f => f.TorrentRecordId, f => (f.Name, f.Size));
-        return [.. (await db.TorrentRecords.Select(t => new { t.Id, t.QbittorrentInstanceId, t.Hash, t.SavePath, t.ContentPath }).ToListAsync(ct))
+        // The same file has the same size for each of them, or the same name when two releases use one path. The other thousands stay in the database.
+        var own = await db.TorrentFileRecords.Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.Name, f.Size }).ToListAsync(ct);
+        var (sizes, names) = (own.Select(f => f.Size).Distinct().ToArray(), own.Select(f => f.Name).Distinct().ToArray());
+        var files = (await db.TorrentFileRecords.Where(f => EF.Parameter(sizes).Contains(f.Size) || EF.Parameter(names).Contains(f.Name)).Select(f => new { f.TorrentRecordId, f.Name, f.Size }).ToListAsync(ct)).ToLookup(f => f.TorrentRecordId, f => (f.Name, f.Size));
+        var ids = files.Select(f => f.Key).ToArray();
+        return [.. (await db.TorrentRecords.Where(t => EF.Parameter(ids).Contains(t.Id) || !t.Files.Any()).Select(t => new { t.Id, t.QbittorrentInstanceId, t.Hash, t.SavePath, t.ContentPath }).ToListAsync(ct))
             .Select(t => new TorrentContent(t.QbittorrentInstanceId, t.Hash, t.SavePath, t.ContentPath, [.. files[t.Id]]))];
     }
 
     /// <summary>The keys of the other torrents that use, or may use, the files of these.</summary>
-    /// <param name="all">Every torrent of every qBittorrent.</param>
+    /// <param name="all">Every torrent of every qBittorrent that can use them.</param>
     public static async Task<Dictionary<string, List<string>>> FindAsync(AppDbContext db, AppFolders folders, IReadOnlyCollection<TorrentContent> torrents, IReadOnlyCollection<TorrentContent> all, CancellationToken ct)
     {
         // The same file has the same name for each of them.
