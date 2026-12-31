@@ -6,8 +6,9 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 
-- The delete dialog no longer jumps or flickers when you open a folder in its list of files, and the names that the apps use no longer cover those files.
+- The delete dialog no longer jumps or flickers when you open a folder in its list of files. The names that the apps use for a folder are now in the opened folder, so a phone shows them too.
 - A click or tap anywhere on a line with an arrow opens it, not only on its name.
+- On a phone, a tap on a button or a label no longer makes its tooltip flash. What only a tooltip said is now on the page: the other names of a disk, and that Sonarr waits for a later season.
 
 ## [0.6.0] - 2026-12-31
 

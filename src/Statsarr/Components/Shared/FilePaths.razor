@@ -11,10 +11,14 @@
         {
             var (open, id) = (_open.Contains(folder.Key), $"files-{index}");
             <div class="break-any" @key="folder.Key">
-                <AppNames Apps="NamesOf(folder.Key)" Opens="true">
-                    <PanelRow Label="@label" Value="@($"{folder.Count():N0} files")" Open="open" Controls="@id" OnToggle="() => { if (!_open.Remove(folder.Key)) _open.Add(folder.Key); }" />
-                </AppNames>
-                <MudCollapse Expanded="open" id="@id">@Names(folder)</MudCollapse>
+                <PanelRow Label="@label" Value="@($"{folder.Count():N0} files")" Open="open" Controls="@id" OnToggle="() => { if (!_open.Remove(folder.Key)) _open.Add(folder.Key); }" />
+                <MudCollapse Expanded="open" id="@id">
+                    @if (NamesOf(folder.Key).ToList() is { Count: > 0 } apps)
+                    {
+                        <div class="mb-3">@Lines(apps.Select(a => $"{a.App}: {a.Path}"))</div>
+                    }
+                    @Names(folder)
+                </MudCollapse>
             </div>
             continue;
         }
@@ -38,16 +42,18 @@
     private string _root = "";
     private readonly HashSet<string> _open = [];
 
-    private static RenderFragment Names(IEnumerable<string> paths) => @<text>
-        @foreach (var path in paths)
+    private static RenderFragment Names(IEnumerable<string> paths) => Lines(paths.Select(p => p[(p.LastIndexOfAny(['/', '\\']) + 1)..]));
+
+    private static RenderFragment Lines(IEnumerable<string> lines) => @<text>
+        @foreach (var line in lines)
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 ml-3 break-any" @key="path">@path[(path.LastIndexOfAny(['/', '\\']) + 1)..]</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1 ml-3 break-any">@line</MudText>
         }
     </text>;
 
     protected override async Task OnInitializedAsync() => _root = (await Config.GetConfigAsync()).RootScanFolder ?? "";
 
-    private IEnumerable<(string, string)> NamesOf(string folder) => Apps?[folder] ?? [];
+    private IEnumerable<(string App, string Path)> NamesOf(string folder) => Apps?[folder] ?? [];
 
     public static string Parent(string path) => path[..Math.Max(0, path.LastIndexOfAny(['/', '\\']))];
 

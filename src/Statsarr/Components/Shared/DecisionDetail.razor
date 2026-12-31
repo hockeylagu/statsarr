@@ -72,7 +72,7 @@
                         <MudTooltip Text="@part.FileName" RootClass="mr-auto"><MudText Typo="Typo.body2">@MediaQuality.Of(part)</MudText></MudTooltip>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none mr-1">@FormattingHelper.FormatSize(part.TotalSize)@(part.IsSeeding ? "" : " · not seeding")</MudText>
                         <DecisionActions Entry="part" Rows="[part]" Compact="true" OnlyMark="true" MarkText="Mark only this version for deletion" OnChanged="OnChanged" />
-                        <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
+                        <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                     </div>
                 }
                 @Old
@@ -96,7 +96,7 @@
                             <MudText Typo="Typo.body2" Class="@(season.Key.Number == null ? "break-any mr-auto" : "flex-none mr-auto")">@(season.Key.Number is { } number ? number == 0 ? "Specials" : $"Season {number}" : part.FileName)@if (MediaQuality.VersionsOf(part) is { } versions) { <div class="mud-text-secondary">@versions</div> }</MudText>
                             @* The episodes go above the size when there is no room beside it, so the name stays whole. *@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0 && IsMonitored(season.Key.Number)) { <span>Monitored</span> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
-                            <MudIconButton Icon="@Icons.Material.Filled.Info" Size="Size.Small" aria-label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
+                            <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
                     }
                     @Unmonitored(shown, null)
@@ -165,9 +165,15 @@
     private RenderFragment Unmonitored(int after, int? before) => @<text>
         @foreach (var seasons in _unmonitored.Where(s => s.First > after && (before == null || s.First < before)))
         {
-            <div class="d-flex justify-space-between gap-3 py-1" title="@(seasons.Skipped ? "Sonarr waits for a later season" : null)">
-                <MudText Typo="Typo.body2">@seasons.Name</MudText>
-                <MudText Typo="Typo.body2" Class="mr-8" Color="@(seasons.Skipped ? Color.Warning : Color.Default)">Not monitored</MudText>
+            <div class="py-1">
+                <div class="d-flex justify-space-between gap-3">
+                    <MudText Typo="Typo.body2">@seasons.Name</MudText>
+                    <MudText Typo="Typo.body2" Class="mr-8" Color="@(seasons.Skipped ? Color.Warning : Color.Default)">Not monitored</MudText>
+                </div>
+                @if (seasons.Skipped)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Sonarr waits for a later season</MudText>
+                }
             </div>
         }
     </text>;

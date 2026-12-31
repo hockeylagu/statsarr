@@ -647,7 +647,8 @@ public sealed class TitleDeletionTests : IDisposable
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         Task<string> DrawAsync(bool collapse) => renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<FilePaths>(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(FilePaths.Paths)] = new[] { "/data/tv/Up/1.mkv", "/data/tv/Up/2.mkv", "/data2/tv/3.mkv" }, [nameof(FilePaths.Collapse)] = collapse
+            [nameof(FilePaths.Paths)] = new[] { "/data/tv/Up/1.mkv", "/data/tv/Up/2.mkv", "/data2/tv/3.mkv" }, [nameof(FilePaths.Collapse)] = collapse,
+            [nameof(FilePaths.Apps)] = new[] { (App: "Plex", Path: "/tv/Up") }.ToLookup(_ => "/data/tv/Up")
         }))).ToHtmlString());
         string[] texts = [.. System.Text.RegularExpressions.Regex.Matches(await DrawAsync(false), ">([^<>]+)<").Select(m => m.Groups[1].Value.Trim()).Where(t => t != "")];
         Assert.Equal(["tv/Up", "1.mkv", "2.mkv", "/data2/tv", "3.mkv"], texts);
@@ -656,5 +657,7 @@ public sealed class TitleDeletionTests : IDisposable
         var closed = await DrawAsync(true);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(closed, "aria-expanded=\"false\""));
         Assert.Contains("2 files", closed);
+        // What the apps call it is in what opens, not in a tooltip that a phone can't show.
+        Assert.Matches("(?s)mud-collapse.*Plex: /tv/Up.*1\\.mkv", closed);
     }
 }

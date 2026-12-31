@@ -3,21 +3,17 @@
 
 <div class="d-flex flex-column h-100" style="overflow-wrap:anywhere">
     <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="1">
-        <MudTooltip Text="@ReportedMounts" Placement="Placement.Top">
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                <MudText Typo="Typo.body2"><strong>@Volume.Label</strong></MudText>
-                @if (Disk.Mounts.Count > 0)
-                {
-                    <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" Color="Color.Default" Style="font-size:0.95rem;opacity:0.65" />
-                }
-            </MudStack>
-        </MudTooltip>
+        <MudText Typo="Typo.body2"><strong>@Volume.Label</strong></MudText>
         <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(Volume.FreeBytes) free / @FormattingHelper.FormatSize(Volume.TotalBytes)</MudText>
     </MudStack>
     <MudProgressLinear Value="Volume.UsedPercent" Class="my-1" Color="@(Volume.UsedPercent >= 90 ? Color.Error : Color.Primary)" aria-label="@($"Used space on {Volume.Label}")" />
     <MudText Typo="Typo.caption" Class="mud-text-secondary">
         @FormattingHelper.FormatDate(Volume.CapturedAt)@(FormattingHelper.DescribeForecast(Volume) is { } forecast ? $" · {forecast}" : "")
     </MudText>
+    @if (OtherNames is { Count: > 0 } names)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">Also reported as @string.Join(", ", names)</MudText>
+    }
     @if (Volume.History.Count > 0)
     {
         var start = DateTime.UtcNow.Date.AddDays(1 - Days);
@@ -93,8 +89,7 @@
     private VolumeSpaceInfo Volume => Disk.Volume;
     [Parameter] public int Days { get; set; }
 
-    private string ReportedMounts =>
-        $"Reported as {string.Join(", ", Disk.Mounts.GroupBy(m => m.VolumePath).Select(g => $"{g.Key} by {string.Join(", ", g.Select(m => m.Source))}"))}";
+    private List<string> OtherNames => [.. Disk.Mounts.Select(m => m.VolumePath).Where(p => p != Volume.Label).Distinct()];
 
     private static string FormatSignedDelta(long bytes) => bytes switch
     {

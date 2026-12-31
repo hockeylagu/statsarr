@@ -118,8 +118,9 @@
     inset: 0;
 }
 
+/* Without a mouse, a tap would only make a tooltip flash. */
 @media (hover: none) {
-    .mud-popover.hover-only {
+    .mud-tooltip:not(.on-tap) {
         visibility: hidden;
     }
 }
