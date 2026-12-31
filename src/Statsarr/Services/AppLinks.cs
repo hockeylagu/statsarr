@@ -36,6 +36,8 @@ public record DeletePlace(string App, string Name, string Detail, string? Url, b
     public string FileIds { get; init; } = "";
     /// <summary>One per line: the paths it deletes on the disk, or what that app calls them when that is not known. A folder ends with a slash.</summary>
     public string Contents { get; init; } = "";
+    /// <summary>One per line: a folder of these files on the disk, a tab, and what the app calls it.</summary>
+    public string Folders { get; init; } = "";
     /// <summary>A torrent that still seeds or downloads.</summary>
     public bool IsInUse { get; init; }
 
@@ -101,7 +103,8 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
             var tmdbIds = movies.Select(m => m.TmdbId).Where(id => id > 0).ToHashSet();
             movies = movies.Concat(await db.RadarrMovieRecords.AsNoTracking().Include(m => m.RadarrInstance).Where(m => tmdbIds.Contains(m.TmdbId)).ToListAsync(ct)).DistinctBy(m => m.Id).ToList();
         }
-        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m)) { InstanceId = m.RadarrInstanceId, RecordId = m.Id, IsWhole = whole, FileIds = m.FileId?.ToString() ?? "", Contents = Contents(folders, whole ? AppPath.Radarr(m.RadarrInstanceId, m.Path) : null, m.FilePath == null ? [] : [AppPath.Radarr(m.RadarrInstanceId, m.FilePath)]) }));
+        places.AddRange(movies.OrderBy(m => m.RadarrInstanceId).Select(m => WithFiles(new DeletePlace("Radarr", m.RadarrInstance?.Name ?? "Radarr", m.FilePath == null ? "No file" : "", links.Radarr(m)) { InstanceId = m.RadarrInstanceId, RecordId = m.Id, IsWhole = whole, FileIds = m.FileId?.ToString() ?? "" },
+            folders, whole ? AppPath.Radarr(m.RadarrInstanceId, m.Path) : null, m.FilePath == null ? [] : [AppPath.Radarr(m.RadarrInstanceId, m.FilePath)])));
 
         var seriesIds = parts.Select(p => p.SonarrSeries?.Id ?? p.SonarrEpisode?.SonarrSeriesRecordId).OfType<int>().ToHashSet();
         var series = await db.SonarrSeriesRecords.AsNoTracking().Include(s => s.SonarrInstance).Where(s => seriesIds.Contains(s.Id)).ToListAsync(ct);
@@ -117,14 +120,13 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         var going = Episodes(parts).Where(e => !staying.Contains((e.SonarrSeriesRecordId, e.SonarrEpisodeId))).Select(e => (e.SonarrSeriesRecordId, e.SonarrEpisodeId)).ToHashSet();
         var listedIds = series.Select(s => s.Id).ToList();
         var known = await db.SonarrEpisodeRecords.AsNoTracking().Where(e => listedIds.Contains(e.SonarrSeriesRecordId)).ToListAsync(ct);
-        places.AddRange(series.OrderBy(s => s.SonarrInstanceId).Select(s => new DeletePlace("Sonarr", s.SonarrInstance?.Name ?? "Sonarr", which, links.Sonarr(s))
+        places.AddRange(series.OrderBy(s => s.SonarrInstanceId).Select(s => WithFiles(new DeletePlace("Sonarr", s.SonarrInstance?.Name ?? "Sonarr", which, links.Sonarr(s))
         {
             InstanceId = s.SonarrInstanceId, RecordId = s.Id, IsWhole = whole,
             Parts = whole ? "" : string.Join("\n", going.Where(e => e.SonarrSeriesRecordId == s.Id).Select(e => e.SonarrEpisodeId).Order()),
-            FileIds = string.Join("\n", known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FileId).OfType<int>().Distinct().Order()),
-            Contents = Contents(folders, whole ? AppPath.Sonarr(s.SonarrInstanceId, s.Path) : null,
-                known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FilePath).OfType<string>().Select(path => AppPath.Sonarr(s.SonarrInstanceId, path)))
-        }));
+            FileIds = string.Join("\n", known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FileId).OfType<int>().Distinct().Order())
+        }, folders, whole ? AppPath.Sonarr(s.SonarrInstanceId, s.Path) : null,
+                known.Where(e => e.SonarrSeriesRecordId == s.Id && (whole || going.Contains((s.Id, e.SonarrEpisodeId)))).Select(e => e.FilePath).OfType<string>().Select(path => AppPath.Sonarr(s.SonarrInstanceId, path)))));
 
         var qbit = await db.QbittorrentInstances.AsNoTracking().ToDictionaryAsync(i => i.Id, i => i.Name, ct);
         var keys = rows.Select(r => RetentionPolicyService.Keys(r).First()).ToHashSet();
@@ -134,9 +136,10 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
         var hashes = torrents.Select(t => t.Hash).ToHashSet();
         var contents = (await db.TorrentFileRecords.AsNoTracking().Where(f => hashes.Contains(f.TorrentHash)).Select(f => new { f.TorrentHash, f.TorrentRecord.QbittorrentInstanceId, f.Name }).ToListAsync(ct))
             .ToLookup(f => (f.QbittorrentInstanceId, f.TorrentHash), f => f.Name);
-        places.AddRange(torrents.Select(t => new DeletePlace("qBittorrent", t.Name,
+        places.AddRange(torrents.Select(t => WithFiles(new DeletePlace("qBittorrent", t.Name,
             string.Join(" · ", new[] { qbit.GetValueOrDefault(t.QbittorrentInstanceId), t.Category, QbittorrentState.Label(t.State) }.Where(text => !string.IsNullOrEmpty(text))),
-            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse, Contents = Contents(folders, null, contents[(t.QbittorrentInstanceId, t.Hash)].Select(name => AppPath.Torrent(t, name))) }));
+            links.Qbittorrent(t), kept.Contains((t.QbittorrentInstanceId, t.Hash))) { InstanceId = t.QbittorrentInstanceId, Key = t.Hash, IsInUse = t.IsInUse },
+            folders, null, contents[(t.QbittorrentInstanceId, t.Hash)].Select(name => AppPath.Torrent(t, name)))));
 
         // Radarr and Sonarr delete the file that Plex shows.
         var onlyInPlex = Parts(rows.Where(r => Parts([r]).All(p => (p.RadarrMovie == null || !inRadarr.Contains(p.RadarrMovie.Id)) && p.SonarrSeries == null && p.SonarrEpisode == null)));
@@ -150,18 +153,27 @@ public class AppLinkService(IDbContextFactory<AppDbContext> factory, AppPaths ap
 
         // The apps above delete them. Afterwards this says whether they did.
         var (paths, inPlex) = await AllocationVerifier.PathsAsync(db, folders, rows, others, ct);
-        if (paths.Count > 0) places.Add(new DeletePlace(DeletePlace.Files, "Files on the disk", "", null) { Parts = string.Join("\n", paths), Key = string.Join("\n", inPlex) });
+        if (paths.Count > 0) places.Add(new DeletePlace(DeletePlace.Files, "Files on the disk", "", null) { Parts = string.Join("\n", paths), Key = string.Join("\n", inPlex), Folders = NamesOf(folders, inPlex.Select(path => AppPath.Plex(path))) });
         return places;
     }
 
     private static IEnumerable<SonarrEpisodeRecord> Episodes(IEnumerable<MatchedMediaEntry> parts) =>
         parts.SelectMany(p => p.AdditionalSonarrEpisodes.Append(p.SonarrEpisode).Append(p.SonarrEpisode2)).OfType<SonarrEpisodeRecord>();
 
-    private static string Contents(AppFolders folders, AppPath? folder, IEnumerable<AppPath> files)
+    private static DeletePlace WithFiles(DeletePlace place, AppFolders folders, AppPath? folder, IEnumerable<AppPath> files)
     {
-        var paths = files.Select(folders.Name).Distinct().Order();
-        return string.Join("\n", folder is { Path.Length: > 0 } all ? paths.Prepend($"{folders.Name(all).TrimEnd('/', '\\')}/") : paths);
+        var all = files.ToList();
+        var paths = all.Select(folders.Name).Distinct().Order();
+        return place with
+        {
+            Contents = string.Join("\n", folder is { Path.Length: > 0 } whole ? paths.Prepend($"{folders.Name(whole).TrimEnd('/', '\\')}/") : paths),
+            Folders = NamesOf(folders, all)
+        };
     }
+
+    private static string NamesOf(AppFolders folders, IEnumerable<AppPath> files) => string.Join("\n", files.Select(f => $"{ParentOf(folders.Name(f))}\t{ParentOf(f.Path)}").Distinct());
+
+    private static string ParentOf(string path) => path[..Math.Max(0, path.LastIndexOfAny(['/', '\\']))];
 
     // The app can run on another system than Statsarr.
     private static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];

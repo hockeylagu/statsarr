@@ -117,7 +117,7 @@
             <MudDivider Class="my-2" />
             @if (Disk is { Going.Count: > 0 } disk)
             {
-                <FilePaths Paths="disk.Going" Label="Files that go" Collapse="true" />
+                <FilePaths Paths="disk.Going" Apps="Folders" Label="Files that go" Collapse="true" />
             }
             @if (KeptTorrents is > 0 and var kept)
             {
@@ -195,6 +195,9 @@
     private int KeptTorrents => Places.Count(p => p.App == "qBittorrent" && !_chosen.Contains(p) && _results.GetValueOrDefault(p)?.State != PlaceState.Deleted);
 
     private (List<string> Going, List<string> Staying) Disk => TitleDeletion.Split(Places, [.. ToDelete], [.. Places.Where(p => _results.GetValueOrDefault(p)?.State == PlaceState.Deleted)]);
+
+    private ILookup<string, (string App, string Path)> Folders => Places.SelectMany(p => p.Folders.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
+        .Select(names => (Disk: names[0], App: p.App == DeletePlace.Files ? "Plex" : p.App, Path: names[1]))).Distinct().ToLookup(f => f.Disk, f => (f.App, f.Path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What deleting it there takes.</summary>
     public static string SummaryOf(DeletePlace place) => (place.App, place.IsWhole) switch

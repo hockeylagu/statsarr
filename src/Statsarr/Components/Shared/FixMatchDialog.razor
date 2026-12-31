@@ -17,7 +17,11 @@
     </TitleContent>
     <DialogContent>
         @* What there is to go by. *@
-        <MudText Typo="Typo.body2" Class="break-any">@Path</MudText>
+        @if (MediaFiles.Of(Entry) == null)
+        {
+            <MudText Typo="Typo.body2" Class="break-any">@Entry.FileName</MudText>
+        }
+        <TitlePaths Entry="Entry" />
         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
             @string.Join(" · ", new[] { Entry.TotalSize > 0 ? FormattingHelper.FormatSize(Entry.TotalSize) : null, _existing != null ? "Matched by hand" : null }.OfType<string>())
         </MudText>
@@ -106,9 +110,6 @@
             new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Small, FullWidth = true });
         return await dialog.Result is { Canceled: false };
     }
-
-    private string Path => Entry.PlexFile?.FilePath ?? Entry.PlexEpisodeFile?.FilePath ?? (Entry.TorrentFile != null && !string.IsNullOrEmpty(Entry.Torrent?.SavePath)
-        ? $"{Entry.Torrent.SavePath.TrimEnd('/', '\\')}/{Entry.TorrentFile.Name}" : Entry.FileName);
 
     private static string EpisodeName(SonarrEpisodeRecord? e) => e == null ? "" : $"{FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)} - {e.Title}";
 

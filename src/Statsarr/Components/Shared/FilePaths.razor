@@ -4,18 +4,23 @@
 
 @* Files on the disk, below the folder they are in. The root folder is the same for all, so it is left out. *@
 <div class="long-list" tabindex="0" role="region" aria-label="@Label">
-    @foreach (var (index, folder) in Paths.GroupBy(FolderOf).Index())
+    @foreach (var (index, folder) in Paths.GroupBy(Parent).Index())
     {
+        var label = Below(_root, folder.Key);
         if (Collapse && folder.Count() > 1)
         {
             var (open, id) = (_open.Contains(folder.Key), $"files-{index}");
             <div class="break-any" @key="folder.Key">
-                <PanelRow Label="@folder.Key" Value="@($"{folder.Count():N0} files")" Open="open" Controls="@id" OnToggle="() => { if (!_open.Remove(folder.Key)) _open.Add(folder.Key); }" />
+                <AppNames Apps="NamesOf(folder.Key)" Opens="true">
+                    <PanelRow Label="@label" Value="@($"{folder.Count():N0} files")" Open="open" Controls="@id" OnToggle="() => { if (!_open.Remove(folder.Key)) _open.Add(folder.Key); }" />
+                </AppNames>
                 <MudCollapse Expanded="open" id="@id">@Names(folder)</MudCollapse>
             </div>
             continue;
         }
-        <MudText Typo="Typo.body2" Class="mt-2 break-any" @key="folder.Key">@folder.Key</MudText>
+        <AppNames Apps="NamesOf(folder.Key)" @key="folder.Key">
+            <MudText Typo="Typo.body2" Class="mt-2 break-any">@label</MudText>
+        </AppNames>
         @Names(folder)
     }
 </div>
@@ -26,6 +31,9 @@
 
     /// <summary>Folders with several files, such as a season, start closed.</summary>
     [Parameter] public bool Collapse { get; set; }
+
+    /// <summary>What the apps call the folders.</summary>
+    [Parameter] public ILookup<string, (string App, string Path)>? Apps { get; set; }
 
     private string _root = "";
     private readonly HashSet<string> _open = [];
@@ -39,7 +47,7 @@
 
     protected override async Task OnInitializedAsync() => _root = (await Config.GetConfigAsync()).RootScanFolder ?? "";
 
-    private string FolderOf(string path) => Below(_root, Parent(path));
+    private IEnumerable<(string, string)> NamesOf(string folder) => Apps?[folder] ?? [];
 
     public static string Parent(string path) => path[..Math.Max(0, path.LastIndexOfAny(['/', '\\']))];
 

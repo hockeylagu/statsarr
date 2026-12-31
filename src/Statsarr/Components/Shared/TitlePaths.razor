@@ -1,0 +1,32 @@
+@using Statsarr.Models
+@using Statsarr.Services
+@inject AppPaths Folders
+@inject IAppConfigService Config
+
+@* Where a title is on the disk, once for each name of its file, with the apps that use that name. *@
+@foreach (var place in _paths)
+{
+    <AppNames @key="place.Path" Apps="place.Apps">
+        <div class="py-1">
+            <MudText Typo="Typo.body2" Class="break-any">@FilePaths.Below(_root, place.Path)</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@string.Join(", ", place.Apps.Select(a => a.App).Distinct())</MudText>
+        </div>
+    </AppNames>
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+
+    private string _root = "";
+    private List<TitlePath> _paths = [];
+    private MatchedMediaEntry? _shown;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_shown, Entry)) return;
+        var shown = _shown = Entry;
+        var root = (await Config.GetConfigAsync()).RootScanFolder ?? "";
+        var folders = await Folders.GetAsync();
+        if (ReferenceEquals(shown, _shown)) (_root, _paths) = (root, TitlePath.Of(shown, folders));
+    }
+}

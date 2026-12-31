@@ -7,6 +7,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - Statsarr works out what each app calls its folders from the last file scan, so two apps can use one name for different folders. The delete dialog, the freed space and **Files** now look for the exact file instead of a similar path.
+- **File** in **Cleanup** and **Fix match** show where a file really is on the disk, once for each name it has, with the apps that use that name. Point at a path, or tap it, to see what each app calls it. The delete dialog has this for its folders.
 - The delete dialog opens faster.
 
 ### Fixed

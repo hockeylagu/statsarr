@@ -1,0 +1,29 @@
+@* What each app calls this place. It shows on hover. A phone has none, so a tap shows it too, until another one elsewhere. ShowOnClick would close what the touch itself just opened. *@
+@if (!Apps.Any())
+{
+    @ChildContent
+}
+else
+{
+    <MudTooltip @bind-Visible="_visible" Inline="false">
+        <ChildContent>
+            <div tabindex="-1" @onclick="() => _visible |= !Opens" @onfocusout="() => _visible = false">@ChildContent</div>
+        </ChildContent>
+        <TooltipContent>
+            @foreach (var (app, path) in Apps)
+            {
+                <div class="break-any mud-typography-align-left">@app: @path</div>
+            }
+        </TooltipContent>
+    </MudTooltip>
+}
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<(string App, string Path)> Apps { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+    /// <summary>A tap opens what is inside, and this would cover it.</summary>
+    [Parameter] public bool Opens { get; set; }
+
+    private bool _visible;
+}

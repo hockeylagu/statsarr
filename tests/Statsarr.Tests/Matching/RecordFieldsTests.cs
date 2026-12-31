@@ -30,15 +30,12 @@ public class RecordFieldsTests
     }
 
     [Fact]
-    public void Files_ShareTheirFolder()
+    public void Files_HaveACountAndAQuality()
     {
         MatchedMediaEntry File(string path) => new() { FileName = path, PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = path } };
 
-        var one = MediaFiles.Of(File("/tv/Show/Season 01/S01E01.1080p.mkv"));
-        Assert.Equal((1, "/tv/Show/Season 01/S01E01.1080p.mkv", "1080p"), (one!.Count, one.Path, one.Quality));
-
-        var season = new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [File("/tv/Show/Season 01/S01E01.mkv"), File("/tv/Show/Season 01/S01E02.mkv")] };
-        Assert.Equal((2, "/tv/Show/Season 01"), (MediaFiles.Of(season)!.Count, MediaFiles.Of(season)!.Path));
+        Assert.Equal(new(1, "1080p"), MediaFiles.Of(File("/tv/Show/Season 01/S01E01.1080p.mkv")));
+        Assert.Equal(2, MediaFiles.Of(new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [File("/tv/1.mkv"), File("/tv/2.mkv")] })!.Count);
         Assert.Null(MediaFiles.Of(new MatchedMediaEntry { FileName = "gone" }));
     }
 
