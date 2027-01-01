@@ -104,6 +104,29 @@ public class PlexTrashTests : IDisposable
     }
 
     [Fact]
+    public async Task AGoneFileSaysWhenItWasReplaced()
+    {
+        const string old = "heat.2160p.mkv";
+        Movie("Heat", "movies-4k/Heat (1995)/" + old, 21, onDisk: false);
+        var day = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        using (var db = Db())
+        {
+            db.PlexMovieRecords.Single(m => m.Title == "Heat").TmdbId = 1;
+            var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Heat", TmdbId = 1 };
+            // Another movie can have a file with the same name.
+            var other = new RadarrMovieRecord { RadarrMovieId = 2, Title = "Other", TmdbId = 2 };
+            db.RadarrInstances.Add(new() { Name = "radarr", Url = "http://radarr", ApiKey = "key", MovieRecords = [movie, other], HistoryRecords =
+            [
+                new() { RadarrHistoryId = 1, RadarrMovieRecord = movie, EventType = "movieFileDeleted", DeleteReason = ArrHistory.Upgrade, SourcePath = "/movies/Heat (1995)/" + old, Date = day },
+                new() { RadarrHistoryId = 2, RadarrMovieRecord = other, EventType = "movieFileDeleted", DeleteReason = ArrHistory.Upgrade, SourcePath = "/movies/Other/" + old, Date = day.AddDays(1) }
+            ] });
+            db.SaveChanges();
+        }
+
+        Assert.Equal(day, Assert.Single(await CheckAsync()).ReplacedAt);
+    }
+
+    [Fact]
     public async Task ComparingWithTheScanKeepsWhatTheDiskSaid()
     {
         Movie("Heat", "movies-4k/Heat (1995)/heat.2160p.mkv", 21, onDisk: false);

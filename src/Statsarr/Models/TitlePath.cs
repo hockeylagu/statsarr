@@ -9,6 +9,9 @@ public sealed record TitlePath(string Path, List<(string App, string Path)> Apps
 {
     private const int MaxTorrents = 3;
 
+    /// <summary>The name of the file, also of a path from another system.</summary>
+    public static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+
     public static List<TitlePath> Of(MatchedMediaEntry entry, AppFolders folders)
     {
         var files = entry.GroupedEntries.Count > 0 ? entry.GroupedEntries : [entry];

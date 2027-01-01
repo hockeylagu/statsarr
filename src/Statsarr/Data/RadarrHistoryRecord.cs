@@ -26,6 +26,9 @@ public class RadarrHistoryRecord : IArrHistory
 
     public int? FileId { get; set; }
 
+    /// <summary>Why a file was deleted, such as <see cref="ArrHistory.Upgrade"/>. Null for other events.</summary>
+    public string? DeleteReason { get; set; }
+
     public DateTime Date { get; set; }
 
     public int RadarrInstanceId { get; set; }

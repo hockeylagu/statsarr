@@ -41,6 +41,10 @@ public static class FormattingHelper
     /// <summary>Such as "1 file", "1,200 files" or, with its own plural, "2 copies".</summary>
     public static string Count(int n, string one, string? many = null) => $"{n:N0} {(n == 1 ? one : many ?? $"{one}s")}";
 
+    /// <summary>Such as "2 movies · 1 episode". Leaves out what there is none of.</summary>
+    public static string MoviesAndEpisodes(int movies, int episodes) =>
+        string.Join(" · ", new[] { movies > 0 ? Count(movies, "movie") : null, episodes > 0 ? Count(episodes, "episode") : null }.OfType<string>());
+
     /// <summary>Such as S01E02.</summary>
     public static string Episode(int season, int episode) => $"S{season:00}E{episode:00}";
 

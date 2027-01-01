@@ -307,6 +307,19 @@ public class ArrServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KeepsWhyAFileWasDeleted()
+    {
+        Movies(Movie(1));
+        MovieHistory(Import(1, 1, 5, "HASH", "a.mkv", "A.mkv", day: 1),
+            new RadarrHistoryResource { Id = 2, MovieId = 1, EventType = "movieFileDeleted", SourceTitle = "/movies/1/old.mkv", Date = Day, Data = new() { ["reason"] = ArrHistory.Upgrade } });
+
+        await _movies.SyncInstanceAsync(1);
+
+        using var db = Db();
+        Assert.Equal([(null, "/movies/1/A.mkv"), (ArrHistory.Upgrade, "")], db.RadarrHistoryRecords.OrderBy(h => h.RadarrHistoryId).AsEnumerable().Select(h => (h.DeleteReason, h.ImportedPath)));
+    }
+
+    [Fact]
     public async Task Radarr_RereadsAllHistoryOnceWhenDownloadIdsAreMissing()
     {
         using (var db = Db())

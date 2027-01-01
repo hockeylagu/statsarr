@@ -675,6 +675,9 @@ namespace Statsarr.Migrations
                     b.Property<DateTime>("Date")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DeleteReason")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DownloadId")
                         .HasColumnType("TEXT");
 
@@ -1030,6 +1033,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeleteReason")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("DownloadId")

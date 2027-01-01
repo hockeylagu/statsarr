@@ -17,6 +17,8 @@ public static class ArrHistory
     public const string Imported = "downloadFolderImported";
     public const string MovieRenamed = "movieFileRenamed";
     public const string EpisodeRenamed = "episodeFileRenamed";
+    /// <summary>The reason of a deletion that made place for a better or repaired file.</summary>
+    public const string Upgrade = "Upgrade";
 
     public static (string SourcePath, string ImportedPath, int? FileId) Read(string eventType, string? sourceTitle, Dictionary<string, string>? data)
     {

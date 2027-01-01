@@ -197,6 +197,7 @@ public class RadarrService : IRadarrService
         record.MovieId = h.MovieId;
         record.EventType = h.EventType;
         (record.SourcePath, record.ImportedPath, record.FileId) = ArrHistory.Read(h.EventType, h.SourceTitle, h.Data);
+        record.DeleteReason = h.Data?.GetValueOrDefault("reason");
         record.DownloadId = h.DownloadId;
         record.Date = h.Date;
         record.LastUpdated = now;

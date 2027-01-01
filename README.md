@@ -26,7 +26,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
   - shows you did watch whose next season isn't monitored
   - shows that ended and are all downloaded, so Sonarr can stop looking for better files
   - shows that can't be requested in Seer
-- **Activity:** what was added, watched, requested and cleaned up, with the space that freed. What needs you comes first:
+- **Activity:** what was added, replaced with a better file, watched, requested and cleaned up, with the space that freed. What needs you comes first:
   - requests to approve and requests that failed, with a link to Seer
   - released movies and aired episodes that have no file
   - files that are gone from the disk but still in Plex, with **Empty Plex trash**

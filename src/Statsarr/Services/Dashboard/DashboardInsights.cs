@@ -6,8 +6,8 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting);
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Replacement> Replaced);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Replacement> Replaced);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
@@ -39,6 +39,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var removedTask = Task.Run(missing.LoadRemovedAsync);
         var goneTask = Task.Run(missing.LoadGoneAsync);
         var waitingTask = Task.Run(requests.LoadWaitingAsync);
+        var replacedTask = Task.Run(async () =>
+        {
+            using var db = await factory.CreateDbContextAsync();
+            return await Replacement.LoadAsync(db, now.AddDays(-Periods[^1]));
+        });
         var moviesTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
@@ -101,7 +106,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             byPeriod = Periods.ToDictionary(days => days, days => RequestInsights.Summarize(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, byPeriod, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask, await waitingTask);
+        return new(movies, episodes, plays, byPeriod, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask, await waitingTask, await replacedTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -113,7 +118,8 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             snapshot.Missing,
             snapshot.Removed,
             snapshot.Gone,
-            snapshot.Waiting);
+            snapshot.Waiting,
+            [.. snapshot.Replaced.Where(r => r.Date >= snapshot.LoadedAtUtc.AddDays(-days))]);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();

@@ -16,13 +16,7 @@ public record MissingFile(string Title, int Id, List<(int Season, int Episode)> 
 
     public static string Summary(IReadOnlyCollection<MissingFile> missing)
     {
-        return Summary(missing.Count(m => m.Episodes.Count == 0), missing.Sum(m => m.Episodes.Count));
-    }
-
-    /// <summary>Such as "2 movies · 1 episode".</summary>
-    public static string Summary(int movies, int episodes)
-    {
-        return string.Join(" · ", new[] { movies > 0 ? FormattingHelper.Count(movies, "movie") : null, episodes > 0 ? FormattingHelper.Count(episodes, "episode") : null }.OfType<string>());
+        return FormattingHelper.MoviesAndEpisodes(missing.Count(m => m.Episodes.Count == 0), missing.Sum(m => m.Episodes.Count));
     }
 }
 
@@ -31,12 +25,13 @@ public record MissingFile(string Title, int Id, List<(int Season, int Episode)> 
 /// <param name="Copy">The same file in another folder, such as the download it came from.</param>
 /// <param name="CopyBytes">What deleting that copy frees. 0 while a torrent uses it.</param>
 /// <param name="Episodes">0 for a movie.</param>
-public record GoneFile(string Title, string What, string Path, long Size, string? Key, string TitleKey, string? Copy = null, long CopyBytes = 0, bool CopySeeds = false, int? Season = null, int Episodes = 0)
+/// <param name="ReplacedAt">When Radarr or Sonarr replaced it with another file.</param>
+public record GoneFile(string Title, string What, string Path, long Size, string? Key, string TitleKey, string? Copy = null, long CopyBytes = 0, bool CopySeeds = false, int? Season = null, int Episodes = 0, DateTime? ReplacedAt = null)
 {
     /// <summary>Its folder, with the one above it.</summary>
     public string? CopyFolder => Copy == null ? null : string.Join('/', Copy.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)[..^1].TakeLast(2));
 
-    public static string Summary(IReadOnlyCollection<GoneFile> gone) => MissingFile.Summary(gone.Count(g => g.Episodes == 0), gone.Sum(g => g.Episodes));
+    public static string Summary(IReadOnlyCollection<GoneFile> gone) => FormattingHelper.MoviesAndEpisodes(gone.Count(g => g.Episodes == 0), gone.Sum(g => g.Episodes));
 }
 
 /// <summary>A title that is gone from Radarr, Sonarr or Seer.</summary>
@@ -92,7 +87,7 @@ public class MissingFiles(IDbContextFactory<AppDbContext> factory)
 
         List<GoneFile> gone =
         [
-            .. movies.Select(m => new GoneFile(names.Of(m.Title, m.Year), MediaQuality.Of(new MatchedMediaEntry { FileName = NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
+            .. movies.Select(m => new GoneFile(names.Of(m.Title, m.Year), MediaQuality.Of(new MatchedMediaEntry { FileName = TitlePath.NameOf(m.FilePath), PlexFile = new() { Resolution = m.Resolution } }),
                 m.FilePath, m.Size, m.TmdbId > 0 ? $"tmdb:{m.TmdbId}" : null, m.PlexKey)),
             // One file can hold several episodes.
             .. episodes.GroupBy(e => e.FilePath).Select(g => (First: g.OrderBy(e => e.EpisodeNumber).First(), Numbers: g.Select(e => e.EpisodeNumber).Distinct().Order().ToList()))
@@ -100,15 +95,18 @@ public class MissingFiles(IDbContextFactory<AppDbContext> factory)
                     g.First.FilePath, g.First.Size, g.First.TvdbId > 0 ? $"tvdb:{g.First.TvdbId}" : null, g.First.PlexKey, Season: g.First.SeasonNumber, Episodes: g.Numbers.Count))
         ];
 
+        var replaced = (await Replacement.LoadAsync(db, DateTime.MinValue)).Where(r => r.Key != null).ToLookup(r => (r.Key, r.OldFile), r => (DateTime?)r.Date);
+        gone = [.. gone.Select(g => g with { ReplacedAt = replaced[(g.Key, TitlePath.NameOf(g.Path))].Max() })];
+
         var sizes = gone.Select(g => g.Size).Distinct().ToList();
-        var copies = (await db.FileRecords.Where(f => sizes.Contains(f.Size) && f.LastScanned != FileRecord.Gone).ToListAsync()).ToLookup(f => (NameOf(f.FilePath), f.Size));
+        var copies = (await db.FileRecords.Where(f => sizes.Contains(f.Size) && f.LastScanned != FileRecord.Gone).ToListAsync()).ToLookup(f => (TitlePath.NameOf(f.FilePath), f.Size));
         var seeding = (await (from f in db.TorrentFileRecords.Where(f => sizes.Contains(f.Size))
                 join t in db.TorrentRecords on f.TorrentRecordId equals t.Id
                 select new { f.Name, f.Size, Torrent = t }).ToListAsync())
-            .Where(f => f.Torrent.IsInUse).Select(f => (NameOf(f.Name), f.Size)).ToHashSet();
+            .Where(f => f.Torrent.IsInUse).Select(f => (TitlePath.NameOf(f.Name), f.Size)).ToHashSet();
         return gone.Select(g =>
         {
-            var name = (NameOf(g.Path), g.Size);
+            var name = (TitlePath.NameOf(g.Path), g.Size);
             var found = copies[name].OrderBy(f => f.FilePath, StringComparer.Ordinal).ToList();
             if (found.Count == 0) return g;
             var seeds = seeding.Contains(name);
@@ -116,8 +114,6 @@ public class MissingFiles(IDbContextFactory<AppDbContext> factory)
             var bytes = seeds ? 0 : found.Where(f => f.Identity != null).GroupBy(f => f.Identity).Where(same => same.Count() >= same.Max(f => f.HardlinkCount)).Sum(same => same.First().Allocated);
             return g with { Copy = found[0].FilePath, CopyBytes = bytes, CopySeeds = seeds };
         }).OrderBy(g => g.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(g => g.What, StringComparer.Ordinal).ToList();
-
-        static string NameOf(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
     }
 
     /// <summary>What syncs no longer found, newest first. One line for a title that is gone from several apps, and none where it is back.</summary>

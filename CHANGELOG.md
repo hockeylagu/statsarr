@@ -4,6 +4,11 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- **Activity** shows what Radarr and Sonarr replaced with a better or repaired file: a number, and a list with the quality and when. What was replaced before this update shows after the next full sync, within two days.
+- A file that is **Not on disk, still in Plex** says when it was replaced.
+
 ## [0.6.2] - 2026-12-31
 
 ### Changed

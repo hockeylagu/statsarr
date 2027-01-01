@@ -3,7 +3,7 @@
 @inject ILogger<ActivitySummary> Logger
 
 @* What was cleaned up counts for any period, or choosing a shorter one would take the buttons away. *@
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Cleaned.Count > 0)
+@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Value.Replaced.Count + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -48,6 +48,13 @@
                     <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
                 </MudItem>
             }
+            @if (Value.Replaced.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Replaced</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@Replacement.Summary(Value.Replaced)</MudText>
+                </MudItem>
+            }
             @if (Value.CanMeasure)
             {
                 <MudItem xs="12" sm="@Width" md="@WideWidth">
@@ -90,6 +97,7 @@
                     {
                         <ActivityList Title="Recently added" Linked="true" Rows="_added" />
                     }
+                    <ActivityList Title="Replaced" Linked="true" Rows="ReplacedTitle.From(Value.Replaced).Select(RowOf).ToList()" />
                     @if (Value.CanMeasure)
                     {
                         <ActivityList Title="Most watched" Linked="true" Rows="_watched" />
@@ -122,7 +130,7 @@
     private int Width => Numbers > 3 ? 6 : 4;
     // Four in a row, unless that leaves only one or two for the next.
     private int WideWidth => Numbers is 4 or > 6 ? 3 : 4;
-    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.PlexCurrent, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
+    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.PlexCurrent, Value.Replaced.Count > 0, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
 
     private bool _open, _loading, _loaded, _failed;
     private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [];
@@ -143,6 +151,8 @@
     private static ActivityList.Row RowOf(RemovedTitle r) => new(r.Title,
         $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {FormattingHelper.FormatAgo(r.RemovedAt)}",
         r.InLibrary, r.Key, Hint: $"Removed {FormattingHelper.FormatDate(r.RemovedAt)}, last seen {FormattingHelper.FormatDate(r.LastSeenAt)}");
+
+    private static ActivityList.Row RowOf(ReplacedTitle r) => new(r.Title, $"{(r.What != "" ? $"{r.What} · " : "")}{FormattingHelper.FormatAgo(r.Latest)}", Key: r.Key, Hint: FormattingHelper.FormatDate(r.Latest));
 
     private Task ToggleAsync()
     {
@@ -166,7 +176,7 @@
                 $"{(r.Failed ? "Failed · " : "")}{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.User} · {FormattingHelper.FormatAgo(r.CreatedAt)}", Page: r.Url, Hint: FormattingHelper.FormatDate(r.CreatedAt))).ToList();
             _missing = source.Missing.Select(m => new ActivityList.Row(m.Title, $"{(m.What != "" ? $"{m.What} · " : "")}{m.App} · {FormattingHelper.FormatAgo(m.Since)}", m.Url != null, Page: m.Url, Hint: $"Since {FormattingHelper.FormatDate(m.Since)}")).ToList();
             _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
-                g.What + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
+                g.What + (g.ReplacedAt is { } replaced ? $" · replaced {FormattingHelper.FormatAgo(replaced)}" : "") + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
                 Key: g.Key, Hint: g.Copy)).ToList();
             _loaded = true;
             _failed = false;
