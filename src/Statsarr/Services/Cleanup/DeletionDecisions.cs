@@ -89,7 +89,8 @@ public sealed class DeletionDecisions(DeletionRuleOptions options, RuleFacts fac
         }
         if (torrent != null)
         {
-            // Files that still seed free nothing.
+            // Files that still seed free nothing, except a second copy: only its torrent uses it.
+            if (kept == null && DeletionPoints.IsSecondCopy(entry, facts, options)) entry.VerifiedBytes = frees;
             entry.DeletionReasons = kept == null ? DeletionPoints.Of(entry, watches, facts, options) : kept.Why == HoldReason.Paused ? [] : [Wanted(kept.Why, kept.Sentence)];
             return Hold(entry, torrent);
         }

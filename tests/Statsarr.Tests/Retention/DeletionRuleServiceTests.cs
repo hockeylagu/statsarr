@@ -487,6 +487,7 @@ public class DeletionRuleServiceTests
         CleanupItem.Rank([library, download]);
 
         Assert.Equal((HoldReason.Seeding, 0, score), (download.Hold, download.DeletionScore, download.ShownScore));
+        Assert.Equal(score == 100 ? 30 * GiB : null, download.VerifiedBytes);
         Assert.Equal(score == 100, download.CleanupRank < library.CleanupRank);
     }
 

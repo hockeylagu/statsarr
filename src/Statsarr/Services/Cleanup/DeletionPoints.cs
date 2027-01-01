@@ -33,6 +33,11 @@ public static class DeletionPoints
         _ => DeletionPriority.Critical
     };
 
+    /// <summary>It only seeds, the library has the title in another file, and nothing else uses its space or asks to keep it.</summary>
+    public static bool IsSecondCopy(MatchedMediaEntry entry, RuleFacts facts, DeletionRuleOptions options) =>
+        entry.Status == MatchStatus.QbitOnly && entry.IsSeeding && entry.IsInLibrary && facts.ScanCurrent && entry.Frees > 0
+        && entry.AllTorrents.All(t => options.KeepLabelOf(t) == null);
+
     /// <summary>Each reason with its points. Needs the space it frees in the title.</summary>
     public static List<DeletionReason> Of(MatchedMediaEntry entry, Watches watches, RuleFacts facts, DeletionRuleOptions options)
     {
@@ -76,8 +81,7 @@ public static class DeletionPoints
             // and one that is not in the library can be the only copy, so neither is recommended.
             // A second copy that only seeds still scores like a leftover: it is not suggested, but it comes before what people can watch.
             var stopped = entry.Torrent?.IsActive == true ? ", tracker error" : "";
-            var secondCopy = entry.IsInLibrary && facts.ScanCurrent && entry.Frees > 0 && entry.AllTorrents.All(t => options.KeepLabelOf(t) == null);
-            var (points, reason) = entry.IsSeeding && secondCopy ? (100, "Only seeds, another copy is in your library")
+            var (points, reason) = IsSecondCopy(entry, facts, options) ? (100, "Only seeds, another copy is in your library")
                 : entry.IsSeeding ? (45, "Not in Plex, Radarr or Sonarr")
                 : !entry.IsInLibrary ? (45, "Stopped seeding, not found in your library")
                 : entry.HasVerifiedSavings ? (100, "Leftover download" + stopped)

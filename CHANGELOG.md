@@ -29,7 +29,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Added to Plex** is now **New downloads**. It counts from Radarr and Sonarr, like the list. That list takes the place of **Recently added**.
 - The watch history of a title no longer says since when Tautulli has plays.
 - A title that someone watched to the end gets no points for that in the first six months after the last time. Before, they started at once. Titles that nobody finished score as before.
-- A download that only seeds, while your library has another copy, comes first among what still seeds. It still isn't suggested. This leaves out downloads with a label to keep them, and those that would free no space.
+- A download that only seeds, while your library has another copy, comes first among what still seeds, and **Frees** says how much space it takes. It still isn't suggested. This leaves out downloads with a label to keep them, and those that would free no space.
 
 ### Fixed
 
