@@ -224,9 +224,11 @@ public class AllocationVerifierTests
     [InlineData("All hardlinked", 2, 3)]
     [InlineData("1 of 2 hardlinked", 2, 1)]
     [InlineData("Not hardlinked", 1, 1)]
+    [InlineData(null, 1, 1, false)]
+    [InlineData("2 links each", 2, 2, false)]
     [InlineData("2 links", 2, null)]
     [InlineData(null, null, null)]
-    public async Task SaysWhetherTheFilesAreHardlinked(string? expected, int? first, int? second)
+    public async Task SaysWhetherTheFilesAreHardlinked(string? expected, int? first, int? second, bool downloaded = true)
     {
         using var factory = TestDbContextFactory.CreateSqlite();
         using (var db = factory.CreateDbContext())
@@ -243,7 +245,7 @@ public class AllocationVerifierTests
         var season = new MatchedMediaEntry
         {
             IsSeasonGroup = true,
-            GroupedEntries = [.. new[] { 1, 2 }.Select(n => new MatchedMediaEntry { FileName = $"e{n}.mkv", PlexEpisodeFile = new() { FilePath = $"/data/tv/Show/e{n}.mkv", Size = 100 } })]
+            GroupedEntries = [.. new[] { 1, 2 }.Select(n => new MatchedMediaEntry { FileName = $"e{n}.mkv", PlexEpisodeFile = new() { FilePath = $"/data/tv/Show/e{n}.mkv", Size = 100 }, Torrent = downloaded ? Torrent("pack") : null })]
         };
 
         var found = await new AllocationVerifier(factory, new(factory)).LinksAsync(season);

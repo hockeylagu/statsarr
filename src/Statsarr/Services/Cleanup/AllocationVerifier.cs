@@ -60,7 +60,7 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory, AppPath
         return await LoadScanAsync(db, ct);
     }
 
-    /// <summary>Whether the files of a title are hardlinks. Null when the last scan has none of them.</summary>
+    /// <summary>Whether the files of a title are hardlinks. Null when the last scan has none of them, or when each is only in one place, so there is nothing to link.</summary>
     public async Task<FileLinks?> LinksAsync(MatchedMediaEntry entry, CancellationToken ct = default)
     {
         using var db = await factory.CreateDbContextAsync(ct);
@@ -68,8 +68,8 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory, AppPath
         var (scanned, _) = await LoadScanAsync(db, ct, [.. leaves.Select(SizeOf).OfType<long>().Distinct()]);
         if (scanned.Count == 0) return null;
         var index = new ScanIndex(scanned, await paths.GetAsync(ct));
-        var found = leaves.Select(l => (l.FileName, File: LocateFile(l, index))).Where(f => f.File != null).ToList();
-        return found.Count == 0 ? null
+        var found = leaves.Select(l => (l.FileName, File: LocateFile(l, index), CanLink: (l.PlexFile != null || l.PlexEpisodeFile != null) && l.AllTorrents.Any())).Where(f => f.File != null).ToList();
+        return !found.Any(f => f.CanLink || f.File!.HardlinkCount > 1) ? null
             : new(found.Count, [.. found.Select(f => f.File!.HardlinkCount).Where(n => n > 1)], [.. found.Where(f => f.File!.HardlinkCount <= 1).Select(f => f.FileName)]);
     }
 
