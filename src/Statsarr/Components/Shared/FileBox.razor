@@ -1,0 +1,54 @@
+@* What the files of a title are and where. *@
+@if (_files is { } files)
+{
+    <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+        <div class="d-flex justify-space-between gap-4 mb-1">
+            <MudText Typo="Typo.subtitle2">@(files.Count > 1 ? $"{files.Count:N0} files" : "File")</MudText>
+            <MudText Typo="Typo.subtitle2">@FormattingHelper.FormatSize(files.Size)</MudText>
+        </div>
+        @if (string.Join(" · ", new[] { files.Quality, files.Length }.OfType<string>()) is { Length: > 0 } what)
+        {
+            <MudText Typo="Typo.body2" Class="py-1">@what</MudText>
+        }
+        <TitlePaths Entry="Entry" />
+        @if (files.Video != null || files.Parts.Count > 0)
+        {
+            <ShowMore @key="Entry.FileName" About="files">
+                <DetailLine Label="Video" Value="@files.Video" />
+                <DetailLine Label="Audio" Value="@files.Audio" />
+                <DetailLine Label="Bitrate" Value="@files.Bitrate" />
+                <DetailLine Label="Container" Value="@files.Container" />
+                @if (files.Parts.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-2">@(Entry.IsSeasonGroup ? "Episodes" : "Files")</MudText>
+                    @foreach (var part in files.Parts)
+                    {
+                        <div class="d-flex justify-space-between gap-4 py-1">
+                            <div>
+                                <MudText Typo="Typo.body2" Class="break-any">@part.Name</MudText>
+                                @if (string.Join(" · ", new[] { part.Aired is { } aired ? $"Aired {FormattingHelper.FormatDay(aired)}" : null, part.Quality }.OfType<string>()) is { Length: > 0 } facts)
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@facts</MudText>
+                                }
+                            </div>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatSize(part.Size)</MudText>
+                        </div>
+                    }
+                }
+            </ShowMore>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+
+    private FileDetails? _files;
+    private MatchedMediaEntry? _shown;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Entry)) return;
+        (_shown, _files) = (Entry, FileDetails.Of(Entry));
+    }
+}

@@ -272,6 +272,9 @@ public class AppLinks
         _qbit.GetValueOrDefault(torrent.QbittorrentInstanceId)?.Name, torrent.Category, QbittorrentState.Label(torrent.State)
     }.Where(text => !string.IsNullOrEmpty(text))), Qbittorrent(torrent));
 
+    /// <summary>What someone called a qBittorrent.</summary>
+    public string? QbittorrentName(int instance) => _qbit.GetValueOrDefault(instance)?.Name;
+
     /// <summary>A movie, show or episode.</summary>
     public string? Plex(string? key) => _plex == null || string.IsNullOrEmpty(_plexServer) || string.IsNullOrEmpty(key)
         ? null : $"{_plex}/web/index.html#!/server/{_plexServer}/details?key={Uri.EscapeDataString($"/library/metadata/{key}")}";

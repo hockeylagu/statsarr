@@ -100,6 +100,12 @@
             <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)" />
         }
 
+        <FileBox Entry="Entry" />
+        @if (_links is { } links)
+        {
+            <TorrentList Entry="Entry" Rows="Seasons" Links="links" />
+        }
+
         @if (_origins.Count > 0)
         {
             <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
@@ -320,15 +326,6 @@
             yield return new PanelSection("Seer", ServiceIcons.Seer, Entry.SeerRequest);
         }
 
-        if (Entry.PlexMovie != null || Entry.PlexEpisode != null || Entry.PlexFile != null || Entry.PlexEpisodeFile != null)
-        {
-            yield return new PanelSection("Plex",
-                ServiceIcons.Plex,
-                Entry.PlexMovie ?? (object?)Entry.PlexEpisode,
-                Entry.PlexFile ?? (object?)Entry.PlexEpisodeFile,
-                Entry.PlexMovie != null ? "Movie" : episodeLabel, $"File{oneOf}");
-        }
-
         if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
         {
             yield return new PanelSection("Radarr", ServiceIcons.Radarr, Entry.RadarrMovie, Entry.RadarrHistory, "Movie", "Import");
@@ -350,18 +347,6 @@
                     builder.CloseComponent();
                 }
                 : null);
-        }
-
-        if (Entry.Torrent != null || Entry.TorrentFile != null)
-        {
-            var torrents = AppLinks.Torrents(Entry.GroupedEntries.Append(Entry));
-            var files = Entry.GroupedEntries.Append(Entry).Select(e => e.TorrentFile).OfType<TorrentFileRecord>().DistinctBy(f => f.Id).ToLookup(f => f.TorrentHash, StringComparer.OrdinalIgnoreCase);
-            yield return torrents.Count > 1 && _links is { } links
-                ? new PanelSection("qBittorrent", ServiceIcons.QBittorrent, CustomContent: @<text>
-                    <MudText Typo="Typo.subtitle2" Class="mb-2">@($"{torrents.Count:N0} torrents")</MudText>
-                    <TorrentList Torrents="torrents" Files="files" Links="links" />
-                </text>)
-                : new PanelSection("qBittorrent", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile, "Torrent", $"File{oneOf}");
         }
     }
 }

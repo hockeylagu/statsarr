@@ -1,0 +1,14 @@
+@* One fact: what it is and its value. Nothing when there is no value. A long value goes below its name, so a phone doesn't squeeze it. *@
+@if (!string.IsNullOrEmpty(Value))
+{
+    <div class="@(Long ? "py-1" : "d-flex justify-space-between gap-4 py-1")">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">@Label</MudText>
+        <MudText Typo="Typo.body2" Class="break-any" Align="@(Long ? Align.Inherit : Align.End)">@Value</MudText>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string? Value { get; set; }
+    [Parameter] public bool Long { get; set; }
+}

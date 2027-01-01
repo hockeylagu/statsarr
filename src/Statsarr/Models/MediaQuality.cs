@@ -24,7 +24,8 @@ public static partial class MediaQuality
         return qualities.Count > 1 ? string.Join(" + ", qualities) : $"{qualities.FirstOrDefault()} × {repeated.Max(g => g.Count())}".Trim();
     }
 
-    private static string? Resolution(TitleInfo entry)
+    /// <summary>Without what kind of release it is. Null when nothing says it.</summary>
+    public static string? Resolution(TitleInfo entry)
     {
         var text = InName().Match(entry.FileName) is { Success: true } name ? name.Value : entry.PlexFile?.Resolution ?? entry.PlexEpisodeFile?.Resolution;
         if (string.IsNullOrWhiteSpace(text)) return null;

@@ -1,41 +1,59 @@
-@using Statsarr.Data
 @using Statsarr.Services
-@* Each torrent on its own line, with what tells cross-seeds of the same name apart. A line opens to everything qBittorrent says about it. *@
-@foreach (var torrent in Torrents)
+@* The torrents of a title. Cross-seeds share a name, so it is there once, and each has what tells it apart. *@
+@if (_count > 0)
 {
-    var (link, id, open) = (Links.TorrentLink(torrent), $"torrent-{torrent.Id}", _opened.GetValueOrDefault(torrent.Id));
-    <div @key="torrent.Id">
-        <div class="panel-row py-1">
-            <div class="flex-grow-1" style="min-width:0">
-                <MudButton Variant="Variant.Text" Class="panel-toggle break-any" Ripple="false" OnClick="() => _opened[torrent.Id] = !open" aria-expanded="@(open ? "true" : "false")" aria-controls="@id"
-                           EndIcon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@link.Name</MudButton>
-                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@link.Detail</MudText>
+    <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">@(_count > 1 ? $"{_count:N0} torrents" : "Torrent")</MudText>
+        @foreach (var (index, release) in _releases.Index())
+        {
+            <div @key="release.Name">
+                @if (index > 0) { <MudDivider Class="my-2" /> }
+                @if (release.Torrents.Count > 1)
+                {
+                    <MudText Typo="Typo.body2" Class="break-any pt-1">@release.Name</MudText>
+                    @if (release.Size != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@release.Size</MudText> }
+                }
+                @foreach (var torrent in release.Torrents)
+                {
+                    var name = torrent.Label ?? release.Name;
+                    @if (release.Torrents.Count > 1) { <MudDivider Class="my-2" /> }
+                    <div class="py-1" @key="torrent.Torrent.Id">
+                        <div class="d-flex justify-space-between align-center gap-3">
+                            <MudText Typo="Typo.body2" Class="break-any">@name</MudText>
+                            <OpenInApp Href="@Links.Qbittorrent(torrent.Torrent)" App="qBittorrent" />
+                        </div>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@torrent.Activity</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@torrent.Origin</MudText>
+                        @if (release.Torrents.Count == 1 && release.Size != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@release.Size</MudText> }
+                        <ShowMore About="@name">
+                            @foreach (var (label, value, isLong) in torrent.More)
+                            {
+                                <DetailLine Label="@label" Value="@value" Long="isLong" />
+                            }
+                        </ShowMore>
+                    </div>
+                }
             </div>
-            <OpenInApp Href="@link.Url" App="qBittorrent" />
-        </div>
-        <MudCollapse Expanded="open" id="@id">
-            @* Nothing is drawn before someone opens it, because a show can have hundreds. *@
-            @if (_opened.ContainsKey(torrent.Id))
-            {
-                <div class="pb-3">
-                    <PropertyTable Object="torrent" />
-                    @if (Files[torrent.Hash].ToList() is [var file, ..] files)
-                    {
-                        <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@(files.Count == 1 ? "File" : $"File, one of {files.Count:N0}")</MudText>
-                        <PropertyTable Object="file" />
-                    }
-                </div>
-            }
-        </MudCollapse>
-    </div>
+        }
+    </MudPaper>
 }
 
 @code {
-    [Parameter, EditorRequired] public IReadOnlyCollection<TorrentRecord> Torrents { get; set; } = [];
-    /// <summary>The files of the title, by the hash of their torrent.</summary>
-    [Parameter, EditorRequired] public ILookup<string, TorrentFileRecord> Files { get; set; } = null!;
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    /// <summary>All rows of the same show or movie.</summary>
+    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Rows { get; set; } = [];
     [Parameter, EditorRequired] public AppLinks Links { get; set; } = null!;
 
-    /// <summary>The ones that were opened, and whether they still are.</summary>
-    private readonly Dictionary<int, bool> _opened = [];
+    private MatchedMediaEntry? _shown;
+    private List<TorrentRelease> _releases = [];
+    private int _count;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Entry)) return;
+        _shown = Entry;
+        var torrents = AppLinks.Torrents([Entry]);
+        _count = torrents.Count;
+        _releases = TorrentRelease.Of(torrents, Entry, Rows.Where(r => r.FileName != Entry.FileName), Links.QbittorrentName);
+    }
 }

@@ -1,0 +1,27 @@
+@* The rest of what a box knows. It is only drawn once someone opens it. *@
+<div>
+    <button type="button" class="link-button show-more" @onclick="Toggle" aria-expanded="@(_open ? "true" : "false")" aria-controls="@_id" aria-label="@($"{Text}: {About}")">@Text<MudIcon Icon="@(_open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" /></button>
+    <MudCollapse Expanded="_open" id="@_id">
+        @if (_opened)
+        {
+            <div class="pt-1">@ChildContent</div>
+        }
+    </MudCollapse>
+</div>
+
+@code {
+    /// <summary>What it is about, for a screen reader.</summary>
+    [Parameter, EditorRequired] public string About { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+    private readonly string _id = $"more-{Guid.NewGuid():N}";
+    private bool _open, _opened;
+
+    private string Text => _open ? "Less" : "More";
+
+    private void Toggle()
+    {
+        _open = !_open;
+        _opened = true;
+    }
+}

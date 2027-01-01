@@ -359,6 +359,16 @@ a.mud-link.mud-link-underline-hover:hover {
     text-decoration-thickness: 2px;
 }
 
+/* The arrow already says that it opens. Tall enough for a finger. */
+.show-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 32px;
+    font-size: 0.875rem;
+    text-decoration: none;
+}
+
 /* What the keyboard is on. MudBlazor only shows a faint tint. */
 :is(a, .link-button, .mud-button-root, .mud-chip, .skip-link):focus-visible,
 :is(.mud-checkbox, .mud-switch):has(input:focus-visible) .mud-button-root {

@@ -23,6 +23,13 @@ public static class FormattingHelper
         return $"{size:N2}\u00A0{units[unitIndex]}";
     }
 
+    /// <summary>Such as "43 min" or "1 h 19 min".</summary>
+    public static string FormatLength(long milliseconds)
+    {
+        var minutes = Math.Max(1, (long)Math.Round(milliseconds / 60_000d));
+        return minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+    }
+
     /// <summary>Stored times are UTC; every page shows local time in this format.</summary>
     public static string FormatDate(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
