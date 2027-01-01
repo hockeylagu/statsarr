@@ -16,6 +16,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - **Added to Plex** is now **New downloads**. It counts from Radarr and Sonarr, like the list. That list takes the place of **Recently added**.
+- The watch history of a title no longer says since when Tautulli has plays.
 
 ### Fixed
 

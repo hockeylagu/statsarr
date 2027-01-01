@@ -20,13 +20,6 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
 {
     public static readonly int[] Periods = [7, 30, 90, 365];
 
-    /// <summary>The first play that Tautulli knows. Nothing is known about earlier ones.</summary>
-    public async Task<DateTime?> LoadHistoryStartAsync()
-    {
-        using var db = await factory.CreateDbContextAsync();
-        return await db.TautulliHistoryRecords.MinAsync(h => (DateTime?)h.WatchedAt);
-    }
-
     public async Task<ActivitySnapshot> LoadSnapshotAsync(ServiceHealthSummary? preloadedHealth = null)
     {
         var now = DateTime.UtcNow;

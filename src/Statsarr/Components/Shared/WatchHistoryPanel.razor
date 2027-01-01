@@ -1,7 +1,6 @@
 @using Statsarr.Components.Dashboard
 @using Statsarr.Services
 @inject AppLinkService AppLinks
-@inject DashboardInsights Insights
 @inject IUserMappingService Users
 @* When each person watched a movie or a whole show. *@
 <SidePanel Open="Open" OpenChanged="OpenChanged" Title="@(Entry?.Title ?? "")" Name="watch history" Width="min(560px, 100vw)">
@@ -29,10 +28,6 @@
                 }
             </div>
         }
-        @if (_since is { } since)
-        {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">Tautulli has plays since @FormattingHelper.FormatDay(since).</MudText>
-        }
     </ChildContent>
 </SidePanel>
 
@@ -48,7 +43,6 @@
     private readonly HashSet<(string, int?)> _open = [];
     private List<UserMapping> _mappings = [];
     private IReadOnlyCollection<AppLink> _apps = [];
-    private DateTime? _since;
 
     private RenderFragment Plays(WatchedSeason season) => @<div class="pb-2">
         @foreach (var play in season.Plays)
@@ -80,9 +74,8 @@
         if (entry == null) return;
         var links = await AppLinks.GetAsync();
         var mappings = await Users.GetMappingsAsync();
-        var since = await Insights.LoadHistoryStartAsync();
         if (!ReferenceEquals(entry, _shown)) return;
         var key = Rows.SelectMany(r => r.GroupedEntries.Append(r)).Select(r => r.PlexMovie?.PlexKey ?? r.PlexEpisode?.ShowPlexKey).FirstOrDefault(k => !string.IsNullOrEmpty(k));
-        (_apps, _mappings, _since) = (links.Tautulli(key) is { } url ? [new("Tautulli", url)] : [], mappings, since);
+        (_apps, _mappings) = (links.Tautulli(key) is { } url ? [new("Tautulli", url)] : [], mappings);
     }
 }
