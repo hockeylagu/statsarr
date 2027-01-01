@@ -8,7 +8,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - The **Details** of **Activity** list your most recent downloads and why each was downloaded: new, better quality, season pack, repack or better release. They also say when a download was added by hand. **See all in Library** opens the **Library** with the newest downloads first.
 - **Replaced** counts the movies and episodes that Radarr and Sonarr swapped for a better or repaired file.
-- The details of a title in **Library** say why its files were downloaded and when, how they were chosen (automatic, searched or picked by hand) and the indexer or the qBittorrent they came from. For a season they say which episodes.
+- The details of a title in **Library** say why its files were downloaded and when, how they were chosen (automatic, searched or picked by hand) and the indexer or the qBittorrent they came from. For a season they say which episodes. A file that the history has no download of says when it was added.
 - The details of a title list all of its torrents, not only the first. Each says its state, ratio, upload and when it was added, and cross-seeds are named by what differs, such as the folder of their tracker.
 - A show with several seasons has **All details** too, with the size, torrents, requests and downloads of the whole show. **More** lists the files of each season.
 - For a season, the details list every episode with its title, air date and size, not only the first.

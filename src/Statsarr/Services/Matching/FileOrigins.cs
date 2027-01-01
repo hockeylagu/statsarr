@@ -10,8 +10,9 @@ public enum DownloadChoice { Unknown, Automatic, Searched, PickedByHand }
 
 /// <summary>Where the files of a title came from, how they were chosen and why.</summary>
 /// <param name="What">The quality of a movie, or the episodes of a season.</param>
-/// <param name="Reason">Null, like the date, for episodes that the history has no download of.</param>
+/// <param name="Reason">Null when the history has no download of it.</param>
 /// <param name="Where">The indexer, or the qBittorrent it is in when the history has no indexer.</param>
+/// <param name="Latest">When it was downloaded, or else when it was added. Null when nothing says it.</param>
 public record FileOrigin(string What, DownloadReason? Reason, DownloadChoice Choice, string? Where, DateTime? Latest)
 {
     /// <summary>Null when nothing says it.</summary>
@@ -46,17 +47,22 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
         var hashes = entries.SelectMany(e => e.AllTorrents).ToLookup(t => t.Hash, StringComparer.OrdinalIgnoreCase);
         var qbits = await db.QbittorrentInstances.ToDictionaryAsync(q => q.Id, q => q.Name);
 
-        return
-        [
-            .. Current(movieHistory, h => h.RadarrMovieRecordId!.Value, id => movies[id].FileId)
-                .Select(i => Of(i) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date, Releases = ReleasesOf([i.Grab]) }).OrderByDescending(o => o.Latest),
-            .. SeasonLines()
-        ];
+        return [.. MovieLines().OrderByDescending(o => o.Latest), .. SeasonLines()];
+
+        IEnumerable<FileOrigin> MovieLines()
+        {
+            var known = Current(movieHistory, h => h.RadarrMovieRecordId!.Value, id => movies[id].FileId).ToList();
+            var others = entries.Where(e => e.RadarrMovie is { } movie && movies.ContainsKey(movie.Id) && known.All(i => i.Import.RadarrMovieRecordId != movie.Id) && e.AddedDate != null).DistinctBy(e => e.RadarrMovie!.Id);
+            return known.Select(i => Of(i) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date, Releases = ReleasesOf([i.Grab]) })
+                .Concat(others.Select(e => new FileOrigin(MediaFiles.Of(e)?.Quality ?? "File", null, DownloadChoice.Unknown, null, e.AddedDate)));
+        }
 
         IEnumerable<FileOrigin> SeasonLines()
         {
             var known = Current(episodeHistory, h => h.SonarrEpisodeRecordId!.Value, id => episodes[id].FileId).ToDictionary(i => i.Import.SonarrEpisodeRecordId!.Value);
-            if (known.Count == 0) return [];
+            var added = entries.SelectMany(e => e.AdditionalSonarrEpisodes.Append(e.SonarrEpisode).Append(e.SonarrEpisode2).OfType<SonarrEpisodeRecord>().Select(s => (s.Id, e.AddedDate)))
+                .DistinctBy(e => e.Id).ToDictionary(e => e.Id, e => e.AddedDate);
+            if (known.Count == 0 && added.Values.All(d => d == null)) return [];
             var several = episodes.Values.DistinctBy(e => e.SeasonNumber).Count() > 1;
             // Without its name and date, an origin is the same for all episodes that came the same way.
             var unknown = new FileOrigin("", null, DownloadChoice.Unknown, null, null);
@@ -73,7 +79,7 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
                 Releases = ReleasesOf(g.OrderBy(l => l.Season).SelectMany(l => l.Episodes).Select(e => known.TryGetValue(e.Id, out var i) ? i.Grab : null))
             });
 
-            DateTime? DateOf(SonarrEpisodeRecord episode) => known.TryGetValue(episode.Id, out var i) ? i.Import.Date : null;
+            DateTime? DateOf(SonarrEpisodeRecord episode) => known.TryGetValue(episode.Id, out var i) ? i.Import.Date : added[episode.Id];
         }
 
         FileOrigin Of<T>((T Import, DownloadReason Reason, IArrHistory? Grab) i) where T : IArrHistory

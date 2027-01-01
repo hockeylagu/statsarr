@@ -105,6 +105,21 @@ public class FileOriginsTests : IDisposable
     }
 
     [Fact]
+    public async Task WithoutADownloadItSaysWhenItWasAdded()
+    {
+        var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Up", TmdbId = 1, FileId = 5 };
+        var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", TvdbId = 7, EpisodeRecords = [.. new[] { 1, 2 }.Select(n => new SonarrEpisodeRecord { SonarrEpisodeId = n, SeasonNumber = 1, EpisodeNumber = n, Title = "x", FileId = n })] };
+        Save(new RadarrInstance { Name = "radarr", Url = "http://radarr", ApiKey = "key", MovieRecords = [movie] }, new SonarrInstance { Name = "sonarr", Url = "http://sonarr", ApiKey = "key", SeriesRecords = [series] });
+        var up = new MatchedMediaEntry { FileName = "up.1080p.mkv", RadarrMovie = movie, PlexMovie = new() { AddedAt = Day }, PlexFile = new() { FilePath = "/m/up.1080p.mkv" } };
+        var season = series.EpisodeRecords.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e, PlexEpisode = new() { AddedAt = Day.AddDays(e.EpisodeNumber) } });
+
+        Assert.Equal(("1080p", null, Day), (await LoadAsync(up)).Select(o => (o.What, o.Reason, o.Latest)).Single());
+        Assert.Equal(("Episodes 1–2", null, Day.AddDays(2)), (await LoadAsync([.. season])).Select(o => (o.What, o.Reason, o.Latest)).Single());
+        // Nothing says when it came.
+        Assert.Empty(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie }));
+    }
+
+    [Fact]
     public async Task AnEpisodeWithoutADownloadIsListedToo()
     {
         var episodes = new[] { 1, 2, 3 }.Select(n => new SonarrEpisodeRecord { SonarrEpisodeId = n, SeasonNumber = 1, EpisodeNumber = n, Title = "x", FileId = n }).ToList();

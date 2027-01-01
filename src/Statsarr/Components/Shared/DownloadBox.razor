@@ -43,7 +43,7 @@
             <div class="py-1">
                 <div class="d-flex flex-wrap justify-space-between gap-x-4">
                     <MudText Typo="Typo.body2">@origin.What</MudText>
-                    <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
+                    <MudText Typo="Typo.body2" Class="@(origin.Latest == null ? "mud-text-secondary" : "")">@(origin.Latest is { } latest ? $"{(origin.Reason is { } reason ? Download.TextOf(reason) : "added")} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
                 </div>
                 @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
                 {
