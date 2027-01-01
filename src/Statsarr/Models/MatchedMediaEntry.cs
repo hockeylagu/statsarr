@@ -180,7 +180,9 @@ public enum MatchMethod
     FolderPath,
     ExactSize,
     CrossSeed,
-    MultiEpisode
+    MultiEpisode,
+    // Stored by number, so a new one goes last.
+    SharedFile
 }
 
 public record MatchReason(string Link, MatchMethod Method, string Detail);

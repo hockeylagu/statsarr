@@ -13,6 +13,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - For a season, the details list every episode with its title, air date and size, not only the first.
 - The details of a title say when it was requested, for which seasons, and whether the request is pending, declined or failed.
 - The watch history of a title says how long each play took. A phone leaves it out.
+- The details of a title say when Plex has another TMDB or TVDB ID than Radarr or Sonarr. Such a title isn't suggested for deletion.
 - **Library** sorts on what was downloaded last, such as a new episode or a better file: with one click on **Updated**, which replaces **Added**, or on a phone with **Recently updated**. An icon beside the date says why a file was replaced, and a phone says it in words.
 - A file that is **Not on disk, still in Plex** says when it was replaced.
 
@@ -20,6 +21,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - The details of a title no longer have a table for each app. **Watched by**, **File**, **Torrents** and **Downloaded** show what matters, and **More** has the rest.
 - **Downloaded** says whether Radarr or Sonarr monitors the title, and which one. **More** has the name of the release, and whether the show has ended.
+- **How it was matched** says how certain the match is. **More** has what linked the apps, and the TMDB, TVDB and IMDb IDs. It is open in **Matches** and closed in **Cleanup**.
 - One button at the top of the details opens the title in its apps. The name of a movie there has its year.
 - **Added to Plex** is now **New downloads**. It counts from Radarr and Sonarr, like the list. That list takes the place of **Recently added**.
 - The watch history of a title no longer says since when Tautulli has plays.

@@ -867,21 +867,8 @@ h1:focus {
     border: 0;
 }
 
-.details-panel .mud-expand-panel .mud-expand-panel-header,
-.details-panel .mud-expand-panel .mud-expand-panel-content {
-    padding-inline: 16px;
-}
-
-.details-panel .mud-expansion-panels .mud-expand-panel.mud-panel-expanded {
-    margin-block: 12px;
-}
-
-.details-panel .mud-expansion-panels .mud-expand-panel.mud-panel-expanded:first-child {
-    margin-top: 0;
-}
-
 /* The icon starts where the text above it does. */
-.details-panel .mud-expand-panel-content .mud-button-text:not(.panel-toggle) {
+.fix-match .mud-button-text {
     margin-inline-start: -4px;
 }
 

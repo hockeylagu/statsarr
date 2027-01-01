@@ -1,0 +1,71 @@
+@using Statsarr.Services
+@inject IPlexService Plex
+@* How certain it is that the apps mean the same title, and what linked them. *@
+@if (_details is { } details)
+{
+    <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+        <div class="d-flex justify-space-between gap-4 mb-1">
+            <MudText Typo="Typo.subtitle2">How it was matched</MudText>
+            <MudText Typo="Typo.subtitle2" Color="@(details.Conflict != null ? Color.Warning : ColorOf(Entry.MatchConfidence))">@(details.Conflict != null ? "Different IDs" : TextOf(Entry.MatchConfidence))</MudText>
+        </div>
+        @if (details.Conflict is { } id)
+        {
+            <MudText Typo="Typo.body2" Class="py-1">Plex and @(Entry.RadarrMovie != null ? "Radarr" : "Sonarr") have a different @id ID. Until they agree, this isn't suggested for deletion.</MudText>
+        }
+        @if (Entry.MatchConfidence == MatchConfidence.None)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary py-1">Only one app has this title.@(CanFix ? " If another one has it too, fix the match." : "")</MudText>
+        }
+        @if (details.Links.Count + details.Ids.Count > 0)
+        {
+            <ShowMore @key="(Entry.FileName, CanFix)" About="match" StartOpen="CanFix">
+                @foreach (var (apps, by) in details.Links)
+                {
+                    <DetailLine Label="@apps" Value="@by" />
+                }
+                @foreach (var (name, number) in details.Ids)
+                {
+                    <DetailLine Label="@name" Value="@number" />
+                }
+            </ShowMore>
+        }
+        @if (CanFix) { <div class="fix-match mt-2"><FixMatchButton Rows="[Entry]" OnFixed="OnFixed" /></div> }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    /// <summary>Where matches get fixed, how it was matched is what someone came for.</summary>
+    [Parameter] public bool CanFix { get; set; }
+    /// <summary>A match was fixed, so everything has to sync.</summary>
+    [Parameter] public EventCallback OnFixed { get; set; }
+
+    private MatchDetails? _details;
+    private MatchedMediaEntry? _shown;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_shown, Entry)) return;
+        var entry = _shown = Entry;
+        var show = entry.PlexEpisode?.ShowPlexKey is { Length: > 0 } key ? await Plex.GetShowAsync(key) : null;
+        if (ReferenceEquals(entry, _shown)) _details = MatchDetails.Of(entry, show);
+    }
+
+    private static string TextOf(MatchConfidence confidence) => confidence switch
+    {
+        MatchConfidence.Manual => "By hand",
+        MatchConfidence.Exact => "Certain",
+        MatchConfidence.High => "Very likely",
+        MatchConfidence.Heuristic => "Likely",
+        _ => "No match"
+    };
+
+    private static Color ColorOf(MatchConfidence confidence) => confidence switch
+    {
+        MatchConfidence.Manual => Color.Primary,
+        MatchConfidence.Exact => Color.Success,
+        MatchConfidence.High => Color.Info,
+        MatchConfidence.Heuristic => Color.Warning,
+        _ => Color.Default
+    };
+}

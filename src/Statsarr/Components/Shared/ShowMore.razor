@@ -14,10 +14,15 @@
     [Parameter, EditorRequired] public string About { get; set; } = "";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
 
+    /// <summary>For what someone came to see.</summary>
+    [Parameter] public bool StartOpen { get; set; }
+
     private readonly string _id = $"more-{Guid.NewGuid():N}";
     private bool _open, _opened;
 
     private string Text => _open ? "Less" : "More";
+
+    protected override void OnInitialized() => _open = _opened = StartOpen;
 
     private void Toggle()
     {

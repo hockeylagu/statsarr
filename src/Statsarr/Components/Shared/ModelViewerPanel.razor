@@ -110,31 +110,7 @@
 
         <DownloadBox Entry="Entry" Origins="_origins" />
 
-        <MudExpansionPanels MultiExpansion="true">
-            <MudExpansionPanel Expanded="true">
-                <TitleContent>
-                    <div class="d-flex align-center gap-2">
-                        <MudIcon Icon="@Icons.Material.Filled.Link" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1">How it was matched</MudText>
-                        <MudChip T="string" Size="Size.Small" Color="@GetConfidenceColor(Entry.MatchConfidence)" Variant="Variant.Outlined">@ConfidenceText(Entry.MatchConfidence)</MudChip>
-                    </div>
-                </TitleContent>
-                <ChildContent>
-                    @if (Entry.MatchReasons.Count > 0)
-                    {
-                        @foreach (var same in Entry.MatchReasons.GroupBy(m => m.Detail))
-                        {
-                            <MudText Typo="Typo.body2" Class="mb-1"><strong>@string.Join(", ", same.Select(m => m.Link.Replace("↔", " ↔ ")).Distinct())</strong>: @How(same.Key)</MudText>
-                        }
-                    }
-                    else
-                    {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Only one app has this title.@(CanFix ? " If another one has it too, fix the match." : "")</MudText>
-                    }
-                    @if (CanFix) { <div class="mt-2"><FixMatchButton Rows="[Entry]" OnFixed="OnFixed" /></div> }
-                </ChildContent>
-            </MudExpansionPanel>
-        </MudExpansionPanels>
+        <MatchBox Entry="Entry" CanFix="CanFix" OnFixed="OnFixed" />
     }
     else
     {
@@ -151,10 +127,10 @@
     [Parameter] public List<MatchedMediaEntry> Seasons { get; set; } = [];
     [Parameter] public string Title { get; set; } = "Media Details";
     [Parameter] public EventCallback OnPolicyChanged { get; set; }
-    /// <summary>A match was fixed, so everything has to sync.</summary>
     /// <summary>Cleanup is for deciding what to delete. Matches are fixed in the other view.</summary>
     [Parameter] public bool CanFix { get; set; }
     [Parameter] public EventCallback<MatchedMediaEntry> OnHistoryClick { get; set; }
+    /// <summary>A match was fixed, so everything has to sync.</summary>
     [Parameter] public EventCallback OnFixed { get; set; }
 
     private AppLinks? _links;
@@ -211,25 +187,4 @@
             _isSavingPolicy = false;
         }
     }
-
-    // "Matched by the same file name" becomes "the same file name", because the section already says it is a match.
-    private static string How(string detail) => detail.Replace("Matched by ", "");
-
-    private static string ConfidenceText(MatchConfidence confidence) => confidence switch
-    {
-        MatchConfidence.Manual => "By hand",
-        MatchConfidence.Exact => "Certain",
-        MatchConfidence.High => "Very likely",
-        MatchConfidence.Heuristic => "Likely",
-        _ => "No match"
-    };
-
-    private static Color GetConfidenceColor(MatchConfidence confidence) => confidence switch
-    {
-        MatchConfidence.Manual => Color.Primary,
-        MatchConfidence.Exact => Color.Success,
-        MatchConfidence.High => Color.Info,
-        MatchConfidence.Heuristic => Color.Warning,
-        _ => Color.Default
-    };
 }

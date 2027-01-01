@@ -478,7 +478,7 @@ public sealed class TitleLinker(TitleSources sources, ILogger logger)
                     target.LinkedTorrents.AddRange(torrents.ExceptBy(target.LinkedTorrents.Select(t => t.Hash), t => t.Hash, StringComparer.OrdinalIgnoreCase).ToList());
                     if (target.Torrent == null) (target.Torrent, target.TorrentFile) = (download.Torrent, download.TorrentFile);
                 }
-                target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.CrossSeed, "Same file on disk"));
+                target.MatchReasons.Add(new MatchReason("qBit", MatchMethod.SharedFile, "Same file on disk"));
                 target.SetStatus();
             }
             merged.UnionWith(downloads);

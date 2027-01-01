@@ -476,6 +476,12 @@ public class PlexService : IPlexService
         return await db.PlexShowRecords.AsNoTracking().ToListAsync(ct);
     }
 
+    public async Task<PlexShowRecord?> GetShowAsync(string plexKey, CancellationToken ct = default)
+    {
+        using var db = _dbContextFactory.CreateDbContext();
+        return await db.PlexShowRecords.AsNoTracking().FirstOrDefaultAsync(s => s.PlexKey == plexKey, ct);
+    }
+
     public async Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(string? showPlexKey = null, CancellationToken ct = default)
     {
         using var db = _dbContextFactory.CreateDbContext();

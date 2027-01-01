@@ -15,6 +15,7 @@ public interface IPlexService
     Task RefreshAsync(CancellationToken ct = default);
     Task<List<PlexMovieRecord>> GetMovieRecordsAsync(CancellationToken ct = default);
     Task<List<PlexShowRecord>> GetShowRecordsAsync(CancellationToken ct = default);
+    Task<PlexShowRecord?> GetShowAsync(string plexKey, CancellationToken ct = default);
     Task<List<PlexEpisodeRecord>> GetEpisodeRecordsAsync(string? showPlexKey = null, CancellationToken ct = default);
     Task<PlexSignIn> StartSignInAsync(CancellationToken ct = default);
     /// <summary>Returns the token once the user has approved the sign-in, otherwise null.</summary>
