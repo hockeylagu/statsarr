@@ -49,12 +49,22 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
 
     private static readonly TimeSpan Apart = TimeSpan.FromMinutes(1);
 
-    private static IEnumerable<(T Import, DownloadReason Reason)> Imports<T>(List<T> history, Func<T, int?> recordOf, DateTime since) where T : IArrHistory
+    /// <summary>The imports in a history, and why: the file that each one replaced was deleted beside it.</summary>
+    internal static IEnumerable<(T Import, DownloadReason Reason)> Imports<T>(List<T> history, Func<T, int?> recordOf, DateTime since) where T : IArrHistory
     {
         var replaced = history.Where(h => h.DeleteReason == ArrHistory.Upgrade).ToLookup(recordOf);
         return history.Where(h => h.EventType == ArrHistory.Imported && h.Date >= since)
             .Select(h => (h, ReasonOf(h, replaced[recordOf(h)].Where(old => (old.Date - h.Date).Duration() <= Apart).MinBy(old => (old.Date - h.Date).Duration()))));
     }
+
+    public static string TextOf(DownloadReason reason) => reason switch
+    {
+        DownloadReason.BetterQuality => "better quality",
+        DownloadReason.SeasonPack => "season pack",
+        DownloadReason.Repack => "repack",
+        DownloadReason.BetterRelease => "better release",
+        _ => "new"
+    };
 
     /// <summary>More than one can fit. The first says the most.</summary>
     private static DownloadReason ReasonOf(IArrHistory now, IArrHistory? old) =>
@@ -82,12 +92,5 @@ public record DownloadedTitle(string Title, string? Key, string? What, DownloadR
             g.Key.Reason, g.Key.ByHand, g.Max(d => d.Date)))
         .OrderByDescending(t => t.Latest).ToList();
 
-    public string Why => Reason switch
-    {
-        DownloadReason.BetterQuality => "better quality",
-        DownloadReason.SeasonPack => "season pack",
-        DownloadReason.Repack => "repack",
-        DownloadReason.BetterRelease => "better release",
-        _ => "new"
-    } + (ByHand ? " · added by hand" : "");
+    public string Why => Download.TextOf(Reason) + (ByHand ? " · added by hand" : "");
 }

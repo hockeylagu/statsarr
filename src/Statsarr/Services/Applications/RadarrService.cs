@@ -198,6 +198,8 @@ public class RadarrService : IRadarrService
         record.EventType = h.EventType;
         (record.SourcePath, record.ImportedPath, record.FileId) = ArrHistory.Read(h.EventType, h.SourceTitle, h.Data);
         record.DeleteReason = h.Data?.GetValueOrDefault("reason");
+        record.Indexer = h.Data?.GetValueOrDefault("indexer");
+        record.ReleaseSource = h.Data?.GetValueOrDefault("releaseSource");
         record.Quality = h.Quality?.Quality?.Name;
         record.Revision = h.Quality?.Revision?.Version ?? 1;
         record.DownloadId = h.DownloadId;

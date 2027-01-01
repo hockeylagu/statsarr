@@ -11,7 +11,7 @@ using Statsarr.Data;
 namespace Statsarr.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101060641_AddDownloadFacts")]
+    [Migration("20270101062421_AddDownloadFacts")]
     partial class AddDownloadFacts
     {
         /// <inheritdoc />
@@ -695,6 +695,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Indexer")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
 
@@ -712,6 +715,9 @@ namespace Statsarr.Migrations
 
                     b.Property<int?>("RadarrMovieRecordId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReleaseSource")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("Revision")
                         .HasColumnType("INTEGER");
@@ -1064,6 +1070,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Indexer")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsPack")
                         .HasColumnType("INTEGER");
 
@@ -1071,6 +1080,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Quality")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReleaseSource")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Revision")

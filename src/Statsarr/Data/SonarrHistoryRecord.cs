@@ -33,6 +33,12 @@ public class SonarrHistoryRecord : IArrHistory
     /// <summary>Above 1 for a repaired release.</summary>
     public int Revision { get; set; }
 
+    /// <summary>Where the release was found. Only grabs have one.</summary>
+    public string? Indexer { get; set; }
+
+    /// <summary>How the release was found, such as "Rss" or "InteractiveSearch". Only grabs have one.</summary>
+    public string? ReleaseSource { get; set; }
+
     /// <summary>It came with the rest of its season.</summary>
     public bool IsPack { get; set; }
 

@@ -8,6 +8,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - **Activity** shows your 5 most recent downloads without opening **Details**, and why each was downloaded: new, better quality, season pack, repack or better release. It also says when a download was added by hand. **See all** lists the rest of the period.
 - **Replaced** counts the movies and episodes that Radarr and Sonarr swapped for a better or repaired file.
+- An opened title in **Library** says why each of its files was downloaded, who wanted it and where it came from: requested by someone, automatic, or searched, picked or added by hand, and the indexer or the qBittorrent.
 - A file that is **Not on disk, still in Plex** says when it was replaced.
 
 ### Changed

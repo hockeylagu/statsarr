@@ -89,6 +89,7 @@ try
     builder.Services.AddScoped<CleanupHistory>();
     builder.Services.AddScoped<MonitoringService>();
     builder.Services.AddScoped<MissingFiles>();
+    builder.Services.AddScoped<FileOrigins>();
     builder.Services.AddScoped<RequestInsights>();
     builder.Services.AddScoped<NextSeasons>();
     builder.Services.AddScoped<DashboardInsights>();

@@ -16,6 +16,12 @@ namespace Statsarr.Migrations
                 type: "TEXT",
                 nullable: true);
 
+            migrationBuilder.AddColumn<string>(
+                name: "Indexer",
+                table: "SonarrHistoryRecords",
+                type: "TEXT",
+                nullable: true);
+
             migrationBuilder.AddColumn<bool>(
                 name: "IsPack",
                 table: "SonarrHistoryRecords",
@@ -25,6 +31,12 @@ namespace Statsarr.Migrations
 
             migrationBuilder.AddColumn<string>(
                 name: "Quality",
+                table: "SonarrHistoryRecords",
+                type: "TEXT",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "ReleaseSource",
                 table: "SonarrHistoryRecords",
                 type: "TEXT",
                 nullable: true);
@@ -43,7 +55,19 @@ namespace Statsarr.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
+                name: "Indexer",
+                table: "RadarrHistoryRecords",
+                type: "TEXT",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "Quality",
+                table: "RadarrHistoryRecords",
+                type: "TEXT",
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "ReleaseSource",
                 table: "RadarrHistoryRecords",
                 type: "TEXT",
                 nullable: true);
@@ -64,11 +88,19 @@ namespace Statsarr.Migrations
                 table: "SonarrHistoryRecords");
 
             migrationBuilder.DropColumn(
+                name: "Indexer",
+                table: "SonarrHistoryRecords");
+
+            migrationBuilder.DropColumn(
                 name: "IsPack",
                 table: "SonarrHistoryRecords");
 
             migrationBuilder.DropColumn(
                 name: "Quality",
+                table: "SonarrHistoryRecords");
+
+            migrationBuilder.DropColumn(
+                name: "ReleaseSource",
                 table: "SonarrHistoryRecords");
 
             migrationBuilder.DropColumn(
@@ -80,7 +112,15 @@ namespace Statsarr.Migrations
                 table: "RadarrHistoryRecords");
 
             migrationBuilder.DropColumn(
+                name: "Indexer",
+                table: "RadarrHistoryRecords");
+
+            migrationBuilder.DropColumn(
                 name: "Quality",
+                table: "RadarrHistoryRecords");
+
+            migrationBuilder.DropColumn(
+                name: "ReleaseSource",
                 table: "RadarrHistoryRecords");
 
             migrationBuilder.DropColumn(

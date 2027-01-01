@@ -14,6 +14,8 @@ public interface IArrHistory
     string? Quality { get; }
     int Revision { get; }
     bool IsPack { get; }
+    string? Indexer { get; }
+    string? ReleaseSource { get; }
 }
 
 public static class ArrHistory

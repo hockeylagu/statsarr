@@ -1,9 +1,11 @@
+@using Statsarr.Components.Dashboard
 @using Statsarr.Data
 @using Statsarr.Helpers
 @using Statsarr.Models
 @using Statsarr.Services
 @inject NextSeasons NextSeasons
 @inject MissingFiles MissingFiles
+@inject FileOrigins FileOrigins
 @* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
@@ -130,6 +132,23 @@
             </MudPaper>
             </MudItem>
         }
+        @* Why these files are here, in the words of Recent downloads on the dashboard. *@
+        @if (_origins.Count > 0)
+        {
+            <MudItem xs="12">
+                <MudPaper Elevation="0" Outlined="true" Class="pa-3">
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Downloaded</MudText>
+                    @foreach (var origin in _origins.Take(_allOrigins ? _origins.Count : ShownOrigins))
+                    {
+                        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1">
+                            <MudText Typo="Typo.body2">@origin.What</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@FormattingHelper.FormatDate(origin.Latest)">@origin.Text · @FormattingHelper.FormatAgo(origin.Latest)</MudText>
+                        </div>
+                    }
+                    <PanelMore Count="_origins.Count" Shown="ShownOrigins" @bind-Every="_allOrigins" />
+                </MudPaper>
+            </MudItem>
+        }
     </MudGrid>
 </div>
 
@@ -180,6 +199,9 @@
 
     private List<UnmonitoredSeasons> _unmonitored = [];
     private List<GoneFile> _old = [];
+    private const int ShownOrigins = 5;
+    private List<FileOrigin> _origins = [];
+    private bool _allOrigins;
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
@@ -226,6 +248,10 @@
         var shown = _shown;
         _old = [];
         _unmonitored = [];
+        (_origins, _allOrigins) = ([], false);
+        var origins = await FileOrigins.LoadAsync(Rows);
+        if (!ReferenceEquals(shown, _shown)) return;
+        _origins = origins;
         // One season of a show says nothing about the others.
         var unmonitored = Rows.Count == Show.Count ? await NextSeasons.LoadUnmonitoredSeasonsAsync(Show) : [];
         if (!ReferenceEquals(shown, _shown)) return;
