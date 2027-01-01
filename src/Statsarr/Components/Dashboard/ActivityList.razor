@@ -1,6 +1,6 @@
 @if (Rows.Count > 0)
 {
-    <MudItem xs="12" md="@(Wide ? 12 : 6)">
+    <MudItem xs="12" md="6">
         <div class="d-flex flex-wrap align-center justify-space-between gap-x-3 gap-y-1 mb-2">
             <MudText Typo="Typo.subtitle1" HtmlTag="h3"><strong>@Title</strong></MudText>
             @Action
@@ -25,7 +25,7 @@
                 <MudText Typo="Typo.body2" Color="@(row.NeedsLook ? Color.Warning : Color.Inherit)" Class="@($"activity-detail {(row.NeedsLook ? "" : "mud-text-secondary")}")" title="@row.Hint">@row.Detail</MudText>
             </div>
         }
-        <PanelMore Count="Rows.Count" Shown="Shown" @bind-Every="_all" />
+        <PanelMore Count="Rows.Count" Shown="Shown" Href="@Href" More="@More" @bind-Every="_all" />
     </MudItem>
 }
 
@@ -36,9 +36,11 @@
     private bool _all;
 
     /// <summary>How many of them it shows at first.</summary>
-    [Parameter] public int Shown { get; set; } = 8;
-    /// <summary>Takes the whole card on a desktop.</summary>
-    [Parameter] public bool Wide { get; set; }
+    private const int Shown = 8;
+
+    // See PanelMore.
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public string? More { get; set; }
 
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public List<Row> Rows { get; set; } = [];

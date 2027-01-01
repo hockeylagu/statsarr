@@ -78,13 +78,6 @@
             }
         </MudGrid>
 
-        @if (_downloads.Count > 0)
-        {
-            <MudGrid Spacing="4" Class="mt-0">
-                <ActivityList Title="Recent downloads" Linked="true" Rows="_downloads" Shown="5" Wide="true" />
-            </MudGrid>
-        }
-
         <div class="activity-toggle"><PanelRow Label="Details" Open="_open" Controls="activity-details" OnToggle="ToggleAsync" /></div>
         <MudCollapse Expanded="_open" id="activity-details">
             @if (_failed)
@@ -100,6 +93,7 @@
                     <ActivityList Title="Not on disk, still in Plex" Linked="true" Rows="_gone">
                         <Action><EmptyPlexTrash Files="Value.Gone" /></Action>
                     </ActivityList>
+                    <ActivityList Title="Recent downloads" Linked="true" Rows="_downloads" Href="matching?sort=updated" More="See all in Library" />
                     @if (Value.CanMeasure)
                     {
                         <ActivityList Title="Most watched" Linked="true" Rows="_watched" />

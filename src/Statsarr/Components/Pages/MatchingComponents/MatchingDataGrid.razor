@@ -150,7 +150,7 @@ else
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.DeletionLevel" Title="Delete it?" HeaderStyle="white-space:nowrap" Resizable="true" CellClass="cell-answer" SortBy="x => -x.CleanupRank" InitialDirection="SortDirection.Descending">
+            <PropertyColumn Property="x => x.DeletionLevel" Title="Delete it?" HeaderStyle="white-space:nowrap" Resizable="true" CellClass="cell-answer" SortBy="x => -x.CleanupRank" InitialDirection="@(NewestFirst ? SortDirection.None : SortDirection.Descending)">
                 <CellTemplate>
                     @if (Verdict.InList(context.Item) is not { } answer)
                     {
@@ -174,7 +174,7 @@ else
                 </CellTemplate>
             </PropertyColumn>
             @* The first click on the header gives the newest. *@
-            <PropertyColumn Property="x => x.UpdatedDate" Title="Updated" SortBy="x => -(x.UpdatedDate?.Ticks ?? 0)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
+            <PropertyColumn Property="x => x.UpdatedDate" Title="Updated" SortBy="x => Newest(x)" InitialDirection="@(NewestFirst ? SortDirection.Ascending : SortDirection.None)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
                 <CellTemplate>
                     <div class="d-flex align-center gap-1">
                         <MudText Typo="Typo.body2">@(context.Item.UpdatedDate is { } updated ? FormattingHelper.FormatDay(updated) : "—")</MudText>
@@ -241,6 +241,8 @@ else
     /// <summary>Gives a title with its files.</summary>
     [Parameter, EditorRequired] public Func<LibraryTitle, Task<OpenTitle?>> Load { get; set; } = null!;
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>Cleanup starts with the last download, not with the answer.</summary>
+    [Parameter] public bool NewestFirst { get; set; }
     /// <summary>The title that a link asked for. The page then only gives its rows, which start open.</summary>
     [Parameter] public string? Open { get; set; }
 
@@ -253,11 +255,13 @@ else
     public IEnumerable<string> OpenKeys => _open.Select(row => row.Item1);
 
     private sealed record SortChoice(string Label, string Column = "", SortDirection Direction = SortDirection.None, Func<LibraryTitle, object>? By = null);
+    private static long Newest(LibraryTitle title) => -(title.UpdatedDate?.Ticks ?? 0);
+    private static readonly SortChoice RecentlyUpdated = new("Recently updated", "Updated", SortDirection.Ascending, x => Newest(x));
     private static readonly SortChoice[] CleanupSorts =
     [
         new("Delete it?", "Delete it?", SortDirection.Descending, x => -x.CleanupRank),
         new("Largest", "Size", SortDirection.Descending, x => x.TotalSize),
-        new("Recently updated", "Updated", SortDirection.Descending, x => x.UpdatedDate ?? DateTime.MinValue),
+        RecentlyUpdated,
         new("Oldest", "Updated", SortDirection.Ascending, x => x.UpdatedDate ?? DateTime.MaxValue),
         new("Least watched", "Watched", SortDirection.Ascending, x => x.WatchedPercent),
         new("Title", "Title", SortDirection.Ascending, x => x.Title)
@@ -319,7 +323,7 @@ else
         {
             // The other view is another table, which starts with its own order.
             _sortedView = ViewMode;
-            _sort = null;
+            _sort = NewestFirst && ViewMode == MatchViewMode.Cleanup ? RecentlyUpdated : null;
         }
         if (Open == _opened) return;
         _opened = Open;

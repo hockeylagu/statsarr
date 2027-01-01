@@ -4,7 +4,7 @@
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="panel-more py-3">
         @if (Count > Shown && Href != null)
         {
-            <MudLink Typo="Typo.body2" Href="@Href">See all @Count.ToString("N0")</MudLink>
+            <MudLink Typo="Typo.body2" Href="@Href">@(More ?? $"See all {Count:N0}")</MudLink>
         }
         else if (Count > Shown && EveryChanged.HasDelegate)
         {
@@ -23,6 +23,8 @@
     [Parameter] public int Shown { get; set; } = CardHeight.Shown;
     /// <summary>The page with all of them.</summary>
     [Parameter] public string? Href { get; set; }
+    /// <summary>What the link says when that page has more than these.</summary>
+    [Parameter] public string? More { get; set; }
     /// <summary>Without a page, the list itself opens to all of them.</summary>
     [Parameter] public bool Every { get; set; }
     [Parameter] public EventCallback<bool> EveryChanged { get; set; }

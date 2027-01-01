@@ -85,7 +85,7 @@ else if (!_matches.Any() && !_loadFailed)
 else if (_matches.Any() && !LibraryLists.IsFiles(Group))
 {
     <MudPaper Class="mb-4">
-        <MatchingDataGrid @ref="_table" FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode"
+        <MatchingDataGrid @ref="_table" FilteredMatches="@FilteredMatches" QuickFilter="@QuickFilter" ViewMode="ViewMode" NewestFirst="@(Sort == "updated")"
                           OnShowDetails="ShowAllDetails" OnShowHistory="ShowHistory" OnRefresh="SyncAll"
                           Open="@Open" PartsOf="PartsOf" Load="OpenAsync" HasPlays="_hasPlays" OnChanged="() => LoadMatches()"
                           @bind-Selected="_selected" Selecting="_selecting">
@@ -138,6 +138,8 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
     /// <summary>The title that a link opened, see <see cref="TitleLink.Cleanup"/>.</summary>
     [SupplyParameterFromQuery] public string? Open { get; set; }
     [SupplyParameterFromQuery] public string? View { get; set; }
+    /// <summary>The order that a link asked for: "updated" starts with the last download.</summary>
+    [SupplyParameterFromQuery] public string? Sort { get; set; }
     // "analysis" is its earlier name.
     private MatchViewMode ViewMode => View is "matches" or "analysis" ? MatchViewMode.Matches : MatchViewMode.Cleanup;
 
