@@ -1,10 +1,18 @@
 @using Statsarr.Components.Dashboard
+@using Statsarr.Services
+@inject AllocationVerifier Disk
 @* What the files of a title are and where. *@
 @if (_files is { } files)
 {
     <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
         <div class="d-flex justify-space-between gap-4 mb-1">
-            <MudText Typo="Typo.subtitle2">@(files.Count > 1 ? $"{files.Count:N0} files" : "File")</MudText>
+            <div class="d-flex align-center gap-2">
+                <MudText Typo="Typo.subtitle2">@(files.Count > 1 ? $"{files.Count:N0} files" : "File")</MudText>
+                @if (_links is { } links)
+                {
+                    <MudChip T="string" Color="@(links.All ? Color.Success : Color.Default)" Size="Size.Small" Variant="Variant.Text" Class="ma-0">@links.Text</MudChip>
+                }
+            </div>
             <MudText Typo="Typo.subtitle2">@FormattingHelper.FormatSize(files.Size)</MudText>
         </div>
         @if (string.Join(" · ", new[] { files.Quality, files.Length }.OfType<string>()) is { Length: > 0 } what)
@@ -51,7 +59,7 @@
             <div class="d-flex justify-space-between gap-4 py-1">
                 <div>
                     <MudText Typo="Typo.body2" Class="break-any">@part.Name</MudText>
-                    @if (string.Join(" · ", new[] { part.Aired is { } aired ? $"Aired {FormattingHelper.FormatDay(aired)}" : null, part.Quality }.OfType<string>()) is { Length: > 0 } facts)
+                    @if (string.Join(" · ", new[] { part.Aired is { } aired ? $"Aired {FormattingHelper.FormatDay(aired)}" : null, part.Quality, _links is { Some: true } links && links.Alone.Contains(part.FileName) ? "Not hardlinked" : null }.OfType<string>()) is { Length: > 0 } facts)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@facts</MudText>
                     }
@@ -70,16 +78,21 @@
     }
 
     private FileDetails? _files;
+    private FileLinks? _links;
     private MatchedMediaEntry? _shown;
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (ReferenceEquals(_shown, Entry)) return;
         if (_shown?.FileName != Entry.FileName)
         {
             _open.Clear();
             _opened.Clear();
+            _links = null;
         }
-        (_shown, _files) = (Entry, FileDetails.Of(Entry));
+        var entry = _shown = Entry;
+        _files = FileDetails.Of(entry);
+        var links = await Disk.LinksAsync(entry);
+        if (ReferenceEquals(entry, _shown)) _links = links;
     }
 }

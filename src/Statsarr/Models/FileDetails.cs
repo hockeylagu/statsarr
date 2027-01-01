@@ -6,7 +6,7 @@ namespace Statsarr.Models;
 /// <summary>One file of a season or a download with several files.</summary>
 /// <param name="Name">Its episodes with their titles, or the name of the file.</param>
 /// <param name="Quality">Only when it is not what most of the others have.</param>
-public sealed record FilePart(string Name, DateTime? Aired, string? Quality, long Size);
+public sealed record FilePart(string Name, string FileName, DateTime? Aired, string? Quality, long Size);
 
 /// <summary>The files of one season of a show.</summary>
 /// <param name="Quality">Only when it is not what most of the other seasons have.</param>
@@ -49,7 +49,7 @@ public sealed record FileDetails(int Count, long Size, string? Quality, string? 
     {
         var usual = files.GroupBy(QualityOf).MaxBy(g => g.Count())!.Key;
         return [.. files.Select(f => (File: f, Episodes: EpisodesOf(f))).OrderBy(f => f.Episodes.Count == 0).ThenBy(f => f.Episodes.FirstOrDefault().Number).ThenBy(f => f.File.FileName)
-            .Select(f => new FilePart(NameOf(f.File, f.Episodes), f.File.SonarrEpisode?.AirDateUtc, QualityOf(f.File) is var quality && quality != usual ? quality : null, f.File.TotalSize))];
+            .Select(f => new FilePart(NameOf(f.File, f.Episodes), f.File.FileName, f.File.SonarrEpisode?.AirDateUtc, QualityOf(f.File) is var quality && quality != usual ? quality : null, f.File.TotalSize))];
 
         static string? QualityOf(MatchedMediaEntry file) => MediaQuality.Of(file) is var quality && quality != file.FileName ? quality : null;
     }

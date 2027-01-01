@@ -219,6 +219,39 @@ public class AllocationVerifierTests
         Assert.Equal(8192L, show.VerifiedBytes);
     }
 
+    [Theory]
+    [InlineData("2 links each", 2, 2)]
+    [InlineData("All hardlinked", 2, 3)]
+    [InlineData("1 of 2 hardlinked", 2, 1)]
+    [InlineData("Not hardlinked", 1, 1)]
+    [InlineData("2 links", 2, null)]
+    [InlineData(null, null, null)]
+    public async Task SaysWhetherTheFilesAreHardlinked(string? expected, int? first, int? second)
+    {
+        using var factory = TestDbContextFactory.CreateSqlite();
+        using (var db = factory.CreateDbContext())
+        {
+            var config = db.AppConfigs.Single();
+            (config.RootScanFolder, config.FileScannerLastSync) = (Root, DateTime.UtcNow);
+            foreach (var (n, links) in new[] { (1, first), (2, second) })
+            {
+                db.PlexEpisodeRecords.Add(new() { PlexKey = $"{n}", ShowPlexKey = "s", Title = "x", LibraryKey = "2", EpisodeNumber = n, MediaFiles = [new() { FilePath = $"/data/tv/Show/e{n}.mkv", Size = 100 }] });
+                if (links is { } count) db.FileRecords.Add(File($"/media/tv/Show/e{n}.mkv", $"{n}", count));
+            }
+            await db.SaveChangesAsync();
+        }
+        var season = new MatchedMediaEntry
+        {
+            IsSeasonGroup = true,
+            GroupedEntries = [.. new[] { 1, 2 }.Select(n => new MatchedMediaEntry { FileName = $"e{n}.mkv", PlexEpisodeFile = new() { FilePath = $"/data/tv/Show/e{n}.mkv", Size = 100 } })]
+        };
+
+        var found = await new AllocationVerifier(factory, new(factory)).LinksAsync(season);
+
+        Assert.Equal(expected, found?.Text);
+        if (found is { Some: true }) Assert.Equal(["e2.mkv"], found.Alone);
+    }
+
     [Fact]
     public async Task VerifyAsync_NeedsAScan()
     {

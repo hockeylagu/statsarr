@@ -60,6 +60,19 @@ public class AllocationVerifier(IDbContextFactory<AppDbContext> factory, AppPath
         return await LoadScanAsync(db, ct);
     }
 
+    /// <summary>Whether the files of a title are hardlinks. Null when the last scan has none of them.</summary>
+    public async Task<FileLinks?> LinksAsync(MatchedMediaEntry entry, CancellationToken ct = default)
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        var leaves = Leaves(entry).ToList();
+        var (scanned, _) = await LoadScanAsync(db, ct, [.. leaves.Select(SizeOf).OfType<long>().Distinct()]);
+        if (scanned.Count == 0) return null;
+        var index = new ScanIndex(scanned, await paths.GetAsync(ct));
+        var found = leaves.Select(l => (l.FileName, File: LocateFile(l, index))).Where(f => f.File != null).ToList();
+        return found.Count == 0 ? null
+            : new(found.Count, [.. found.Select(f => f.File!.HardlinkCount).Where(n => n > 1)], [.. found.Where(f => f.File!.HardlinkCount <= 1).Select(f => f.FileName)]);
+    }
+
     /// <summary>Every known path of the files of these rows, also as a download, and what Plex calls them. Not those that another row uses too.</summary>
     public static async Task<(List<string> Paths, List<string> InPlex)> PathsAsync(AppDbContext db, AppFolders folders, IReadOnlyCollection<MatchedMediaEntry> rows, IEnumerable<MatchedMediaEntry> others, CancellationToken ct)
     {
