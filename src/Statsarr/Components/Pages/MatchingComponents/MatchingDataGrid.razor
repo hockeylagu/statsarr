@@ -144,7 +144,8 @@ else
             </PropertyColumn>
             <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellClass="cell-size" CellStyle="white-space:nowrap">
                 <CellTemplate>
-                    <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)
+                    <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)@* Phones have no column for the date that the rows are sorted on. *@
+                        @if (_sort?.Column == "Added" && context.Item.AddedDate is { } added) { <span class="d-sm-none"> · added @FormattingHelper.FormatAgo(added)</span> }
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
@@ -171,7 +172,8 @@ else
                     }
                 </CellTemplate>
             </PropertyColumn>
-            <PropertyColumn Property="x => x.AddedDate" Title="Added" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
+            @* The first click on the header gives the newest. *@
+            <PropertyColumn Property="x => x.AddedDate" Title="Added" SortBy="x => -(x.AddedDate?.Ticks ?? 0)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDay(added) : "—")</MudText>
                 </CellTemplate>
@@ -247,6 +249,7 @@ else
     [
         new("Delete it?", "Delete it?", SortDirection.Descending, x => -x.CleanupRank),
         new("Largest", "Size", SortDirection.Descending, x => x.TotalSize),
+        new("Recently added", "Added", SortDirection.Descending, x => x.AddedDate ?? DateTime.MinValue),
         new("Oldest", "Added", SortDirection.Ascending, x => x.AddedDate ?? DateTime.MaxValue),
         new("Least watched", "Watched", SortDirection.Ascending, x => x.WatchedPercent),
         new("Title", "Title", SortDirection.Ascending, x => x.Title)
