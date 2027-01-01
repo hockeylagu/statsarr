@@ -691,12 +691,18 @@ h1:focus {
     .mud-data-grid .cleanup-row > .mud-table-cell.cell-size {
         display: block !important;
         grid-area: 2 / 2;
+        align-self: start;
         color: var(--mud-palette-text-secondary);
     }
 
     .mud-data-grid .cleanup-row > .mud-table-cell.cell-watched {
         display: block !important;
         grid-area: 2 / 3 / 3 / 5;
+    }
+
+    /* A long line, such as with the reason of the last download, goes on below. */
+    .mud-data-grid .cleanup-row > .mud-table-cell.cell-watched .mud-typography {
+        white-space: normal !important;
     }
 
     .mud-data-grid .cleanup-row > .mud-table-cell.cell-watched .mud-typography::before {

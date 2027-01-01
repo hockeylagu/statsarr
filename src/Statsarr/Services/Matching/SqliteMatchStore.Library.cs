@@ -10,12 +10,10 @@ public sealed partial class SqliteMatchStore
     {
         List<TitleRecord> titles;
         MovieNames names;
-        Dictionary<string, DateTime> downloads;
         using (var db = await factory.CreateDbContextAsync(ct))
         {
             titles = await db.Titles.AsNoTracking().Include(t => t.Score).OrderBy(t => t.SortOrder).ToListAsync(ct);
             names = await MovieNames.LoadAsync(db, ct);
-            downloads = await Download.LatestAsync(db, ct);
         }
         if (titles.Count == 0) return [];
 
@@ -30,11 +28,12 @@ public sealed partial class SqliteMatchStore
         var torrentsTask = LoadAsync<TorrentRecord>(null, ct);
         var seerTask = LoadAsync<SeerRequestRecord>(Ids(t => t.SeerRequestId), ct);
         var playsTask = LoadPlaysAsync(ct);
-        await Task.WhenAll(plexMoviesTask, plexMovieFilesTask, plexEpisodesTask, plexEpisodeFilesTask, radarrMoviesTask, sonarrSeriesTask, sonarrEpisodesTask, torrentsTask, seerTask, playsTask);
+        var downloadsTask = LoadDownloadsAsync(ct);
+        await Task.WhenAll(plexMoviesTask, plexMovieFilesTask, plexEpisodesTask, plexEpisodeFilesTask, radarrMoviesTask, sonarrSeriesTask, sonarrEpisodesTask, torrentsTask, seerTask, playsTask, downloadsTask);
 
         var (plexMovies, plexMovieFiles, plexEpisodes, plexEpisodeFiles) = (await plexMoviesTask, await plexMovieFilesTask, await plexEpisodesTask, await plexEpisodeFilesTask);
         var (radarrMovies, series, sonarrEpisodes, torrents, seer) = (await radarrMoviesTask, await sonarrSeriesTask, await sonarrEpisodesTask, await torrentsTask, await seerTask);
-        var allPlays = await playsTask;
+        var (allPlays, downloads) = (await playsTask, await downloadsTask);
         foreach (var episode in sonarrEpisodes.Values) episode.Series = series.GetValueOrDefault(episode.SonarrSeriesRecordId);
 
         return [.. titles.Select(title =>
@@ -44,7 +43,7 @@ public sealed partial class SqliteMatchStore
                 Id = title.Id,
                 FileName = title.FileName,
                 Status = title.Status,
-                LastDownload = downloads.TryGetValue(title.StableKey, out var downloaded) ? downloaded : null,
+                LastDownload = downloads.GetValueOrDefault(title.StableKey),
                 MatchConfidence = title.MatchConfidence,
                 IsSeasonGroup = title.IsSeasonGroup,
                 IsTorrentGroup = title.IsTorrentGroup,
@@ -70,6 +69,12 @@ public sealed partial class SqliteMatchStore
             return row;
         })];
     }
+
+    private Task<Dictionary<string, LatestDownload>> LoadDownloadsAsync(CancellationToken ct) => Task.Run(async () =>
+    {
+        using var db = await factory.CreateDbContextAsync(ct);
+        return await Download.LatestAsync(db, ct);
+    }, ct);
 
     /// <summary>Only what <see cref="WatchProgress"/> needs of each play.</summary>
     private Task<Dictionary<int, TautulliHistoryRecord>> LoadPlaysAsync(CancellationToken ct) => Task.Run(async () =>

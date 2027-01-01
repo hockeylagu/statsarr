@@ -4,7 +4,6 @@
 @using Statsarr.Services
 @inject NextSeasons NextSeasons
 @inject MissingFiles MissingFiles
-@inject FileOrigins FileOrigins
 @* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
@@ -75,7 +74,6 @@
                         <DecisionActions Entry="part" Rows="[part]" Compact="true" OnlyMark="true" MarkText="Mark only this version for deletion" OnChanged="OnChanged" />
                         <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                     </div>
-                    @Why(part)
                 }
                 @Old
             </MudPaper>
@@ -100,7 +98,6 @@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0 && IsMonitored(season.Key.Number)) { <span>Monitored</span> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
                             <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
-                        @if (size > 0) { @Why(part) }
                     }
                     @Unmonitored(shown, null)
                     @if (HasLater)
@@ -126,13 +123,6 @@
                     <div class="d-flex justify-space-between gap-4 py-1">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">Quality</MudText>
                         <MudText Typo="Typo.body2">@files.Quality</MudText>
-                    </div>
-                }
-                @if (_origins.FirstOrDefault() is { } origin)
-                {
-                    <div class="d-flex justify-space-between gap-4 py-1">
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Downloaded</MudText>
-                        <MudText Typo="Typo.body2" Align="Align.End">@origin.Short</MudText>
                     </div>
                 }
                 <TitlePaths Entry="Entry" />
@@ -171,14 +161,6 @@
         }
     </text>;
 
-    /// <summary>Why this version or season was downloaded last. All details say who wanted it and where it came from. Most seasons are new, so only another reason shows.</summary>
-    private RenderFragment Why(MatchedMediaEntry part) => @<text>
-        @if (_origins.Where(o => o.IsOf(part)).MaxBy(o => o.Latest) is { } origin && (origin.Season == null || origin.Reason != DownloadReason.New))
-        {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-1">@origin.Short</MudText>
-        }
-    </text>;
-
     /// <summary>The seasons between two rows, which Sonarr knows and does not download.</summary>
     private RenderFragment Unmonitored(int after, int? before) => @<text>
         @foreach (var seasons in _unmonitored.Where(s => s.First > after && (before == null || s.First < before)))
@@ -198,7 +180,6 @@
 
     private List<UnmonitoredSeasons> _unmonitored = [];
     private List<GoneFile> _old = [];
-    private List<FileOrigin> _origins = [];
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
@@ -245,10 +226,6 @@
         var shown = _shown;
         _old = [];
         _unmonitored = [];
-        _origins = [];
-        var origins = await FileOrigins.LoadAsync(Rows);
-        if (!ReferenceEquals(shown, _shown)) return;
-        _origins = origins;
         // One season of a show says nothing about the others.
         var unmonitored = Rows.Count == Show.Count ? await NextSeasons.LoadUnmonitoredSeasonsAsync(Show) : [];
         if (!ReferenceEquals(shown, _shown)) return;

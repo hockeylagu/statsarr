@@ -48,16 +48,13 @@ public class FileOriginsTests : IDisposable
             ] },
             new SeerRequestRecord { ExternalId = 1, MediaType = "movie", TmdbId = 1, RequestedByUsername = "alice", CreatedAt = Day.AddDays(requested) });
 
-        var row = new MatchedMediaEntry { RadarrMovie = movie };
-        var origin = Assert.Single(await LoadAsync(row));
+        var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie }));
 
         Assert.Equal(("4K", DownloadReason.New, who, "Indexer"), (origin.What, origin.Reason, origin.Who, origin.Where));
-        Assert.True(origin.IsOf(row));
-        Assert.False(origin.IsOf(new MatchedMediaEntry { RadarrMovie = new() { Id = movie.Id + 1, Title = "Up" } }));
     }
 
     [Fact]
-    public async Task AFileThatSomeoneAddedNamesItsQbittorrent()
+    public async Task AFileWithoutAGrabNamesOnlyItsQbittorrent()
     {
         var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Up", TmdbId = 1, FileId = 5 };
         Save(new QbittorrentInstance { Id = 2, Name = "vpn", Url = "http://qbit" },
@@ -66,7 +63,7 @@ public class FileOriginsTests : IDisposable
 
         var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie, TorrentFile = new() { Name = "Up/up.mkv" }, Torrent = new() { Hash = "H", QbittorrentInstanceId = 2 } }));
 
-        Assert.Equal(("Added by hand", "qBittorrent vpn"), (origin.Who, origin.Where));
+        Assert.Equal((null, "qBittorrent vpn"), (origin.Who, origin.Where));
     }
 
     [Fact]
@@ -81,6 +78,6 @@ public class FileOriginsTests : IDisposable
         var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]);
 
         // Without a name in Tautulli it is the one of Seer, and only for the season that was asked for.
-        Assert.Equal([("Season 2 · 1 episode", 2, "Requested by bob, added by hand"), ("Season 1 · 2 episodes", 1, "Added by hand")], origins.Select(o => (o.What, o.Season, o.Who)));
+        Assert.Equal([("Season 2 · 1 episode", "Requested by bob"), ("Season 1 · 2 episodes", null)], origins.Select(o => (o.What, o.Who)));
     }
 }

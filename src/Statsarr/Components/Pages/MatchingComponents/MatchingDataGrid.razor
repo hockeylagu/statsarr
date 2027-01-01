@@ -1,5 +1,6 @@
 @namespace Statsarr.Components.Pages.MatchingComponents
 @using System.IO
+@using Statsarr.Services
 @using Statsarr.Helpers
 @using Statsarr.Components.Shared
 
@@ -145,7 +146,7 @@ else
             <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellClass="cell-size" CellStyle="white-space:nowrap">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)@* Phones have no column for the date that the rows are sorted on. *@
-                        @if (_sort?.Column == "Updated" && context.Item.UpdatedDate is { } updated) { <span class="d-sm-none"> · updated @FormattingHelper.FormatAgo(updated)</span> }
+                        @if (_sort?.Column == "Updated" && context.Item.UpdatedDate is { } updated) { <span class="d-sm-none"> · @(context.Item.LastDownload?.Reason is { } why ? Download.TextOf(why) : "updated") @FormattingHelper.FormatAgo(updated)</span> }
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
@@ -175,7 +176,14 @@ else
             @* The first click on the header gives the newest. *@
             <PropertyColumn Property="x => x.UpdatedDate" Title="Updated" SortBy="x => -(x.UpdatedDate?.Ticks ?? 0)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
                 <CellTemplate>
-                    <MudText Typo="Typo.body2">@(context.Item.UpdatedDate is { } updated ? FormattingHelper.FormatDay(updated) : "—")</MudText>
+                    <div class="d-flex align-center gap-1">
+                        <MudText Typo="Typo.body2">@(context.Item.UpdatedDate is { } updated ? FormattingHelper.FormatDay(updated) : "—")</MudText>
+                        @if (context.Item.UpdatedDate != null && context.Item.LastDownload?.Reason is { } reason && ReasonIcon(reason) is { } icon)
+                        {
+                            var replaced = $"Replaced: {Download.TextOf(reason)}";
+                            <MudTooltip Text="@replaced"><MudIcon Icon="@icon" Size="Size.Small" Class="d-block mud-text-secondary" role="img" aria-label="@replaced" /></MudTooltip>
+                        }
+                    </div>
                 </CellTemplate>
             </PropertyColumn>
             <TemplateColumn Title="Actions" Resizable="true" StickyRight="true">
@@ -226,7 +234,7 @@ else
     [Parameter] public bool Selecting { get; set; }
 
     [Inject] private IDialogService DialogService { get; set; } = null!;
-    [Inject] private Statsarr.Services.AppLinkService AppLinkService { get; set; } = null!;
+    [Inject] private AppLinkService AppLinkService { get; set; } = null!;
 
     /// <summary>The seasons of a show, or the title alone.</summary>
     [Parameter] public Func<LibraryTitle, List<LibraryTitle>> PartsOf { get; set; } = e => [e];
@@ -236,7 +244,7 @@ else
     /// <summary>The title that a link asked for. The page then only gives its rows, which start open.</summary>
     [Parameter] public string? Open { get; set; }
 
-    private Statsarr.Services.AppLinks? _links;
+    private AppLinks? _links;
 
     // The two views are two tables. A row that is open in one is open in the other, and an open season opens its show.
     private readonly HashSet<(string, string)> _open = [];
@@ -269,6 +277,16 @@ else
         if (_grid?.RenderedColumns.FirstOrDefault(c => c.Title == sort.Column) is { PropertyName: { } name })
             await _grid.SetSortAsync(name, sort.Direction, sort.By!);
     }
+
+    /// <summary>Why the last file replaced another one. Most are new, so those have no icon.</summary>
+    private static string? ReasonIcon(DownloadReason reason) => reason switch
+    {
+        DownloadReason.BetterQuality => Icons.Material.Filled.ArrowUpward,
+        DownloadReason.SeasonPack => Icons.Material.Filled.Layers,
+        DownloadReason.Repack => Icons.Material.Filled.Build,
+        DownloadReason.BetterRelease => Icons.Material.Filled.Star,
+        _ => null
+    };
 
     private static string MatchIcon(bool present) => present ? "match-icon" : "match-icon match-missing";
 

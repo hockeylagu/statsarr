@@ -47,14 +47,23 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
             .OrderByDescending(d => d.Date).ToList();
     }
 
-    /// <summary>When each title last got a file from Radarr or Sonarr, by its key.</summary>
-    public static async Task<Dictionary<string, DateTime>> LatestAsync(AppDbContext db, CancellationToken ct = default)
+    /// <summary>The newest download of each title, by its key.</summary>
+    public static async Task<Dictionary<string, LatestDownload>> LatestAsync(AppDbContext db, CancellationToken ct = default)
     {
-        var movies = await db.RadarrHistoryRecords.Where(h => h.EventType == ArrHistory.Imported && h.RadarrMovieRecord!.TmdbId > 0)
-            .GroupBy(h => h.RadarrMovieRecord!.TmdbId).Select(g => new { g.Key, Date = g.Max(h => h.Date) }).ToListAsync(ct);
-        var shows = await db.SonarrHistoryRecords.Where(h => h.EventType == ArrHistory.Imported && h.EpisodeRecord!.Series!.TvdbId > 0)
-            .GroupBy(h => h.EpisodeRecord!.Series!.TvdbId).Select(g => new { g.Key, Date = g.Max(h => h.Date) }).ToListAsync(ct);
-        return movies.Select(m => ($"tmdb:{m.Key}", m.Date)).Concat(shows.Select(s => ($"tvdb:{s.Key}", s.Date))).ToDictionary(t => t.Item1, t => t.Date);
+        // Only what says the reason, because this reads the whole history.
+        var movies = await db.RadarrHistoryRecords.Where(h => h.RadarrMovieRecord!.TmdbId > 0 && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
+            .Select(h => new RadarrHistoryRecord { RadarrMovieRecordId = h.RadarrMovieRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision }).ToListAsync(ct);
+        var episodes = await db.SonarrHistoryRecords.Where(h => h.EpisodeRecord!.Series!.TvdbId > 0 && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
+            .Select(h => new SonarrHistoryRecord { SonarrEpisodeRecordId = h.SonarrEpisodeRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision, IsPack = h.IsPack }).ToListAsync(ct);
+        var movieKeys = await db.RadarrMovieRecords.Where(m => m.TmdbId > 0).Select(m => new { m.Id, m.TmdbId }).ToDictionaryAsync(m => m.Id, m => $"tmdb:{m.TmdbId}", ct);
+        var showKeys = await db.SonarrEpisodeRecords.Where(e => e.Series!.TvdbId > 0).Select(e => new { e.Id, e.Series!.TvdbId }).ToDictionaryAsync(e => e.Id, e => $"tvdb:{e.TvdbId}", ct);
+
+        return Newest(movies, h => h.RadarrMovieRecordId, movieKeys).Concat(Newest(episodes, h => h.SonarrEpisodeRecordId, showKeys)).ToDictionary();
+
+        // An import without a quality is from before it was stored, so it can't say why.
+        static IEnumerable<KeyValuePair<string, LatestDownload>> Newest<T>(List<T> history, Func<T, int?> recordOf, Dictionary<int, string> keys) where T : IArrHistory =>
+            Imports(history, recordOf, DateTime.MinValue).GroupBy(i => keys[recordOf(i.Import)!.Value]).Select(g => (g.Key, Last: g.MaxBy(i => i.Import.Date)))
+                .Select(t => KeyValuePair.Create(t.Key, new LatestDownload(t.Last.Import.Date, t.Last.Import.Quality == null ? null : t.Last.Reason)));
     }
 
     private static readonly TimeSpan Apart = TimeSpan.FromMinutes(1);
@@ -91,6 +100,9 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
         return FormattingHelper.MoviesAndEpisodes(items.Count(d => d.IsMovie), items.Count(d => !d.IsMovie));
     }
 }
+
+/// <summary>When a title last got a file from Radarr or Sonarr, and why. The reason is null when the history doesn't say it.</summary>
+public record LatestDownload(DateTime Date, DownloadReason? Reason);
 
 /// <summary>One line for all the downloads of a title with the same reason.</summary>
 /// <param name="What">The quality of a movie, or how many episodes.</param>
