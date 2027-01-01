@@ -4,7 +4,8 @@ namespace Statsarr.Models;
 
 /// <summary>One play of a movie or an episode.</summary>
 /// <param name="Episode">Null for a movie.</param>
-public sealed record WatchedPlay(int? Episode, string? Title, DateTime At, int Percent)
+/// <param name="Seconds">How long they played it. 0 when unknown.</param>
+public sealed record WatchedPlay(int? Episode, string? Title, DateTime At, int Percent, int Seconds = 0)
 {
     public bool IsFinished => Percent >= WatchProgress.CompletedPercent;
 }
@@ -45,8 +46,8 @@ public static class WatchHistory
         return WatchProgress.For(all).Viewers.OrderByDescending(v => v.LastWatched).Select(viewer => new WatchedByPerson(viewer,
             plays[viewer.User].GroupBy(h => isShow ? episodes[h.PlexKey].SeasonNumber : (int?)null).Select(season =>
             {
-                var played = season.Select(h => isShow ? new WatchedPlay(episodes[h.PlexKey].EpisodeNumber, episodes[h.PlexKey].Title, h.WatchedAt, h.PercentComplete)
-                    : new WatchedPlay(null, null, h.WatchedAt, h.PercentComplete)).OrderBy(p => p.Episode).ThenByDescending(p => p.At).ToList();
+                var played = season.Select(h => isShow ? new WatchedPlay(episodes[h.PlexKey].EpisodeNumber, episodes[h.PlexKey].Title, h.WatchedAt, h.PercentComplete, h.Duration)
+                    : new WatchedPlay(null, null, h.WatchedAt, h.PercentComplete, h.Duration)).OrderBy(p => p.Episode).ThenByDescending(p => p.At).ToList();
                 return new WatchedSeason(season.Key, played.Where(p => p.IsFinished).Select(p => p.Episode).Distinct().Count(), season.Key is { } number ? totals[number] : 1, played);
             }).OrderByDescending(s => s.Last).ToList())).ToList();
     }

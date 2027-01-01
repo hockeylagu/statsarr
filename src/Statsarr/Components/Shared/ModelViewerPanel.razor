@@ -10,9 +10,13 @@
 @inject ILogger<ModelViewerPanel> Logger
 
 <SidePanel Open="@Open" OpenChanged="OpenChanged" Title="@Title">
+    <Actions>
+        @* Each torrent opens from its own line. *@
+        @if (Entry != null && _links != null) { <OpenAppButton App="@Title" Size="Size.Small" Apps="@_links.AppsOf(Entry)" /> }
+    </Actions>
+    <ChildContent>
     @if (Entry != null)
     {
-        var apps = _links?.For(Entry) ?? [];
         <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
             @* Each block is about one thing, and its heading says what the buttons under it change. *@
             @if (_scope is { } scope)
@@ -95,10 +99,8 @@
             }
         </MudPaper>
 
-        @if (Entry.PlexMovie != null || Entry.PlexEpisode != null)
-        {
-            <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)" />
-        }
+        <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" ShowRequest="true" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
+                   InPlex="@((Seasons.Count > 0 ? Seasons : [Entry]).Any(r => r.PlexMovie != null || r.PlexEpisode != null))" />
 
         <FileBox Entry="Entry" />
         @if (_links is { } links)
@@ -106,26 +108,7 @@
             <TorrentList Entry="Entry" Rows="Seasons" Links="links" />
         }
 
-        @if (_origins.Count > 0)
-        {
-            <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
-                <MudText Typo="Typo.subtitle2" Class="mb-1">Downloaded</MudText>
-                @* A season can come from more than one download. *@
-                @foreach (var origin in _origins)
-                {
-                    <div class="py-1">
-                        <div class="d-flex flex-wrap justify-space-between gap-x-4">
-                            <MudText Typo="Typo.body2">@origin.What</MudText>
-                            <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
-                        </div>
-                        @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
-                        {
-                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@from</MudText>
-                        }
-                    </div>
-                }
-            </MudPaper>
-        }
+        <DownloadBox Entry="Entry" Origins="_origins" />
 
         <MudExpansionPanels MultiExpansion="true">
             <MudExpansionPanel Expanded="true">
@@ -151,55 +134,13 @@
                     @if (CanFix) { <div class="mt-2"><FixMatchButton Rows="[Entry]" OnFixed="OnFixed" /></div> }
                 </ChildContent>
             </MudExpansionPanel>
-
-            @foreach (var panel in GetSections())
-            {
-                <MudExpansionPanel>
-                    <TitleContent>
-                        <div class="d-flex align-center flex-grow-1">
-                            @if (!string.IsNullOrEmpty(panel.Icon))
-                            {
-                                <MudIcon Icon="@panel.Icon" Size="Size.Small" Class="mr-2" />
-                            }
-                            <MudText Typo="Typo.subtitle1">@panel.Title</MudText>
-                            @* The title also opens and closes the section. *@
-                            <span class="ml-1" @onclick:stopPropagation="true">
-                                <OpenAppButton App="@panel.Title" Size="Size.Small" Apps="@apps.Where(a => a.Name == panel.Title || a.Name.StartsWith(panel.Title + ": ")).ToList()" />
-                            </span>
-                        </div>
-                    </TitleContent>
-                    <ChildContent>
-                        @if (panel.PrimaryObj != null)
-                        {
-                            @if (!string.IsNullOrEmpty(panel.PrimaryLabel))
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mb-2">@panel.PrimaryLabel</MudText>
-                            }
-                            <PropertyTable Object="@panel.PrimaryObj" />
-                        }
-
-                        @if (panel.SecondaryObj != null)
-                        {
-                            @if (!string.IsNullOrEmpty(panel.SecondaryLabel))
-                            {
-                                <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@panel.SecondaryLabel</MudText>
-                            }
-                            <PropertyTable Object="@panel.SecondaryObj" />
-                        }
-
-                        @if (panel.CustomContent != null)
-                        {
-                            @panel.CustomContent
-                        }
-                    </ChildContent>
-                </MudExpansionPanel>
-            }
         </MudExpansionPanels>
     }
     else
     {
         <MudAlert Severity="Severity.Info">No entry selected.</MudAlert>
     }
+    </ChildContent>
 </SidePanel>
 
 @code {
@@ -291,62 +232,4 @@
         MatchConfidence.Heuristic => Color.Warning,
         _ => Color.Default
     };
-
-    private record PanelSection(string Title, string? Icon = null, object? PrimaryObj = null, object? SecondaryObj = null,
-        string? PrimaryLabel = null, string? SecondaryLabel = null, RenderFragment? CustomContent = null);
-
-    private IEnumerable<PanelSection> GetSections()
-    {
-        if (Entry == null) yield break;
-
-        // The record of one episode or file stands for all of them.
-        var oneOf = Entry.GroupedEntries.Count > 1 ? $", one of {Entry.GroupedEntries.Count:N0}" : "";
-        var episode = (Entry.PlexEpisode, Entry.SonarrEpisode) switch
-        {
-            ({ } e, _) => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber),
-            (_, { } e) => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber),
-            _ => ""
-        };
-        var episodeLabel = $"Episode {episode}{oneOf}".Replace("  ", " ");
-
-        if (Entry.TautulliHistory != null && Entry.TautulliHistory.Any())
-        {
-            yield return new PanelSection("Tautulli", ServiceIcons.Tautulli, CustomContent: builder =>
-            {
-                builder.OpenComponent<WatchHistoryList>(0);
-                builder.AddAttribute(1, "History", Entry.TautulliHistory);
-                builder.AddAttribute(2, "Episodes", Entry.GroupedEntries.Append(Entry).SelectMany(e => e.AdditionalPlexEpisodes.Append(e.PlexEpisode))
-                    .OfType<Statsarr.Data.PlexEpisodeRecord>().DistinctBy(e => e.PlexKey).ToDictionary(e => e.PlexKey, e => FormattingHelper.Episode(e.SeasonNumber, e.EpisodeNumber)));
-                builder.CloseComponent();
-            });
-        }
-
-        if (Entry.SeerRequest != null)
-        {
-            yield return new PanelSection("Seer", ServiceIcons.Seer, Entry.SeerRequest);
-        }
-
-        if (Entry.RadarrMovie != null || Entry.RadarrHistory != null)
-        {
-            yield return new PanelSection("Radarr", ServiceIcons.Radarr, Entry.RadarrMovie, Entry.RadarrHistory, "Movie", "Import");
-        }
-
-        if (Entry.SonarrSeries != null || Entry.SonarrEpisode != null || Entry.SonarrHistory != null)
-        {
-            yield return new PanelSection("Sonarr", ServiceIcons.Sonarr, Entry.SonarrSeries, Entry.SonarrEpisode,
-                "Show", episodeLabel,
-                Entry.SonarrHistory != null ? builder =>
-                {
-                    builder.OpenComponent<MudText>(0);
-                    builder.AddAttribute(1, "Typo", Typo.subtitle2);
-                    builder.AddAttribute(2, "Class", "mt-4 mb-2");
-                    builder.AddContent(3, "Import");
-                    builder.CloseComponent();
-                    builder.OpenComponent<PropertyTable>(4);
-                    builder.AddAttribute(5, "Object", Entry.SonarrHistory);
-                    builder.CloseComponent();
-                }
-                : null);
-        }
-    }
 }

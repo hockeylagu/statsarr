@@ -35,6 +35,13 @@ public record ActivityRequest(string Title, string State, string User, DateTime 
         if (numbers.Count == 1) return numbers[0] == 0 ? "Specials" : $"Season {numbers[0]}";
         return "Seasons " + (numbers[^1] - numbers[0] == numbers.Count - 1 ? $"{numbers[0]}-{numbers[^1]}" : string.Join(", ", numbers));
     }
+
+    /// <summary>When it was requested, which seasons, and what stands in its way, such as "Requested 2026-01-02 · seasons 1-3 · declined".</summary>
+    public static string TextOf(SeerRequestRecord request) => string.Join(" · ", new[]
+    {
+        $"Requested {Helpers.FormattingHelper.FormatDay(request.CreatedAt)}", SeasonsText(request.RequestedSeasons)?.ToLowerInvariant(),
+        request.Status is 1 or 3 or 4 ? SeerRequestRecord.StatusText(request.Status).ToLowerInvariant() : null
+    }.OfType<string>());
 }
 
 /// <summary>How the requests from Seer went, and which ones wait for someone.</summary>

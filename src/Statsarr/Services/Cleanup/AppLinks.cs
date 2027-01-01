@@ -245,6 +245,9 @@ public class AppLinks
         return links.Where(l => l.Url != null).Select(l => new AppLink(l.Name, l.Url!, l.Torrent)).ToList();
     }
 
+    /// <summary>The apps that have this title, without its torrents.</summary>
+    public IReadOnlyCollection<AppLink> AppsOf(TitleInfo entry) => [.. For(entry).Where(a => a.Torrent == null && a.Name != "qBittorrent")];
+
     /// <summary>Every torrent of these titles and of their files, once.</summary>
     public static List<TorrentRecord> Torrents(IEnumerable<TitleInfo> titles) => titles.SelectMany(t => t.AllTorrents)
         .DistinctBy(t => (t.QbittorrentInstanceId, t.Hash)).OrderBy(t => t.Name).ToList();

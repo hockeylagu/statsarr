@@ -22,6 +22,9 @@ public record FileOrigin(string What, DownloadReason? Reason, DownloadChoice Cho
         DownloadChoice.PickedByHand => "Picked by hand",
         _ => null
     };
+
+    /// <summary>What Radarr or Sonarr called each download. Empty when it did not grab them itself.</summary>
+    public IReadOnlyList<string> Releases { get; init; } = [];
 }
 
 /// <summary>Finds the download of each file that is there now, in the history of Radarr and Sonarr.</summary>
@@ -46,7 +49,7 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
         return
         [
             .. Current(movieHistory, h => h.RadarrMovieRecordId!.Value, id => movies[id].FileId)
-                .Select(i => Of(i) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date }).OrderByDescending(o => o.Latest),
+                .Select(i => Of(i) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date, Releases = ReleasesOf([i.Grab]) }).OrderByDescending(o => o.Latest),
             .. SeasonLines()
         ];
 
@@ -62,7 +65,8 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
                 .Select(g => g.Key.From with
                 {
                     What = (several ? $"{(g.Key.SeasonNumber == 0 ? "Specials" : $"Season {g.Key.SeasonNumber}")} · " : "") + FormattingHelper.Episodes(g.Select(e => e.EpisodeNumber)),
-                    Latest = g.Where(e => known.ContainsKey(e.Id)).Max(e => (DateTime?)known[e.Id].Import.Date)
+                    Latest = g.Where(e => known.ContainsKey(e.Id)).Max(e => (DateTime?)known[e.Id].Import.Date),
+                    Releases = ReleasesOf(g.OrderBy(e => e.EpisodeNumber).Select(e => known.TryGetValue(e.Id, out var i) ? i.Grab : null))
                 });
         }
 
@@ -82,6 +86,9 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
             .GroupBy(i => recordOf(i.Import)).Select(g => g.MaxBy(i => i.Import.Date))
             .Select(i => (i.Import, i.Reason, (IArrHistory?)grabs[(recordOf(i.Import), i.Import.DownloadId)].MaxBy(h => h.Date)));
     }
+
+    // The source of a grab is the name of its release.
+    private static IReadOnlyList<string> ReleasesOf(IEnumerable<IArrHistory?> grabs) => [.. grabs.Select(g => g?.SourcePath).OfType<string>().Where(n => n != "").Distinct()];
 
     private static DownloadChoice ChoiceOf(IArrHistory? grab) => grab?.ReleaseSource switch
     {

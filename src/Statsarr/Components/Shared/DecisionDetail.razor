@@ -59,7 +59,7 @@
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
             <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
-                       Nobody="@(Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null) ? "Nobody" : "Not in Plex")" />
+                       InPlex="@Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null)" />
         </MudItem>
         @if (Entry.Versions > 1)
         {

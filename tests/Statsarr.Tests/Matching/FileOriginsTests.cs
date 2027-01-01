@@ -34,7 +34,7 @@ public class FileOriginsTests : IDisposable
         var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Up", TmdbId = 1, FileId = 5 };
         Save(new RadarrInstance { Name = "radarr", Url = "http://radarr", ApiKey = "key", MovieRecords = [movie], HistoryRecords =
             [
-                new() { RadarrHistoryId = 1, RadarrMovieRecord = movie, EventType = ArrHistory.Grabbed, Quality = "Bluray-2160p", DownloadId = "A", Indexer = "Indexer (Prowlarr)", ReleaseSource = source, Date = Day.AddDays(1) },
+                new() { RadarrHistoryId = 1, RadarrMovieRecord = movie, EventType = ArrHistory.Grabbed, Quality = "Bluray-2160p", DownloadId = "A", SourcePath = "Up 2160p", Indexer = "Indexer (Prowlarr)", ReleaseSource = source, Date = Day.AddDays(1) },
                 new() { RadarrHistoryId = 2, RadarrMovieRecord = movie, EventType = ArrHistory.Imported, Quality = "Bluray-2160p", DownloadId = "A", FileId = 5, Date = Day.AddDays(2) },
                 // The file before it is gone.
                 new() { RadarrHistoryId = 3, RadarrMovieRecord = movie, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = 4, Date = Day }
@@ -43,6 +43,24 @@ public class FileOriginsTests : IDisposable
         var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie }));
 
         Assert.Equal(("4K", DownloadReason.New, how, "Indexer"), (origin.What, origin.Reason, origin.How, origin.Where));
+        Assert.Equal(["Up 2160p"], origin.Releases);
+    }
+
+    [Fact]
+    public async Task ASeasonNamesEachReleaseOnce()
+    {
+        var episodes = new[] { 1, 2, 3 }.Select(n => new SonarrEpisodeRecord { SonarrEpisodeId = n, SeasonNumber = 1, EpisodeNumber = n, Title = "x", FileId = n }).ToList();
+        var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", TvdbId = 7, EpisodeRecords = episodes };
+        static string Release(int n) => n < 3 ? "Show S01E01-E02" : "Show S01E03";
+        Save(new SonarrInstance { Name = "sonarr", Url = "http://sonarr", ApiKey = "key", SeriesRecords = [series], HistoryRecords =
+            [
+                .. episodes.Select(e => new SonarrHistoryRecord { SonarrHistoryId = e.EpisodeNumber, EpisodeRecord = e, EventType = ArrHistory.Grabbed, Quality = "WEBDL-1080p", SourcePath = Release(e.EpisodeNumber), DownloadId = Release(e.EpisodeNumber), Date = Day }),
+                .. episodes.Select(e => new SonarrHistoryRecord { SonarrHistoryId = 10 + e.EpisodeNumber, EpisodeRecord = e, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", DownloadId = Release(e.EpisodeNumber), FileId = e.FileId, Date = Day.AddHours(1) })
+            ] });
+
+        var origin = Assert.Single(await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]));
+
+        Assert.Equal(["Show S01E01-E02", "Show S01E03"], origin.Releases);
     }
 
     [Fact]

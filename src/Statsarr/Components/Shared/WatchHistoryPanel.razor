@@ -51,6 +51,8 @@
                 <MudText Typo="Typo.body2" Class="@(play.IsFinished ? "break-any" : "break-any mud-text-secondary")">@(play.Episode is { } episode ? $"E{episode:D2} · {play.Title}" : play.IsFinished ? "Watched" : "Stopped")</MudText>
                 <div class="d-flex gap-3 flex-none">
                     <MudText Typo="Typo.body2" Class="@(play.IsFinished ? "mud-text-secondary" : "")">@play.Percent%</MudText>
+                    @* A phone needs the width for the name of the episode. *@
+                    @if (play.Seconds > 0) { <MudText Typo="Typo.body2" Class="mud-text-secondary d-none d-sm-block">@FormattingHelper.FormatLength(play.Seconds * 1000L)</MudText> }
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@FormattingHelper.FormatDate(play.At)</MudText>
                 </div>
             </div>

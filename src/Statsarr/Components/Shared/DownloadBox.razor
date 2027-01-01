@@ -1,0 +1,56 @@
+@using Statsarr.Services
+@* Whether Radarr or Sonarr still looks for a title, and where its files came from. *@
+@if (_details is { } details)
+{
+    <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">@(details.HasFile ? "Downloaded" : "Not downloaded")</MudText>
+        @* A season can come from more than one download. *@
+        @foreach (var origin in Origins)
+        {
+            <div class="py-1">
+                <div class="d-flex flex-wrap justify-space-between gap-x-4">
+                    <MudText Typo="Typo.body2">@origin.What</MudText>
+                    <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
+                </div>
+                @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@from</MudText>
+                }
+            </div>
+        }
+        <DetailLine Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" />
+        @if (details.Show != null || details.Movie != null || details.Wanted != null || details.Available != null || Origins.Any(o => o.Releases.Count > 0))
+        {
+            <ShowMore @key="Entry.FileName" About="download">
+                @foreach (var origin in Origins.Where(o => o.Releases.Count > 0))
+                {
+                    <div class="py-1">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@(Origins.Count > 1 ? $"Release · {origin.What}" : origin.Releases.Count > 1 ? "Releases" : "Release")</MudText>
+                        @foreach (var release in origin.Releases)
+                        {
+                            <MudText Typo="Typo.body2" Class="break-any">@release</MudText>
+                        }
+                    </div>
+                }
+                <DetailLine Label="Show" Value="@details.Show" />
+                <DetailLine Label="Movie" Value="@details.Movie" />
+                <DetailLine Label="Wanted since" Value="@(details.Wanted is { } wanted ? FormattingHelper.FormatDay(wanted) : null)" />
+                <DetailLine Label="Available in Seer" Value="@(details.Available is { } available ? FormattingHelper.FormatDate(available) : null)" />
+            </ShowMore>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public List<FileOrigin> Origins { get; set; } = [];
+
+    private DownloadDetails? _details;
+    private MatchedMediaEntry? _shown;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Entry)) return;
+        (_shown, _details) = (Entry, DownloadDetails.Of(Entry));
+    }
+}
