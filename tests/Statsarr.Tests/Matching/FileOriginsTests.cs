@@ -90,6 +90,21 @@ public class FileOriginsTests : IDisposable
     }
 
     [Fact]
+    public async Task SeasonsThatCameTogetherAreOneLine()
+    {
+        // Season 3 came on another day, and only a part of season 4 came with the others.
+        var episodes = new[] { (0, 1, 0), (1, 1, 0), (1, 2, 0), (2, 1, 0), (3, 1, 5), (4, 1, 0), (4, 2, -1), (5, 1, 0) }
+            .Select((e, i) => (Days: e.Item3, Record: new SonarrEpisodeRecord { SonarrEpisodeId = i, SeasonNumber = e.Item1, EpisodeNumber = e.Item2, Title = "x", FileId = i + 1 })).ToList();
+        var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", TvdbId = 7, EpisodeRecords = [.. episodes.Select(e => e.Record)] };
+        Save(new SonarrInstance { Name = "sonarr", Url = "http://sonarr", ApiKey = "key", SeriesRecords = [series], HistoryRecords =
+            [.. episodes.Where(e => e.Days >= 0).Select((e, i) => new SonarrHistoryRecord { SonarrHistoryId = i, EpisodeRecord = e.Record, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = e.Record.FileId, Date = Day.AddDays(e.Days) })] });
+
+        var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e.Record })]);
+
+        Assert.Equal(["Seasons 1–2, 5", "Season 4 · Episode 1", "Season 4 · Episode 2", "Season 3 · Episode 1", "Specials · Episode 1"], origins.Select(o => o.What));
+    }
+
+    [Fact]
     public async Task AnEpisodeWithoutADownloadIsListedToo()
     {
         var episodes = new[] { 1, 2, 3 }.Select(n => new SonarrEpisodeRecord { SonarrEpisodeId = n, SeasonNumber = 1, EpisodeNumber = n, Title = "x", FileId = n }).ToList();

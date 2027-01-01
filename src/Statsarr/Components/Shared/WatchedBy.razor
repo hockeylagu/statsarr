@@ -25,18 +25,18 @@
                 <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none" title="@($"Last played {FormattingHelper.FormatDate(viewer.LastWatched)}")">@FormattingHelper.FormatPeriod(viewer.FirstWatched, viewer.LastWatched)</MudText>
             </div>
             <MudText Typo="Typo.body2">@viewer.TextWithRepeats@(viewer.Position is { } position ? $" · {position}" : "")</MudText>
-            @if (IsRequester(viewer.User)) { @RequestLine }
+            @RequestLines(Requests.Where(r => UserMapping.IsRequester(_mappings, r, viewer.User)))
         </div>
     }
-    @if (Request != null && !Progress.Viewers.Any(v => IsRequester(v.User)))
+    @foreach (var requester in Waiting)
     {
-        <div class="py-1">
-            <MudText Typo="Typo.body2" Class="break-any"><strong>@(_requester ?? Request.RequestedByUsername)</strong>@Asked</MudText>
+        <div class="py-1" @key="@($"requester:{requester.Key}")">
+            <MudText Typo="Typo.body2" Class="break-any"><strong>@requester.Key</strong>@Asked</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">@(InPlex ? "Never played it" : "Not in Plex")</MudText>
-            @RequestLine
+            @RequestLines(requester)
         </div>
     }
-    else if (Progress.Viewers.Count == 0)
+    @if (Progress.Viewers.Count == 0 && Requests.Count == 0)
     {
         <MudText Typo="Typo.body2" Class="mud-text-secondary">@(InPlex ? "Nobody" : "Not in Plex")</MudText>
     }
@@ -52,26 +52,39 @@
     /// <summary>Shows every play.</summary>
     [Parameter] public EventCallback OnOpen { get; set; }
     [Parameter] public bool Dropped { get; set; }
-    [Parameter] public SeerRequestRecord? Request { get; set; }
+    [Parameter] public IReadOnlyCollection<SeerRequestRecord> Requests { get; set; } = [];
 
     // An icon, because the word often had to go on a line of its own.
     private static readonly RenderFragment Asked = @<MudIcon Icon="@ServiceIcons.Seer" Size="Size.Small" Class="ml-1" Style="vertical-align:text-bottom; font-size:1.1rem" Title="Requested it in Seer" />;
 
-    private RenderFragment RequestLine => @<text>@if (ShowRequest && Request != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@ActivityRequest.TextOf(Request)</MudText> }</text>;
+    private RenderFragment RequestLines(IEnumerable<SeerRequestRecord> requests) => @<text>
+        @if (ShowRequest)
+        {
+            @foreach (var request in requests)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" @key="request.Id">@ActivityRequest.TextOf(request)</MudText>
+            }
+        }
+    </text>;
 
     private List<UserMapping> _mappings = [];
-    private SeerRequestRecord? _request;
-    private string? _requester;
+    private IReadOnlyCollection<SeerRequestRecord> _loaded = [];
+    private Dictionary<int, string> _requesters = [];
+
+    /// <summary>Who asked for it and never played it, with their requests.</summary>
+    private IEnumerable<IGrouping<string, SeerRequestRecord>> Waiting => Requests.Where(r => !Progress.Viewers.Any(v => UserMapping.IsRequester(_mappings, r, v.User)))
+        .GroupBy(r => _requesters.GetValueOrDefault(r.Id, r.RequestedByUsername));
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Request == null || ReferenceEquals(_request, Request)) return;
-        var request = _request = Request;
-        _requester = null;
+        if (Requests.SequenceEqual(_loaded)) return;
+        var requests = _loaded = Requests;
         var mappings = await Users.GetMappingsAsync();
-        var name = await Users.GetDisplayNameAsync(UserMapping.RequesterOf(mappings, request));
-        if (ReferenceEquals(request, _request)) (_mappings, _requester) = (mappings, name);
+        var names = new Dictionary<int, string>();
+        foreach (var request in requests)
+            if (await Users.GetDisplayNameAsync(UserMapping.RequesterOf(mappings, request)) is { } name) names[request.Id] = name;
+        if (ReferenceEquals(requests, _loaded)) (_mappings, _requesters) = (mappings, names);
     }
 
-    private bool IsRequester(string user) => UserMapping.IsRequester(_mappings, Request, user);
+    private bool IsRequester(string user) => Requests.Any(r => UserMapping.IsRequester(_mappings, r, user));
 }

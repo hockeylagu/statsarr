@@ -391,7 +391,7 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
         var keys = _selected.Select(SelectionKey).ToHashSet();
         _selected = keys.Count == 0 ? [] : _titles.Select(t => t.Entry).Where(e => CleanupTotals.CanSelect(e) && keys.Contains(SelectionKey(e))).ToHashSet();
         if (_selectedEntry is { } selected)
-            _selectedEntry = OpenTitle.Find(_files.GetValueOrDefault(selected.StableKey) ?? [], selected.StableKey, [selected.FileName], joined: false)?.Entry;
+            _selectedEntry = selected.Seasons > 0 ? WholeShow(selected) : OpenTitle.Find(_files.GetValueOrDefault(selected.StableKey) ?? [], selected.StableKey, [selected.FileName], joined: false)?.Entry;
         _seasons = SeasonsOf(_selectedEntry);
     }
 
@@ -476,6 +476,8 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
 
     private List<MatchedMediaEntry> SeasonsOf(MatchedMediaEntry? entry) => entry == null ? [] : OpenTitle.ShowOf(_files.GetValueOrDefault(entry.StableKey) ?? [], entry);
 
+    private MatchedMediaEntry? WholeShow(MatchedMediaEntry entry) => OpenTitle.WholeShow(_files.GetValueOrDefault(entry.StableKey) ?? [], entry.StableKey);
+
     private void ShowHistory(MatchedMediaEntry entry)
     {
         _historyRows = SeasonsOf(entry);
@@ -486,7 +488,8 @@ else if (_matches.Any() && !LibraryLists.IsFiles(Group))
 
     private void ShowAllDetails(MatchedMediaEntry entry)
     {
-        _selectedEntry = entry;
+        // Its row leaves out a season that was marked by itself.
+        _selectedEntry = entry.Seasons > 0 ? WholeShow(entry) ?? entry : entry;
         _seasons = SeasonsOf(entry);
         _detailsTitle = entry.FullTitle;
         _detailsOpen = true;

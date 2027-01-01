@@ -4,7 +4,7 @@
 @using Statsarr.Services
 @inject NextSeasons NextSeasons
 @inject MissingFiles MissingFiles
-@* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the raw data. *@
+@* Should I delete it? The answer, what decides it, who watched it, and what changes when it goes. "All details" has the rest. *@
 <div class="match-detail py-2">
     <NextSeasonLine Advice="_next" Series="_series" Class="mb-2" OnChanged="OnChanged" />
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
@@ -13,8 +13,8 @@
         <span class="d-sm-none"><OpenAppButton App="@Entry.Title" Apps="Apps" Size="Size.Small" /></span>
         <div class="row-actions decision-actions">
             <DecisionActions Entry="Entry" Rows="Rows" OnChanged="OnChanged" />
-            @* With several seasons or versions, each one has its own in the list below. *@
-            @if (Rows.Count == 1)
+            @* Each version of a movie has its own in the list below, and so does each season. *@
+            @if (Rows.Count == 1 || Entry.Seasons > 0)
             {
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Info" OnClick="@(() => OnDetailsClick.InvokeAsync(Entry))">All details</MudButton>
             }
@@ -58,7 +58,7 @@
             </MudPaper>
         </MudItem>
         <MudItem xs="12" sm="6" lg="3">
-            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
+            <WatchedBy Class="pa-3 mud-height-full" Progress="_progress" Dropped="Entry.IsDropped" Requests="@(Entry.SeerRequest is { } request ? [request] : [])" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
                        InPlex="@Rows.Any(r => r.PlexMovie != null || r.PlexEpisode != null)" />
         </MudItem>
         @if (Entry.Versions > 1)

@@ -91,6 +91,17 @@ public sealed record OpenTitle(MatchedMediaEntry Entry, List<MatchedMediaEntry> 
         return row == null ? null : new(row.Entry, row.Parts, ShowOf(show, row.Entry));
     }
 
+    /// <summary>A show with all of its seasons, also one that was marked by itself. Null when it is gone.</summary>
+    public static MatchedMediaEntry? WholeShow(IEnumerable<MatchedMediaEntry> titles, string key)
+    {
+        var rows = titles.Where(t => t.StableKey == key).ToList();
+        if (rows.Count == 0) return null;
+        var show = TitleRow.Show(rows);
+        // As certain as its least certain season. One that is not out yet says nothing.
+        show.MatchConfidence = SeasonGroups.ConfidenceOf([.. rows.Where(r => r.TotalSize > 0)]);
+        return show;
+    }
+
     /// <summary>All rows of the same show or movie, or the title alone.</summary>
     public static List<MatchedMediaEntry> ShowOf(IEnumerable<MatchedMediaEntry> titles, MatchedMediaEntry entry)
     {

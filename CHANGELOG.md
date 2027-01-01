@@ -10,6 +10,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Replaced** counts the movies and episodes that Radarr and Sonarr swapped for a better or repaired file.
 - The details of a title in **Library** say why its files were downloaded and when, how they were chosen (automatic, searched or picked by hand) and the indexer or the qBittorrent they came from. For a season they say which episodes.
 - The details of a title list all of its torrents, not only the first. Each says its state, ratio, upload and when it was added, and cross-seeds are named by what differs, such as the folder of their tracker.
+- A show with several seasons has **All details** too, with the size, torrents, requests and downloads of the whole show. **More** lists the files of each season.
 - For a season, the details list every episode with its title, air date and size, not only the first.
 - The details of a title say when it was requested, for which seasons, and whether the request is pending, declined or failed.
 - The watch history of a title says how long each play took. A phone leaves it out.

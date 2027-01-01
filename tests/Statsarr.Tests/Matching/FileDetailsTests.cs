@@ -52,6 +52,24 @@ public class FileDetailsTests
     }
 
     [Fact]
+    public void AShowListsTheFilesOfEachSeason()
+    {
+        static MatchedMediaEntry In(int season, int number, string resolution = "1080")
+        {
+            var file = Episode(number, $"S{season:00}E{number:00}.mkv", resolution: resolution);
+            (file.PlexEpisode!.SeasonNumber, file.SonarrEpisode!.SeasonNumber) = (season, season);
+            return file;
+        }
+
+        var files = FileDetails.Of(new() { IsSeasonGroup = true, Seasons = 3, GroupedEntries = [In(2, 1), In(1, 2), In(1, 1), In(0, 1, "480"), In(3, 1)] })!;
+
+        Assert.Equal((5, 5000), (files.Count, files.Size));
+        Assert.Empty(files.Parts);
+        Assert.Equal([("Specials", "480p", 1000), ("Season 1", null, 2000), ("Season 2", null, 1000), ("Season 3", null, 1000)], files.Seasons.Select(s => (s.Name, s.Quality, s.Size)));
+        Assert.Equal(["E01 · Title 1", "E02 · Title 2"], files.Seasons[1].Parts.Select(p => p.Name));
+    }
+
+    [Fact]
     public void AFileWithSeveralEpisodesNamesThem()
     {
         var two = Episode(1, "S01E01E02.mkv");

@@ -1,3 +1,4 @@
+@using Statsarr.Components.Dashboard
 @* What the files of a title are and where. *@
 @if (_files is { } files)
 {
@@ -11,7 +12,7 @@
             <MudText Typo="Typo.body2" Class="py-1">@what</MudText>
         }
         <TitlePaths Entry="Entry" />
-        @if (files.Video != null || files.Parts.Count > 0)
+        @if (files.Video != null || files.Parts.Count + files.Seasons.Count > 0)
         {
             <ShowMore @key="Entry.FileName" About="files">
                 <DetailLine Label="Video" Value="@files.Video" />
@@ -21,18 +22,19 @@
                 @if (files.Parts.Count > 0)
                 {
                     <MudText Typo="Typo.subtitle2" Class="mt-2">@(Entry.IsSeasonGroup ? "Episodes" : "Files")</MudText>
-                    @foreach (var part in files.Parts)
+                    @List(files.Parts)
+                }
+                @if (files.Seasons.Count > 0)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">Seasons</MudText>
+                    @foreach (var (index, season) in files.Seasons.Index())
                     {
-                        <div class="d-flex justify-space-between gap-4 py-1">
-                            <div>
-                                <MudText Typo="Typo.body2" Class="break-any">@part.Name</MudText>
-                                @if (string.Join(" · ", new[] { part.Aired is { } aired ? $"Aired {FormattingHelper.FormatDay(aired)}" : null, part.Quality }.OfType<string>()) is { Length: > 0 } facts)
-                                {
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@facts</MudText>
-                                }
-                            </div>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatSize(part.Size)</MudText>
-                        </div>
+                        var id = $"season-files-{index}";
+                        <PanelRow @key="season.Name" Label="@season.Name" Value="@string.Join(" · ", new[] { season.Quality, FormattingHelper.Count(season.Parts.Count, "file"), FormattingHelper.FormatSize(season.Size) }.OfType<string>())"
+                                  Open="_open.Contains(index)" Controls="@id" OnToggle="() => Toggle(index)" />
+                        <MudCollapse Expanded="_open.Contains(index)" id="@id">
+                            @if (_opened.Contains(index)) { @List(season.Parts) }
+                        </MudCollapse>
                     }
                 }
             </ShowMore>
@@ -43,12 +45,41 @@
 @code {
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
 
+    private RenderFragment List(List<FilePart> parts) => @<text>
+        @foreach (var part in parts)
+        {
+            <div class="d-flex justify-space-between gap-4 py-1">
+                <div>
+                    <MudText Typo="Typo.body2" Class="break-any">@part.Name</MudText>
+                    @if (string.Join(" · ", new[] { part.Aired is { } aired ? $"Aired {FormattingHelper.FormatDay(aired)}" : null, part.Quality }.OfType<string>()) is { Length: > 0 } facts)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@facts</MudText>
+                    }
+                </div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary flex-none">@FormattingHelper.FormatSize(part.Size)</MudText>
+            </div>
+        }
+    </text>;
+
+    private readonly HashSet<int> _open = [], _opened = [];
+
+    private void Toggle(int season)
+    {
+        if (!_open.Remove(season)) _open.Add(season);
+        _opened.Add(season);
+    }
+
     private FileDetails? _files;
     private MatchedMediaEntry? _shown;
 
     protected override void OnParametersSet()
     {
         if (ReferenceEquals(_shown, Entry)) return;
+        if (_shown?.FileName != Entry.FileName)
+        {
+            _open.Clear();
+            _opened.Clear();
+        }
         (_shown, _files) = (Entry, FileDetails.Of(Entry));
     }
 }

@@ -121,6 +121,7 @@ public class MatchedMediaEntry : TitleInfo
         var all = parts.Cast<MatchedMediaEntry>().ToList();
         GroupedEntries = IsSeasonGroup ? all.SelectMany(p => p.GroupedEntries.Count > 0 ? p.GroupedEntries : [p]).ToList() : all;
         TautulliHistory = all.SelectMany(p => p.TautulliHistory).Distinct().ToList();
+        MatchReasons = all.SelectMany(p => p.MatchReasons).DistinctBy(r => (r.Link, r.Method)).ToList();
     }
 
     public MatchedMediaEntry CopyForScoring() => (MatchedMediaEntry)MemberwiseClone();

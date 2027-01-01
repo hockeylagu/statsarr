@@ -43,7 +43,8 @@ public static partial class TitleRow
     public static int SeasonsOnDisk(IReadOnlyCollection<TitleInfo> parts) =>
         Math.Max(1, parts.Where(p => p.TotalSize > 0).Select(SeasonOf).Distinct().Count());
 
-    private static T Show<T>(List<T> parts) where T : TitleInfo, new()
+    /// <summary>All seasons of a show as one title, also a season that has a row of its own.</summary>
+    internal static T Show<T>(List<T> parts) where T : TitleInfo, new()
     {
         var main = parts.FirstOrDefault(p => p.PlexEpisode != null) ?? parts[0];
         var series = parts.Select(p => p.SonarrSeries ?? p.SonarrEpisode?.Series).FirstOrDefault(s => s != null);

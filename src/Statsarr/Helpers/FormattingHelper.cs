@@ -56,12 +56,15 @@ public static class FormattingHelper
     public static string Episode(int season, int episode) => $"S{season:00}E{episode:00}";
 
     /// <summary>Such as "Episodes 1–3, 5".</summary>
-    public static string Episodes(IEnumerable<int> numbers)
+    public static string Episodes(IEnumerable<int> numbers) => Numbered("Episode", numbers);
+
+    /// <summary>Such as "Season 2" or "Seasons 1–3, 5".</summary>
+    public static string Numbered(string what, IEnumerable<int> numbers)
     {
         // Numbers in a row keep the same distance to their place in the list.
         var sorted = numbers.Distinct().Order().ToList();
         var runs = sorted.Index().GroupBy(n => n.Item - n.Index, n => n.Item).Select(r => r.Count() > 1 ? $"{r.First()}–{r.Last()}" : $"{r.First()}");
-        return $"{(sorted.Count == 1 ? "Episode" : "Episodes")} {string.Join(", ", runs)}";
+        return $"{what}{(sorted.Count == 1 ? "" : "s")} {string.Join(", ", runs)}";
     }
 
     /// <summary>Days up to two months, then months up to two years, then years. Rounded down.</summary>

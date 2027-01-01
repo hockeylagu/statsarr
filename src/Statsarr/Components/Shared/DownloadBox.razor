@@ -5,23 +5,12 @@
     <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
         <MudText Typo="Typo.subtitle2" Class="mb-1">@(details.HasFile ? "Downloaded" : "Not downloaded")</MudText>
         @* A season can come from more than one download. *@
-        @foreach (var origin in Origins)
-        {
-            <div class="py-1">
-                <div class="d-flex flex-wrap justify-space-between gap-x-4">
-                    <MudText Typo="Typo.body2">@origin.What</MudText>
-                    <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
-                </div>
-                @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
-                {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@from</MudText>
-                }
-            </div>
-        }
+        @Lines(Origins.Take(Shown))
         <DetailLine Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" />
-        @if (details.Show != null || details.Movie != null || details.Wanted != null || details.Available != null || Origins.Any(o => o.Releases.Count > 0))
+        @if (details.Show != null || details.Movie != null || details.Wanted != null || details.Available != null || Origins.Count > Shown || Origins.Any(o => o.Releases.Count > 0))
         {
             <ShowMore @key="Entry.FileName" About="download">
+                @Lines(Origins.Skip(Shown))
                 @foreach (var origin in Origins.Where(o => o.Releases.Count > 0))
                 {
                     <div class="py-1">
@@ -44,6 +33,25 @@
 @code {
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
     [Parameter, EditorRequired] public List<FileOrigin> Origins { get; set; } = [];
+
+    /// <summary>A whole show can have many. The newest seasons come first.</summary>
+    private const int Shown = 8;
+
+    private static RenderFragment Lines(IEnumerable<FileOrigin> origins) => @<text>
+        @foreach (var origin in origins)
+        {
+            <div class="py-1">
+                <div class="d-flex flex-wrap justify-space-between gap-x-4">
+                    <MudText Typo="Typo.body2">@origin.What</MudText>
+                    <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
+                </div>
+                @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@from</MudText>
+                }
+            </div>
+        }
+    </text>;
 
     private DownloadDetails? _details;
     private MatchedMediaEntry? _shown;

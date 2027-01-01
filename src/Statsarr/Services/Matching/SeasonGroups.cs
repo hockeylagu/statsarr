@@ -198,7 +198,7 @@ public static class SeasonGroups
         return result;
     }
 
-    private static MatchConfidence ConfidenceOf(List<MatchedMediaEntry> children)
+    internal static MatchConfidence ConfidenceOf(List<MatchedMediaEntry> children)
     {
         if (children.Any(c => c.IsManualMatch)) return MatchConfidence.Manual;
         var nonNone = children.Where(c => c.MatchConfidence != MatchConfidence.None).Select(c => c.MatchConfidence).ToList();

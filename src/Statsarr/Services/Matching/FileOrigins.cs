@@ -30,7 +30,7 @@ public record FileOrigin(string What, DownloadReason? Reason, DownloadChoice Cho
 /// <summary>Finds the download of each file that is there now, in the history of Radarr and Sonarr.</summary>
 public class FileOrigins(IDbContextFactory<AppDbContext> factory)
 {
-    /// <summary>The newest version or season first. Episodes of a season with the same answer are one line.</summary>
+    /// <summary>The newest version or season first. Episodes of a season with the same answer are one line, and so are whole seasons that came together.</summary>
     public async Task<List<FileOrigin>> LoadAsync(IReadOnlyCollection<MatchedMediaEntry> rows)
     {
         var entries = rows.SelectMany(r => r.GroupedEntries.Append(r)).ToList();
@@ -60,14 +60,20 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory)
             var several = episodes.Values.DistinctBy(e => e.SeasonNumber).Count() > 1;
             // Without its name and date, an origin is the same for all episodes that came the same way.
             var unknown = new FileOrigin("", null, DownloadChoice.Unknown, null, null);
-            return episodes.Values.ToLookup(e => (e.SeasonNumber, From: known.TryGetValue(e.Id, out var i) ? Of(i) : unknown))
+            var lines = episodes.Values.GroupBy(e => (e.SeasonNumber, From: known.TryGetValue(e.Id, out var i) ? Of(i) : unknown))
                 .OrderByDescending(g => g.Key.SeasonNumber).ThenBy(g => g.Min(e => e.EpisodeNumber))
-                .Select(g => g.Key.From with
-                {
-                    What = (several ? $"{(g.Key.SeasonNumber == 0 ? "Specials" : $"Season {g.Key.SeasonNumber}")} · " : "") + FormattingHelper.Episodes(g.Select(e => e.EpisodeNumber)),
-                    Latest = g.Where(e => known.ContainsKey(e.Id)).Max(e => (DateTime?)known[e.Id].Import.Date),
-                    Releases = ReleasesOf(g.OrderBy(e => e.EpisodeNumber).Select(e => known.TryGetValue(e.Id, out var i) ? i.Grab : null))
-                });
+                .Select(g => (Season: g.Key.SeasonNumber, g.Key.From, Episodes: g.OrderBy(e => e.EpisodeNumber).ToList(), Latest: g.Max(DateOf))).ToList();
+            var whole = lines.CountBy(l => l.Season).Where(c => c.Value == 1 && c.Key > 0).Select(c => c.Key).ToHashSet();
+            // A season that came in parts stays apart, and the specials do too.
+            return lines.GroupBy(l => whole.Contains(l.Season) ? (l.From, l.Latest?.Date, Apart: -1) : (l.From, l.Latest?.Date, Apart: l.Season)).Select(g => g.Key.From with
+            {
+                What = g.Count() > 1 && g.Key.Apart < 0 ? FormattingHelper.Numbered("Season", g.Select(l => l.Season))
+                    : (several ? $"{(g.First().Season == 0 ? "Specials" : $"Season {g.First().Season}")} · " : "") + FormattingHelper.Episodes(g.SelectMany(l => l.Episodes).Select(e => e.EpisodeNumber)),
+                Latest = g.Max(l => l.Latest),
+                Releases = ReleasesOf(g.OrderBy(l => l.Season).SelectMany(l => l.Episodes).Select(e => known.TryGetValue(e.Id, out var i) ? i.Grab : null))
+            });
+
+            DateTime? DateOf(SonarrEpisodeRecord episode) => known.TryGetValue(episode.Id, out var i) ? i.Import.Date : null;
         }
 
         FileOrigin Of<T>((T Import, DownloadReason Reason, IArrHistory? Grab) i) where T : IArrHistory

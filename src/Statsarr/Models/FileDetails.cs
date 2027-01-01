@@ -8,8 +8,14 @@ namespace Statsarr.Models;
 /// <param name="Quality">Only when it is not what most of the others have.</param>
 public sealed record FilePart(string Name, DateTime? Aired, string? Quality, long Size);
 
+/// <summary>The files of one season of a show.</summary>
+/// <param name="Quality">Only when it is not what most of the other seasons have.</param>
+public sealed record SeasonFiles(string Name, string? Quality, long Size, List<FilePart> Parts);
+
 /// <summary>What the files of a title are, in words. What nothing says is null. <see cref="TitlePath"/> says where they are.</summary>
-public sealed record FileDetails(int Count, long Size, string? Quality, string? Length, string? Video, string? Audio, string? Bitrate, string? Container, List<FilePart> Parts)
+/// <param name="Parts">Each file, or none when they are in <paramref name="Seasons"/>.</param>
+/// <param name="Seasons">For a show with files of several seasons.</param>
+public sealed record FileDetails(int Count, long Size, string? Quality, string? Length, string? Video, string? Audio, string? Bitrate, string? Container, List<FilePart> Parts, List<SeasonFiles> Seasons)
 {
     public static FileDetails? Of(MatchedMediaEntry entry)
     {
@@ -18,11 +24,25 @@ public sealed record FileDetails(int Count, long Size, string? Quality, string? 
         var plex = files.Select(Plex).OfType<(long Duration, int Bitrate, string Video, string Audio, string Container)>().ToList();
         // A release like a repack says something about one file, but not about a season.
         var quality = files.Count > 1 ? MostFirst(files.Select(MediaQuality.Resolution)) : MediaQuality.Of(files[0]) is var one && one != files[0].FileName ? one : null;
+        var seasons = SeasonsOf(files);
         return new(files.Count, entry.TotalSize, quality, LengthOf([.. plex.Select(p => p.Duration).Where(d => d > 0)]),
             MostFirst(plex.Select(p => CodecName(p.Video))), MostFirst(plex.Select(p => CodecName(p.Audio))),
             BitrateOf([.. plex.Select(p => p.Bitrate).Where(b => b > 0)]), MostFirst(plex.Select(p => p.Container.ToUpperInvariant())),
             // The parts of a disc or an archive say nothing on their own.
-            files.Count > 1 && files.Count(PackedRelease.IsPart) * 2 < files.Count ? PartsOf(files) : []);
+            files.Count > 1 && seasons.Count == 0 && files.Count(PackedRelease.IsPart) * 2 < files.Count ? PartsOf(files) : [], seasons);
+    }
+
+    private static List<SeasonFiles> SeasonsOf(List<MatchedMediaEntry> files)
+    {
+        var seasons = files.Where(f => f.PlexEpisode != null || f.SonarrEpisode != null).GroupBy(TitleRow.SeasonOf).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
+        if (seasons.Count < 2) return [];
+        // A download that no app knows the episode of comes after them.
+        if (files.Except(seasons.SelectMany(s => s)).ToList() is { Count: > 0 } others) seasons.Add(others);
+        var usual = seasons.GroupBy(QualityOf).MaxBy(g => g.Count())!.Key;
+        return [.. seasons.Select(s => new SeasonFiles(TitleRow.SeasonOf(s[0]) is { } number ? number == 0 ? "Specials" : $"Season {number}" : "Other files",
+            QualityOf(s) is var quality && quality != usual ? quality : null, s.Sum(f => f.TotalSize), PartsOf(s)))];
+
+        static string? QualityOf(List<MatchedMediaEntry> season) => MostFirst(season.Select(MediaQuality.Resolution));
     }
 
     private static List<FilePart> PartsOf(List<MatchedMediaEntry> files)

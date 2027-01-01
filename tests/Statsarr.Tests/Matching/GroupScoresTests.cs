@@ -168,6 +168,12 @@ public sealed class GroupScoresTests : GroupScoresTestBase
         await _library.Policies.MarkForDeletionAsync((await _library.Matching.GetGroupsAsync([show.Entry.StableKey])).First(t => t.FileName == show.Parts[0].FileName));
         var rest = OpenTitle.Find(await _library.Matching.GetGroupsAsync([show.Entry.StableKey]), show.Entry.StableKey, [.. show.Parts.Skip(1).Select(p => p.FileName)], joined: true)!;
         Assert.Equal(show.Parts.Skip(1).Select(p => p.FileName), rest.Rows.Select(p => p.FileName));
+        // The details of the whole show still have all of its seasons.
+        var seasons = await _library.Matching.GetGroupsAsync([show.Entry.StableKey]);
+        var whole = OpenTitle.WholeShow(seasons, show.Entry.StableKey)!;
+        Assert.Equal((show.Entry.FileName, show.Entry.TotalSize, show.Entry.StableKey), (whole.FileName, whole.TotalSize, whole.StableKey));
+        Assert.Equal(seasons.SelectMany(f => f.MatchReasons).Select(r => (r.Link, r.Method)).ToHashSet(), whole.MatchReasons.Select(r => (r.Link, r.Method)).ToHashSet());
+        Assert.Null(OpenTitle.WholeShow([], show.Entry.StableKey));
         Assert.Null(OpenTitle.Find([], "tmdb:404", ["gone.mkv"], joined: true));
     }
 

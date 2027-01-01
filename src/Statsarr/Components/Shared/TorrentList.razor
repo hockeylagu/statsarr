@@ -4,10 +4,29 @@
 {
     <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
         <MudText Typo="Typo.subtitle2" Class="mb-1">@(_count > 1 ? $"{_count:N0} torrents" : "Torrent")</MudText>
-        @foreach (var (index, release) in _releases.Index())
+        @List(_releases.Take(Shown))
+        @if (_releases.Count > Shown)
+        {
+            <MudDivider Class="my-2" />
+            <ShowMore @key="Entry.FileName" About="torrents" Closed="@($"{_releases.Skip(Shown).Sum(r => r.Torrents.Count):N0} more")">@List(_releases.Skip(Shown))</ShowMore>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
+    /// <summary>All rows of the same show or movie.</summary>
+    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public AppLinks Links { get; set; } = null!;
+
+    /// <summary>A whole show can have a release for each of its episodes.</summary>
+    private const int Shown = 5;
+
+    private RenderFragment List(IEnumerable<TorrentRelease> releases) => @<text>
+        @foreach (var release in releases)
         {
             <div @key="release.Name">
-                @if (index > 0) { <MudDivider Class="my-2" /> }
+                @if (release != _releases[0]) { <MudDivider Class="my-2" /> }
                 @if (release.Torrents.Count > 1)
                 {
                     <MudText Typo="Typo.body2" Class="break-any pt-1">@release.Name</MudText>
@@ -35,14 +54,7 @@
                 }
             </div>
         }
-    </MudPaper>
-}
-
-@code {
-    [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
-    /// <summary>All rows of the same show or movie.</summary>
-    [Parameter, EditorRequired] public IReadOnlyCollection<MatchedMediaEntry> Rows { get; set; } = [];
-    [Parameter, EditorRequired] public AppLinks Links { get; set; } = null!;
+    </text>;
 
     private MatchedMediaEntry? _shown;
     private List<TorrentRelease> _releases = [];
@@ -54,6 +66,6 @@
         _shown = Entry;
         var torrents = AppLinks.Torrents([Entry]);
         _count = torrents.Count;
-        _releases = TorrentRelease.Of(torrents, Entry, Rows.Where(r => r.FileName != Entry.FileName), Links.QbittorrentName);
+        _releases = TorrentRelease.Of(torrents, Entry, Entry.Seasons > 0 ? [] : Rows.Where(r => r.FileName != Entry.FileName), Links.QbittorrentName);
     }
 }

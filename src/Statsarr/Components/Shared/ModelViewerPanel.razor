@@ -23,9 +23,9 @@
             {
                 var isShow = TitleKeys.IsShowKey(RetentionPolicyService.ResolveStableKey(scope.Title));
                 var whole = isShow ? "Whole show" : "Whole movie";
-                @if (scope.Part != null)
+                @if (scope.Part != null || Entry.Seasons > 0)
                 {
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@whole · @(isShow ? $"{TitleRow.SeasonsOnDisk(scope.Rows)} seasons" : $"{scope.Rows.Count} versions") · @FormattingHelper.FormatSize(scope.Rows.Sum(r => r.TotalSize))</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">@whole · @(isShow ? FormattingHelper.Count(TitleRow.SeasonsOnDisk(scope.Rows), "season") : $"{scope.Rows.Count} versions") · @FormattingHelper.FormatSize(scope.Rows.Sum(r => r.TotalSize))</MudText>
                 }
                 <NextSeasonLine Advice="_next" Series="_series" Stacked="true" Class="mb-3" OnChanged="OnPolicyChanged" />
                 <div class="d-flex align-center flex-wrap gap-2">
@@ -99,7 +99,7 @@
             }
         </MudPaper>
 
-        <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" ShowRequest="true" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
+        <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Requests="_requests" ShowRequest="true" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)"
                    InPlex="@((Seasons.Count > 0 ? Seasons : [Entry]).Any(r => r.PlexMovie != null || r.PlexEpisode != null))" />
 
         <FileBox Entry="Entry" />
@@ -142,6 +142,7 @@
     private bool _isSavingPolicy;
 
     private DecisionScope? _scope;
+    private List<SeerRequestRecord> _requests = [];
 
     private static string PartHeading(MatchedMediaEntry part, bool isShow) => isShow
         ? part.IsSeasonGroup && part.SeasonNumber is { } number ? $"Only {(number == 0 ? "the specials" : $"season {number}")} · {part.EpisodeCountText} episodes" : "Only this file"
@@ -156,6 +157,8 @@
         if (Entry?.FileName != _lastEntry?.FileName) (_scope, _origins) = (null, []);
         var entry = _lastEntry = Entry;
         if (entry == null) return;
+        // The seasons of a show can each have their own.
+        _requests = (entry.Seasons > 0 ? Seasons : [entry]).Select(r => r.SeerRequest).OfType<SeerRequestRecord>().DistinctBy(r => r.Id).OrderBy(r => r.CreatedAt).ToList();
         List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [entry];
         var policies = await RetentionPolicyService.GetPoliciesAsync();
         var next = await NextSeasons.LoadNextSeasonAsync(rows);
