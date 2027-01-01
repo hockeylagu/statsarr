@@ -171,9 +171,9 @@
         }
     </text>;
 
-    /// <summary>Why this version or season was downloaded last. All details say who wanted it and where it came from.</summary>
+    /// <summary>Why this version or season was downloaded last. All details say who wanted it and where it came from. Most seasons are new, so only another reason shows.</summary>
     private RenderFragment Why(MatchedMediaEntry part) => @<text>
-        @if (_origins.Where(o => o.IsOf(part)).MaxBy(o => o.Latest) is { } origin)
+        @if (_origins.Where(o => o.IsOf(part)).MaxBy(o => o.Latest) is { } origin && (origin.Season == null || origin.Reason != DownloadReason.New))
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-1">@origin.Short</MudText>
         }
