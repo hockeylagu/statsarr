@@ -170,8 +170,9 @@ public class SonarrService : ISonarrService
                 .ToDictionaryAsync(e => e.SonarrEpisodeId, e => e.Id, ct);
 
             // Qualities were not always stored, and an incremental sync never revisits old events.
+            // The newest are read first, so only the oldest one says whether that was finished.
             var fullHistory = forceFullSync || instance.LastSync == null
-                || !await db.SonarrHistoryRecords.AnyAsync(h => h.SonarrInstanceId == instance.Id && h.Quality != null, ct);
+                || await db.SonarrHistoryRecords.Where(h => h.SonarrInstanceId == instance.Id).OrderBy(h => h.Date).ThenBy(h => h.SonarrHistoryId).Select(h => h.Quality).FirstOrDefaultAsync(ct) == null;
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = instance.Name });
             var historyCount = 0;
             if (fullHistory)

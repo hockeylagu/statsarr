@@ -127,6 +127,45 @@ public sealed class LeftoverCopiesTests : IDisposable
     }
 
     [Fact]
+    public async Task AnUnknownQualityIsNotTheSameQuality()
+    {
+        Add("Show.S01E01-OLD.mkv", "");
+        Add("Show.S01E01-NEW.mkv", "");
+        Assert.Empty(await Listed());
+    }
+
+    [Fact]
+    public async Task AFileThatPlexListsInTwoFoldersIsListedOnce()
+    {
+        var old = Add("Show.S01E01-OLD.mkv");
+        Add("Show.S01E01-NEW.mkv");
+        // The folder was renamed, and Plex still has the earlier one too.
+        Change(db => db.PlexMovieFileRecords.Add(new() { PlexMovieRecordId = 1, FilePath = "/plex/tv/Show (2001)/Season 1/Show.S01E01-OLD.mkv", Size = Size, Resolution = "1080" }));
+        Assert.Equal(["Show.S01E01-OLD.mkv"], await Listed());
+        await _service.DeleteAsync([old]);
+        Assert.False(File.Exists(old));
+    }
+
+    [Fact]
+    public async Task EachEpisodeOfAFileNeedsItsOtherCopyOnTheDisk()
+    {
+        Change(db =>
+        {
+            db.PlexMovieRecords.Add(new() { Id = 2, PlexKey = "b", Title = "Next", LibraryKey = "1" });
+            db.SonarrSeriesRecords.Single().EpisodeRecords.Add(new() { SonarrEpisodeId = 2, Title = "f", FilePath = "/tv/Show/Season 1/Show.S01E02-NEW.mkv" });
+        });
+        var both = Add("Show.S01E01E02-BOTH.mkv");
+        Add("Show.S01E01E02-BOTH.mkv", title: 2);
+        Add("Show.S01E01-NEW.mkv");
+        var second = Add("Show.S01E02-NEW.mkv", title: 2);
+        Assert.Equal("Show.S01E01-NEW.mkv, Show.S01E02-NEW.mkv", Assert.Single(await _service.LoadAsync()).CopyOf);
+
+        File.Delete(second);
+        await Assert.ThrowsAsync<DeletionStoppedException>(() => _service.DeleteAsync([both]));
+        Assert.True(File.Exists(both));
+    }
+
+    [Fact]
     public async Task TheOtherCopyHasToBeOnTheDisk()
     {
         Add("Show.S01E01-OLD.mkv");

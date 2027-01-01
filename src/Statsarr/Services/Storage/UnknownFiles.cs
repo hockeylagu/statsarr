@@ -36,7 +36,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         // The names of one file stay together.
         var choices = files.Where(f => kept.ContainsKey(Path.GetFileName(f.FilePath))).DistinctBy(f => f.Identity).ToDictionary(f => f.Identity!, f => kept[Path.GetFileName(f.FilePath)]);
         // Each on a line of its own, which says what it is a copy of.
-        var copies = leftovers.Select(l => Group([l.File])[0] with { CopyOf = Path.GetFileName(l.Managed.FilePath), Kept = kept.GetValueOrDefault(Path.GetFileName(l.File.FilePath)) }).ToList();
+        var copies = leftovers.Select(l => Group([l.File])[0] with { CopyOf = string.Join(", ", l.Managed.Select(m => Path.GetFileName(m.FilePath))), Kept = kept.GetValueOrDefault(Path.GetFileName(l.File.FilePath)) }).ToList();
         return (List<UnknownFile>)[.. Group([.. files.Where(f => !choices.ContainsKey(f.Identity!))]).Concat(copies.Where(c => c.Kept == null)).OrderByDescending(f => f.Size),
             .. Group([.. files.Where(f => choices.ContainsKey(f.Identity!))]).Select(f => f with { Kept = f.Paths.Select(p => kept.GetValueOrDefault(Path.GetFileName(p))).First(k => k != null) })
                 .Concat(copies.Where(c => c.Kept != null)).OrderByDescending(f => f.Size)];
@@ -110,7 +110,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
                 if (GoneFiles.OnDisk(path) == false) continue;
                 if (!IsSame(file) || IsRecent(path))
                     throw new DeletionStoppedException($"Nothing was deleted: {Path.GetFileName(path)} changed in the last day or since the last scan.");
-                if (stays.TryGetValue(path, out var managed) && !IsSame(managed))
+                if (stays.TryGetValue(path, out var managed) && !managed.All(IsSame))
                     throw new DeletionStoppedException($"Nothing was deleted: the other copy of {Path.GetFileName(path)} changed since the last scan.");
             }
 

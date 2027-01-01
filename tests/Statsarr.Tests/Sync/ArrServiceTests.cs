@@ -321,6 +321,33 @@ public class ArrServiceTests : IDisposable
         Assert.Equal([(null, "Bluray-1080p", 1), (ArrHistory.Upgrade, "WEBDL-1080p", 2)], db.RadarrHistoryRecords.OrderBy(h => h.RadarrHistoryId).AsEnumerable().Select(h => (h.DeleteReason, h.Quality, h.Revision)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadsAllHistoryAgainAfterItWasInterrupted(bool isMovie)
+    {
+        // The newest event was read again before the app stopped answering.
+        using (var db = Db())
+        {
+            foreach (var (id, quality) in new[] { (1, null), (2, "Bluray-1080p") })
+                if (isMovie) db.RadarrHistoryRecords.Add(new() { RadarrHistoryId = id, RadarrInstanceId = 1, EventType = "grabbed", Quality = quality, Date = Day.AddDays(id), LastUpdated = Day });
+                else db.SonarrHistoryRecords.Add(new() { SonarrHistoryId = id, SonarrInstanceId = 1, EventType = "grabbed", Quality = quality, Date = Day.AddDays(id), LastUpdated = Day });
+            db.SaveChanges();
+        }
+        Movies(Movie(1));
+        MovieHistory([.. new[] { 2, 1 }.Select(id => new RadarrHistoryResource { Id = id, MovieId = 1, EventType = "grabbed", Date = Day.AddDays(id), Quality = Quality("Bluray-1080p") })]);
+        _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        EpisodeHistory([.. new[] { 2, 1 }.Select(id => new SonarrHistoryResource { Id = id, SeriesId = 1, EventType = "grabbed", Date = Day.AddDays(id), Quality = Quality("Bluray-1080p") })]);
+
+        for (var i = 0; i < 2; i++) await (isMovie ? _movies.SyncInstanceAsync(1) : _shows.SyncInstanceAsync(1));
+
+        using var check = Db();
+        Assert.Equal(["Bluray-1080p", "Bluray-1080p"], isMovie ? check.RadarrHistoryRecords.Select(h => h.Quality) : check.SonarrHistoryRecords.Select(h => h.Quality));
+        // Once is enough.
+        if (isMovie) _radarr.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+        else _sonarr.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), 1, It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Radarr_RereadsAllHistoryOnceWhenQualitiesAreMissing()
     {

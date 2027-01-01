@@ -19,25 +19,27 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
         // Events without a quality are from before it was stored, until the next sync reads them again.
         // The app deletes the file that an import replaces just before or after it, so look a little further back.
         var from = since - Apart;
-        var movies = await db.RadarrHistoryRecords.AsNoTracking().Where(h => h.Date >= from && h.RadarrMovieRecordId != null && h.Quality != null && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade)).ToListAsync();
-        var episodes = await db.SonarrHistoryRecords.AsNoTracking().Where(h => h.Date >= from && h.SonarrEpisodeRecordId != null && h.Quality != null && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade)).ToListAsync();
+        // The title comes with its history, because a sync can remove it meanwhile.
+        var movies = await db.RadarrHistoryRecords.AsNoTracking().Where(h => h.Date >= from && h.RadarrMovieRecord != null && h.Quality != null && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
+            .Select(h => new { History = h, h.RadarrMovieRecord!.Id, h.RadarrMovieRecord.Title, h.RadarrMovieRecord.Year, h.RadarrMovieRecord.TmdbId }).ToListAsync();
+        var episodes = await db.SonarrHistoryRecords.AsNoTracking().Where(h => h.Date >= from && h.EpisodeRecord != null && h.Quality != null && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
+            .Select(h => new { History = h, h.EpisodeRecord!.Id, h.EpisodeRecord.SeasonNumber, h.EpisodeRecord.EpisodeNumber, SeriesId = h.EpisodeRecord.Series!.Id, h.EpisodeRecord.Series.Title, h.EpisodeRecord.Series.TvdbId }).ToListAsync();
         if (movies.Count + episodes.Count == 0) return [];
 
         var movieGrabs = (await db.RadarrHistoryRecords.Where(h => h.EventType == ArrHistory.Grabbed && h.DownloadId != null).Select(h => new { h.RadarrInstanceId, h.DownloadId }).Distinct().ToListAsync()).Select(g => (g.RadarrInstanceId, g.DownloadId)).ToHashSet();
         var episodeGrabs = (await db.SonarrHistoryRecords.Where(h => h.EventType == ArrHistory.Grabbed && h.DownloadId != null).Select(h => new { h.SonarrInstanceId, h.DownloadId }).Distinct().ToListAsync()).Select(g => (g.SonarrInstanceId, g.DownloadId)).ToHashSet();
         var names = await MovieNames.LoadAsync(db);
-        var movieOf = await db.RadarrMovieRecords.Select(m => new { m.Id, m.Title, m.Year, m.TmdbId }).ToDictionaryAsync(m => m.Id);
-        var episodeOf = await db.SonarrHistoryRecords.Where(h => h.Date >= from && h.EventType == ArrHistory.Imported && h.EpisodeRecord != null)
-            .Select(h => new { h.EpisodeRecord!.Id, h.EpisodeRecord.SeasonNumber, h.EpisodeRecord.EpisodeNumber, SeriesId = h.EpisodeRecord.Series!.Id, h.EpisodeRecord.Series.Title, h.EpisodeRecord.Series.TvdbId }).Distinct().ToDictionaryAsync(e => e.Id);
+        var movieOf = movies.DistinctBy(m => m.Id).ToDictionary(m => m.Id);
+        var episodeOf = episodes.DistinctBy(e => e.Id).ToDictionary(e => e.Id);
 
-        return Imports(movies, h => h.RadarrMovieRecordId, since).Select(i =>
+        return Imports([.. movies.Select(m => m.History)], h => h.RadarrMovieRecordId, since).Select(i =>
             {
                 var movie = movieOf[i.Import.RadarrMovieRecordId!.Value];
                 var key = movie.TmdbId > 0 ? $"tmdb:{movie.TmdbId}" : null;
                 return new Download(names.Of(movie.Title, movie.Year), key, key ?? $"movie:{movie.Id}", true, i.Reason, !movieGrabs.Contains((i.Import.RadarrInstanceId, i.Import.DownloadId)),
                     i.Import.Quality == null ? null : MediaQuality.OfFile(i.Import.Quality), i.Import.Date);
             })
-            .Concat(Imports(episodes, h => h.SonarrEpisodeRecordId, since).Select(i =>
+            .Concat(Imports([.. episodes.Select(e => e.History)], h => h.SonarrEpisodeRecordId, since).Select(i =>
             {
                 var episode = episodeOf[i.Import.SonarrEpisodeRecordId!.Value];
                 var key = episode.TvdbId > 0 ? $"tvdb:{episode.TvdbId}" : null;
@@ -50,15 +52,15 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
     /// <summary>The newest download of each title, by its key.</summary>
     public static async Task<Dictionary<string, LatestDownload>> LatestAsync(AppDbContext db, CancellationToken ct = default)
     {
-        // Only what says the reason, because this reads the whole history.
+        // Only what says the reason, because this reads the whole history. The ID comes along, because a sync can remove a title meanwhile.
         var movies = await db.RadarrHistoryRecords.Where(h => h.RadarrMovieRecord!.TmdbId > 0 && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
-            .Select(h => new RadarrHistoryRecord { RadarrMovieRecordId = h.RadarrMovieRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision }).ToListAsync(ct);
+            .Select(h => new { h.RadarrMovieRecord!.TmdbId, History = new RadarrHistoryRecord { RadarrMovieRecordId = h.RadarrMovieRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision } }).ToListAsync(ct);
         var episodes = await db.SonarrHistoryRecords.Where(h => h.EpisodeRecord!.Series!.TvdbId > 0 && (h.EventType == ArrHistory.Imported || h.DeleteReason == ArrHistory.Upgrade))
-            .Select(h => new SonarrHistoryRecord { SonarrEpisodeRecordId = h.SonarrEpisodeRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision, IsPack = h.IsPack }).ToListAsync(ct);
-        var movieKeys = await db.RadarrMovieRecords.Where(m => m.TmdbId > 0).Select(m => new { m.Id, m.TmdbId }).ToDictionaryAsync(m => m.Id, m => $"tmdb:{m.TmdbId}", ct);
-        var showKeys = await db.SonarrEpisodeRecords.Where(e => e.Series!.TvdbId > 0).Select(e => new { e.Id, e.Series!.TvdbId }).ToDictionaryAsync(e => e.Id, e => $"tvdb:{e.TvdbId}", ct);
+            .Select(h => new { h.EpisodeRecord!.Series!.TvdbId, History = new SonarrHistoryRecord { SonarrEpisodeRecordId = h.SonarrEpisodeRecordId, EventType = h.EventType, Date = h.Date, DeleteReason = h.DeleteReason, Quality = h.Quality, Revision = h.Revision, IsPack = h.IsPack } }).ToListAsync(ct);
+        var movieKeys = movies.DistinctBy(m => m.History.RadarrMovieRecordId).ToDictionary(m => m.History.RadarrMovieRecordId!.Value, m => $"tmdb:{m.TmdbId}");
+        var showKeys = episodes.DistinctBy(e => e.History.SonarrEpisodeRecordId).ToDictionary(e => e.History.SonarrEpisodeRecordId!.Value, e => $"tvdb:{e.TvdbId}");
 
-        return Newest(movies, h => h.RadarrMovieRecordId, movieKeys).Concat(Newest(episodes, h => h.SonarrEpisodeRecordId, showKeys)).ToDictionary();
+        return Newest([.. movies.Select(m => m.History)], h => h.RadarrMovieRecordId, movieKeys).Concat(Newest([.. episodes.Select(e => e.History)], h => h.SonarrEpisodeRecordId, showKeys)).ToDictionary();
 
         // An import without a quality is from before it was stored, so it can't say why.
         static IEnumerable<KeyValuePair<string, LatestDownload>> Newest<T>(List<T> history, Func<T, int?> recordOf, Dictionary<int, string> keys) where T : IArrHistory =>
