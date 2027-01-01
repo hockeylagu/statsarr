@@ -20,7 +20,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
-- The details of a title no longer have a table for each app. **Watched by**, **File**, **Torrents** and **Downloaded** show what matters, and **More** has the rest.
+- The details of a title no longer have a table for each app. **Watched by**, **File**, **Torrents** and **Downloaded** show what matters, and **More** has the rest. The logos of the apps are beside their names.
 - **Downloaded** says whether Radarr or Sonarr monitors the title, and which one, with a link to it. **More** has the name of the release, and whether the show has ended.
 - **How it was matched** says how certain the match is. **More** has what linked the apps, and the TMDB, TVDB and IMDb IDs, each with a link to its page. It is open in **Matches** and closed in **Cleanup**.
 - One button at the top of the details opens the title in its apps. The name of a movie there has its year.

@@ -1,0 +1,12 @@
+@* The name of an app with its logo, in a line of text. *@
+<span class="d-inline-flex align-center gap-1">
+    @if (ServiceIcons.For(App) is { } icon) { <MudIcon Icon="@icon" Size="Size.Small" Class="flex-none" Style="font-size:1.1rem" /> }
+    @(Name ?? App)
+</span>
+
+@code {
+    /// <summary>Which app it is, such as "Radarr".</summary>
+    [Parameter, EditorRequired] public string App { get; set; } = "";
+    /// <summary>What someone called it, such as "radarr-4k".</summary>
+    [Parameter] public string? Name { get; set; }
+}

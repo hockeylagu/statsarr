@@ -6,7 +6,7 @@
         <MudText Typo="Typo.subtitle2" Class="mb-1">@(details.HasFile ? "Downloaded" : "Not downloaded")</MudText>
         @* A season can come from more than one download. *@
         @Lines(Origins.Take(Shown))
-        <DetailLine Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" Href="@(Links?.Radarr(Entry.RadarrMovie) ?? Links?.Sonarr(Entry.AllSeries.FirstOrDefault()))" />
+        <DetailLine App="@(details.App == null ? null : Entry.RadarrMovie != null ? "Radarr" : "Sonarr")" Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" Href="@(Links?.Radarr(Entry.RadarrMovie) ?? Links?.Sonarr(Entry.AllSeries.FirstOrDefault()))" />
         @if (details.Show != null || details.Movie != null || details.Wanted != null || details.Available != null || Origins.Count > Shown || Origins.Any(o => o.Releases.Count > 0))
         {
             <ShowMore @key="Entry.FileName" About="download">

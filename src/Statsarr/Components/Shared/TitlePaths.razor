@@ -9,7 +9,12 @@
     <AppNames @key="place.Path" Apps="place.Apps">
         <div class="py-1">
             <MudText Typo="Typo.body2" Class="break-any">@FilePaths.Below(_root, place.Path)</MudText>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary">@string.Join(", ", place.Apps.Select(a => a.App).Distinct())</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap gap-x-3">
+                @foreach (var app in place.Apps.Select(a => a.App).Distinct())
+                {
+                    <AppLabel @key="app" App="@app" />
+                }
+            </MudText>
         </div>
     </AppNames>
 }
