@@ -465,6 +465,34 @@ public class DeletionRuleServiceTests
     [InlineData(1, "Course.mkv", 55)] // Perhaps the only copy: not recommended, whatever its size
     public async Task AStoppedDownloadNothingElseUsesScores100(int links, string name, int score)
     {
+        var download = await ScoreDownloadAsync("stoppedUP", links, name, "", CreateMovieEntry("Movie"));
+
+        Assert.Equal(score, download.DeletionScore);
+        Assert.Equal(score >= 60, DashboardFilter.Includes(download, "recommended"));
+    }
+
+    [Theory]
+    [InlineData(1, "Movie.mkv", "", 100)]
+    [InlineData(2, "Movie.mkv", "", 45)]    // A hardlink of something else, so it frees nothing
+    [InlineData(1, "Course.mkv", "", 45)]   // Perhaps the only copy
+    [InlineData(1, "Movie.mkv", "lts", 45)] // Meant to seed
+    public async Task ASecondCopyThatOnlySeedsGoesFirstButIsNotSuggested(int links, string name, string tags, int score)
+    {
+        // Years unwatched, which is the most that age can give.
+        var library = CreateMovieEntry("Movie", addedAt: DateTime.UtcNow.AddDays(-2000));
+        library.TautulliHistory.Add(HistoryStart(2000));
+        library.Torrent = new() { Hash = "h2", State = "stalledUP" };
+
+        var download = await ScoreDownloadAsync("stalledUP", links, name, tags, library);
+        CleanupItem.Rank([library, download]);
+
+        Assert.Equal((HoldReason.Seeding, 0, score), (download.Hold, download.DeletionScore, download.ShownScore));
+        Assert.Equal(score == 100, download.CleanupRank < library.CleanupRank);
+    }
+
+    /// <summary>Scores a download that the scan found, next to a title of the library.</summary>
+    private static async Task<MatchedMediaEntry> ScoreDownloadAsync(string state, int links, string name, string tags, MatchedMediaEntry library)
+    {
         using var factory = TestDbContextFactory.CreateInMemory();
         using (var db = factory.CreateDbContext())
         {
@@ -479,15 +507,11 @@ public class DeletionRuleServiceTests
         {
             FileName = name,
             Status = MatchStatus.QbitOnly,
-            Torrent = new() { Hash = "h1", State = "stoppedUP", SavePath = "/data/torrents", AddedOn = DateTimeOffset.UtcNow.AddDays(-100).ToUnixTimeSeconds() },
+            Torrent = new() { Hash = "h1", State = state, Tags = tags, SavePath = "/data/torrents", AddedOn = DateTimeOffset.UtcNow.AddDays(-100).ToUnixTimeSeconds() },
             TorrentFile = new() { TorrentHash = "h1", Name = "a.mkv", Size = 30 * GiB }
         };
-
-        await Parts.Rules(mappings.Object, factory: factory)
-            .PopulateDeletionPrioritiesAsync([download, CreateMovieEntry("Movie")]);
-
-        Assert.Equal(score, download.DeletionScore);
-        Assert.Equal(score >= 60, DashboardFilter.Includes(download, "recommended"));
+        await Parts.Rules(mappings.Object, factory: factory).PopulateDeletionPrioritiesAsync([download, library]);
+        return download;
     }
 
     [Fact]
