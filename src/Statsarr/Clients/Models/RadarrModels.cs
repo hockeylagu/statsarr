@@ -64,6 +64,28 @@ public class ArrTitleResource
     }
 }
 
+/// <summary>The quality of a file in the history, and whether its release was repaired.</summary>
+public class ArrQualityResource
+{
+    [JsonPropertyName("quality")]
+    public ArrQualityName? Quality { get; set; }
+
+    [JsonPropertyName("revision")]
+    public ArrQualityRevision? Revision { get; set; }
+}
+
+public class ArrQualityName
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
+}
+
+public class ArrQualityRevision
+{
+    [JsonPropertyName("version")]
+    public int Version { get; set; }
+}
+
 public class ArrFileResource
 {
     [JsonPropertyName("id")]
@@ -80,6 +102,9 @@ public class RadarrHistoryResource
 
     [JsonPropertyName("movieId")]
     public int MovieId { get; set; }
+
+    [JsonPropertyName("quality")]
+    public ArrQualityResource? Quality { get; set; }
 
     [JsonPropertyName("sourceTitle")]
     public string SourceTitle { get; set; } = string.Empty;

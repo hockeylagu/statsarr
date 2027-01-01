@@ -91,7 +91,7 @@ public class QuickSyncTests : IDisposable
             .ReturnsAsync((string _, string _, int id, CancellationToken _) => { lock (read) read.Add(id); return [new() { Id = id * 10, SeriesId = id, SeasonNumber = 1, EpisodeNumber = 1 }]; });
         client.Setup(c => c.GetHistorySinceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => history);
         client.SetupSequence(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SonarrHistoryResponse { TotalRecords = 1, Records = [new() { Id = 1, SeriesId = 2, EpisodeId = 20, EventType = "grabbed", DownloadId = "d" }] });
+            .ReturnsAsync(new SonarrHistoryResponse { TotalRecords = 1, Records = [new() { Id = 1, SeriesId = 2, EpisodeId = 20, EventType = "grabbed", DownloadId = "d", Quality = new() { Quality = new() { Name = "WEBDL-1080p" } } }] });
         var service = new SonarrService(client.Object, _factory, NullLogger<SonarrService>.Instance, new NoStore());
         async Task<List<int>> RefreshAsync(bool changes)
         {

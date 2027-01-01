@@ -3,7 +3,7 @@
 @inject ILogger<ActivitySummary> Logger
 
 @* What was cleaned up counts for any period, or choosing a shorter one would take the buttons away. *@
-@if (Value.PlexCurrent || Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Value.Replaced.Count + Cleaned.Count > 0)
+@if (Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Value.Downloads.Count + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -41,18 +41,18 @@
                     <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@GoneFile.Summary(Value.Gone)</MudText>
                 </MudItem>
             }
-            @if (Value.PlexCurrent)
+            @if (_new.Count > 0)
             {
                 <MudItem xs="12" sm="@Width" md="@WideWidth">
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Added to Plex</MudText>
-                    <MudText Typo="Typo.h6" HtmlTag="p">@Value.Movies.Added.ToString("N0") movies · @Value.Episodes.Added.ToString("N0") episodes</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">New downloads</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@Download.Summary(_new)</MudText>
                 </MudItem>
             }
-            @if (Value.Replaced.Count > 0)
+            @if (_replaced.Count > 0)
             {
                 <MudItem xs="12" sm="@Width" md="@WideWidth">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Replaced</MudText>
-                    <MudText Typo="Typo.h6" HtmlTag="p">@Replacement.Summary(Value.Replaced)</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@Download.Summary(_replaced)</MudText>
                 </MudItem>
             }
             @if (Value.CanMeasure)
@@ -78,6 +78,13 @@
             }
         </MudGrid>
 
+        @if (_downloads.Count > 0)
+        {
+            <MudGrid Spacing="4" Class="mt-0">
+                <ActivityList Title="Recent downloads" Linked="true" Rows="_downloads" Shown="5" Wide="true" />
+            </MudGrid>
+        }
+
         <div class="activity-toggle"><PanelRow Label="Details" Open="_open" Controls="activity-details" OnToggle="ToggleAsync" /></div>
         <MudCollapse Expanded="_open" id="activity-details">
             @if (_failed)
@@ -93,11 +100,6 @@
                     <ActivityList Title="Not on disk, still in Plex" Linked="true" Rows="_gone">
                         <Action><EmptyPlexTrash Files="Value.Gone" /></Action>
                     </ActivityList>
-                    @if (Value.PlexCurrent)
-                    {
-                        <ActivityList Title="Recently added" Linked="true" Rows="_added" />
-                    }
-                    <ActivityList Title="Replaced" Linked="true" Rows="ReplacedTitle.From(Value.Replaced).Select(RowOf).ToList()" />
                     @if (Value.CanMeasure)
                     {
                         <ActivityList Title="Most watched" Linked="true" Rows="_watched" />
@@ -130,17 +132,21 @@
     private int Width => Numbers > 3 ? 6 : 4;
     // Four in a row, unless that leaves only one or two for the next.
     private int WideWidth => Numbers is 4 or > 6 ? 3 : 4;
-    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.PlexCurrent, Value.Replaced.Count > 0, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
+    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, _new.Count > 0, _replaced.Count > 0, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _added = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [];
+    private List<ActivityList.Row> _downloads = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [];
     private List<CleanedTitle> _cleaned = [];
+    private List<Download> _new = [], _replaced = [];
     private Activity? _source;
 
     // A new period or a sync gives a new value.
     protected override Task OnParametersSetAsync()
     {
         _cleaned = CleanedTitle.Since(Cleaned, DateTime.UtcNow.AddDays(-Days));
+        _new = Value.Downloads.Where(d => d.Reason == DownloadReason.New).ToList();
+        _replaced = Value.Downloads.Where(d => d.Reason != DownloadReason.New).ToList();
+        _downloads = DownloadedTitle.From(Value.Downloads).Select(RowOf).ToList();
         return _open && !ReferenceEquals(_source, Value) ? LoadAsync() : Task.CompletedTask;
     }
 
@@ -152,7 +158,7 @@
         $"{string.Join(", ", r.From)}{(r.HadFiles == false ? " · no files" : "")}{(r.RequestedBy != null ? $" · {r.RequestedBy}" : "")} · {FormattingHelper.FormatAgo(r.RemovedAt)}",
         r.InLibrary, r.Key, Hint: $"Removed {FormattingHelper.FormatDate(r.RemovedAt)}, last seen {FormattingHelper.FormatDate(r.LastSeenAt)}");
 
-    private static ActivityList.Row RowOf(ReplacedTitle r) => new(r.Title, $"{(r.What != "" ? $"{r.What} · " : "")}{FormattingHelper.FormatAgo(r.Latest)}", Key: r.Key, Hint: FormattingHelper.FormatDate(r.Latest));
+    private static ActivityList.Row RowOf(DownloadedTitle d) => new(d.Title, $"{(d.What != null ? $"{d.What} · " : "")}{d.Why} · {FormattingHelper.FormatAgo(d.Latest)}", Key: d.Key, Hint: FormattingHelper.FormatDate(d.Latest));
 
     private Task ToggleAsync()
     {
@@ -168,7 +174,6 @@
         {
             var details = await Insights.LoadDetailsAsync(Days);
             if (!ReferenceEquals(source, _source)) return; // Another period was chosen meanwhile.
-            _added = details.Added.Select(t => new ActivityList.Row(t.Title, $"{(t.Items > 0 ? $"{FormattingHelper.Count(t.Items, "episode")} · " : "")}{FormattingHelper.FormatAgo(t.Latest)}", Key: t.Key, Hint: FormattingHelper.FormatDate(t.Latest))).ToList();
             _watched = details.Watched.Select(t => new ActivityList.Row(t.Title, $"{FormattingHelper.Count(t.Viewers, "viewer")} · {FormattingHelper.Count(t.Items, "play")}", Key: t.Key)).ToList();
             _viewers = details.Viewers.Select(v => new ActivityList.Row(v.User, $"{v.Time.TotalHours:N0} h · {FormattingHelper.Count(v.Plays, "play")}")).ToList();
             _requests = details.Requests.Select(r => new ActivityList.Row(r.Title, $"{(r.Seasons != null ? $"{r.Seasons} · " : "")}{r.State} · {r.User} · {FormattingHelper.FormatAgo(r.CreatedAt)}", r.InLibrary, r.Key, Hint: FormattingHelper.FormatDate(r.CreatedAt))).ToList();

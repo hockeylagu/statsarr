@@ -291,7 +291,7 @@ public class SyncUpsertTests : IDisposable
 
         var s1 = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Series 1", SonarrInstanceId = 1 };
         db.SonarrSeriesRecords.Add(s1);
-        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", DownloadId = "ABC" });
+        db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", Quality = "Bluray-1080p" });
         await db.SaveChangesAsync();
 
         // 1. History returns events referencing Series ID 1
@@ -352,7 +352,7 @@ public class SyncUpsertTests : IDisposable
 
         var m1 = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Movie 1", RadarrInstanceId = 1 };
         db.RadarrMovieRecords.Add(m1);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrHistoryId = 1, RadarrInstanceId = 1, EventType = "grabbed", DownloadId = "ABC" });
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrHistoryId = 1, RadarrInstanceId = 1, EventType = "grabbed", Quality = "Bluray-1080p" });
         await db.SaveChangesAsync();
 
         // 1. History returns events referencing Movie ID 1

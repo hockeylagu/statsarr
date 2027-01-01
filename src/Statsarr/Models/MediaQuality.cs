@@ -11,13 +11,6 @@ public static partial class MediaQuality
         return Resolution(entry) is { } resolution ? resolution + kind : kind.Length > 0 ? kind[1..] : entry.FileName;
     }
 
-    /// <summary>Null when the name of the file doesn't say.</summary>
-    public static string? InFile(string path)
-    {
-        var name = TitlePath.NameOf(path);
-        return OfFile(name) is var quality && quality != name ? quality : null;
-    }
-
     public static string OfFile(string fileName) => Of(new MatchedMediaEntry { FileName = fileName });
 
     /// <summary>"1080p + 4K" when most episodes of a season are there in both, "1080p × 2" for two files of the same, otherwise null.</summary>

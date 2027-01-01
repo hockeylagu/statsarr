@@ -5,14 +5,14 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-public record Usage(int Added, int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, bool PlexCurrent, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Replacement> Replaced);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, bool PlexCurrent, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Replacement> Replaced);
+public record Usage(int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Download> Downloads);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Download> Downloads);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
-public record ActivityDetails(List<ActivityTitle> Added, List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
+public record ActivityDetails(List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
 /// <summary>A movie or an episode. Episodes carry the title of their show, so they are listed as one row per show.</summary>
-public record NamedItem(string Key, string Title, DateTime Added, bool IsEpisode, string? TitleKey = null);
+public record NamedItem(string Key, string Title, bool IsEpisode, string? TitleKey = null);
 public record LibraryCounts(int MovieCount, int ShowCount, List<MediaFile> Files);
 
 /// <summary>What was added and watched, and by whom.</summary>
@@ -39,10 +39,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var removedTask = Task.Run(missing.LoadRemovedAsync);
         var goneTask = Task.Run(missing.LoadGoneAsync);
         var waitingTask = Task.Run(requests.LoadWaitingAsync);
-        var replacedTask = Task.Run(async () =>
+        var downloadsTask = Task.Run(async () =>
         {
             using var db = await factory.CreateDbContextAsync();
-            return await Replacement.LoadAsync(db, now.AddDays(-Periods[^1]));
+            return await Download.LoadAsync(db, now.AddDays(-Periods[^1]));
         });
         var moviesTask = Task.Run(async () =>
         {
@@ -106,7 +106,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             byPeriod = Periods.ToDictionary(days => days, days => RequestInsights.Summarize(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, byPeriod, canMeasure, Current("Plex"), now, await missingTask, await removedTask, await goneTask, await waitingTask, await replacedTask);
+        return new(movies, episodes, plays, byPeriod, canMeasure, now, await missingTask, await removedTask, await goneTask, await waitingTask, await downloadsTask);
     }
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
@@ -114,12 +114,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             Summarize(snapshot.Episodes, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
             snapshot.Requests?.GetValueOrDefault(days),
             snapshot.CanMeasure,
-            snapshot.PlexCurrent,
             snapshot.Missing,
             snapshot.Removed,
             snapshot.Gone,
             snapshot.Waiting,
-            [.. snapshot.Replaced.Where(r => r.Date >= snapshot.LoadedAtUtc.AddDays(-days))]);
+            [.. snapshot.Downloads.Where(d => d.Date >= snapshot.LoadedAtUtc.AddDays(-days))]);
 
     public static List<SeerRequestRecord> RequestedWithin(List<SeerRequestRecord> records, DateTime now, int days) =>
         records.Where(r => r.CreatedAt >= now.AddDays(-days) && r.CreatedAt <= now).ToList();
@@ -134,11 +133,11 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         using var db = await factory.CreateDbContextAsync();
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         var names = await MovieNames.LoadAsync(db);
-        var items = (await db.PlexMovieRecords.Select(m => new { m.PlexKey, m.Title, m.Year, m.AddedAt }).ToListAsync())
-            .Select(m => new NamedItem(m.PlexKey, names.Of(m.Title, m.Year), m.AddedAt, false, "plex-movie:" + m.PlexKey)).ToList();
+        var items = (await db.PlexMovieRecords.Select(m => new { m.PlexKey, m.Title, m.Year }).ToListAsync())
+            .Select(m => new NamedItem(m.PlexKey, names.Of(m.Title, m.Year), false, "plex-movie:" + m.PlexKey)).ToList();
         items.AddRange(await (from e in db.PlexEpisodeRecords
             join show in db.PlexShowRecords on e.ShowPlexKey equals show.PlexKey
-            select new NamedItem(e.PlexKey, show.Title, e.AddedAt, true, "plex-show:" + show.PlexKey)).ToListAsync());
+            select new NamedItem(e.PlexKey, show.Title, true, "plex-show:" + show.PlexKey)).ToListAsync());
         var plays = await db.TautulliHistoryRecords.Where(h => h.WatchedAt >= start && h.WatchedAt <= now).ToListAsync();
         var made = await db.SeerRequestRecords.Where(r => r.CreatedAt >= start && r.CreatedAt <= now).ToListAsync();
         // Seer does not always give a title, so prefer the one Radarr or Sonarr has.
@@ -158,10 +157,6 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         List<SeerRequestRecord> requests, DateTime start, DateTime now, Dictionary<SeerRequestRecord, string>? states = null)
     {
         var byKey = items.Where(i => !string.IsNullOrWhiteSpace(i.Key)).DistinctBy(i => i.Key).ToDictionary(i => i.Key);
-        var added = byKey.Values.Where(i => i.Added >= start && i.Added <= now)
-            .GroupBy(i => (i.Title, i.IsEpisode))
-            .Select(g => new ActivityTitle(g.Key.Title, g.Key.IsEpisode ? g.Count() : 0, 0, g.Max(i => i.Added), g.First().TitleKey))
-            .OrderByDescending(t => t.Latest).ToList();
         var watched = plays.Where(p => p.IsFinished && byKey.ContainsKey(p.PlexKey))
             .GroupBy(p => (byKey[p.PlexKey].Title, byKey[p.PlexKey].IsEpisode))
             .Select(g => new ActivityTitle(g.Key.Title, g.Count(), g.Select(p => p.User).Distinct(StringComparer.OrdinalIgnoreCase).Count(), g.Max(p => p.WatchedAt), byKey[g.First().PlexKey].TitleKey))
@@ -179,7 +174,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
                 _ => "Waiting"
             }, r.RequestedByUsername, r.CreatedAt, RequestInsights.IsFulfilled(r), ActivityRequest.SeasonsText(r.RequestedSeasons),
                 r.MediaType == "movie" ? r.TmdbId > 0 ? $"tmdb:{r.TmdbId}" : null : r.TvdbId > 0 ? $"tvdb:{r.TvdbId}" : null)).ToList();
-        return new(added, watched, viewers, made);
+        return new(watched, viewers, made);
     }
 
     public async Task<LibraryCounts> LoadLibraryCountsAsync()
@@ -201,14 +196,13 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
     public static Usage Summarize(List<LibraryItem> items, ILookup<string, TautulliHistoryRecord> plays,
         DateTime now, int days, bool canMeasure)
     {
-        int added = 0, first = 0, cohort = 0, watched = 0, known = 0;
+        int first = 0, cohort = 0, watched = 0, known = 0;
         var start = now.AddDays(-days);
         var seen = new HashSet<string>();
         foreach (var item in items)
         {
             if (!string.IsNullOrWhiteSpace(item.Key) && !seen.Add(item.Key)) continue;
             var recent = item.Added >= start && item.Added <= now;
-            if (recent) added++;
             if (!canMeasure || !item.IsKnown(plays)) continue;
             known++;
             var earliest = plays[item.Key].Where(w => w.IsFinished && w.WatchedAt <= now)
@@ -218,6 +212,6 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             if (earliest >= start) first++;
             if (recent && plays[item.Key].Any(w => w.IsFinished && w.WatchedAt >= item.Added && w.WatchedAt <= now)) cohort++;
         }
-        return new(added, first, cohort, watched, known, seen.Count + items.Count(i => string.IsNullOrWhiteSpace(i.Key)) - known);
+        return new(first, cohort, watched, known, seen.Count + items.Count(i => string.IsNullOrWhiteSpace(i.Key)) - known);
     }
 }

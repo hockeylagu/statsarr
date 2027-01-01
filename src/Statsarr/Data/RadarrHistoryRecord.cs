@@ -29,6 +29,14 @@ public class RadarrHistoryRecord : IArrHistory
     /// <summary>Why a file was deleted, such as <see cref="ArrHistory.Upgrade"/>. Null for other events.</summary>
     public string? DeleteReason { get; set; }
 
+    /// <summary>As the app names it, such as "Bluray-2160p".</summary>
+    public string? Quality { get; set; }
+
+    /// <summary>Above 1 for a repaired release.</summary>
+    public int Revision { get; set; }
+
+    public bool IsPack => false;
+
     public DateTime Date { get; set; }
 
     public int RadarrInstanceId { get; set; }

@@ -251,7 +251,7 @@ public class ArrServiceTests : IDisposable
 
     private static RadarrHistoryResource Import(int id, int movieId, int fileId, string download, string source, string target, int day) => new()
     {
-        Id = id, MovieId = movieId, EventType = ArrHistory.Imported, DownloadId = download, Date = Day.AddDays(day),
+        Id = id, MovieId = movieId, EventType = ArrHistory.Imported, DownloadId = download, Date = Day.AddDays(day), Quality = Quality("Bluray-1080p"),
         Data = new() { ["fileId"] = $"{fileId}", ["droppedPath"] = $"/downloads/{source}", ["importedPath"] = $"/movies/{movieId}/{target}" }
     };
 
@@ -306,21 +306,23 @@ public class ArrServiceTests : IDisposable
         Assert.Empty(lookup.DownloadIdToImportedFile);
     }
 
+    private static ArrQualityResource Quality(string name, int version = 1) => new() { Quality = new() { Name = name }, Revision = new() { Version = version } };
+
     [Fact]
     public async Task KeepsWhyAFileWasDeleted()
     {
         Movies(Movie(1));
         MovieHistory(Import(1, 1, 5, "HASH", "a.mkv", "A.mkv", day: 1),
-            new RadarrHistoryResource { Id = 2, MovieId = 1, EventType = "movieFileDeleted", SourceTitle = "/movies/1/old.mkv", Date = Day, Data = new() { ["reason"] = ArrHistory.Upgrade } });
+            new RadarrHistoryResource { Id = 2, MovieId = 1, EventType = "movieFileDeleted", SourceTitle = "/movies/1/old.mkv", Date = Day, Quality = Quality("WEBDL-1080p", 2), Data = new() { ["reason"] = ArrHistory.Upgrade } });
 
         await _movies.SyncInstanceAsync(1);
 
         using var db = Db();
-        Assert.Equal([(null, "/movies/1/A.mkv"), (ArrHistory.Upgrade, "")], db.RadarrHistoryRecords.OrderBy(h => h.RadarrHistoryId).AsEnumerable().Select(h => (h.DeleteReason, h.ImportedPath)));
+        Assert.Equal([(null, "Bluray-1080p", 1), (ArrHistory.Upgrade, "WEBDL-1080p", 2)], db.RadarrHistoryRecords.OrderBy(h => h.RadarrHistoryId).AsEnumerable().Select(h => (h.DeleteReason, h.Quality, h.Revision)));
     }
 
     [Fact]
-    public async Task Radarr_RereadsAllHistoryOnceWhenDownloadIdsAreMissing()
+    public async Task Radarr_RereadsAllHistoryOnceWhenQualitiesAreMissing()
     {
         using (var db = Db())
         {
@@ -396,7 +398,7 @@ public class ArrServiceTests : IDisposable
     {
         using (var db = Db())
         {
-            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", DownloadId = "X" });
+            db.SonarrHistoryRecords.Add(new SonarrHistoryRecord { SonarrHistoryId = 1, SonarrInstanceId = 1, EventType = "grabbed", Quality = "Bluray-1080p" });
             db.SaveChanges();
         }
         _sonarr.Setup(c => c.GetSeriesAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -413,7 +415,7 @@ public class ArrServiceTests : IDisposable
             new SonarrHistoryResource
             {
                 Id = 6, SeriesId = 1, EpisodeId = 1, EventType = ArrHistory.Imported, DownloadId = "PACK", Date = Day,
-                Data = new() { ["fileId"] = "7", ["droppedPath"] = "/dl/show.s01e01e02.mkv", ["importedPath"] = "/tv/Show/S01E01-E02.mkv" }
+                Data = new() { ["releaseType"] = "SeasonPack", ["fileId"] = "7", ["droppedPath"] = "/dl/show.s01e01e02.mkv", ["importedPath"] = "/tv/Show/S01E01-E02.mkv" }
             });
 
         await _shows.SyncInstanceAsync(1);
@@ -424,6 +426,7 @@ public class ArrServiceTests : IDisposable
         Assert.Equal([1, 2], episodes.Select(e => e.Episode!.EpisodeNumber));
         Assert.Equal([file], lookup.DownloadIdToImportedFiles["PACK"]);
         Assert.Equal(file, lookup.SourceToImportedMap["show.s01e01e02.mkv"]);
+        using (var db = Db()) Assert.True(db.SonarrHistoryRecords.Single(h => h.DownloadId == "PACK").IsPack);
         _sonarr.Verify(c => c.GetHistoryAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

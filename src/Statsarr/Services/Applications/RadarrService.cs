@@ -109,9 +109,9 @@ public class RadarrService : IRadarrService
                 .Where(m => m.RadarrInstanceId == instance.Id)
                 .ToDictionaryAsync(m => m.RadarrMovieId, m => m.Id, ct);
 
-            // Download IDs were not always stored, and an incremental sync never revisits old events.
+            // Qualities were not always stored, and an incremental sync never revisits old events.
             var fullHistory = forceFullSync || instance.LastSync == null
-                || !await db.RadarrHistoryRecords.AnyAsync(h => h.RadarrInstanceId == instance.Id && h.DownloadId != null, ct);
+                || !await db.RadarrHistoryRecords.AnyAsync(h => h.RadarrInstanceId == instance.Id && h.Quality != null, ct);
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = instance.Name });
             var historyCount = 0;
             if (fullHistory)
@@ -198,6 +198,8 @@ public class RadarrService : IRadarrService
         record.EventType = h.EventType;
         (record.SourcePath, record.ImportedPath, record.FileId) = ArrHistory.Read(h.EventType, h.SourceTitle, h.Data);
         record.DeleteReason = h.Data?.GetValueOrDefault("reason");
+        record.Quality = h.Quality?.Quality?.Name;
+        record.Revision = h.Quality?.Revision?.Version ?? 1;
         record.DownloadId = h.DownloadId;
         record.Date = h.Date;
         record.LastUpdated = now;

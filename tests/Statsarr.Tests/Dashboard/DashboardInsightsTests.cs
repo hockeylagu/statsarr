@@ -35,7 +35,7 @@ public class DashboardInsightsTests
 
         var movie = new LibraryItem("one", now.AddYears(-1), 1, null, 0, 0);
         var usage = DashboardInsights.Summarize([movie, new LibraryItem("", now, 2, null, 0, 0)], plays, now, 30, true);
-        Assert.Equal(new Usage(1, 1, 0, 1, 1, 1), usage);
+        Assert.Equal(new Usage(1, 0, 1, 1, 1), usage);
 
         var request = new SeerRequestRecord
         {
@@ -257,7 +257,7 @@ public class DashboardInsightsTests
         var insights = Parts.Insights(factory, health.Object);
 
         var activity = await insights.LoadAsync(30);
-        Assert.False(activity.PlexCurrent);
+        Assert.False(activity.CanMeasure);
         Assert.Null(activity.Requests);
         Assert.Equal(10, Assert.Single((await insights.LoadLibraryCountsAsync()).Files).Size);
     }
@@ -280,7 +280,7 @@ public class DashboardInsightsTests
     public void ARequestNamesItsSeasons(string? requested, string? expected) => Assert.Equal(expected, ActivityRequest.SeasonsText(requested));
 
     [Fact]
-    public void DetailsGroupEpisodesByShowAndKeepToThePeriod()
+    public void DetailsGroupEpisodesByShow()
     {
         var now = new DateTime(2026, 6, 30, 0, 0, 0, DateTimeKind.Utc);
         DateTime Ago(int days) => now.AddDays(-days);
@@ -290,11 +290,10 @@ public class DashboardInsightsTests
             new() { Title = title, RequestedByUsername = "Alice", Available = available, Status = status, CreatedAt = Ago(3) };
 
         var details = DashboardInsights.BuildDetails(
-            [new("m1", "Movie", Ago(1), false), new("e1", "Show", Ago(5), true), new("e2", "Show", Ago(4), true), new("old", "Old", Ago(90), false)],
+            [new("m1", "Movie", false), new("e1", "Show", true), new("e2", "Show", true)],
             [Play("e1", "Alice"), Play("e2", "Alice"), Play("e1", "Bob"), Play("m1", "Bob", 30), Play("gone", "Bob")],
             [Request("Waiting", false), Request("Done", true), Request("Refused", false, 3), Request("Deleted", false, 5)], Ago(30), now);
 
-        Assert.Equal([("Movie", 0), ("Show", 2)], details.Added.Select(t => (t.Title, t.Items)));
         Assert.Equal([("Show", 3, 2)], details.Watched.Select(t => (t.Title, t.Items, t.Viewers))); // A partial play is not watched
         Assert.Equal([("Bob", 2, 1.5), ("Alice", 2, 1.0)], details.Viewers.Select(v => (v.User, v.Plays, v.Time.TotalHours)));
         Assert.Equal([("Waiting", "Waiting"), ("Refused", "Declined"), ("Deleted", "Removed since"), ("Done", "Fulfilled")], details.Requests.Select(r => (r.Title, r.State)));

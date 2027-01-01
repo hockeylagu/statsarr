@@ -698,6 +698,9 @@ namespace Statsarr.Migrations
                     b.Property<int>("MovieId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Quality")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("RadarrHistoryId")
                         .HasColumnType("INTEGER");
 
@@ -705,6 +708,9 @@ namespace Statsarr.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("RadarrMovieRecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Revision")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("SourcePath")
@@ -1055,8 +1061,17 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsPack")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("LastUpdated")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("Quality")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int?>("SonarrEpisodeRecordId")
                         .HasColumnType("INTEGER");

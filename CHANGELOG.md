@@ -6,8 +6,13 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 ### Added
 
-- **Activity** shows what Radarr and Sonarr replaced with a better or repaired file: a number, and a list with the quality and when. What was replaced before this update shows after the next full sync, within two days.
+- **Activity** shows your 5 most recent downloads without opening **Details**, and why each was downloaded: new, better quality, season pack, repack or better release. It also says when a download was added by hand. **See all** lists the rest of the period.
+- **Replaced** counts the movies and episodes that Radarr and Sonarr swapped for a better or repaired file.
 - A file that is **Not on disk, still in Plex** says when it was replaced.
+
+### Changed
+
+- **Added to Plex** is now **New downloads**. It counts from Radarr and Sonarr, like the list. That list takes the place of **Recently added**.
 
 ## [0.6.2] - 2026-12-31
 

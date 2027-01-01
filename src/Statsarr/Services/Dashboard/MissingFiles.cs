@@ -95,7 +95,10 @@ public class MissingFiles(IDbContextFactory<AppDbContext> factory)
                     g.First.FilePath, g.First.Size, g.First.TvdbId > 0 ? $"tvdb:{g.First.TvdbId}" : null, g.First.PlexKey, Season: g.First.SeasonNumber, Episodes: g.Numbers.Count))
         ];
 
-        var replaced = (await Replacement.LoadAsync(db, DateTime.MinValue)).Where(r => r.Key != null).ToLookup(r => (r.Key, r.OldFile), r => (DateTime?)r.Date);
+        var keys = gone.Select(g => g.Key).OfType<string>().ToHashSet();
+        var replaced = (await db.RadarrHistoryRecords.Where(h => h.DeleteReason == ArrHistory.Upgrade && h.RadarrMovieRecord != null).Select(h => new { Key = "tmdb:" + h.RadarrMovieRecord!.TmdbId, h.SourcePath, h.Date }).Where(h => keys.Contains(h.Key)).ToListAsync())
+            .Concat(await db.SonarrHistoryRecords.Where(h => h.DeleteReason == ArrHistory.Upgrade && h.EpisodeRecord != null).Select(h => new { Key = "tvdb:" + h.EpisodeRecord!.Series!.TvdbId, h.SourcePath, h.Date }).Where(h => keys.Contains(h.Key)).ToListAsync())
+            .ToLookup(h => ((string?)h.Key, TitlePath.NameOf(h.SourcePath)), h => (DateTime?)h.Date);
         gone = [.. gone.Select(g => g with { ReplacedAt = replaced[(g.Key, TitlePath.NameOf(g.Path))].Max() })];
 
         var sizes = gone.Select(g => g.Size).Distinct().ToList();

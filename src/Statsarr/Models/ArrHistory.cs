@@ -10,10 +10,15 @@ public interface IArrHistory
     /// <summary>The movie or episode file created by an import. Only import events have one.</summary>
     int? FileId { get; }
     DateTime Date { get; }
+    string? DeleteReason { get; }
+    string? Quality { get; }
+    int Revision { get; }
+    bool IsPack { get; }
 }
 
 public static class ArrHistory
 {
+    public const string Grabbed = "grabbed";
     public const string Imported = "downloadFolderImported";
     public const string MovieRenamed = "movieFileRenamed";
     public const string EpisodeRenamed = "episodeFileRenamed";

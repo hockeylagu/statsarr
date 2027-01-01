@@ -169,9 +169,9 @@ public class SonarrService : ISonarrService
                 .Where(e => e.Series!.SonarrInstanceId == instance.Id)
                 .ToDictionaryAsync(e => e.SonarrEpisodeId, e => e.Id, ct);
 
-            // Download IDs were not always stored, and an incremental sync never revisits old events.
+            // Qualities were not always stored, and an incremental sync never revisits old events.
             var fullHistory = forceFullSync || instance.LastSync == null
-                || !await db.SonarrHistoryRecords.AnyAsync(h => h.SonarrInstanceId == instance.Id && h.DownloadId != null, ct);
+                || !await db.SonarrHistoryRecords.AnyAsync(h => h.SonarrInstanceId == instance.Id && h.Quality != null, ct);
             progress?.Report(new SyncProgress { Operation = $"[{instance.Name}] Syncing history...", Detail = instance.Name });
             var historyCount = 0;
             if (fullHistory)
@@ -258,6 +258,9 @@ public class SonarrService : ISonarrService
         record.EventType = h.EventType;
         (record.SourcePath, record.ImportedPath, record.FileId) = ArrHistory.Read(h.EventType, h.SourceTitle, h.Data);
         record.DeleteReason = h.Data?.GetValueOrDefault("reason");
+        record.Quality = h.Quality?.Quality?.Name;
+        record.Revision = h.Quality?.Revision?.Version ?? 1;
+        record.IsPack = h.Data?.GetValueOrDefault("releaseType") == "SeasonPack";
         record.DownloadId = h.DownloadId;
         record.Date = h.Date;
         record.LastUpdated = now;

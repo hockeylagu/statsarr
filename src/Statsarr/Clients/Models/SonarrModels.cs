@@ -136,6 +136,9 @@ public class SonarrHistoryResource
     [JsonPropertyName("seriesId")]
     public int SeriesId { get; set; }
 
+    [JsonPropertyName("quality")]
+    public ArrQualityResource? Quality { get; set; }
+
     [JsonPropertyName("sourceTitle")]
     public string SourceTitle { get; set; } = string.Empty;
 

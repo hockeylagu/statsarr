@@ -27,6 +27,15 @@ public class SonarrHistoryRecord : IArrHistory
     /// <summary>Why a file was deleted, such as <see cref="ArrHistory.Upgrade"/>. Null for other events.</summary>
     public string? DeleteReason { get; set; }
 
+    /// <summary>As the app names it, such as "Bluray-2160p".</summary>
+    public string? Quality { get; set; }
+
+    /// <summary>Above 1 for a repaired release.</summary>
+    public int Revision { get; set; }
+
+    /// <summary>It came with the rest of its season.</summary>
+    public bool IsPack { get; set; }
+
     public DateTime Date { get; set; }
 
     public int SonarrInstanceId { get; set; }
