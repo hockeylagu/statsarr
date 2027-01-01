@@ -162,16 +162,16 @@ public class MatchedDeletionTests : MatchingTestBase
 
         var radarrMovie = new RadarrMovieRecord { RadarrMovieId = 1, TmdbId = tmdbId, RadarrInstanceId = 1, Title = "Old Movie", Monitored = false };
         db.RadarrMovieRecords.Add(radarrMovie);
-        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-190) });
-        db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-190), RequestedByUsername = username });
+        db.RadarrHistoryRecords.Add(new RadarrHistoryRecord { RadarrMovieRecord = radarrMovie, MovieId = 1, RadarrInstanceId = 1, EventType = "downloadFolderImported", ImportedPath = fileName, SourcePath = fileName, Date = DateTime.UtcNow.AddDays(-300) });
+        db.SeerRequestRecords.Add(new SeerRequestRecord { TmdbId = tmdbId, MediaType = "movie", CreatedAt = DateTime.UtcNow.AddDays(-300), RequestedByUsername = username });
         db.PlexMovieRecords.Add(new PlexMovieRecord
         {
             PlexKey = plexKey,
             Title = "Old Movie",
-            AddedAt = DateTime.UtcNow.AddDays(-190),
+            AddedAt = DateTime.UtcNow.AddDays(-300),
             MediaFiles = new List<PlexMovieFileRecord> { new() { FilePath = fileName, Size = 10L * 1024 * 1024 * 1024 } }
         });
-        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-100), Duration = 5400, PercentComplete = 100 });
+        db.TautulliHistoryRecords.Add(new TautulliHistoryRecord { PlexKey = plexKey, User = username, WatchedAt = DateTime.UtcNow.AddDays(-250), Duration = 5400, PercentComplete = 100 });
 
         await db.SaveChangesAsync();
         _mappingService.Setup(m => m.GetMappingsAsync()).ReturnsAsync(new List<UserMapping>());
@@ -183,7 +183,7 @@ public class MatchedDeletionTests : MatchingTestBase
 
         // Assert
         var candidate = Assert.Single(results);
-        Assert.Equal(DeletionPriority.Low, candidate.DeletionLevel); // ~6 (100d completed) + 10 (unmonitored) + 5 (requester completed) = 21
+        Assert.Equal(DeletionPriority.Low, candidate.DeletionLevel); // ~11 (250d completed) + 10 (unmonitored) + 5 (requester completed) = 26
     }
 
     [Fact]

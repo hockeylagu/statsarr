@@ -26,6 +26,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - One button at the top of the details opens the title in its apps. The name of a movie there has its year.
 - **Added to Plex** is now **New downloads**. It counts from Radarr and Sonarr, like the list. That list takes the place of **Recently added**.
 - The watch history of a title no longer says since when Tautulli has plays.
+- A title that someone watched to the end gets no points for that in the first six months after the last time. Before, they started at once. Titles that nobody finished score as before.
 
 ### Fixed
 

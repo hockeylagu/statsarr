@@ -18,9 +18,10 @@ public static class DeletionPoints
         (0, 0), (90, 10), (180, 25), (365, 40), (730, 55), (1095, 60)
     };
 
+    // That it was watched in the last six months is no reason to delete it.
     private static readonly (double Days, double Score)[] CompletedCurve =
     {
-        (0, 0), (90, 5), (180, 15), (365, 30), (730, 45), (1095, 55)
+        (0, 0), (180, 0), (365, 30), (730, 45), (1095, 55)
     };
 
     public static DeletionPriority LevelOf(int score) => score switch
