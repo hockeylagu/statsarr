@@ -1,4 +1,3 @@
-using Moq;
 using Statsarr.Data;
 using Statsarr.Models;
 using Statsarr.Services;
@@ -21,22 +20,16 @@ public class FileOriginsTests : IDisposable
         db.SaveChanges();
     }
 
-    private Task<List<FileOrigin>> LoadAsync(params MatchedMediaEntry[] rows)
-    {
-        var users = new Mock<IUserMappingService>();
-        users.Setup(u => u.GetMappingsAsync()).ReturnsAsync([]);
-        users.Setup(u => u.GetDisplayNameAsync("alice")).ReturnsAsync("Alice");
-        return new FileOrigins(_factory, users.Object).LoadAsync(rows);
-    }
+    private Task<List<FileOrigin>> LoadAsync(params MatchedMediaEntry[] rows) => new FileOrigins(_factory).LoadAsync(rows);
 
     [Theory]
-    [InlineData("Rss", 0, "Requested by Alice")]
-    // Someone who asked for it later is not why it is here.
-    [InlineData("Search", 9, "Automatic")]
-    [InlineData("UserInvokedSearch", 9, "Searched by hand")]
-    [InlineData("InteractiveSearch", 0, "Requested by Alice, picked by hand")]
-    [InlineData(null, 9, null)]
-    public async Task SaysWhereAMovieCameFromAndWhoWantedIt(string? source, int requested, string? who)
+    [InlineData("Rss", "Automatic")]
+    [InlineData("Search", "Automatic")]
+    // Seer can have asked for it, so it isn't always a person.
+    [InlineData("UserInvokedSearch", "Searched")]
+    [InlineData("InteractiveSearch", "Picked by hand")]
+    [InlineData(null, null)]
+    public async Task SaysWhereAMovieCameFromAndHowItWasChosen(string? source, string? how)
     {
         var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Up", TmdbId = 1, FileId = 5 };
         Save(new RadarrInstance { Name = "radarr", Url = "http://radarr", ApiKey = "key", MovieRecords = [movie], HistoryRecords =
@@ -45,12 +38,11 @@ public class FileOriginsTests : IDisposable
                 new() { RadarrHistoryId = 2, RadarrMovieRecord = movie, EventType = ArrHistory.Imported, Quality = "Bluray-2160p", DownloadId = "A", FileId = 5, Date = Day.AddDays(2) },
                 // The file before it is gone.
                 new() { RadarrHistoryId = 3, RadarrMovieRecord = movie, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = 4, Date = Day }
-            ] },
-            new SeerRequestRecord { ExternalId = 1, MediaType = "movie", TmdbId = 1, RequestedByUsername = "alice", CreatedAt = Day.AddDays(requested) });
+            ] });
 
         var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie }));
 
-        Assert.Equal(("4K", DownloadReason.New, who, "Indexer"), (origin.What, origin.Reason, origin.Who, origin.Where));
+        Assert.Equal(("4K", DownloadReason.New, how, "Indexer"), (origin.What, origin.Reason, origin.How, origin.Where));
     }
 
     [Fact]
@@ -63,7 +55,7 @@ public class FileOriginsTests : IDisposable
 
         var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie, TorrentFile = new() { Name = "Up/up.mkv" }, Torrent = new() { Hash = "H", QbittorrentInstanceId = 2 } }));
 
-        Assert.Equal((null, "qBittorrent vpn"), (origin.Who, origin.Where));
+        Assert.Equal((null, "qBittorrent vpn"), (origin.How, origin.Where));
     }
 
     [Fact]
@@ -72,13 +64,11 @@ public class FileOriginsTests : IDisposable
         var episodes = new[] { (1, 1), (1, 2), (2, 1) }.Select((e, i) => new SonarrEpisodeRecord { SonarrEpisodeId = i, SeasonNumber = e.Item1, EpisodeNumber = e.Item2, Title = "x", FileId = i + 1 }).ToList();
         var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", TvdbId = 7, EpisodeRecords = episodes };
         Save(new SonarrInstance { Name = "sonarr", Url = "http://sonarr", ApiKey = "key", SeriesRecords = [series], HistoryRecords =
-            [.. episodes.Select((e, i) => new SonarrHistoryRecord { SonarrHistoryId = i, EpisodeRecord = e, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = e.FileId, Date = Day.AddDays(9 - e.SeasonNumber) })] },
-            new SeerRequestRecord { ExternalId = 1, MediaType = "tv", TvdbId = 7, RequestedSeasons = "2", RequestedByUsername = "bob", CreatedAt = Day });
+            [.. episodes.Select((e, i) => new SonarrHistoryRecord { SonarrHistoryId = i, EpisodeRecord = e, EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = e.FileId, Date = Day.AddDays(9 - e.SeasonNumber) })] });
 
         var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]);
 
-        // Without a name in Tautulli it is the one of Seer, and only for the season that was asked for.
-        Assert.Equal([("Season 2 · Episode 1", "Requested by bob"), ("Season 1 · Episodes 1–2", null)], origins.Select(o => (o.What, o.Who)));
+        Assert.Equal([("Season 2 · Episode 1", Day.AddDays(7)), ("Season 1 · Episodes 1–2", Day.AddDays(8))], origins.Select(o => (o.What, o.Latest)));
     }
 
     [Fact]

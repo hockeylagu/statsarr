@@ -5,31 +5,27 @@ using Statsarr.Models;
 
 namespace Statsarr.Services;
 
-/// <summary>Who chose a download. Unknown when the history of the app doesn't say it.</summary>
-public enum DownloadChoice { Unknown, Automatic, SearchedByHand, PickedByHand }
+/// <summary>How a download was chosen. Unknown when the history of the app doesn't say it. A search can be from a person or from another app, such as Seer.</summary>
+public enum DownloadChoice { Unknown, Automatic, Searched, PickedByHand }
 
-/// <summary>Where the files of a title came from, who wanted them and why.</summary>
+/// <summary>Where the files of a title came from, how they were chosen and why.</summary>
 /// <param name="What">The quality of a movie, or the episodes of a season.</param>
 /// <param name="Reason">Null, like the date, for episodes that the history has no download of.</param>
 /// <param name="Where">The indexer, or the qBittorrent it is in when the history has no indexer.</param>
-/// <param name="RequestedBy">Who asked for it in Seer before it was there.</param>
-public record FileOrigin(string What, DownloadReason? Reason, DownloadChoice Choice, string? Where, string? RequestedBy, DateTime? Latest)
+public record FileOrigin(string What, DownloadReason? Reason, DownloadChoice Choice, string? Where, DateTime? Latest)
 {
-    /// <summary>Such as "Requested by Alice, picked by hand". Null when nothing says it.</summary>
-    public string? Who => (RequestedBy, Choice) switch
+    /// <summary>Null when nothing says it.</summary>
+    public string? How => Choice switch
     {
-        (null, DownloadChoice.Automatic) => "Automatic",
-        (null, DownloadChoice.SearchedByHand) => "Searched by hand",
-        (null, DownloadChoice.PickedByHand) => "Picked by hand",
-        (null, _) => null,
-        (_, DownloadChoice.SearchedByHand) => $"Requested by {RequestedBy}, searched by hand",
-        (_, DownloadChoice.PickedByHand) => $"Requested by {RequestedBy}, picked by hand",
-        _ => $"Requested by {RequestedBy}"
+        DownloadChoice.Automatic => "Automatic",
+        DownloadChoice.Searched => "Searched",
+        DownloadChoice.PickedByHand => "Picked by hand",
+        _ => null
     };
 }
 
 /// <summary>Finds the download of each file that is there now, in the history of Radarr and Sonarr.</summary>
-public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingService users)
+public class FileOrigins(IDbContextFactory<AppDbContext> factory)
 {
     /// <summary>The newest version or season first. Episodes of a season with the same answer are one line.</summary>
     public async Task<List<FileOrigin>> LoadAsync(IReadOnlyCollection<MatchedMediaEntry> rows)
@@ -43,10 +39,6 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         var movieHistory = movies.Count == 0 ? [] : await db.RadarrHistoryRecords.Where(h => h.RadarrMovieRecordId != null && movies.Keys.Contains(h.RadarrMovieRecordId.Value) && h.Quality != null).ToListAsync();
         var episodeHistory = episodes.Count == 0 ? [] : await db.SonarrHistoryRecords.Where(h => h.SonarrEpisodeRecordId != null && episodes.Keys.Contains(h.SonarrEpisodeRecordId.Value) && h.Quality != null).ToListAsync();
-        var tmdb = movies.Values.Select(m => (int?)m.TmdbId).Where(id => id > 0).ToHashSet();
-        var tvdb = entries.Select(e => e.SonarrSeries ?? e.SonarrEpisode?.Series).OfType<SonarrSeriesRecord>().Select(s => (int?)s.TvdbId).Where(id => id > 0).ToHashSet();
-        var requests = await db.SeerRequestRecords.Where(r => r.MediaType == "movie" ? tmdb.Contains(r.TmdbId) : tvdb.Contains(r.TvdbId)).OrderBy(r => r.CreatedAt).ToListAsync();
-        var names = await NamesAsync(requests);
         var torrents = entries.Where(e => e.Torrent != null && e.TorrentFile != null).ToLookup(e => TitlePath.NameOf(e.TorrentFile!.Name), e => e.Torrent!, StringComparer.OrdinalIgnoreCase);
         var hashes = entries.SelectMany(e => e.AllTorrents).ToLookup(t => t.Hash, StringComparer.OrdinalIgnoreCase);
         var qbits = await db.QbittorrentInstances.ToDictionaryAsync(q => q.Id, q => q.Name);
@@ -54,7 +46,7 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
         return
         [
             .. Current(movieHistory, h => h.RadarrMovieRecordId!.Value, id => movies[id].FileId)
-                .Select(i => Of(i, null) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date }).OrderByDescending(o => o.Latest),
+                .Select(i => Of(i) with { What = MediaQuality.OfFile(i.Import.Quality!), Latest = i.Import.Date }).OrderByDescending(o => o.Latest),
             .. SeasonLines()
         ];
 
@@ -64,8 +56,8 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
             if (known.Count == 0) return [];
             var several = episodes.Values.DistinctBy(e => e.SeasonNumber).Count() > 1;
             // Without its name and date, an origin is the same for all episodes that came the same way.
-            var unknown = new FileOrigin("", null, DownloadChoice.Unknown, null, null, null);
-            return episodes.Values.ToLookup(e => (e.SeasonNumber, From: known.TryGetValue(e.Id, out var i) ? Of(i, e.SeasonNumber) : unknown))
+            var unknown = new FileOrigin("", null, DownloadChoice.Unknown, null, null);
+            return episodes.Values.ToLookup(e => (e.SeasonNumber, From: known.TryGetValue(e.Id, out var i) ? Of(i) : unknown))
                 .OrderByDescending(g => g.Key.SeasonNumber).ThenBy(g => g.Min(e => e.EpisodeNumber))
                 .Select(g => g.Key.From with
                 {
@@ -74,13 +66,11 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
                 });
         }
 
-        FileOrigin Of<T>((T Import, DownloadReason Reason, IArrHistory? Grab) i, int? season) where T : IArrHistory
+        FileOrigin Of<T>((T Import, DownloadReason Reason, IArrHistory? Grab) i) where T : IArrHistory
         {
-            var request = i.Reason != DownloadReason.New ? null : requests.LastOrDefault(r => r.CreatedAt <= i.Import.Date
-                && (season == null || string.IsNullOrEmpty(r.RequestedSeasons) || r.RequestedSeasons.Split(',', StringSplitOptions.TrimEntries).Contains($"{season}")));
             var where = i.Grab != null ? i.Grab.Indexer?.Replace(" (Prowlarr)", "")
                 : hashes[i.Import.DownloadId ?? ""].Concat(torrents[TitlePath.NameOf(i.Import.SourcePath)]).FirstOrDefault() is { } torrent && qbits.TryGetValue(torrent.QbittorrentInstanceId, out var name) ? $"qBittorrent {name}" : null;
-            return new("", i.Reason, ChoiceOf(i.Grab), string.IsNullOrEmpty(where) ? null : where, request == null ? null : names[request.Id], null);
+            return new("", i.Reason, ChoiceOf(i.Grab), string.IsNullOrEmpty(where) ? null : where, null);
         }
     }
 
@@ -96,17 +86,8 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
     private static DownloadChoice ChoiceOf(IArrHistory? grab) => grab?.ReleaseSource switch
     {
         "Rss" or "ReleasePush" or "Search" => DownloadChoice.Automatic,
-        "UserInvokedSearch" => DownloadChoice.SearchedByHand,
+        "UserInvokedSearch" => DownloadChoice.Searched,
         "InteractiveSearch" => DownloadChoice.PickedByHand,
         _ => DownloadChoice.Unknown
     };
-
-    private async Task<Dictionary<int, string>> NamesAsync(List<SeerRequestRecord> requests)
-    {
-        var names = new Dictionary<int, string>();
-        if (requests.Count == 0) return names;
-        var mappings = await users.GetMappingsAsync();
-        foreach (var request in requests) names[request.Id] = await users.GetDisplayNameAsync(UserMapping.RequesterOf(mappings, request)) ?? request.RequestedByUsername;
-        return names;
-    }
 }

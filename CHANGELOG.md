@@ -8,7 +8,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 
 - The **Details** of **Activity** list your most recent downloads and why each was downloaded: new, better quality, season pack, repack or better release. They also say when a download was added by hand. **See all in Library** opens the **Library** with the newest downloads first.
 - **Replaced** counts the movies and episodes that Radarr and Sonarr swapped for a better or repaired file.
-- The details of a title in **Library** say why its files were downloaded and when, who wanted them (requested by someone, automatic, or searched or picked by hand) and the indexer or the qBittorrent they came from. For a season they say which episodes.
+- The details of a title in **Library** say why its files were downloaded and when, how they were chosen (automatic, searched or picked by hand) and the indexer or the qBittorrent they came from. For a season they say which episodes.
 - The **qBittorrent** details of a title with several torrents list all of them, and each one opens. Before, they had only the first.
 - **Library** sorts on what was downloaded last, such as a new episode or a better file: with one click on **Updated**, which replaces **Added**, or on a phone with **Recently updated**. An icon beside the date says why a file was replaced, and a phone says it in words.
 - A file that is **Not on disk, still in Plex** says when it was replaced.

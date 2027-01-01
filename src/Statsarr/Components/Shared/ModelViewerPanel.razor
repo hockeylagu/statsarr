@@ -112,7 +112,7 @@
                             <MudText Typo="Typo.body2">@origin.What</MudText>
                             <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
                         </div>
-                        @if (string.Join(" · ", new[] { origin.Who, origin.Where }.OfType<string>()) is { Length: > 0 } from)
+                        @if (string.Join(" · ", new[] { origin.How, origin.Where }.OfType<string>()) is { Length: > 0 } from)
                         {
                             <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@from</MudText>
                         }
