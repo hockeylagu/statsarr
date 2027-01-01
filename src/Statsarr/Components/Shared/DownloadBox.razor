@@ -6,7 +6,7 @@
         <MudText Typo="Typo.subtitle2" Class="mb-1">@(details.HasFile ? "Downloaded" : "Not downloaded")</MudText>
         @* A season can come from more than one download. *@
         @Lines(Origins.Take(Shown))
-        <DetailLine Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" />
+        <DetailLine Label="@(details.App ?? "Radarr, Sonarr")" Value="@(details.Monitoring ?? "In neither")" Href="@(Links?.Radarr(Entry.RadarrMovie) ?? Links?.Sonarr(Entry.AllSeries.FirstOrDefault()))" />
         @if (details.Show != null || details.Movie != null || details.Wanted != null || details.Available != null || Origins.Count > Shown || Origins.Any(o => o.Releases.Count > 0))
         {
             <ShowMore @key="Entry.FileName" About="download">
@@ -33,6 +33,9 @@
 @code {
     [Parameter, EditorRequired] public MatchedMediaEntry Entry { get; set; } = null!;
     [Parameter, EditorRequired] public List<FileOrigin> Origins { get; set; } = [];
+
+    /// <summary>Null until they are loaded.</summary>
+    [Parameter] public AppLinks? Links { get; set; }
 
     /// <summary>A whole show can have many. The newest seasons come first.</summary>
     private const int Shown = 8;
