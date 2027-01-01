@@ -49,6 +49,9 @@ public class TorrentRecord
     [Required]
     public string ContentPath { get; set; } = string.Empty;
 
+    /// <summary>The site of its tracker, never the address: that can hold a passkey.</summary>
+    public string? Tracker { get; set; }
+
     public int QbittorrentInstanceId { get; set; }
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
 

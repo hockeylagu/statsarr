@@ -112,6 +112,30 @@ public class QbitTorrentItem
     public string Tags { get; set; } = string.Empty;
     [JsonPropertyName("content_path")]
     public string ContentPath { get; set; } = string.Empty;
+    /// <summary>The first tracker that works, or empty. Its address can hold a passkey, so only <see cref="TrackerHost"/> is stored.</summary>
+    [JsonPropertyName("tracker")]
+    public string? Tracker { get; set; }
+    /// <summary>Names every tracker, also when none works.</summary>
+    [JsonPropertyName("magnet_uri")]
+    public string? MagnetUri { get; set; }
+
+    /// <summary>The site of its tracker, such as "example.org". Null when it has none.</summary>
+    [JsonIgnore]
+    public string? TrackerHost => HostOf(Tracker) ?? (MagnetUri ?? "").Split('?', '&').Where(p => p.StartsWith("tr=", StringComparison.OrdinalIgnoreCase))
+        .Select(p => HostOf(Uri.UnescapeDataString(p[3..]))).FirstOrDefault(h => h != null);
+
+    /// <summary>The start of an ending with two parts, such as "co.uk".</summary>
+    private static readonly HashSet<string> Endings = new(["co", "com", "net", "org", "eu"], StringComparer.OrdinalIgnoreCase);
+
+    private static string? HostOf(string? address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Host.Length == 0) return null;
+        var parts = uri.Host.Split('.');
+        if (uri.HostNameType != UriHostNameType.Dns || parts.Length < 3) return uri.Host;
+        // What comes before the site, such as "tracker", says nothing. It can also be a passkey.
+        return string.Join('.', parts[^(Endings.Contains(parts[^2]) ? 3 : 2)..]);
+    }
+
     /// <summary>Null when this qBittorrent version does not include the files in the torrent list.</summary>
     [JsonPropertyName("files")]
     public List<QbitFile>? Files { get; set; }

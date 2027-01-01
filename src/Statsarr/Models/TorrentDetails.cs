@@ -23,13 +23,13 @@ public sealed record TorrentRelease(string Name, string? Size, List<TorrentDetai
             var size = rest == null ? null : $"{FormattingHelper.FormatSize(largest)}{(same.Count > 1 ? " each" : "")}, with {rest}";
 
             // Each part is only in the name when it tells more of them apart than the parts before it.
-            Func<TorrentRecord, string?>[] parts = [t => TitlePath.NameOf(t.SavePath.TrimEnd('/', '\\')), t => t.Category, t => app(t.QbittorrentInstanceId)];
+            Func<TorrentRecord, string?>[] parts = [t => t.Tracker ?? "Unknown tracker", t => TitlePath.NameOf(t.SavePath.TrimEnd('/', '\\')), t => t.Category, t => app(t.QbittorrentInstanceId)];
             var telling = new List<int>();
             foreach (var part in Enumerable.Range(0, parts.Length))
                 if (Different([.. telling, part]) > Different(telling)) telling.Add(part);
 
             return new(name, size, [.. same.Select(t => new TorrentDetails(t, string.Join(" · ", telling.Select(i => parts[i](t)).Where(p => !string.IsNullOrEmpty(p))) is { Length: > 0 } label ? label : null,
-                telling.Contains(2) ? null : app(t.QbittorrentInstanceId), !telling.Contains(1) && (same.Count == 1 || Differs(x => x.Category)), same.Count == 1 || Differs(TagsOf)))]);
+                !telling.Contains(0), telling.Contains(3) ? null : app(t.QbittorrentInstanceId), !telling.Contains(2) && (same.Count == 1 || Differs(x => x.Category)), same.Count == 1 || Differs(TagsOf)))]);
 
             int Different(List<int> by) => same.Select(t => string.Join('|', by.Select(i => parts[i](t)))).Distinct().Count();
             bool Differs(Func<TorrentRecord, string> of) => same.Select(of).Distinct().Count() > 1;
@@ -44,22 +44,25 @@ public sealed record TorrentRelease(string Name, string? Size, List<TorrentDetai
 public sealed class TorrentDetails
 {
     public TorrentRecord Torrent { get; }
-    /// <summary>What tells it apart from the others of its release, such as the folder of its tracker. Null when it is the only one.</summary>
+    /// <summary>What tells it apart from the others of its release, such as its tracker. Null when it is the only one.</summary>
     public string? Label { get; }
     /// <summary>What it does now.</summary>
     public string Activity { get; }
-    /// <summary>Where it belongs and since when.</summary>
+    /// <summary>Where it belongs.</summary>
     public string Origin { get; }
+    /// <summary>Since when, such as "added 2024-09-01".</summary>
+    public string? Added { get; }
     /// <summary>In the order to show them. <c>Long</c> for what needs a line of its own.</summary>
     public List<(string Label, string Value, bool Long)> More { get; }
 
-    internal TorrentDetails(TorrentRecord torrent, string? label, string? app, bool showCategory, bool showTags)
+    internal TorrentDetails(TorrentRecord torrent, string? label, bool showTracker, string? app, bool showCategory, bool showTags)
     {
         (Torrent, Label) = (torrent, label);
         var tags = TorrentRelease.TagsOf(torrent);
         Activity = Join(QbittorrentState.Label(torrent.State), torrent.HasTrackerError ? "tracker error" : null, $"ratio {(torrent.Ratio < 0 ? "∞" : torrent.Ratio.ToString("N2"))}",
             torrent.Uploaded > 0 ? $"{FormattingHelper.FormatSize(torrent.Uploaded)} uploaded" : "nothing uploaded");
-        Origin = Join(app, showCategory ? torrent.Category : null, showTags ? tags : null, DateOf(torrent.AddedOn) is { } added ? $"added {FormattingHelper.FormatDay(added)}" : null);
+        Origin = Join(showTracker ? torrent.Tracker : null, app, showCategory ? torrent.Category : null, showTags ? tags : null);
+        Added = DateOf(torrent.AddedOn) is { } added ? $"added {FormattingHelper.FormatDay(added)}" : null;
         More = [.. new[]
         {
             ("Category", showCategory ? null : torrent.Category, false),

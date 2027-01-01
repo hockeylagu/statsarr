@@ -42,7 +42,7 @@
                             <OpenInApp Href="@Links.Qbittorrent(torrent.Torrent)" App="qBittorrent" />
                         </div>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@torrent.Activity</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@torrent.Origin</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@torrent.Origin@if (torrent.Added != null) { @(torrent.Origin != "" ? " · " : "")<span style="white-space:nowrap">@torrent.Added</span> }</MudText>
                         @if (release.Torrents.Count == 1 && release.Size != null) { <MudText Typo="Typo.body2" Class="mud-text-secondary">@release.Size</MudText> }
                         <ShowMore About="@name">
                             @foreach (var (label, value, isLong) in torrent.More)

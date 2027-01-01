@@ -167,6 +167,7 @@ public class QbittorrentService : IQbittorrentService
                 record.Category = item.Category;
                 record.Tags = item.Tags;
                 record.ContentPath = item.ContentPath;
+                record.Tracker = item.TrackerHost ?? record.Tracker;
                 record.LastUpdated = now;
                 current.Add(record);
 

@@ -52,7 +52,7 @@ public sealed class QuickSync : IDisposable
     // Seeding torrents share a little more, and switch between sharing and waiting, all the time.
     private static bool Matters(PropertyEntry property) => (property.EntityEntry.Entity, property.Metadata.Name) switch
     {
-        (TorrentRecord, nameof(TorrentRecord.Ratio) or nameof(TorrentRecord.Uploaded)) => false,
+        (TorrentRecord, nameof(TorrentRecord.Ratio) or nameof(TorrentRecord.Uploaded) or nameof(TorrentRecord.Tracker)) => false,
         (TorrentRecord torrent, nameof(TorrentRecord.State)) =>
             new TorrentRecord { State = (string)property.OriginalValue!, CompletionOn = torrent.CompletionOn } is var before
             && (before.IsActive, before.IsFinished) != (torrent.IsActive, torrent.IsFinished),

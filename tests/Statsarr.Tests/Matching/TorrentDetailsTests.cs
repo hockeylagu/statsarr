@@ -6,10 +6,10 @@ namespace Statsarr.Tests.Matching;
 
 public class TorrentDetailsTests
 {
-    private static TorrentRecord Torrent(string hash, string name = "Show.S01", string folder = "/data/torrents/tv", string category = "tv", string tags = "", long uploaded = 0, long size = 1000, int app = 1) => new()
+    private static TorrentRecord Torrent(string hash, string name = "Show.S01", string folder = "/data/torrents/tv", string category = "tv", string tags = "", long uploaded = 0, long size = 1000, int app = 1, string? tracker = null) => new()
     {
         Hash = hash, Name = name, SavePath = folder, Category = category, Tags = tags, Uploaded = uploaded, Size = size, Ratio = 1.5, State = QbittorrentState.StalledUpload,
-        QbittorrentInstanceId = app, AddedOn = new DateTimeOffset(2024, 9, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), CompletionOn = -1
+        QbittorrentInstanceId = app, Tracker = tracker, AddedOn = new DateTimeOffset(2024, 9, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), CompletionOn = -1
     };
 
     private static List<TorrentRelease> Of(MatchedMediaEntry? entry, MatchedMediaEntry[] others, params TorrentRecord[] torrents) =>
@@ -24,7 +24,7 @@ public class TorrentDetailsTests
 
         Assert.Null(torrent.Label);
         Assert.Equal("Seeding · ratio 1.50 · 2.00\u00A0KiB uploaded", torrent.Activity);
-        Assert.Equal("main · tv · lts · added 2024-09-01", torrent.Origin);
+        Assert.Equal(("main · tv · lts", "added 2024-09-01"), (torrent.Origin, torrent.Added));
         // It never completed and downloaded nothing, so there is no line for either.
         Assert.Equal(["Size", "Folder", "Hash"], torrent.More.Select(l => l.Label));
     }
@@ -39,11 +39,38 @@ public class TorrentDetailsTests
     }
 
     [Fact]
+    public void TheTrackerIsSaidOnce()
+    {
+        Assert.Equal("one.example · main · tv", Of(null, [], Torrent("a", tracker: "one.example")).Single().Torrents.Single().Origin);
+
+        var different = Of(null, [], Torrent("a", folder: "/x/B", tracker: "one.example", uploaded: 1), Torrent("b", folder: "/x/C")).Single();
+        Assert.Equal(["one.example", "Unknown tracker"], Labels(different));
+        Assert.All(different.Torrents, t => Assert.Equal("main", t.Origin));
+
+        var same = Of(null, [], Torrent("a", folder: "/x/B", tracker: "one.example", uploaded: 1), Torrent("b", folder: "/x/C", tracker: "one.example")).Single();
+        Assert.Equal(["B", "C"], Labels(same));
+        Assert.All(same.Torrents, t => Assert.StartsWith("one.example · ", t.Origin));
+    }
+
+    [Theory]
+    [InlineData("https://tracker.one.example:443/PASSKEY/announce", null, "one.example")]
+    [InlineData("udp://two.example:80/announce", null, "two.example")]
+    [InlineData("https://tracker.example/announce", null, "tracker.example")]
+    [InlineData("https://PASSKEY.tracker.one.example/announce", null, "one.example")]
+    [InlineData("https://tracker.one.co.uk/announce", null, "one.co.uk")]
+    [InlineData("http://192.168.1.10:6969/announce", null, "192.168.1.10")]
+    [InlineData("", "magnet:?xt=urn:btih:a&dn=x&tr=https%3A%2F%2Fwww.one.example%2FPASSKEY%2Fannounce&tr=udp%3A%2F%2Ftwo.example", "one.example")]
+    [InlineData("** [DHT] **", "magnet:?xt=urn:btih:a", null)]
+    [InlineData(null, null, null)]
+    public void OnlyTheSiteOfATrackerIsKept(string? tracker, string? magnet, string? expected) =>
+        Assert.Equal(expected, new QbitTorrentItem { Tracker = tracker, MagnetUri = magnet }.TrackerHost);
+
+    [Fact]
     public void WhatCrossSeedsShareIsUnderMore()
     {
         var torrents = Of(null, [], Torrent("a", folder: "/x/B", tags: "cross-seed"), Torrent("b", folder: "/x/C", tags: "cross-seed")).Single().Torrents;
 
-        Assert.All(torrents, t => Assert.Equal("main · added 2024-09-01", t.Origin));
+        Assert.All(torrents, t => Assert.Equal("main", t.Origin));
         Assert.All(torrents, t => Assert.Equal(["tv", "cross-seed"], t.More.Take(2).Select(l => l.Value)));
     }
 
@@ -53,7 +80,7 @@ public class TorrentDetailsTests
         var torrent = Of(null, [], Torrent("a", tags: "cross-seed, issue")).Single().Torrents.Single();
 
         Assert.StartsWith("Seeding · tracker error · ", torrent.Activity);
-        Assert.Equal("main · tv · cross-seed · added 2024-09-01", torrent.Origin);
+        Assert.Equal("main · tv · cross-seed", torrent.Origin);
     }
 
     [Fact]

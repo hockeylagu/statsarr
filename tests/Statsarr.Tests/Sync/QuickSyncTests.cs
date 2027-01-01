@@ -168,6 +168,7 @@ public class QuickSyncTests : IDisposable
         Assert.Equal(DateTime.UnixEpoch, Stored().LastUpdated);
         Assert.False(await Save(t => (t.State, t.Ratio, t.Uploaded) = ("uploading", 2, 9)));
         Assert.Equal(("uploading", 2d), (Stored().State, Stored().Ratio));
+        Assert.False(await Save(t => t.Tracker = "one.example"));
         Assert.True(await Save(t => t.State = "stoppedUP"));
         Assert.True(await Save(t => t.Tags = "lts"));
         Assert.Null(QuickSync.Current);

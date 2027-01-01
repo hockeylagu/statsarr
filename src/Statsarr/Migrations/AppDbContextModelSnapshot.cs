@@ -1705,6 +1705,9 @@ namespace Statsarr.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Tracker")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Uploaded")
                         .HasColumnType("INTEGER");
 
