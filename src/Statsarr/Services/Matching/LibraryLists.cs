@@ -18,10 +18,10 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, MissingFiles 
 {
     /// <summary>Lists of files, which are not titles.</summary>
     public const string Copies = "copies", Unknown = "unknown-files", Recycled = "recycle-bin";
-    public const string Watched = "watched-next", Finished = "finished", Blocked = "blocked", Missing = "missing-files", Gone = "gone";
+    public const string Watched = "watched-next", Finished = "finished", Blocked = "blocked", Missing = "missing-files", Gone = "gone", DifferentIds = "different-ids";
 
     public static bool IsFiles(string? list) => list is Copies or Unknown or Recycled;
-    public static bool IsTitles(string? list) => list is Watched or Finished or Blocked or Missing or Gone;
+    public static bool IsTitles(string? list) => list is Watched or Finished or Blocked or Missing or Gone or DifferentIds;
 
     /// <param name="only">The one list that is needed, or all of them.</param>
     public async Task<DiskLists> LoadFilesAsync(string? only = null)
@@ -39,6 +39,7 @@ public class LibraryLists(IDbContextFactory<AppDbContext> factory, MissingFiles 
     {
         if (list == Missing) return [.. (await missing.LoadMissingAsync()).Where(m => m.Id > 0).Select(m => $"{(m.Episodes.Count == 0 ? "tmdb" : "tvdb")}:{m.Id}")];
         if (list == Gone) return [.. (await missing.LoadGoneAsync()).Select(g => g.Key).OfType<string>()];
+        if (list == DifferentIds) return [.. (await DifferentId.LoadAsync(factory)).Select(d => d.Key)];
 
         var skipped = TitleKeys.SkippedShows(await policies.GetPoliciesAsync(), DateOnly.FromDateTime(DateTime.Now)).Keys.ToHashSet();
         List<SonarrSeriesRecord> shows;

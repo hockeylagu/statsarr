@@ -30,6 +30,7 @@ A dashboard for your media server. Statsarr brings Plex, Radarr, Sonarr, qBittor
   - requests to approve and requests that failed, with a link to Seer
   - released movies and aired episodes that have no file
   - files that are gone from the disk but still in Plex, with **Empty Plex trash**
+  - titles that have another TMDB or TVDB ID in Plex than in Radarr or Sonarr, with links to both and to Plex, where you fix the match
 - **Library gaps:** downloads that aren't in your library, titles that Radarr or Sonarr has but Plex doesn't, and titles in Plex that they don't manage or that have no torrent.
 
 **Library**

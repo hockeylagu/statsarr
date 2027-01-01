@@ -22,7 +22,7 @@
                         @row.Name
                     }
                 </span>
-                <MudText Typo="Typo.body2" Color="@(row.NeedsLook ? Color.Warning : Color.Inherit)" Class="@($"activity-detail {(row.NeedsLook ? "" : "mud-text-secondary")}")" title="@row.Hint">@row.Detail</MudText>
+                <MudText Typo="Typo.body2" Color="@(row.NeedsLook ? Color.Warning : Color.Inherit)" Class="@($"activity-detail {(row.NeedsLook ? "" : "mud-text-secondary")}")" title="@row.Hint">@row.Detail@row.Links</MudText>
             </div>
         }
         <PanelMore Count="Rows.Count" Shown="Shown" Href="@Href" More="@More" @bind-Every="_all" />
@@ -31,7 +31,8 @@
 
 @code {
     /// <param name="Page">Its page in another app, instead of the one in Cleanup.</param>
-    public sealed record Row(string Name, string Detail, bool InLibrary = true, string? Key = null, string? Page = null, string? Hint = null, bool NeedsLook = false);
+    /// <param name="Links">Comes after the detail.</param>
+    public sealed record Row(string Name, string Detail, bool InLibrary = true, string? Key = null, string? Page = null, string? Hint = null, bool NeedsLook = false, RenderFragment? Links = null);
 
     private bool _all;
 

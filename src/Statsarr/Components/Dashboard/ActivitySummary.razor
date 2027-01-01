@@ -3,7 +3,7 @@
 @inject ILogger<ActivitySummary> Logger
 
 @* What was cleaned up counts for any period, or choosing a shorter one would take the buttons away. *@
-@if (Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Waiting.Count + Value.Downloads.Count + Cleaned.Count > 0)
+@if (Value.CanMeasure || Value.Requests != null || Value.Missing.Count > 0 || Value.Removed.Count + Value.Gone.Count + Value.Different.Count + Value.Waiting.Count + Value.Downloads.Count + Cleaned.Count > 0)
 {
     <MudPaper Class="pa-4 panel-card">
         <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
@@ -39,6 +39,13 @@
                 <MudItem xs="12" sm="@Width" md="@WideWidth">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">Not on disk, still in Plex</MudText>
                     <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@GoneFile.Summary(Value.Gone)</MudText>
+                </MudItem>
+            }
+            @if (Value.Different.Count > 0)
+            {
+                <MudItem xs="12" sm="@Width" md="@WideWidth">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Different IDs in Plex</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Color="Color.Warning">@FormattingHelper.Count(Value.Different.Count, "title")</MudText>
                 </MudItem>
             }
             @if (_new.Count > 0)
@@ -93,6 +100,7 @@
                     <ActivityList Title="Not on disk, still in Plex" Linked="true" Rows="_gone">
                         <Action><EmptyPlexTrash Files="Value.Gone" /></Action>
                     </ActivityList>
+                    <ActivityList Title="Different IDs in Plex" Linked="true" Rows="_different" />
                     <ActivityList Title="Recent downloads" Linked="true" Rows="_downloads" Href="matching?sort=updated" More="See all in Library" />
                     @if (Value.CanMeasure)
                     {
@@ -125,11 +133,11 @@
     // Four next to each other would be too narrow on a tablet.
     private int Width => Numbers > 3 ? 6 : 4;
     // Four in a row, unless that leaves only one or two for the next.
-    private int WideWidth => Numbers is 4 or > 6 ? 3 : 4;
-    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, _new.Count > 0, _replaced.Count > 0, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
+    private int WideWidth => Numbers is 4 or 7 or 8 ? 3 : 4;
+    private int Numbers => new[] { Value.Waiting.Count > 0, Value.Missing.Count > 0, Value.Gone.Count > 0, Value.Different.Count > 0, _new.Count > 0, _replaced.Count > 0, Value.CanMeasure, Value.Requests != null, _cleaned.Count > 0 }.Count(shown => shown);
 
     private bool _open, _loading, _loaded, _failed;
-    private List<ActivityList.Row> _downloads = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [];
+    private List<ActivityList.Row> _downloads = [], _watched = [], _viewers = [], _requests = [], _waiting = [], _missing = [], _gone = [], _different = [];
     private List<CleanedTitle> _cleaned = [];
     private List<Download> _new = [], _replaced = [];
     private Activity? _source;
@@ -154,6 +162,8 @@
 
     private static ActivityList.Row RowOf(DownloadedTitle d) => new(d.Title, $"{(d.What != null ? $"{d.What} · " : "")}{d.Why} · {FormattingHelper.FormatAgo(d.Latest)}", Key: d.Key, Hint: FormattingHelper.FormatDate(d.Latest));
 
+    private static RenderFragment IdsOf(DifferentId d) => @<text><OpenInApp Href="@d.InPlex.Url" Text="@d.InPlex.Id" /> in Plex · <OpenInApp Href="@d.InApp.Url" Text="@d.InApp.Id" /> in @d.InApp.Name</text>;
+
     private Task ToggleAsync()
     {
         _open = !_open;
@@ -177,6 +187,7 @@
             _gone = source.Gone.Select(g => new ActivityList.Row(g.Title,
                 g.What + (g.ReplacedAt is { } replaced ? $" · replaced {FormattingHelper.FormatAgo(replaced)}" : "") + (g.CopySeeds ? " · still seeding" : g.CopyFolder == null ? "" : $" · {(g.CopyBytes > 0 ? FormattingHelper.FormatSize(g.CopyBytes) : "copy")} left in {g.CopyFolder}"),
                 Key: g.Key, Hint: g.Copy)).ToList();
+            _different = source.Different.Select(d => new ActivityList.Row(d.Title, "", Key: d.Key, Page: d.Url, Links: IdsOf(d))).ToList();
             _loaded = true;
             _failed = false;
         }

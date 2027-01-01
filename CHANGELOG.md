@@ -15,6 +15,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - The details of a title say when it was requested, for which seasons, and whether the request is pending, declined or failed.
 - The watch history of a title says how long each play took. A phone leaves it out.
 - The details of a title say when Plex has another TMDB or TVDB ID than Radarr or Sonarr. Such a title isn't suggested for deletion.
+- **Activity** lists those titles under **Different IDs in Plex**, with a link to each ID and to Plex, where you fix the match. **Filters** in **Library** has the same list.
 - **Library** sorts on what was downloaded last, such as a new episode or a better file: with one click on **Updated**, which replaces **Added**, or on a phone with **Recently updated**. An icon beside the date says why a file was replaced, and a phone says it in words.
 - A file that is **Not on disk, still in Plex** says when it was replaced.
 

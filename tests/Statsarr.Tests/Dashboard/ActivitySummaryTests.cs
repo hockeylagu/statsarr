@@ -28,7 +28,7 @@ public class ActivitySummaryTests
         var none = new Usage(0, 0, 0, 0, 0);
         var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(ActivitySummary.Value)] = new Activity(none, none, null, false, [], [], [], [], []),
+            [nameof(ActivitySummary.Value)] = new Activity(none, none, null, false, [], [], [], [], [], []),
             [nameof(ActivitySummary.Cleaned)] = cleaned ? new List<CleanedTitle> { new("tmdb:1", "Up", 0, null, DateTime.UtcNow.AddDays(-20), 100, CleanedState.Freed) } : [],
             [nameof(ActivitySummary.Days)] = days
         });

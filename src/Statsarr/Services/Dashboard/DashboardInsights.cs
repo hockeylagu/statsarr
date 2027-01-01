@@ -6,8 +6,8 @@ using Statsarr.Models;
 namespace Statsarr.Services;
 
 public record Usage(int FirstWatched, int NewWatched, int Watched, int Known, int Unknown);
-public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Download> Downloads);
-public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<WaitingRequest> Waiting, List<Download> Downloads);
+public record Activity(Usage Movies, Usage Episodes, Requests? Requests, bool CanMeasure, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<DifferentId> Different, List<WaitingRequest> Waiting, List<Download> Downloads);
+public record ActivitySnapshot(List<LibraryItem> Movies, List<LibraryItem> Episodes, ILookup<string, TautulliHistoryRecord> Plays, IReadOnlyDictionary<int, Requests>? Requests, bool CanMeasure, DateTime LoadedAtUtc, List<MissingFile> Missing, List<RemovedTitle> Removed, List<GoneFile> Gone, List<DifferentId> Different, List<WaitingRequest> Waiting, List<Download> Downloads);
 public record ActivityTitle(string Title, int Items, int Viewers, DateTime Latest, string? Key = null);
 public record ActivityViewer(string User, int Plays, TimeSpan Time);
 public record ActivityDetails(List<ActivityTitle> Watched, List<ActivityViewer> Viewers, List<ActivityRequest> Requests);
@@ -31,6 +31,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
         var missingTask = Task.Run(missing.LoadMissingAsync);
         var removedTask = Task.Run(missing.LoadRemovedAsync);
         var goneTask = Task.Run(missing.LoadGoneAsync);
+        var differentTask = Task.Run(LoadDifferentIdsAsync);
         var waitingTask = Task.Run(requests.LoadWaitingAsync);
         var downloadsTask = Task.Run(async () =>
         {
@@ -99,8 +100,10 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             byPeriod = Periods.ToDictionary(days => days, days => RequestInsights.Summarize(
                 RequestedWithin(records, now, days), mappings, movies, episodes, plays, coverage, canMeasure, tvCurrent, states));
         }
-        return new(movies, episodes, plays, byPeriod, canMeasure, now, await missingTask, await removedTask, await goneTask, await waitingTask, await downloadsTask);
+        return new(movies, episodes, plays, byPeriod, canMeasure, now, await missingTask, await removedTask, await goneTask, await differentTask, await waitingTask, await downloadsTask);
     }
+
+    public Task<List<DifferentId>> LoadDifferentIdsAsync() => DifferentId.LoadAsync(factory);
 
     public static Activity BuildActivity(ActivitySnapshot snapshot, int days) =>
         new(Summarize(snapshot.Movies, snapshot.Plays, snapshot.LoadedAtUtc, days, snapshot.CanMeasure),
@@ -110,6 +113,7 @@ public class DashboardInsights(IDbContextFactory<AppDbContext> factory, IService
             snapshot.Missing,
             snapshot.Removed,
             snapshot.Gone,
+            snapshot.Different,
             snapshot.Waiting,
             [.. snapshot.Downloads.Where(d => d.Date >= snapshot.LoadedAtUtc.AddDays(-days))]);
 

@@ -4,7 +4,12 @@ namespace Statsarr.Models;
 
 /// <summary>The number of a title on a site, with its page there.</summary>
 /// <param name="Name">The site, and also the app that has this number when another app has a different one.</param>
-public sealed record SiteId(string Name, string Id, string Url);
+public sealed record SiteId(string Name, string Id, string Url)
+{
+    // Movies and shows are numbered apart.
+    public static SiteId Tmdb(string name, int id, bool isMovie) => new(name, $"{id}", $"https://www.themoviedb.org/{(isMovie ? "movie" : "tv")}/{id}");
+    public static SiteId Tvdb(string name, int id, bool isMovie) => new(name, $"{id}", $"https://www.thetvdb.com/dereferrer/{(isMovie ? "movie" : "series")}/{id}");
+}
 
 /// <summary>What linked the apps of a title and what it is called elsewhere, in words.</summary>
 /// <param name="Links">Two apps and what they have in common, such as "Plex and Radarr" and "Same file name".</param>
@@ -23,25 +28,20 @@ public sealed record MatchDetails(List<(string Apps, string By)> Links, List<Sit
 
         var series = entry.AllSeries.FirstOrDefault();
         var (movie, request) = (entry.PlexMovie, entry.SeerRequest);
-        // Movies and shows are numbered apart.
         var isMovie = movie != null || entry.RadarrMovie != null || request?.MediaType == "movie";
-        var tmdb = IdsOf("TMDB", $"https://www.themoviedb.org/{(isMovie ? "movie" : "tv")}/", movie?.TmdbId ?? show?.TmdbId, "Radarr", entry.RadarrMovie?.TmdbId, request?.TmdbId);
-        var tvdb = IdsOf("TVDB", $"https://www.thetvdb.com/dereferrer/{(isMovie ? "movie" : "series")}/", entry.PlexShowTvdbId ?? show?.TvdbId, "Sonarr", series?.TvdbId, request?.TvdbId);
+        var tmdb = IdsOf("TMDB", (name, id) => SiteId.Tmdb(name, id, isMovie), movie?.TmdbId ?? show?.TmdbId, "Radarr", entry.RadarrMovie?.TmdbId, request?.TmdbId);
+        var tvdb = IdsOf("TVDB", (name, id) => SiteId.Tvdb(name, id, isMovie), entry.PlexShowTvdbId ?? show?.TvdbId, "Sonarr", series?.TvdbId, request?.TvdbId);
         List<SiteId> imdb = (movie?.ImdbId ?? show?.ImdbId) is { Length: > 0 } id ? [new("IMDb", id, $"https://www.imdb.com/title/{Uri.EscapeDataString(id)}/")] : [];
         return new(links, [.. tmdb, .. tvdb, .. imdb], tmdb.Count > 1 ? "TMDB" : tvdb.Count > 1 ? "TVDB" : null);
     }
 
     /// <summary>One, or two when Plex has another one than the app.</summary>
-    private static List<SiteId> IdsOf(string site, string page, int? inPlex, string app, int? inApp, int? inRequest)
-    {
-        return (Positive(inPlex), Positive(inApp)) switch
+    private static List<SiteId> IdsOf(string site, Func<string, int, SiteId> idOf, int? inPlex, string app, int? inApp, int? inRequest) =>
+        (Positive(inPlex), Positive(inApp)) switch
         {
-            ({ } plex, { } other) when plex != other => [Id($"{site} in Plex", plex), Id($"{site} in {app}", other)],
-            var (plex, other) => (plex ?? other ?? Positive(inRequest)) is { } id ? [Id(site, id)] : []
+            ({ } plex, { } other) when plex != other => [idOf($"{site} in Plex", plex), idOf($"{site} in {app}", other)],
+            var (plex, other) => (plex ?? other ?? Positive(inRequest)) is { } id ? [idOf(site, id)] : []
         };
-
-        SiteId Id(string name, int id) => new(name, $"{id}", $"{page}{id}");
-    }
 
     // The apps use 0 for none.
     private static int? Positive(int? id) => id > 0 ? id : null;
