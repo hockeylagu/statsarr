@@ -39,6 +39,8 @@ public static partial class RecordFields
         (SeerRequestRecord, "Status", int status) => SeerRequestRecord.StatusText(status),
         (_, "Size" or "Downloaded" or "Uploaded", long bytes) => FormattingHelper.FormatSize(bytes),
         (PlexMovieFileRecord or PlexEpisodeFileRecord, "Duration", long ms) => ms > 0 ? $"{Math.Max(1, Math.Round(ms / 60_000d)):N0} min" : "—",
+        // qBittorrent counts seconds, and has 0 or less for what did not happen yet.
+        (TorrentRecord, "AddedOn" or "CompletionOn", long seconds) => seconds > 0 ? FormattingHelper.FormatDate(DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime) : "—",
         (_, _, DateTime date) => FormattingHelper.FormatDate(date),
         (_, _, bool flag) => flag ? "Yes" : "No",
         _ => value.ToString() ?? "—"

@@ -1,16 +1,41 @@
+@using Statsarr.Data
 @using Statsarr.Services
-@* Each torrent on its own line, with what tells cross-seeds of the same name apart. *@
+@* Each torrent on its own line, with what tells cross-seeds of the same name apart. A line opens to everything qBittorrent says about it. *@
 @foreach (var torrent in Torrents)
 {
-    <div class="d-flex align-center gap-2 py-1">
-        <div class="flex-grow-1" style="min-width:0">
-            <MudText Typo="Typo.body2" Class="break-any">@torrent.Name</MudText>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary">@torrent.Detail</MudText>
+    var (link, id, open) = (Links.TorrentLink(torrent), $"torrent-{torrent.Id}", _opened.GetValueOrDefault(torrent.Id));
+    <div @key="torrent.Id">
+        <div class="panel-row py-1">
+            <div class="flex-grow-1" style="min-width:0">
+                <MudButton Variant="Variant.Text" Class="panel-toggle break-any" Ripple="false" OnClick="() => _opened[torrent.Id] = !open" aria-expanded="@(open ? "true" : "false")" aria-controls="@id"
+                           EndIcon="@(open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)">@link.Name</MudButton>
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@link.Detail</MudText>
+            </div>
+            <OpenInApp Href="@link.Url" App="qBittorrent" />
         </div>
-        <OpenInApp Href="@torrent.Url" App="qBittorrent" />
+        <MudCollapse Expanded="open" id="@id">
+            @* Nothing is drawn before someone opens it, because a show can have hundreds. *@
+            @if (_opened.ContainsKey(torrent.Id))
+            {
+                <div class="pb-3">
+                    <PropertyTable Object="torrent" />
+                    @if (Files[torrent.Hash].ToList() is [var file, ..] files)
+                    {
+                        <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@(files.Count == 1 ? "File" : $"File, one of {files.Count:N0}")</MudText>
+                        <PropertyTable Object="file" />
+                    }
+                </div>
+            }
+        </MudCollapse>
     </div>
 }
 
 @code {
-    [Parameter, EditorRequired] public IReadOnlyCollection<TorrentLink> Torrents { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyCollection<TorrentRecord> Torrents { get; set; } = [];
+    /// <summary>The files of the title, by the hash of their torrent.</summary>
+    [Parameter, EditorRequired] public ILookup<string, TorrentFileRecord> Files { get; set; } = null!;
+    [Parameter, EditorRequired] public AppLinks Links { get; set; } = null!;
+
+    /// <summary>The ones that were opened, and whether they still are.</summary>
+    private readonly Dictionary<int, bool> _opened = [];
 }

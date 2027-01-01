@@ -78,6 +78,19 @@ public class FileOriginsTests : IDisposable
         var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]);
 
         // Without a name in Tautulli it is the one of Seer, and only for the season that was asked for.
-        Assert.Equal([("Season 2 · 1 episode", "Requested by bob"), ("Season 1 · 2 episodes", null)], origins.Select(o => (o.What, o.Who)));
+        Assert.Equal([("Season 2 · Episode 1", "Requested by bob"), ("Season 1 · Episodes 1–2", null)], origins.Select(o => (o.What, o.Who)));
+    }
+
+    [Fact]
+    public async Task AnEpisodeWithoutADownloadIsListedToo()
+    {
+        var episodes = new[] { 1, 2, 3 }.Select(n => new SonarrEpisodeRecord { SonarrEpisodeId = n, SeasonNumber = 1, EpisodeNumber = n, Title = "x", FileId = n }).ToList();
+        var series = new SonarrSeriesRecord { SonarrSeriesId = 1, Title = "Show", TvdbId = 7, EpisodeRecords = episodes };
+        Save(new SonarrInstance { Name = "sonarr", Url = "http://sonarr", ApiKey = "key", SeriesRecords = [series], HistoryRecords =
+            [new() { SonarrHistoryId = 1, EpisodeRecord = episodes[1], EventType = ArrHistory.Imported, Quality = "WEBDL-1080p", FileId = 2, Date = Day }] });
+
+        var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]);
+
+        Assert.Equal([("Episodes 1, 3", null, null), ("Episode 2", DownloadReason.New, Day)], origins.Select(o => (o.What, o.Reason, o.Latest)));
     }
 }

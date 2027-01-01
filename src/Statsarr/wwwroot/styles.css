@@ -871,7 +871,7 @@ h1:focus {
 }
 
 /* The icon starts where the text above it does. */
-.details-panel .mud-expand-panel-content .mud-button-text {
+.details-panel .mud-expand-panel-content .mud-button-text:not(.panel-toggle) {
     margin-inline-start: -4px;
 }
 

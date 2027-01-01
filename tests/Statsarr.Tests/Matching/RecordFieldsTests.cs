@@ -30,6 +30,21 @@ public class RecordFieldsTests
     }
 
     [Fact]
+    public void Of_SaysWhenATorrentWasAdded()
+    {
+        var added = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var fields = RecordFields.Of(new TorrentRecord { AddedOn = new DateTimeOffset(added).ToUnixTimeSeconds(), CompletionOn = -1 }).ToDictionary(f => f.Label, f => f.Value);
+
+        Assert.Equal((FormattingHelper.FormatDate(added), "—"), (fields["Added on"], fields["Completion on"]));
+    }
+
+    [Theory]
+    [InlineData("Episode 5", 5)]
+    [InlineData("Episodes 1, 3", 3, 1)]
+    [InlineData("Episodes 1–3, 5", 1, 2, 3, 5, 5)]
+    public void Episodes_JoinsNumbersInARow(string text, params int[] numbers) => Assert.Equal(text, FormattingHelper.Episodes(numbers));
+
+    [Fact]
     public void Files_HaveACountAndAQuality()
     {
         MatchedMediaEntry File(string path) => new() { FileName = path, PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = path } };

@@ -104,21 +104,19 @@
         {
             <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">Downloaded</MudText>
+                @* A season can come from more than one download. *@
                 @foreach (var origin in _origins)
                 {
-                    @* A season can come from more than one download. *@
-                    if (_origins.Count > 1)
-                    {
-                        <MudText Typo="Typo.body2" Class="mt-2">@origin.What</MudText>
-                    }
-                    @foreach (var (label, value) in new (string, string?)[] { ("Reason", Download.TextOf(origin.Reason)), ("Chosen", origin.Who), ("From", origin.Where), ("Date", FormattingHelper.FormatDate(origin.Latest)) })
-                    {
-                        if (value == null) continue;
-                        <div class="d-flex justify-space-between gap-4 py-1">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@label</MudText>
-                            <MudText Typo="Typo.body2" Align="Align.End">@value</MudText>
+                    <div class="py-1">
+                        <div class="d-flex flex-wrap justify-space-between gap-x-4">
+                            <MudText Typo="Typo.body2">@origin.What</MudText>
+                            <MudText Typo="Typo.body2" Class="@(origin.Reason == null ? "mud-text-secondary" : "")">@(origin is { Reason: { } reason, Latest: { } latest } ? $"{Download.TextOf(reason)} · {FormattingHelper.FormatDate(latest)}" : "Not in the history")</MudText>
                         </div>
-                    }
+                        @if (string.Join(" · ", new[] { origin.Who, origin.Where }.OfType<string>()) is { Length: > 0 } from)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@from</MudText>
+                        }
+                    </div>
                 }
             </MudPaper>
         }
@@ -356,12 +354,14 @@
 
         if (Entry.Torrent != null || Entry.TorrentFile != null)
         {
-            var others = AppLinks.Torrents(Entry.GroupedEntries.Append(Entry)).Where(t => t.Hash != Entry.Torrent?.Hash).ToList();
-            yield return new PanelSection("qBittorrent", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile,
-                "Torrent", $"File{oneOf}", others.Count == 0 || _links is not { } links ? null : @<text>
-                    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">@(others.Count == 1 ? "Other torrent" : $"{others.Count:N0} other torrents")</MudText>
-                    <TorrentList Torrents="others.Select(links.TorrentLink).ToList()" />
-                </text>);
+            var torrents = AppLinks.Torrents(Entry.GroupedEntries.Append(Entry));
+            var files = Entry.GroupedEntries.Append(Entry).Select(e => e.TorrentFile).OfType<TorrentFileRecord>().DistinctBy(f => f.Id).ToLookup(f => f.TorrentHash, StringComparer.OrdinalIgnoreCase);
+            yield return torrents.Count > 1 && _links is { } links
+                ? new PanelSection("qBittorrent", ServiceIcons.QBittorrent, CustomContent: @<text>
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">@($"{torrents.Count:N0} torrents")</MudText>
+                    <TorrentList Torrents="torrents" Files="files" Links="links" />
+                </text>)
+                : new PanelSection("qBittorrent", ServiceIcons.QBittorrent, Entry.Torrent, Entry.TorrentFile, "Torrent", $"File{oneOf}");
         }
     }
 }
