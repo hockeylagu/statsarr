@@ -5,6 +5,7 @@
 @inject IRetentionPolicyService RetentionPolicyService
 @inject AppLinkService AppLinkService
 @inject NextSeasons NextSeasons
+@inject FileOrigins FileOrigins
 @inject ISnackbar Snackbar
 @inject ILogger<ModelViewerPanel> Logger
 
@@ -99,6 +100,29 @@
             <WatchedBy Progress="@WatchProgress.For(Seasons.Count > 0 ? Seasons : [Entry])" Dropped="Entry.IsDropped" Request="Entry.SeerRequest" OnOpen="() => OnHistoryClick.InvokeAsync(Entry)" />
         }
 
+        @if (_origins.Count > 0)
+        {
+            <MudPaper Elevation="0" Class="pa-4 mb-3" Outlined="true">
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Downloaded</MudText>
+                @foreach (var origin in _origins)
+                {
+                    @* A season can come from more than one download. *@
+                    if (_origins.Count > 1)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-2">@origin.What</MudText>
+                    }
+                    @foreach (var (label, value) in new (string, string?)[] { ("Reason", Download.TextOf(origin.Reason)), ("Chosen", origin.Who), ("From", origin.Where), ("Date", FormattingHelper.FormatDate(origin.Latest)) })
+                    {
+                        if (value == null) continue;
+                        <div class="d-flex justify-space-between gap-4 py-1">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@label</MudText>
+                            <MudText Typo="Typo.body2" Align="Align.End">@value</MudText>
+                        </div>
+                    }
+                }
+            </MudPaper>
+        }
+
         <MudExpansionPanels MultiExpansion="true">
             <MudExpansionPanel Expanded="true">
                 <TitleContent>
@@ -189,6 +213,7 @@
     [Parameter] public EventCallback OnFixed { get; set; }
 
     private AppLinks? _links;
+    private List<FileOrigin> _origins = [];
     private MatchedMediaEntry? _lastEntry;
     private Verdict _verdict = null!;
     private NextSeason? _next;
@@ -207,13 +232,15 @@
     {
         if (ReferenceEquals(Entry, _lastEntry)) return;
         // The same title after a change keeps its buttons until the new ones are known.
-        if (Entry?.FileName != _lastEntry?.FileName) _scope = null;
+        if (Entry?.FileName != _lastEntry?.FileName) (_scope, _origins) = (null, []);
         var entry = _lastEntry = Entry;
         if (entry == null) return;
         List<MatchedMediaEntry> rows = Seasons.Count > 0 ? Seasons : [entry];
         var policies = await RetentionPolicyService.GetPoliciesAsync();
         var next = await NextSeasons.LoadNextSeasonAsync(rows);
+        var origins = await FileOrigins.LoadAsync([entry]);
         if (!ReferenceEquals(entry, _lastEntry)) return;
+        _origins = origins;
         _next = next;
         _series = _next?.Series ?? entry.SonarrSeries ?? entry.SonarrEpisode?.Series;
         _scope = DecisionScope.For(entry, rows, policies);

@@ -56,6 +56,8 @@ public class DownloadsTests : IDisposable
             Radarr("radarr-4k", Movie(ArrHistory.Imported, "Remux-2160p", 2)));
 
         Assert.Equal("1 movie", Download.Summary(downloads));
+        using var db = _factory.CreateDbContext();
+        Assert.Equal(new() { ["tmdb:1"] = Now.AddDays(-2) }, await Download.LatestAsync(db));
         Assert.Equal([("4K REMUX", "new · added by hand"), ("1080p", "new")], DownloadedTitle.From(downloads).Select(t => (t.What, t.Why)));
     }
 
@@ -82,5 +84,7 @@ public class DownloadsTests : IDisposable
 
         Assert.Equal([("1 episode", "new"), ("2 episodes", "season pack")], DownloadedTitle.From(downloads).Select(t => (t.What, t.Why)).Order());
         Assert.Equal("3 episodes", Download.Summary(downloads));
+        using var db = _factory.CreateDbContext();
+        Assert.Equal(new() { ["tvdb:7"] = Now.AddDays(-1) }, await Download.LatestAsync(db));
     }
 }

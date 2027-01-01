@@ -10,10 +10,12 @@ public sealed partial class SqliteMatchStore
     {
         List<TitleRecord> titles;
         MovieNames names;
+        Dictionary<string, DateTime> downloads;
         using (var db = await factory.CreateDbContextAsync(ct))
         {
             titles = await db.Titles.AsNoTracking().Include(t => t.Score).OrderBy(t => t.SortOrder).ToListAsync(ct);
             names = await MovieNames.LoadAsync(db, ct);
+            downloads = await Download.LatestAsync(db, ct);
         }
         if (titles.Count == 0) return [];
 
@@ -42,6 +44,7 @@ public sealed partial class SqliteMatchStore
                 Id = title.Id,
                 FileName = title.FileName,
                 Status = title.Status,
+                LastDownload = downloads.TryGetValue(title.StableKey, out var downloaded) ? downloaded : null,
                 MatchConfidence = title.MatchConfidence,
                 IsSeasonGroup = title.IsSeasonGroup,
                 IsTorrentGroup = title.IsTorrentGroup,

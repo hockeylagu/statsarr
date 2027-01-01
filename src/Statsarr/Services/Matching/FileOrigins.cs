@@ -12,29 +12,34 @@ public enum DownloadChoice { Unknown, Automatic, SearchedByHand, PickedByHand, A
 /// <param name="What">The quality of a movie, or the season with its episodes.</param>
 /// <param name="Where">The indexer, or the qBittorrent that someone added it to.</param>
 /// <param name="RequestedBy">Who asked for it in Seer before it was there.</param>
-public record FileOrigin(string What, DownloadReason Reason, DownloadChoice Choice, string? Where, string? RequestedBy, DateTime Latest)
+/// <param name="MovieId">The movie in Radarr, which has one file. Null for a season.</param>
+public record FileOrigin(string What, DownloadReason Reason, DownloadChoice Choice, string? Where, string? RequestedBy, DateTime Latest, int? MovieId = null, int? Season = null)
 {
-    /// <summary>Such as "new · requested by Alice · Indexer".</summary>
-    public string Text => string.Join(" · ", new[]
+    /// <summary>Such as "repack · 2 days ago".</summary>
+    public string Short => $"{Download.TextOf(Reason)} · {FormattingHelper.FormatAgo(Latest)}";
+
+    /// <summary>Such as "Requested by Alice, picked by hand". Null when nothing says it.</summary>
+    public string? Who => (RequestedBy, Choice) switch
     {
-        Download.TextOf(Reason),
-        RequestedBy == null ? null : $"requested by {RequestedBy}",
-        Choice switch
-        {
-            DownloadChoice.Automatic => RequestedBy == null ? "automatic" : null,
-            DownloadChoice.SearchedByHand => "searched by hand",
-            DownloadChoice.PickedByHand => "picked by hand",
-            DownloadChoice.AddedByHand => "added by hand",
-            _ => null
-        },
-        Where
-    }.OfType<string>());
+        (null, DownloadChoice.Automatic) => "Automatic",
+        (null, DownloadChoice.SearchedByHand) => "Searched by hand",
+        (null, DownloadChoice.PickedByHand) => "Picked by hand",
+        (null, DownloadChoice.AddedByHand) => "Added by hand",
+        (null, _) => null,
+        (_, DownloadChoice.SearchedByHand) => $"Requested by {RequestedBy}, searched by hand",
+        (_, DownloadChoice.PickedByHand) => $"Requested by {RequestedBy}, picked by hand",
+        (_, DownloadChoice.AddedByHand) => $"Requested by {RequestedBy}, added by hand",
+        _ => $"Requested by {RequestedBy}"
+    };
+
+    /// <summary>Whether it is about the file of this movie, or about this season.</summary>
+    public bool IsOf(MatchedMediaEntry row) => MovieId is { } movie ? row.GroupedEntries.Append(row).Any(e => e.RadarrMovie?.Id == movie) : Season == TitleRow.SeasonOf(row);
 }
 
 /// <summary>Finds the download of each file that is there now, in the history of Radarr and Sonarr.</summary>
 public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingService users)
 {
-    /// <summary>The newest download or season first. Files with the same answer are one line.</summary>
+    /// <summary>The newest download or season first. Episodes of a season with the same answer are one line.</summary>
     public async Task<List<FileOrigin>> LoadAsync(IReadOnlyCollection<MatchedMediaEntry> rows)
     {
         var entries = rows.SelectMany(r => r.GroupedEntries.Append(r)).ToList();
@@ -57,12 +62,11 @@ public class FileOrigins(IDbContextFactory<AppDbContext> factory, IUserMappingSe
         return
         [
             .. Current(movieHistory, h => h.RadarrMovieRecordId!.Value, id => movies[id].FileId)
-                .Select(i => (What: MediaQuality.OfFile(i.Import.Quality!), From: Of(i, null), i.Import.Date))
-                .GroupBy(f => (f.What, f.From)).Select(g => Line(g.Key.What, g.Key.From, g.Max(f => f.Date))).OrderByDescending(o => o.Latest),
+                .Select(i => Line(MediaQuality.OfFile(i.Import.Quality!), Of(i, null), i.Import.Date) with { MovieId = i.Import.RadarrMovieRecordId }).OrderByDescending(o => o.Latest),
             .. Current(episodeHistory, h => h.SonarrEpisodeRecordId!.Value, id => episodes[id].FileId)
                 .Select(i => (Episode: episodes[i.Import.SonarrEpisodeRecordId!.Value], From: Of(i, episodes[i.Import.SonarrEpisodeRecordId!.Value].SeasonNumber), i.Import.Date))
                 .GroupBy(f => (f.Episode.SeasonNumber, f.From)).OrderByDescending(g => g.Key.SeasonNumber).ThenByDescending(g => g.Max(f => f.Date))
-                .Select(g => Line($"{(g.Key.SeasonNumber == 0 ? "Specials" : $"Season {g.Key.SeasonNumber}")} · {FormattingHelper.Count(g.DistinctBy(f => f.Episode.EpisodeNumber).Count(), "episode")}", g.Key.From, g.Max(f => f.Date)))
+                .Select(g => Line($"{(g.Key.SeasonNumber == 0 ? "Specials" : $"Season {g.Key.SeasonNumber}")} · {FormattingHelper.Count(g.DistinctBy(f => f.Episode.EpisodeNumber).Count(), "episode")}", g.Key.From, g.Max(f => f.Date)) with { Season = g.Key.SeasonNumber })
         ];
 
         static FileOrigin Line(string what, (DownloadReason Reason, DownloadChoice Choice, string? Where, string? RequestedBy) from, DateTime latest) =>

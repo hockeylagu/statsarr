@@ -19,6 +19,10 @@ public sealed class LibraryTitle : TitleInfo
     public IReadOnlyCollection<TorrentRecord> FileTorrents { get; init; } = [];
     public IReadOnlyCollection<SonarrSeriesRecord> FileSeries { get; set; } = [];
     public int FileCount { get; }
+    /// <summary>When Radarr or Sonarr last downloaded something of it: a new episode, or a better file.</summary>
+    public DateTime? LastDownload { get; set; }
+    /// <summary>When its newest file came. One that no download is known of has the date it was added.</summary>
+    public DateTime? UpdatedDate => TotalSize > 0 ? LastDownload ?? AddedDate : null;
 
     public LibraryTitle() { }
 
@@ -47,6 +51,7 @@ public sealed class LibraryTitle : TitleInfo
         _stableKey = all[0].StableKey;
         _totalSize = all.Sum(p => p.TotalSize);
         _addedDate = all.Max(p => p.AddedDate);
+        LastDownload = all.Max(p => p.LastDownload);
         _isSeeding = all.Any(p => p.IsSeeding);
         _isDownloaded = all.Any(p => p.IsDownloaded);
         _hasFile = all.Any(p => p.HasFile);

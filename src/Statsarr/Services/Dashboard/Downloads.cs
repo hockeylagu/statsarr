@@ -47,6 +47,16 @@ public record Download(string Title, string? Key, string Item, bool IsMovie, Dow
             .OrderByDescending(d => d.Date).ToList();
     }
 
+    /// <summary>When each title last got a file from Radarr or Sonarr, by its key.</summary>
+    public static async Task<Dictionary<string, DateTime>> LatestAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var movies = await db.RadarrHistoryRecords.Where(h => h.EventType == ArrHistory.Imported && h.RadarrMovieRecord!.TmdbId > 0)
+            .GroupBy(h => h.RadarrMovieRecord!.TmdbId).Select(g => new { g.Key, Date = g.Max(h => h.Date) }).ToListAsync(ct);
+        var shows = await db.SonarrHistoryRecords.Where(h => h.EventType == ArrHistory.Imported && h.EpisodeRecord!.Series!.TvdbId > 0)
+            .GroupBy(h => h.EpisodeRecord!.Series!.TvdbId).Select(g => new { g.Key, Date = g.Max(h => h.Date) }).ToListAsync(ct);
+        return movies.Select(m => ($"tmdb:{m.Key}", m.Date)).Concat(shows.Select(s => ($"tvdb:{s.Key}", s.Date))).ToDictionary(t => t.Item1, t => t.Date);
+    }
+
     private static readonly TimeSpan Apart = TimeSpan.FromMinutes(1);
 
     /// <summary>The imports in a history, and why: the file that each one replaced was deleted beside it.</summary>

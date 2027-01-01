@@ -30,13 +30,13 @@ public class FileOriginsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Rss", 0, "new · requested by Alice · Indexer")]
+    [InlineData("Rss", 0, "Requested by Alice")]
     // Someone who asked for it later is not why it is here.
-    [InlineData("Search", 9, "new · automatic · Indexer")]
-    [InlineData("UserInvokedSearch", 9, "new · searched by hand · Indexer")]
-    [InlineData("InteractiveSearch", 0, "new · requested by Alice · picked by hand · Indexer")]
-    [InlineData(null, 9, "new · Indexer")]
-    public async Task SaysWhereAMovieCameFromAndWhoWantedIt(string? source, int requested, string text)
+    [InlineData("Search", 9, "Automatic")]
+    [InlineData("UserInvokedSearch", 9, "Searched by hand")]
+    [InlineData("InteractiveSearch", 0, "Requested by Alice, picked by hand")]
+    [InlineData(null, 9, null)]
+    public async Task SaysWhereAMovieCameFromAndWhoWantedIt(string? source, int requested, string? who)
     {
         var movie = new RadarrMovieRecord { RadarrMovieId = 1, Title = "Up", TmdbId = 1, FileId = 5 };
         Save(new RadarrInstance { Name = "radarr", Url = "http://radarr", ApiKey = "key", MovieRecords = [movie], HistoryRecords =
@@ -48,9 +48,12 @@ public class FileOriginsTests : IDisposable
             ] },
             new SeerRequestRecord { ExternalId = 1, MediaType = "movie", TmdbId = 1, RequestedByUsername = "alice", CreatedAt = Day.AddDays(requested) });
 
-        var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie }));
+        var row = new MatchedMediaEntry { RadarrMovie = movie };
+        var origin = Assert.Single(await LoadAsync(row));
 
-        Assert.Equal(("4K", text), (origin.What, origin.Text));
+        Assert.Equal(("4K", DownloadReason.New, who, "Indexer"), (origin.What, origin.Reason, origin.Who, origin.Where));
+        Assert.True(origin.IsOf(row));
+        Assert.False(origin.IsOf(new MatchedMediaEntry { RadarrMovie = new() { Id = movie.Id + 1, Title = "Up" } }));
     }
 
     [Fact]
@@ -63,7 +66,7 @@ public class FileOriginsTests : IDisposable
 
         var origin = Assert.Single(await LoadAsync(new MatchedMediaEntry { RadarrMovie = movie, TorrentFile = new() { Name = "Up/up.mkv" }, Torrent = new() { Hash = "H", QbittorrentInstanceId = 2 } }));
 
-        Assert.Equal("new · added by hand · qBittorrent vpn", origin.Text);
+        Assert.Equal(("Added by hand", "qBittorrent vpn"), (origin.Who, origin.Where));
     }
 
     [Fact]
@@ -78,6 +81,6 @@ public class FileOriginsTests : IDisposable
         var origins = await LoadAsync([.. episodes.Select(e => new MatchedMediaEntry { SonarrSeries = series, SonarrEpisode = e })]);
 
         // Without a name in Tautulli it is the one of Seer, and only for the season that was asked for.
-        Assert.Equal([("Season 2 · 1 episode", "new · requested by bob · added by hand"), ("Season 1 · 2 episodes", "new · added by hand")], origins.Select(o => (o.What, o.Text)));
+        Assert.Equal([("Season 2 · 1 episode", 2, "Requested by bob, added by hand"), ("Season 1 · 2 episodes", 1, "Added by hand")], origins.Select(o => (o.What, o.Season, o.Who)));
     }
 }

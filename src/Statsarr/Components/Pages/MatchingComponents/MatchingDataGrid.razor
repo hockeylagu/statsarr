@@ -145,7 +145,7 @@ else
             <PropertyColumn Property="x => x.TotalSize" Title="Size" Resizable="true" CellClass="cell-size" CellStyle="white-space:nowrap">
                 <CellTemplate>
                     <MudText Typo="Typo.body2">@FormattingHelper.FormatSize(context.Item.TotalSize)@* Phones have no column for the date that the rows are sorted on. *@
-                        @if (_sort?.Column == "Added" && context.Item.AddedDate is { } added) { <span class="d-sm-none"> · added @FormattingHelper.FormatAgo(added)</span> }
+                        @if (_sort?.Column == "Updated" && context.Item.UpdatedDate is { } updated) { <span class="d-sm-none"> · updated @FormattingHelper.FormatAgo(updated)</span> }
                     </MudText>
                 </CellTemplate>
             </PropertyColumn>
@@ -173,9 +173,9 @@ else
                 </CellTemplate>
             </PropertyColumn>
             @* The first click on the header gives the newest. *@
-            <PropertyColumn Property="x => x.AddedDate" Title="Added" SortBy="x => -(x.AddedDate?.Ticks ?? 0)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
+            <PropertyColumn Property="x => x.UpdatedDate" Title="Updated" SortBy="x => -(x.UpdatedDate?.Ticks ?? 0)" Resizable="true" CellStyle="white-space:nowrap" HeaderClass="hide-below-wide" CellClass="hide-below-wide">
                 <CellTemplate>
-                    <MudText Typo="Typo.body2">@(context.Item.AddedDate is { } added ? FormattingHelper.FormatDay(added) : "—")</MudText>
+                    <MudText Typo="Typo.body2">@(context.Item.UpdatedDate is { } updated ? FormattingHelper.FormatDay(updated) : "—")</MudText>
                 </CellTemplate>
             </PropertyColumn>
             <TemplateColumn Title="Actions" Resizable="true" StickyRight="true">
@@ -249,8 +249,8 @@ else
     [
         new("Delete it?", "Delete it?", SortDirection.Descending, x => -x.CleanupRank),
         new("Largest", "Size", SortDirection.Descending, x => x.TotalSize),
-        new("Recently added", "Added", SortDirection.Descending, x => x.AddedDate ?? DateTime.MinValue),
-        new("Oldest", "Added", SortDirection.Ascending, x => x.AddedDate ?? DateTime.MaxValue),
+        new("Recently updated", "Updated", SortDirection.Descending, x => x.UpdatedDate ?? DateTime.MinValue),
+        new("Oldest", "Updated", SortDirection.Ascending, x => x.UpdatedDate ?? DateTime.MaxValue),
         new("Least watched", "Watched", SortDirection.Ascending, x => x.WatchedPercent),
         new("Title", "Title", SortDirection.Ascending, x => x.Title)
     ];

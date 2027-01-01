@@ -1,4 +1,3 @@
-@using Statsarr.Components.Dashboard
 @using Statsarr.Data
 @using Statsarr.Helpers
 @using Statsarr.Models
@@ -76,6 +75,7 @@
                         <DecisionActions Entry="part" Rows="[part]" Compact="true" OnlyMark="true" MarkText="Mark only this version for deletion" OnChanged="OnChanged" />
                         <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                     </div>
+                    @Why(part)
                 }
                 @Old
             </MudPaper>
@@ -100,6 +100,7 @@
                             <MudText Typo="Typo.body2" Class="mud-text-secondary d-flex flex-wrap justify-end gap-x-2" Style="white-space:nowrap">@if (size == 0 && _next?.Monitors(season.Key.Number) == true) { <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning">Monitored</MudText> } else if (size == 0 && IsMonitored(season.Key.Number)) { <span>Monitored</span> } else if (size == 0) { <span>Not downloaded</span> } else { @if (EpisodesOf(season) is { Length: > 0 } episodes) { <span>@episodes</span> } <span>@FormattingHelper.FormatSize(size)</span> }</MudText>
                             <RowAction Text="Details" Icon="@Icons.Material.Filled.Info" Label="@($"View details for {part.FileName}")" OnClick="@(() => OnDetailsClick.InvokeAsync(part))" />
                         </div>
+                        @if (size > 0) { @Why(part) }
                     }
                     @Unmonitored(shown, null)
                     @if (HasLater)
@@ -127,26 +128,16 @@
                         <MudText Typo="Typo.body2">@files.Quality</MudText>
                     </div>
                 }
+                @if (_origins.FirstOrDefault() is { } origin)
+                {
+                    <div class="d-flex justify-space-between gap-4 py-1">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Downloaded</MudText>
+                        <MudText Typo="Typo.body2" Align="Align.End">@origin.Short</MudText>
+                    </div>
+                }
                 <TitlePaths Entry="Entry" />
                 @Old
             </MudPaper>
-            </MudItem>
-        }
-        @* Why these files are here, in the words of Recent downloads on the dashboard. *@
-        @if (_origins.Count > 0)
-        {
-            <MudItem xs="12">
-                <MudPaper Elevation="0" Outlined="true" Class="pa-3">
-                    <MudText Typo="Typo.subtitle2" Class="mb-1">Downloaded</MudText>
-                    @foreach (var origin in _origins.Take(_allOrigins ? _origins.Count : ShownOrigins))
-                    {
-                        <div class="d-flex flex-wrap justify-space-between gap-x-4 py-1">
-                            <MudText Typo="Typo.body2">@origin.What</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary" title="@FormattingHelper.FormatDate(origin.Latest)">@origin.Text · @FormattingHelper.FormatAgo(origin.Latest)</MudText>
-                        </div>
-                    }
-                    <PanelMore Count="_origins.Count" Shown="ShownOrigins" @bind-Every="_allOrigins" />
-                </MudPaper>
             </MudItem>
         }
     </MudGrid>
@@ -180,6 +171,14 @@
         }
     </text>;
 
+    /// <summary>Why this version or season was downloaded last. All details say who wanted it and where it came from.</summary>
+    private RenderFragment Why(MatchedMediaEntry part) => @<text>
+        @if (_origins.Where(o => o.IsOf(part)).MaxBy(o => o.Latest) is { } origin)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-1">@origin.Short</MudText>
+        }
+    </text>;
+
     /// <summary>The seasons between two rows, which Sonarr knows and does not download.</summary>
     private RenderFragment Unmonitored(int after, int? before) => @<text>
         @foreach (var seasons in _unmonitored.Where(s => s.First > after && (before == null || s.First < before)))
@@ -199,9 +198,7 @@
 
     private List<UnmonitoredSeasons> _unmonitored = [];
     private List<GoneFile> _old = [];
-    private const int ShownOrigins = 5;
     private List<FileOrigin> _origins = [];
-    private bool _allOrigins;
     private MatchedMediaEntry? _shown;
     private Verdict _verdict = null!;
     private WatchProgress _progress = null!;
@@ -248,7 +245,7 @@
         var shown = _shown;
         _old = [];
         _unmonitored = [];
-        (_origins, _allOrigins) = ([], false);
+        _origins = [];
         var origins = await FileOrigins.LoadAsync(Rows);
         if (!ReferenceEquals(shown, _shown)) return;
         _origins = origins;
