@@ -10,6 +10,9 @@ public static class MediaPath
         ".mkv", ".mp4", ".avi", ".wmv", ".mov", ".flv", ".webm", ".m4v", ".mpg", ".mpeg"
     };
 
+    /// <summary>The folders and the name.</summary>
+    internal static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
     // Matches S01E01, S01E01E02, S01E01-E02, S01E01_E02, S01E01-02, S01E01E02E03
     private static readonly Regex SeasonEpisodeRegex = new(
         @"S(?<season>\d{1,3})E(?<ep1>\d{1,3})(?<rest>(?:(?:[-_]?E|[-_])\d{1,3})*)",

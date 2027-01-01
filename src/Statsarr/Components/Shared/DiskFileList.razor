@@ -50,6 +50,7 @@ else
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
                         }
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size)@(item.RecycledAt is { } at ? $" · {FormattingHelper.FormatAgo(at)}" : "")</MudText>
+                        @CopyOf(item)
                     </ChildContent>
                     <Actions>
                         @if (!Files.ReadOnly)
@@ -73,6 +74,7 @@ else
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@folder</MudText>
                         }
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">@(item.Paths.Count > 1 ? $"{item.Paths.Count:N0} files · " : "")@FormattingHelper.FormatSize(item.Size) · Kept@(string.IsNullOrWhiteSpace(item.Kept!.Notes) ? "" : $": {item.Kept.Notes}")@(item.Kept.KeepUntilDate is { } until ? $" · until {until:yyyy-MM-dd}" : "")</MudText>
+                        @CopyOf(item)
                     </ChildContent>
                     <Actions>
                         <RowAction Text="Stop keeping" Icon="@Icons.Material.Filled.Undo" Disabled="_changing" Label="@($"Stop keeping {item.Name}")" OnClick="() => UnkeepAsync(item)" />
@@ -103,6 +105,13 @@ else
     /// <summary>Where it is. A release has the name of its own folder, so that is left out.</summary>
     private IEnumerable<string> FoldersOf(UnknownFile item) => item.Paths.Select(FilePaths.Parent)
         .Select(f => f.EndsWith(item.Name, StringComparison.Ordinal) ? FilePaths.Parent(f) : f).Distinct().Select(f => FilePaths.Below(_root, f));
+
+    private static RenderFragment CopyOf(UnknownFile item) => @<text>
+        @if (item.CopyOf != null)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Only in Plex, second copy of @item.CopyOf</MudText>
+        }
+    </text>;
 
     private bool _changing;
     private bool IsChanging => _changing || Monitor.IsRunning;

@@ -19,6 +19,7 @@ All notable changes to Statsarr. The format follows [Keep a Changelog](https://k
 - **Activity** lists those titles under **Different IDs in Plex**, with a link to each ID and to Plex, where you fix the match. **Filters** in **Library** has the same list.
 - **Library** sorts on what was downloaded last, such as a new episode or a better file: with one click on **Updated**, which replaces **Added**, or on a phone with **Recently updated**. An icon beside the date says why a file was replaced, and a phone says it in words.
 - A file that is **Not on disk, still in Plex** says when it was replaced.
+- **Files no app knows** also lists second copies that only Plex knows, and says which file each is a copy of. Radarr or Sonarr has to manage the other copy, in the same quality, and a copy with a torrent or a hardlink is never listed.
 
 ### Changed
 

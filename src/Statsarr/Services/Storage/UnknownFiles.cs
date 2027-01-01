@@ -9,7 +9,8 @@ namespace Statsarr.Services;
 /// <param name="Paths">Every path that goes, also the hardlinks between them.</param>
 /// <param name="Kept">Someone chose to keep it.</param>
 /// <param name="RecycledAt">When the last of it was put in a recycle bin, when that is known.</param>
-public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null, DateTime? RecycledAt = null)
+/// <param name="CopyOf">Plex knows it, as a second copy of this file. See <see cref="LeftoverCopies"/>.</param>
+public record UnknownFile(string Name, List<string> Paths, long Size, RetentionPolicyRecord? Kept = null, DateTime? RecycledAt = null, string? CopyOf = null)
 {
     /// <summary>What to keep: each file by its name, so it stays kept in another folder.</summary>
     public List<TitleSummary> KeepRows => [.. Paths.Select(p => Path.GetFileName(p)).DistinctBy(KeyOf).Select(name => new TitleSummary { FileName = name, StableKey = KeyOf(name) })];
@@ -18,7 +19,7 @@ public record UnknownFile(string Name, List<string> Paths, long Size, RetentionP
 }
 
 /// <summary>
-/// Videos that Plex, Radarr, Sonarr and qBittorrent don't know, and what is in recycle bins. Deletes them when someone asks for it.
+/// Videos that Plex, Radarr, Sonarr and qBittorrent don't know, second copies that only Plex knows, and what is in recycle bins. Deletes them when someone asks for it.
 /// When in doubt a file counts as known: a wrong name in this list could cost someone a file.
 /// </summary>
 public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentClient qbittorrent, IFileScannerService scanner, ILogger<UnknownFiles> logger)
@@ -31,11 +32,14 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     public Task<List<UnknownFile>> LoadAsync() => Task.Run(async () =>
     {
         using var db = await factory.CreateDbContextAsync();
-        var (files, kept) = (await FindAsync(db, []), await KeptAsync(db));
+        var ((files, leftovers), kept) = (await FindAsync(db, []), await KeptAsync(db));
         // The names of one file stay together.
         var choices = files.Where(f => kept.ContainsKey(Path.GetFileName(f.FilePath))).DistinctBy(f => f.Identity).ToDictionary(f => f.Identity!, f => kept[Path.GetFileName(f.FilePath)]);
-        return (List<UnknownFile>)[.. Group([.. files.Where(f => !choices.ContainsKey(f.Identity!))]),
-            .. Group([.. files.Where(f => choices.ContainsKey(f.Identity!))]).Select(f => f with { Kept = f.Paths.Select(p => kept.GetValueOrDefault(Path.GetFileName(p))).First(k => k != null) })];
+        // Each on a line of its own, which says what it is a copy of.
+        var copies = leftovers.Select(l => Group([l.File])[0] with { CopyOf = Path.GetFileName(l.Managed.FilePath), Kept = kept.GetValueOrDefault(Path.GetFileName(l.File.FilePath)) }).ToList();
+        return (List<UnknownFile>)[.. Group([.. files.Where(f => !choices.ContainsKey(f.Identity!))]).Concat(copies.Where(c => c.Kept == null)).OrderByDescending(f => f.Size),
+            .. Group([.. files.Where(f => choices.ContainsKey(f.Identity!))]).Select(f => f with { Kept = f.Paths.Select(p => kept.GetValueOrDefault(Path.GetFileName(p))).First(k => k != null) })
+                .Concat(copies.Where(c => c.Kept != null)).OrderByDescending(f => f.Size)];
     });
 
     // By the name of the file.
@@ -97,16 +101,20 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
                 }
             }
 
-            var unknown = (await FindAsync(db, live)).ToDictionary(f => f.FilePath);
+            var (files, leftovers) = await FindAsync(db, live);
+            var unknown = files.Concat(leftovers.Select(l => l.File)).ToDictionary(f => f.FilePath);
+            var stays = leftovers.ToDictionary(l => l.File.FilePath, l => l.Managed);
             foreach (var path in paths)
             {
                 if (!unknown.TryGetValue(path, out var file)) throw new DeletionStoppedException($"Nothing was deleted: an app uses {Path.GetFileName(path)} now.");
                 if (GoneFiles.OnDisk(path) == false) continue;
                 if (!IsSame(file) || IsRecent(path))
                     throw new DeletionStoppedException($"Nothing was deleted: {Path.GetFileName(path)} changed in the last day or since the last scan.");
+                if (stays.TryGetValue(path, out var managed) && !IsSame(managed))
+                    throw new DeletionStoppedException($"Nothing was deleted: the other copy of {Path.GetFileName(path)} changed since the last scan.");
             }
 
-            await DeleteFilesAsync(db, paths, "which no app knows", onStep);
+            await DeleteFilesAsync(db, paths, "which no app needs", onStep);
         }
         finally { Lock.Release(); }
     });
@@ -128,7 +136,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         {
             onStep?.Invoke(new("Updating the list", paths.Count, paths.Count));
             var root = Path.GetFullPath(await db.AppConfigs.Where(c => c.Id == 1).Select(c => c.RootScanFolder).FirstAsync());
-            foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct().Where(f => Parts(Path.GetRelativePath(root, f)).Length > 2 && !DiskPath.IsRecycleBin(Path.GetFileName(f)))) RemoveIfEmpty(folder);
+            foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct().Where(f => MediaPath.Parts(Path.GetRelativePath(root, f)).Length > 2 && !DiskPath.IsRecycleBin(Path.GetFileName(f)))) RemoveIfEmpty(folder);
             await scanner.UpdateFilesAsync(paths);
         }
     }
@@ -168,23 +176,24 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     public static List<FileRecord> FindRecycled(IEnumerable<FileRecord> files, string root) =>
         files.Where(f => f.Identity != null && DiskPath.IsRecycled(root, f.FilePath)).ToList();
 
-    private static async Task<List<FileRecord>> FindAsync(AppDbContext db, IEnumerable<string> alsoKnown)
+    /// <param name="live">What qBittorrent has right now, by any name.</param>
+    private static async Task<(List<FileRecord> Unknown, List<LeftoverCopy> Leftovers)> FindAsync(AppDbContext db, List<string> live)
     {
         db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
         var config = await db.AppConfigs.FirstOrDefaultAsync(c => c.Id == 1);
         // Without qBittorrent every download would be listed, and without Plex the whole library.
         if (config?.FileScannerLastSync == null || config.PlexLastSync == null || string.IsNullOrWhiteSpace(config.RootScanFolder)
-            || await db.QbittorrentInstances.AnyAsync(i => i.LastSync == null) || !await db.TorrentRecords.AnyAsync()) return [];
+            || await db.QbittorrentInstances.AnyAsync(i => i.LastSync == null) || !await db.TorrentRecords.AnyAsync()) return ([], []);
 
         var plex = await db.PlexMovieFileRecords.Select(f => f.FilePath).ToListAsync();
         plex.AddRange(await db.PlexEpisodeFileRecords.Select(f => f.FilePath).ToListAsync());
         var known = plex.ToList();
         known.AddRange(await db.RadarrMovieRecords.Where(m => m.FilePath != null).Select(m => m.FilePath!).ToListAsync());
         known.AddRange(await db.SonarrEpisodeRecords.Where(e => e.FilePath != null).Select(e => e.FilePath!).ToListAsync());
-        known.AddRange(await db.TorrentFileRecords.Select(f => f.Name).ToListAsync());
+        List<string> torrents = [.. live, .. await db.TorrentFileRecords.Select(f => f.Name).ToListAsync()];
         // The folder of a torrent also covers a file that it does not list.
-        foreach (var torrent in await db.TorrentRecords.Select(t => new { t.Name, t.ContentPath }).ToListAsync()) known.AddRange([torrent.Name, torrent.ContentPath]);
-        known.AddRange(alsoKnown);
+        foreach (var torrent in await db.TorrentRecords.Select(t => new { t.Name, t.ContentPath }).ToListAsync()) torrents.AddRange([torrent.Name, torrent.ContentPath]);
+        known.AddRange(torrents);
         // Extras are not listed by any app, so everything in the folder of a title is known.
         known.AddRange(await db.RadarrMovieRecords.Select(m => m.Path).ToListAsync());
         known.AddRange(await db.SonarrSeriesRecords.Select(s => s.Path).ToListAsync());
@@ -196,7 +205,9 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         var unknown = FindPaths(files.Select(f => f.FilePath).AsEnumerable(), known, Path.GetFullPath(config.RootScanFolder));
         var paths = unknown.ToArray();
         var identities = await files.Where(f => EF.Parameter(paths).Contains(f.FilePath) && f.Identity != null).Select(f => f.Identity).Distinct().ToArrayAsync();
-        return WithAllNames(await files.Where(f => EF.Parameter(identities).Contains(f.Identity)).ToListAsync(), unknown);
+        var root = Path.GetFullPath(config.RootScanFolder);
+        var leftovers = (await LeftoverCopies.FindAsync(db, torrents)).Where(l => l.File.Size >= MinSize && !MediaPath.Parts(Below(root, l.File.FilePath).ToString()).SkipLast(1).Any(f => f == ".." || IsLeftAlone(f))).ToList();
+        return (WithAllNames(await files.Where(f => EF.Parameter(identities).Contains(f.Identity)).ToListAsync(), unknown), leftovers);
     }
 
     private static string[] FoldersOf(PlexLibraryRecord library) => library.Folders?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? [];
@@ -205,7 +216,7 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
     public static HashSet<string> TitleFolders(IEnumerable<string> files, IEnumerable<string> libraries)
     {
         // One library can be inside of another.
-        var folders = libraries.Select(Parts).OrderByDescending(f => f.Length).ToList();
+        var folders = libraries.Select(MediaPath.Parts).OrderByDescending(f => f.Length).ToList();
         var titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var add = titles.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (var file in files)
@@ -309,6 +320,4 @@ public class UnknownFiles(IDbContextFactory<AppDbContext> factory, IQbittorrentC
         path = path.TrimEnd("/\\");
         return path[(path.LastIndexOfAny('/', '\\') + 1)..];
     }
-
-    private static string[] Parts(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 }
