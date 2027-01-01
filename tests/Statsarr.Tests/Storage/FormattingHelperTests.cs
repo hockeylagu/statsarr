@@ -69,4 +69,10 @@ public class FormattingHelperTests
         var error = ServiceUrl.Validate(input);
         Assert.Equal(expectedValid, error == null);
     }
+
+    [Theory]
+    [InlineData("Episode 5", 5)]
+    [InlineData("Episodes 1, 3", 3, 1)]
+    [InlineData("Episodes 1–3, 5", 1, 2, 3, 5, 5)]
+    public void Episodes_JoinsNumbersInARow(string text, params int[] numbers) => Assert.Equal(text, FormattingHelper.Episodes(numbers));
 }

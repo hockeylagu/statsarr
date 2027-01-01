@@ -99,4 +99,14 @@ public class FileDetailsTests
         Assert.Null(FileDetails.Of(new() { FileName = "Wanted", RadarrMovie = new() { Title = "Wanted" } }));
         Assert.Null(FileDetails.Of(new() { FileName = "game.iso", TorrentFile = new() { Name = "game.iso", Size = 7 } })!.Quality);
     }
+
+    [Fact]
+    public void Files_HaveACountAndAQuality()
+    {
+        MatchedMediaEntry File(string path) => new() { FileName = path, PlexEpisodeFile = new PlexEpisodeFileRecord { FilePath = path } };
+
+        Assert.Equal(new(1, "1080p"), MediaFiles.Of(File("/tv/Show/Season 01/S01E01.1080p.mkv")));
+        Assert.Equal(2, MediaFiles.Of(new MatchedMediaEntry { IsSeasonGroup = true, GroupedEntries = [File("/tv/1.mkv"), File("/tv/2.mkv")] })!.Count);
+        Assert.Null(MediaFiles.Of(new MatchedMediaEntry { FileName = "gone" }));
+    }
 }

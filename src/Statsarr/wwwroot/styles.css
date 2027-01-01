@@ -816,11 +816,6 @@ h1:focus {
         flex: none;
         order: 1;
     }
-
-    /* Small tables that keep their columns. */
-    .compact-table.mud-table-dense .mud-table-row .mud-table-cell {
-        padding-inline: 6px;
-    }
 }
 
 /* The details fill the drawer, and only what is below their title scrolls. */
@@ -870,14 +865,6 @@ h1:focus {
 /* The icon starts where the text above it does. */
 .fix-match .mud-button-text {
     margin-inline-start: -4px;
-}
-
-.property-table.property-table .mud-table-cell {
-    vertical-align: top;
-}
-
-.property-table.property-table .mud-table-cell:first-child {
-    padding-inline-start: 0;
 }
 
 /* File names are long, so they wrap instead of widening the menu. */

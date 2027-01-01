@@ -101,4 +101,11 @@ public class VerdictTests
                     Assert.Same(one, TitleRow.Decides([one, other]));
                 }
     }
+
+    [Fact]
+    public void MainReason_IsTheStrongestWithoutThePoints()
+    {
+        var entry = new MatchedMediaEntry { DeletionReasons = [new("OLD", "Added 3 years ago", 10), new("NEVER", "Never watched", 60), new("SIZE", "Frees 5 GiB", 80)] };
+        Assert.Equal("Never watched", Verdict.MainReason(entry));
+    }
 }
